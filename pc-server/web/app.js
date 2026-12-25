@@ -6,8 +6,8 @@
   "use strict";
 
   var LS = "padremote.";
-  // v0.0.9: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.0.9";
+  // v0.1.0: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
+  var APP_VERSION = "0.1.0";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -1704,7 +1704,10 @@
   if ($("backupExport")) {
     $("backupExport").addEventListener("click", function () {
       var include = !!($("backupTokens") && $("backupTokens").checked);
-      var text = JSON.stringify(buildBackupJson(include), null, 2) + "\n";
+      // v0.1.0: the export toast shows how many PC profiles / chips were saved (same wording
+      // as the Android export result).
+      var doc = buildBackupJson(include);
+      var text = JSON.stringify(doc, null, 2) + "\n";
       try {
         var blob = new Blob([text], { type: "application/json" });
         var url = URL.createObjectURL(blob);
@@ -1716,7 +1719,8 @@
         setTimeout(function () {
           try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch (e) {}
         }, 500);
-        toast("백업을 저장했어요: " + a.download, 3200);
+        toast("백업을 저장했어요: " + a.download + " — PC " + doc.profiles.length + "개 · 칩 " +
+          (doc.urlChips.length + doc.keyChips.length) + "개", 3200);
       } catch (e) {
         toast("백업을 저장하지 못했어요.");
       }

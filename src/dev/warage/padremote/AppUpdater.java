@@ -46,7 +46,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.0.9";
+  public static final String USER_AGENT = "PadRemote/0.1.0";
   /** Connect/read timeout for the release check. */
   public static final int TIMEOUT_MS = 8000;
   /** Download timeout for the APK (bytes can be slower than the JSON check). */
@@ -526,6 +526,14 @@ public final class AppUpdater {
     return 0L;
   }
 
+  /** v0.1.0: ASCII hex digit value 0..15, or -1 (no Unicode-digit / sign leniency). */
+  static int hexDigit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+  }
+
   /** Minimal recursive-descent JSON reader (objects → LinkedHashMap, arrays → ArrayList). */
   private static final class JsonParser {
     private final String s;
@@ -675,9 +683,11 @@ public final class AppUpdater {
             if (i + 4 > s.length()) throw new IllegalArgumentException("bad \\u escape");
             // v0.0.9: exactly four hex digits. Integer.parseInt(..., 16) also accepted a sign
             // ("\\u+123" → U+0123) or mixed sign text, so validate each digit explicitly.
+            // v0.1.0: ASCII hex only — Character.digit() also accepted full-width / Arabic-Indic
+            // digits ('\\u１２３４'), which are not JSON escapes.
             int code = 0;
             for (int k = 0; k < 4; k++) {
-              int d = Character.digit(s.charAt(i + k), 16);
+              int d = hexDigit(s.charAt(i + k));
               if (d < 0) throw new IllegalArgumentException("bad \\u escape");
               code = (code << 4) | d;
             }
@@ -919,20 +929,9 @@ public final class AppUpdater {
     byte[] bytes = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
     String priority = extractPriorityTag(bytes, bytes.length);
     if (priority != null) return priority;
-    String needle = "/releases/tag/";
-    int from = 0;
-    while (true) {
-      int i = body.indexOf(needle, from);
-      if (i < 0) return null;
-      int start = i + needle.length();
-      int end = start;
-      while (end < body.length() && isTagChar(body.charAt(end))) end++;
-      if (end > start) {
-        String tag = body.substring(start, end);
-        if (tagFromReleaseLocation("https://github.com/x/releases/tag/" + tag) != null) return tag;
-      }
-      from = start;
-    }
+    // v0.1.0: the fallback uses the same byte scanner as readHtmlTag, so a commented-out or
+    // declared link is skipped here too.
+    return scanHtmlTagBytes(bytes, bytes.length, new int[] {0, -1, 0}, true);
   }
 
   private static final byte[] RELEASE_TAG_MARKER = "/releases/tag/".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
@@ -956,68 +955,114 @@ public final class AppUpdater {
     int len = 0;
     byte[] buf = new byte[16 * 1024];
     int total = 0;
-    // resume[0] = next marker search position (or the marker of an open tag run),
-    // resume[1] = scan position inside that open tag run (-1 when none is open).
-    int[] resume = new int[] {0, -1};
-    // v0.0.8: the page <head> is read first so metadata tags win over arbitrary links.
-    // headEnd is the index just past </head> (-1 while the head is still open); headFrom is
-    // where the next case-insensitive </head search resumes (keeps the scan linear).
-    int headEnd = -1;
-    int headFrom = 0;
-    boolean genericScan = false;
+    // v0.1.0: scan state shared by every chunk:
+    //   st[0] headEnd (just past </head>, -1 while the head is still open),
+    //   st[1] where the next </head search resumes,
+    //   st[2] index of a </head found whose '>' has not arrived yet (-1 none),
+    //   st[3] where the '>' search of that </head resumes,
+    //   st[4] 1 once the canonical/og/twitter priority pass has run,
+    //   st[5] next byte to inspect, st[6] open tag-run scan position (-1 none),
+    //   st[7] scanner mode (0 normal, 1 comment, 2 declaration/instruction).
+    int[] st = new int[] {-1, 0, -1, 0, 0, 0, -1, 0};
     while (true) {
       int n = in.read(buf);
       if (n < 0) {
-        if (!genericScan) {
-          // No </head> was seen: prefer the page's own metadata over any body link.
+        // Real end of the response: a tag run that reaches the end is complete (EOF delimits).
+        String tag = scanHtmlBuffered(data, len, st, true);
+        if (tag != null) return tag;
+        if (st[0] < 0 && st[4] == 0) {
+          // No </head> in the whole document: metadata first, then the first link.
           String priority = extractPriorityTag(data, len);
           if (priority != null) return priority;
-          return scanHtmlTagBytes(data, len, new int[] {0, -1}, true);
+          return scanHtmlTagBytes(data, len, new int[] {0, -1, 0}, true);
         }
-        return scanHtmlTagBytes(data, len, resume, true);
+        return null;
       }
       if (n == 0) continue;
-      total += n;
-      if (total > cap) throw new IOException("response too large");
-      if (len + n > data.length) {
-        int size = data.length;
-        while (size < len + n) size = Math.min(size * 2, cap);
-        if (size < len + n) size = len + n;
-        data = java.util.Arrays.copyOf(data, size);
-      }
-      System.arraycopy(buf, 0, data, len, n);
-      len += n;
-      if (!genericScan) {
-        if (headEnd < 0) {
-          int closeAt = indexOfHeadClose(data, len, headFrom);
-          if (closeAt < 0) {
-            headFrom = Math.max(headFrom, len - 7);
-          } else {
-            int gt = closeAt;
-            while (gt < len && data[gt] != '>') gt++;
-            if (gt < len) {
-              headEnd = gt + 1;
-            } else {
-              headFrom = closeAt;
-            }
-          }
+      // v0.1.0: the read budget is a hard cut. Only bytes up to the cap are buffered and scanned
+      // with "not end of stream" semantics, so a tag whose character run is cut by the budget
+      // (e.g. "/releases/tag/v0.1" at the 2 MB boundary) is never returned as a fragment — that
+      // is the PadGuard v0.1.0 / NextStop v0.0.9 finding re-checked here. A complete,
+      // delimiter-terminated tag inside the budget still wins over the "too large" error.
+      int take = Math.min(n, cap - total);
+      boolean overCap = take < n;
+      if (take > 0) {
+        total += take;
+        if (len + take > data.length) {
+          int size = data.length;
+          while (size < len + take) size = Math.min(size * 2, cap);
+          if (size < len + take) size = len + take;
+          data = java.util.Arrays.copyOf(data, size);
         }
-        if (headEnd >= 0) {
-          // <head> is complete: <link rel="canonical"> → og:url → twitter:url, in that order.
-          String priority = extractPriorityTag(data, headEnd);
+        System.arraycopy(buf, 0, data, len, take);
+        len += take;
+      }
+      String tag = scanHtmlBuffered(data, len, st, false);
+      if (tag != null) return tag;
+      if (overCap) {
+        // The budget is over. If the head never closed, give the metadata / first-link scan a
+        // chance over the buffered budget (a tag that is completely inside it still counts; a
+        // run touching the cut is held back by streamEnd=false and never leaked as a fragment).
+        if (st[0] < 0 && st[4] == 0) {
+          String priority = extractPriorityTag(data, len);
           if (priority != null) return priority;
-          // No metadata tag in the head: scan on for the first /releases/tag/<tag> link.
-          genericScan = true;
-          resume[0] = 0;
-          resume[1] = -1;
-          String tag = scanHtmlTagBytes(data, len, resume, false);
+          tag = scanHtmlTagBytes(data, len, new int[] {0, -1, 0}, false);
           if (tag != null) return tag;
         }
-      } else {
-        String tag = scanHtmlTagBytes(data, len, resume, false);
-        if (tag != null) return tag;
+        throw new IOException("response too large");
       }
     }
+  }
+
+  /**
+   * v0.1.0: one incremental scan step over the buffered HTML. While the page head is still open
+   * the {@code </head>} search resumes where the previous chunk stopped, and once the close tag
+   * is found its {@code '>'} search keeps its own position (st[2]/st[3]) so an unterminated
+   * {@code "</head"} followed by megabytes is scanned once, not once per chunk. After the head is
+   * complete the canonical/og:url/twitter:url metadata is read from it, then the fallback marker
+   * scan runs from the start of the document. {@code streamEnd} is true only at real EOF: a tag
+   * run that touches the buffer end is held back for the next chunk otherwise.
+   */
+  private static String scanHtmlBuffered(byte[] data, int len, int[] st, boolean streamEnd) {
+    if (st[4] == 0) {
+      if (st[0] < 0) {
+        if (st[2] < 0) {
+          int closeAt = indexOfHeadClose(data, len, st[1]);
+          if (closeAt < 0) {
+            st[1] = Math.max(st[1], len - 7);
+          } else {
+            st[2] = closeAt;
+            st[3] = closeAt;
+          }
+        }
+        if (st[2] >= 0) {
+          int gt = Math.max(st[3], st[2]);
+          while (gt < len && data[gt] != '>') gt++;
+          if (gt < len) {
+            st[0] = gt + 1;
+            st[2] = -1;
+            st[3] = 0;
+          } else {
+            st[3] = gt;
+          }
+        }
+        if (st[0] < 0) return null;
+      }
+      // <head> is complete: <link rel="canonical"> → og:url → twitter:url, in that order.
+      String priority = extractPriorityTag(data, st[0]);
+      st[4] = 1;
+      st[5] = 0;
+      st[6] = -1;
+      st[7] = 0;
+      if (priority != null) return priority;
+      // No metadata tag in the head: scan on for the first /releases/tag/<tag> link.
+    }
+    int[] r = new int[] {st[5], st[6], st[7]};
+    String tag = scanHtmlTagBytes(data, len, r, streamEnd);
+    st[5] = r[0];
+    st[6] = r[1];
+    st[7] = r[2];
+    return tag;
   }
 
   /** Index of the start of a case-insensitive {@code </head} tag (followed by '>' or space), or -1. */
@@ -1045,6 +1090,13 @@ public final class AppUpdater {
    * names are case-insensitive, attributes may be in any order and quoted with " or ', and the
    * URL may be absolute, relative or contain HTML entities. Returns null when none of the three
    * carries a valid {@code /releases/tag/<tag>}.
+   *
+   * <p>v0.1.0 audit: HTML comments ({@code <!-- … -->}), declarations ({@code <!DOCTYPE …>}) and
+   * processing instructions ({@code <?…?>}) are not elements — a commented-out canonical link or
+   * a DOCTYPE URL no longer wins over the page's real canonical link. The element's closing '>'
+   * is searched outside quoted attribute values ({@code title="a>b"}), and attributes are read
+   * with a linear byte scanner instead of a backtracking regex (the old regex re-read a long
+   * attribute body from every start position, which is quadratic on a hostile page).
    */
   static String extractPriorityTag(byte[] data, int len) {
     String canonical = null;
@@ -1054,6 +1106,18 @@ public final class AppUpdater {
     while (i < len) {
       if (data[i] != '<') {
         i++;
+        continue;
+      }
+      if (isCommentStart(data, len, i)) {
+        int end = indexOfCommentEnd(data, len, i + 4);
+        if (end < 0) break; // an unclosed comment runs to the end of the document
+        i = end;
+        continue;
+      }
+      if (i + 1 < len && (data[i + 1] == '!' || data[i + 1] == '?')) {
+        int end = findDeclarationEnd(data, i + 2, len);
+        if (end < 0) break;
+        i = end;
         continue;
       }
       int j = i + 1;
@@ -1078,25 +1142,24 @@ public final class AppUpdater {
       }
       int tagEnd = findTagEnd(data, j, len);
       if (tagEnd < 0) break; // incomplete tag at the end of the buffered data
-      String attrs = new String(data, j, tagEnd - j, java.nio.charset.StandardCharsets.ISO_8859_1);
       if (link) {
         if (canonical == null) {
-          String rel = attrValue(attrs, "rel");
+          String rel = elementAttr(data, j, tagEnd, "rel");
           if (rel != null && hasRelToken(rel, "canonical")) {
-            String t = tagFromMetaUrl(attrValue(attrs, "href"));
+            String t = tagFromMetaUrl(elementAttr(data, j, tagEnd, "href"));
             if (t != null) canonical = t;
           }
         }
       } else {
-        String key = attrValue(attrs, "property");
-        if (key == null || key.trim().isEmpty()) key = attrValue(attrs, "name");
+        String key = elementAttr(data, j, tagEnd, "property");
+        if (key == null || key.trim().isEmpty()) key = elementAttr(data, j, tagEnd, "name");
         if (key != null) {
           String k = key.trim().toLowerCase(Locale.ROOT);
           if (og == null && k.equals("og:url")) {
-            String t = tagFromMetaUrl(attrValue(attrs, "content"));
+            String t = tagFromMetaUrl(elementAttr(data, j, tagEnd, "content"));
             if (t != null) og = t;
           } else if (twitter == null && k.equals("twitter:url")) {
-            String t = tagFromMetaUrl(attrValue(attrs, "content"));
+            String t = tagFromMetaUrl(elementAttr(data, j, tagEnd, "content"));
             if (t != null) twitter = t;
           }
         }
@@ -1120,7 +1183,43 @@ public final class AppUpdater {
 
   private static boolean isHtmlSpace(byte b) {
     int c = b & 0xff;
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == 0x0B;
+  }
+
+  /** True when data[at..] is the start of an HTML comment ({@code <!--}). */
+  private static boolean isCommentStart(byte[] data, int len, int at) {
+    return at + 3 < len
+        && data[at] == '<'
+        && data[at + 1] == '!'
+        && data[at + 2] == '-'
+        && data[at + 3] == '-';
+  }
+
+  /** Index just past the "-->" that ends a comment starting the search at {@code from}, or -1. */
+  private static int indexOfCommentEnd(byte[] data, int len, int from) {
+    for (int i = Math.max(0, from); i + 2 < len; i++) {
+      if (data[i] == '-' && data[i + 1] == '-' && data[i + 2] == '>') return i + 3;
+    }
+    return -1;
+  }
+
+  /**
+   * Index just past the '>' that ends a declaration ({@code <!DOCTYPE …>}) or processing
+   * instruction ({@code <?…?>}), skipping quoted text, or -1 when it is not complete yet.
+   */
+  private static int findDeclarationEnd(byte[] data, int from, int len) {
+    int quote = 0;
+    for (int i = Math.max(0, from); i < len; i++) {
+      int c = data[i] & 0xff;
+      if (quote != 0) {
+        if (c == quote) quote = 0;
+      } else if (c == '"' || c == '\'') {
+        quote = c;
+      } else if (c == '>') {
+        return i + 1;
+      }
+    }
+    return -1;
   }
 
   /** Index of the closing '>' of a tag, skipping quoted attribute values, or -1 if cut off. */
@@ -1139,22 +1238,72 @@ public final class AppUpdater {
     return -1;
   }
 
-  private static final Pattern HTML_ATTR =
-      Pattern.compile("([A-Za-z_:][A-Za-z0-9_:.\\-]*)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+))");
-
-  /** First value of attribute {@code name} (case-insensitive) in a tag's attribute text, or null. */
-  private static String attrValue(String attrs, String name) {
-    Matcher m = HTML_ATTR.matcher(attrs);
-    while (m.find()) {
-      if (!m.group(1).equalsIgnoreCase(name)) continue;
-      String v = m.group(2) != null ? m.group(2) : (m.group(3) != null ? m.group(3) : m.group(4));
-      return decodeHtmlEntities(v);
+  /**
+   * v0.1.0: value of attribute {@code name} in the element header bytes [start, end) (inside the
+   * {@code < … >} brackets), or null when the attribute is absent. One linear pass over the
+   * bytes (no regex backtracking); attribute names are matched ASCII case-insensitively; quoted
+   * ("…" / '…') and unquoted values are supported, and HTML character references are decoded.
+   */
+  private static String elementAttr(byte[] data, int start, int end, String name) {
+    int i = start;
+    while (i < end) {
+      int before = i;
+      while (i < end && isHtmlSpace(data[i])) i++;
+      if (i >= end) break;
+      int nameStart = i;
+      while (i < end
+          && data[i] != '='
+          && !isHtmlSpace(data[i])
+          && data[i] != '/'
+          && data[i] != '>') {
+        i++;
+      }
+      int nameEnd = i;
+      while (i < end && isHtmlSpace(data[i])) i++;
+      if (i >= end || data[i] != '=') {
+        if (i == before) i++;
+        continue;
+      }
+      i++; // '='
+      while (i < end && isHtmlSpace(data[i])) i++;
+      if (i >= end) break;
+      int valStart;
+      int valEnd;
+      int quote = data[i] & 0xff;
+      if (quote == '"' || quote == '\'') {
+        i++;
+        valStart = i;
+        while (i < end && (data[i] & 0xff) != quote) i++;
+        valEnd = i;
+        if (i < end) i++;
+      } else {
+        valStart = i;
+        while (i < end && !isHtmlSpace(data[i]) && data[i] != '>') i++;
+        valEnd = i;
+      }
+      if (nameEnd - nameStart == name.length()
+          && equalsAsciiIgnoreCase(data, nameStart, nameEnd, name)) {
+        String raw = new String(data, valStart, valEnd - valStart,
+            java.nio.charset.StandardCharsets.ISO_8859_1);
+        return decodeHtmlEntities(raw);
+      }
+      if (i == before) i++;
     }
     return null;
   }
 
+  private static boolean equalsAsciiIgnoreCase(byte[] data, int from, int to, String name) {
+    if (to - from != name.length()) return false;
+    for (int i = 0; i < name.length(); i++) {
+      int c = data[from + i] & 0xff;
+      if (c >= 'A' && c <= 'Z') c += 32;
+      if (c != name.charAt(i)) return false;
+    }
+    return true;
+  }
+
   private static boolean hasRelToken(String rel, String token) {
-    String[] parts = rel.trim().split("[ \\t\\n\\r\\f]+");
+    String[] parts = rel.trim().split("[ \t\n\r\f]+");
     for (String part : parts) {
       if (part.equalsIgnoreCase(token)) return true;
     }
@@ -1193,16 +1342,17 @@ public final class AppUpdater {
         else if (ref.equalsIgnoreCase("lt")) rep = "<";
         else if (ref.equalsIgnoreCase("gt")) rep = ">";
         else if (ref.startsWith("#x") || ref.startsWith("#X")) {
-          try {
-            int cp = Integer.parseInt(ref.substring(2), 16);
+          // v0.1.0: only plain hex digits (no sign, no non-ASCII digits).
+          String digits = ref.substring(2);
+          if (digits.length() > 0 && digits.length() <= 6 && allHexDigits(digits)) {
+            int cp = Integer.parseInt(digits, 16);
             if (cp > 0 && cp <= 0x10FFFF) rep = new String(Character.toChars(cp));
-          } catch (NumberFormatException ignored) {
           }
         } else if (ref.startsWith("#")) {
-          try {
-            int cp = Integer.parseInt(ref.substring(1), 10);
+          String digits = ref.substring(1);
+          if (digits.length() > 0 && digits.length() <= 7 && allAsciiDigits(digits)) {
+            int cp = Integer.parseInt(digits, 10);
             if (cp > 0 && cp <= 0x10FFFF) rep = new String(Character.toChars(cp));
-          } catch (NumberFormatException ignored) {
           }
         }
         if (rep != null) {
@@ -1217,52 +1367,183 @@ public final class AppUpdater {
     return out.toString();
   }
 
-  /** Scans buffered bytes for a complete {@code /releases/tag/<tag>} candidate (v0.0.6, v0.0.7). */
-  private static String scanHtmlTagBytes(byte[] data, int len, int[] resume, boolean eof) {
+  private static boolean allHexDigits(String s) {
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      boolean hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+      if (!hex) return false;
+    }
+    return true;
+  }
+
+  private static boolean allAsciiDigits(String s) {
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c < '0' || c > '9') return false;
+    }
+    return true;
+  }
+
+  /**
+   * Scans buffered bytes for a complete {@code /releases/tag/<tag>} candidate (v0.0.6, v0.0.7).
+   *
+   * <p>v0.1.0 audit: HTML comments ({@code <!-- … -->}) and declarations / processing
+   * instructions ({@code <!DOCTYPE …>}, {@code <?…?>}) are skipped, so a commented-out link
+   * {@code <!-- <a href="/releases/tag/v0.0.1"> -->} no longer becomes the fallback tag when
+   * the page has no canonical element. {@code st[2]} carries the scanner mode (0 normal,
+   * 1 comment, 2 declaration/instruction) across chunks so the skip stays linear. Every byte
+   * is visited a bounded number of times: the next '<' is searched from the last position, the
+   * marker search is bounded by it, and an open tag run resumes at {@code st[1]}.
+   */
+  private static String scanHtmlTagBytes(byte[] data, int len, int[] st, boolean eof) {
     final int markerLen = RELEASE_TAG_MARKER.length;
-    int from = resume[0];
+    int mode = st[2];
     while (true) {
-      int at;
-      int start;
-      int p;
-      if (resume[1] >= 0) {
-        // Continue the tag run that touched the previous buffer end (no rescan).
-        at = resume[0];
-        start = at + markerLen;
-        p = resume[1];
-        resume[1] = -1;
-      } else {
-        at = indexOfMarker(data, len, from);
-        if (at < 0) {
-          resume[0] = Math.max(from, len - (markerLen - 1));
+      if (mode == 1) {
+        int from = st[0];
+        int end = indexOfCommentEnd(data, len, from);
+        if (end < 0) {
+          st[0] = Math.max(from, len - 2); // keep the split "-->" tail
+          st[1] = -1;
+          st[2] = 1;
           return null;
         }
-        start = at + markerLen;
-        p = start;
+        st[0] = end;
+        st[1] = -1;
+        st[2] = 0;
+        mode = 0;
+        continue;
       }
+      if (mode == 2) {
+        int i = st[0];
+        while (i < len && data[i] != '>') i++;
+        if (i >= len) {
+          st[0] = len;
+          st[1] = -1;
+          st[2] = 2;
+          return null;
+        }
+        st[0] = i + 1;
+        st[1] = -1;
+        st[2] = 0;
+        mode = 0;
+        continue;
+      }
+      if (st[1] >= 0) {
+        // Continue the tag run that touched the previous buffer end (no rescan).
+        int at = st[0];
+        int start = at + markerLen;
+        int p = st[1];
+        while (p < len && isTagByte(data[p])) p++;
+        if (p == len && !eof) {
+          st[1] = p;
+          st[2] = 0;
+          return null;
+        }
+        String done = finishTagRun(data, start, p, len);
+        if (done != null) return done;
+        st[0] = Math.max(start, p);
+        st[1] = -1;
+        st[2] = 0;
+        continue;
+      }
+      int lt = indexOfLt(data, len, st[0]);
+      int at = indexOfMarker(data, len, st[0], lt < 0 ? len : lt);
+      if (at < 0) {
+        if (lt < 0) {
+          st[0] = Math.max(st[0], len - (markerLen - 1));
+          st[1] = -1;
+          st[2] = 0;
+          return null;
+        }
+        if (lt + 1 >= len) {
+          // A lone '<' at the very end: wait for the next chunk to tell what it starts.
+          st[0] = eof ? len : lt;
+          st[1] = -1;
+          st[2] = 0;
+          return null;
+        }
+        int b1 = data[lt + 1] & 0xff;
+        if (b1 == '!') {
+          if (lt + 2 >= len) {
+            st[0] = eof ? len : lt;
+            st[1] = -1;
+            st[2] = 0;
+            return null;
+          }
+          int b2 = data[lt + 2] & 0xff;
+          if (b2 == '-') {
+            if (lt + 3 >= len) {
+              st[0] = eof ? len : lt;
+              st[1] = -1;
+              st[2] = 0;
+              return null;
+            }
+            if ((data[lt + 3] & 0xff) == '-') {
+              st[0] = lt + 4;
+              st[1] = -1;
+              st[2] = 1;
+              mode = 1;
+              continue;
+            }
+          }
+          st[0] = lt + 2;
+          st[1] = -1;
+          st[2] = 2;
+          mode = 2;
+          continue;
+        }
+        if (b1 == '?') {
+          st[0] = lt + 2;
+          st[1] = -1;
+          st[2] = 2;
+          mode = 2;
+          continue;
+        }
+        // An ordinary tag: a link inside it (href="…/releases/tag/…") still counts.
+        st[0] = lt + 1;
+        st[1] = -1;
+        st[2] = 0;
+        continue;
+      }
+      int start = at + markerLen;
+      int p = start;
       while (p < len && isTagByte(data[p])) p++;
       if (p == len && !eof) {
-        // The marker or its tag run touches the end of what we have: wait for more bytes.
-        resume[0] = at;
-        resume[1] = p;
+        st[0] = at;
+        st[1] = p;
+        st[2] = 0;
         return null;
       }
-      if (p > start) {
-        boolean delimiter = p == len || isTagDelimiter(data[p]);
-        if (delimiter) {
-          String tag = new String(data, start, p - start, java.nio.charset.StandardCharsets.US_ASCII);
-          if (tagFromReleaseLocation("https://github.com/x/releases/tag/" + tag) != null) return tag;
-        }
-      }
-      from = start;
-      resume[0] = from;
-      resume[1] = -1;
+      String done = finishTagRun(data, start, p, len);
+      if (done != null) return done;
+      st[0] = Math.max(start, p);
+      st[1] = -1;
+      st[2] = 0;
     }
   }
 
-  private static int indexOfMarker(byte[] data, int len, int from) {
+  /** The complete tag of the character run data[start..p) when it is valid and delimited. */
+  private static String finishTagRun(byte[] data, int start, int p, int len) {
+    if (p <= start) return null;
+    boolean delimiter = p == len || isTagDelimiter(data[p]);
+    if (!delimiter) return null;
+    String tag = new String(data, start, p - start, java.nio.charset.StandardCharsets.US_ASCII);
+    if (tagFromReleaseLocation("https://github.com/x/releases/tag/" + tag) == null) return null;
+    return tag;
+  }
+
+  private static int indexOfLt(byte[] data, int len, int from) {
+    for (int i = Math.max(0, from); i < len; i++) {
+      if (data[i] == '<') return i;
+    }
+    return -1;
+  }
+
+  /** Index of the next marker that starts before {@code limit} (and ends by it), or -1. */
+  private static int indexOfMarker(byte[] data, int len, int from, int limit) {
     int m = RELEASE_TAG_MARKER.length;
-    int last = len - m;
+    int last = Math.min(len, limit) - m;
     for (int i = Math.max(0, from); i <= last; i++) {
       int k = 0;
       while (k < m && data[i + k] == RELEASE_TAG_MARKER[k]) k++;
@@ -1297,7 +1578,8 @@ public final class AppUpdater {
         || c == '\t'
         || c == '\n'
         || c == '\r'
-        || c == '\f';
+        || c == '\f'
+        || c == 0x0B;
   }
 
   /**

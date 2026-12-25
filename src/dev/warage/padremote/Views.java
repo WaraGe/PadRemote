@@ -877,6 +877,83 @@ final class Views {
     return t;
   }
 
+  /**
+   * v0.1.0: chip container that wraps its children onto new rows at the available width (used by
+   * the app-info card's permission chips so four names still fit a 360 dp window).
+   */
+  static ViewGroup chipFlow(Context c) {
+    return new FlowLayout(c);
+  }
+
+  /** Minimal wrap layout for chips (rows of children broken at the available width). */
+  private static final class FlowLayout extends ViewGroup {
+    FlowLayout(Context c) {
+      super(c);
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+      int widthMode = MeasureSpec.getMode(widthMeasureSpec);
+      int widthSize = MeasureSpec.getSize(widthMeasureSpec);
+      int available =
+          widthMode == MeasureSpec.UNSPECIFIED
+              ? Integer.MAX_VALUE
+              : Math.max(0, widthSize - getPaddingLeft() - getPaddingRight());
+      int x = 0;
+      int y = 0;
+      int rowHeight = 0;
+      int maxRow = 0;
+      for (int i = 0; i < getChildCount(); i++) {
+        View child = getChildAt(i);
+        if (child.getVisibility() == GONE) continue;
+        measureChildWithMargins(child, widthMeasureSpec, 0, heightMeasureSpec, 0);
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) child.getLayoutParams();
+        int cw = child.getMeasuredWidth() + lp.leftMargin + lp.rightMargin;
+        int ch = child.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
+        if (x > 0 && x + cw > available) {
+          maxRow = Math.max(maxRow, x);
+          x = 0;
+          y += rowHeight;
+          rowHeight = 0;
+        }
+        x += cw;
+        rowHeight = Math.max(rowHeight, ch);
+      }
+      maxRow = Math.max(maxRow, x);
+      int height = getPaddingTop() + y + rowHeight + getPaddingBottom();
+      int measuredWidth =
+          widthMode == MeasureSpec.UNSPECIFIED
+              ? maxRow + getPaddingLeft() + getPaddingRight()
+              : widthSize;
+      setMeasuredDimension(measuredWidth, resolveSize(height, heightMeasureSpec));
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+      int available = Math.max(0, r - l - getPaddingLeft() - getPaddingRight());
+      int x = 0;
+      int y = getPaddingTop();
+      int rowHeight = 0;
+      for (int i = 0; i < getChildCount(); i++) {
+        View child = getChildAt(i);
+        if (child.getVisibility() == GONE) continue;
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) child.getLayoutParams();
+        int cw = child.getMeasuredWidth() + lp.leftMargin + lp.rightMargin;
+        int ch = child.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
+        if (x > 0 && x + cw > available) {
+          x = 0;
+          y += rowHeight;
+          rowHeight = 0;
+        }
+        int left = getPaddingLeft() + x + lp.leftMargin;
+        int top = y + lp.topMargin;
+        child.layout(left, top, left + child.getMeasuredWidth(), top + child.getMeasuredHeight());
+        x += cw;
+        rowHeight = Math.max(rowHeight, ch);
+      }
+    }
+  }
+
   // ---- Explanations ----
 
   /** Highlighted note with an icon: information, caution or a problem that needs attention. */

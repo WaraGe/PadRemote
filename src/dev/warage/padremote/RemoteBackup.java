@@ -133,6 +133,49 @@ public final class RemoteBackup {
     }
   }
 
+  /**
+   * v0.1.0: how many entries {@link #exportJson} actually wrote (invalid entries and entries over
+   * the per-list caps are skipped there, so the plain input sizes can differ). Used by the export
+   * result toast / notice ("PC 프로필 N개 · 칩 M개").
+   */
+  public static final class ExportCounts {
+    public int profiles;
+    public int urlChips;
+    public int keyChips;
+
+    public int chips() {
+      return urlChips + keyChips;
+    }
+  }
+
+  /** v0.1.0: counts the profiles and chips {@link #exportJson(Backup)} writes for {@code backup}. */
+  public static ExportCounts countExport(Backup backup) {
+    Backup b = backup == null ? new Backup() : backup;
+    ExportCounts c = new ExportCounts();
+    for (PcProfiles.Profile p : b.profiles) {
+      if (p == null || c.profiles >= PcProfiles.MAX_PROFILES) continue;
+      if (!RemoteLink.isValidHost(p.host) || !RemoteLink.isValidPort(p.port)) continue;
+      c.profiles++;
+    }
+    if (b.urlChips != null) {
+      for (QuickChips.Chip raw : b.urlChips) {
+        if (raw == null || c.urlChips >= QuickChips.MAX) continue;
+        if (raw.url != true) continue;
+        if (QuickChips.urlChip(raw.label, raw.value) == null) continue;
+        c.urlChips++;
+      }
+    }
+    if (b.keyChips != null) {
+      for (QuickChips.Chip raw : b.keyChips) {
+        if (raw == null || c.keyChips >= QuickChips.MAX) continue;
+        if (raw.url) continue;
+        if (QuickChips.keyChip(raw.label, raw.value) == null) continue;
+        c.keyChips++;
+      }
+    }
+    return c;
+  }
+
   /** Suggested file name ("PadRemote-backup-20261226-0452.json"). */
   public static String fileName(long nowMs) {
     String stamp = new SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT).format(new Date(nowMs));
@@ -621,6 +664,14 @@ public final class RemoteBackup {
     return def;
   }
 
+  /** v0.1.0: ASCII hex digit value 0..15, or -1 (same rule as AppUpdater). */
+  static int hexDigit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+  }
+
   /** Minimal recursive-descent JSON parser with a depth limit (objects → Map, arrays → List). */
   private static final class Parser {
     private final String s;
@@ -752,9 +803,10 @@ public final class RemoteBackup {
           case 'u':
             if (i + 4 > s.length()) throw new IllegalArgumentException("unicode");
             // v0.0.8: exactly four hex digits (Integer.parseInt alone also accepted a sign).
+            // v0.1.0: ASCII hex only (Character.digit also accepted full-width digits).
             int code = 0;
             for (int k = 0; k < 4; k++) {
-              int d = Character.digit(s.charAt(i + k), 16);
+              int d = hexDigit(s.charAt(i + k));
               if (d < 0) throw new IllegalArgumentException("unicode");
               code = (code << 4) | d;
             }

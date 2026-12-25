@@ -19,7 +19,7 @@ import time
 import unicodedata
 import urllib.parse
 
-VERSION = "0.0.9"
+VERSION = "0.1.0"
 # v0.0.6: wire API level reported by GET /api/ping and GET /api/status. An older PC server
 # (0.0.5 and earlier) answers /api/ping with 405 and has no serverVersion/capabilities fields,
 # so the Android app and the PWA can tell the user to update the PC server.

@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.0.9.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.0.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -45,6 +45,16 @@ A random 32-character token is created once per Windows user and stored in
 - **Final regression audit (v0.0.8)**: `HEAD` error replies (401/403/404/429) keep the GET headers but never write a body; `/api/ping` accepts query strings but only the `X-PadRemote-Token` header for the token; `AuthThrottle`'s high-water logical clock is exercised across repeated backwards steps; console helpers survive strict ASCII streams without an `encoding` attribute; the Win32 `_input_lock` is stress-tested with 12 mixed concurrent threads. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
 - **Final audit (v0.0.9)**: `GET /api/ping` is pinned again over real HTTP (query string allowed, `?token=` 401, `POST` 405, `OPTIONS` 405 without CORS headers, `serverVersion` 0.0.9); every `HEAD` route (200/401/403/404/405/429, static, `/setup`, `/api/*`) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock and long-idle expiry, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked. Win32 `volume()` now serializes whole calls with `_volume_lock` (lock order `_volume_lock` → `_input_lock`; every tap still holds `_input_lock` only for that tap) so concurrent opposite targets (90↔10) cannot interleave taps and leave `_volume` disagreeing with the PC, and a mid-way `SendInput` failure only counts the taps actually sent. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
+
+- **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.0 additions
+
+- **App info card (Android)**: the bottom of the 연결 · 설정 tab gains an `앱 정보` card — app version (v0.1.0), the four requested permissions (`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) as wrapping chips, the minimum compatible PC server (v0.0.6+) and a saved-PC count badge (N/12).
+- **Backup export result counts (Android + PWA)**: the export toast and result notice now show how many PC profiles and chips were actually written (e.g. "PC 프로필 2개 · 칩 3개를 저장했어요."), counted from what `exportJson` wrote.
+- **PWA v0.1.0** (`web/`): service worker cache `padremote-v0.1.0`; `MIN_SERVER_COMPAT` stays `0.0.6`; `APP_VERSION = "0.1.0"`; export toast shows saved PC / chip counts; 360px rules and the neutral light/dark palette unchanged.
+- **Server version**: `0.1.0` (`GET /api/status` → `version: "0.1.0"`, `GET /api/ping` → `serverVersion: "0.1.0"`).
+- **Final audit**: `AppUpdater.readHtmlTag` skips HTML comments, `<!DOCTYPE>` and processing instructions, never ends an element at a `>` inside a quoted attribute, stays linear on adversarial pages (400k attribute bodies, unterminated `</head`, 20,000 comments) and never returns a tag fragment cut by the scan budget (PadGuard v0.1.0 / NextStop v0.0.9 finding); `\u` escapes accept exactly four ASCII hex digits; `parseSha256File` stays strict and `cleanupStaleApks` only touches `PadRemote-*` APK / `.part` / `.idsig` files.
 
 ## v0.0.9 additions
 

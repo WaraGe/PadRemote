@@ -2,6 +2,29 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.0) — 앱 정보 카드·내보내기 결과 수치 · 최종 회귀 감사 (10번째 릴리스)
+
+**연결 · 설정 맨 아래 `앱 정보` 카드(버전·권한 4개 칩·PC 서버 최소 호환·저장 PC 배지)와 백업 내보내기 결과의 PC/칩 수 표시를 추가하고, 0.0.x 시리즈를 마감하는 최종 회귀 감사(HTML 주석·DOCTYPE·PI 건너뛰기, 인용 속성 `>`, 선형 스캔, 예산 중단 조각 태그 차단, `\u` ASCII hex)를 마쳤습니다. 사용자 버전 규칙에 따른 10번째 릴리스로 `versionCode 10`·`versionName 0.1.0`입니다.**
+
+### 1) 새 기능
+- **앱 정보 카드 (Android)**: 연결 · 설정 맨 아래에 `앱 정보` 카드(`buildAppInfoCard`)를 추가했습니다. 앱 버전(`v0.1.0`), 요청 권한 4개(`AppFacts.PERMISSIONS` — `INTERNET`·`ACCESS_NETWORK_STATE`·`VIBRATE`·`REQUEST_INSTALL_PACKAGES`)를 `Views.chipFlow`(줄바꿈 `FlowLayout`) 칩으로, PC 서버 최소 호환(`v0.0.6 이상`, `RemoteProtocol.MIN_SERVER_COMPAT`)을 상태 행으로, 저장된 PC 수를 헤더 배지(`저장 PC N/12대`, `PcProfiles.MAX_PROFILES`)로 보여 줍니다. 순수 Java `AppFacts`가 매니페스트의 4개 권한과 일치함을 JVM 테스트로 고정했습니다.
+- **백업 내보내기 결과 PC/칩 수 (Android + PWA)**: Android는 `RemoteBackup.countExport(Backup)`으로 `exportJson`이 실제로 쓴 프로필·URL 칩·단축키 칩 수를 세어(잘못된 항목·상한 초과는 제외) 토스트(`백업을 저장했어요: 파일 — PC N개 · 칩 M개`)와 결과 안내(`PC 프로필 N개 · 칩 M개를 저장했어요.`)에 함께 표시하고, 파일 선택 중 재생성돼도 수치가 유지되도록 `pendingBackupProfiles`/`pendingBackupChips`를 상태에 저장합니다. PWA 내보내기 토스트도 `PC N개 · 칩 M개`를 보여 줍니다.
+
+### 2) 최종 회귀 감사 · 수정 (재현 + 회귀 테스트 추가)
+- **`AppUpdater.readHtmlTag` HTML 주석·DOCTYPE·처리 명령어 건너뛰기**: `<!-- <link rel="canonical" href="…/v9.9.9"> -->` 뒤의 진짜 canonical이 밀리던 문제를 재현·수정했습니다. canonical/og:url/twitter:url 우선 스캔(`extractPriorityTag`)과 첫 링크 폴백(`scanHtmlTagBytes`), 본문 경로(`tagFromReleasePage`) 모두 주석(`<!-- … -->`)·선언(`<!DOCTYPE …>`)·처리 명령어(`<?…?>`)를 요소로 보지 않으며, 닫히지 않은 주석은 EOF까지 주석으로 처리합니다. 폴백 스캐너는 모드(0 일반 / 1 주석 / 2 선언)를 청크 사이에 유지해 `<!--`·`-->`가 읽기 경계에 걸쳐도 같은 결과입니다.
+- **인용 속성 안 `>` 조기 종료 방어**: `<link rel="canonical" title="a>b" href="…/v0.1.0">`·`<meta data-x="1>2" property="og:url" …>`처럼 따옴표 안의 `>`가 요소를 잘라 앞 링크로 폴백하던 문제가 없음을 회귀 테스트로 재확인했습니다(`findTagEnd`는 `"`/`'` 밖의 `>`만 끝으로 봅니다).
+- **적대적 비선형 스캔 선형화**: ① 속성 파서를 백트래킹 정규식(`HTML_ATTR`)에서 선형 바이트 스캐너(`elementAttr`)로 교체해, `=` 없는 400k자 속성 본문에서 2차 시간이 나던 문제를 고쳤습니다. ② `</head`가 있는데 `>`가 오지 않는 페이지를 청크마다 처음부터 다시 훑던 문제를 닫힘 태그 `>` 검색 위치 유지(`st[2]`/`st[3]`)로 선형화했습니다. 400k 속성·끝나지 않은 `</head`(1바이트 읽기)·2만 개 주석·2만 개 `<link>` 모두 2초 안에 끝남을 JVM 테스트로 고정했습니다.
+- **예산 중단 조각 태그 방어 (PadGuard v0.1.0 · NextStop v0.0.9 발견 사항 재현·검증)**: 2 MB 스캔 예산이 `/releases/tag/v0.1.0` 한가운데서 끝나면 조각(`v0.1`, `v0.1.3` 등)을 반환하던 유형의 문제를 차단했습니다. 예산까지만 버퍼링해 "스트림 끝이 아님"으로 스캔하므로 구분자 없이 예산에 닿은 태그 런은 조각으로 인정되지 않고 `IOException("response too large")`로 끝납니다. 예산 1..60 이 경계마다 조각 0, 구분자까지 예산 안에 든 태그는 정상 반환, 본문이 예산을 넘어도 예산 안의 완전한 canonical 태그는 그 태그를 씁니다.
+- **`\u` 이스케이프 4자리 ASCII hex**: `Character.digit`이 전각 숫자(`\u１２３４`)·아랍-인도 숫자(`\u١٢٣٤`)도 hex로 받던 것을 ASCII 4자리(`hexDigit`)만 허용하도록 `AppUpdater`·`RemoteBackup` 양쪽을 수정했습니다(부호 `\u+123` 거부 유지).
+- **`parseSha256File` 엄격 형식·`cleanupStaleApks` `PadRemote-` 접두 보호 재확인**: sha256sum/BSD/`sha256:` 줄 형식만 허용(탭 구분·앞 공백 트림·비분리 공백 거부·BSD 뒤 잔여 텍스트 거부·65-hex 거부)하고, 정리 대상은 `PadRemote-` 접두의 `.apk`/`.apk.part`/`.apk.idsig`뿐임을 더 많은 파일명(`.apk.sha256`, `.APK`, 소문자, `OtherPadRemote-…`, `.apk.part.idsig`)으로 고정했습니다.
+- **`RemoteBackup` & PWA `app.js`**: `schema: "PadRemote.backup.v1"` + `exportedAt`, 최상위 멤버 전용, 깊이 64 초과 거부, 짝 없는 서로게이트 UTF-8 왕복을 v0.1.0 회귀 테스트로 다시 고정했습니다. `ExportCounts`/`countExport`가 내보내기 결과와 일치함도 확인했습니다.
+- **Python PC 서버 (`pc-server/`)**: `WindowsBackend._volume_lock`(호출 단위 직렬화, 락 순서 `_volume_lock` → `_input_lock`, 부분 실패 시 실제 보낸 탭만 반영)과 `_input_lock` 혼합 부하 무교착, `GET /api/ping`(`serverVersion` 0.1.0·쿼리 허용·`?token=` 401·`POST`/`OPTIONS` 405+CORS 없음), 모든 `HEAD` 라우트 무본문(200/401/403/404/405/429), `AuthThrottle` 고수위 시계·동시 잘못된 토큰, `parse_port_arg` ASCII 숫자 한정, cp1252/ASCII 콘솔을 0.1.0 회귀 테스트로 다시 고정했습니다. `/api/*` Origin/Host/Sec-Fetch-Site/토큰 경계 변화 없음. `VERSION = "0.1.0"`.
+- **`ConnectionDiagnostics` 토큰 원천 차단 재확인**: Android는 12개 값 파라미터 static `build()`·소스에 인증 헤더/토큰 없음·`MainActivity` 호출부 토큰 미전달, PWA는 `buildConnectionDiagnostics(d)` 본문에 `conn.`/`token` 없음·클릭 핸들러 값만 전달을 정적+동적(6개 언어)으로 다시 확인했습니다.
+- **PWA**: `sw.js` 캐시 `padremote-v0.1.0`, `APP_VERSION = "0.1.0"`, `MIN_SERVER_COMPAT` 0.0.6 유지. quickjs로 내보내기 토스트 수치·schema 왕복·깊이 64/65·최상위 멤버·서로게이트 왕복·진단 복사(토큰 제외)를 검증했고, 360px 규칙과 다크/라이트 WCAG 대비(텍스트 4.5:1 / 비텍스트 3:1)를 재확인했습니다.
+- **문서**: 6개 언어 README(한국어 기본 + 6개 언어 전환 링크, H2 8개 구조 동일)·`pc-server/README.md`·`docs/releases/v0.1.0.md`를 0.1.0과 테스트 수치(3,528 / 163)로 갱신했습니다.
+- `RemoteProtocol.VERSION 0.1.0`, `AppUpdater.USER_AGENT PadRemote/0.1.0`, manifest `versionCode 10`/`versionName 0.1.0`, `padremote_core.py VERSION 0.1.0`.
+- **JVM 3,528체크**(+252) · **Python 163테스트**(+13).
+
 ## 변경점 (v0.0.9) — PWA 연결 진단 복사 · 백업 schema/exportedAt · 마감 회귀 감사
 
 **PWA에도 Android와 대칭인 `연결 진단 복사` 버튼을 추가하고(토큰은 생성기 입력에조차 없음), Android·PWA 백업 JSON에 `schema`/`exportedAt` 메타 필드를 보강하고(기존 v1 백업 100% 호환), 백업 최상위 멤버·깊이 64 제한·짝 없는 서로게이트 UTF-8, `AppUpdater` 이스케이프·정리 범위, Win32 볼륨 동시성 등 경계를 다시 감사·수정한 마감 릴리스.**

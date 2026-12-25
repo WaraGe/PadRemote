@@ -27,6 +27,7 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -57,7 +58,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.0.9 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.0 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -74,8 +75,10 @@ import java.util.concurrent.Executors;
  *       port / token / MAC; Wake-on-LAN button with cause-specific guidance; connect /
  *       disconnect / test, copy the PC server command, v0.0.8 copy connection diagnostics
  *       (token never included; mirrored in the PWA in v0.0.9); v0.0.5 JSON backup export / import
- *       with tokens excluded by default, v0.0.9 schema + exportedAt meta), 트랙패드 동작, 화면 · 테마, 리퀴드 글래스 (2 sliders, dialogs opaque), 언어,
- *       앱 아이콘 (5 choices), 앱 업데이트.
+ *       with tokens excluded by default, v0.0.9 schema + exportedAt meta, v0.1.0 export result
+ *       PC / chip counts), 트랙패드 동작, 화면 · 테마, 리퀴드 글래스 (2 sliders, dialogs opaque), 언어,
+ *       앱 아이콘 (5 choices), 앱 업데이트, v0.1.0 앱 정보 card (version, 4 permission chips,
+ *       minimum PC server v0.0.6+, saved-PC count badge).
  * </ol>
  * No root, no hooks, minimal permissions (INTERNET, ACCESS_NETWORK_STATE, VIBRATE,
  * REQUEST_INSTALL_PACKAGES).
@@ -140,6 +143,10 @@ public final class MainActivity extends Activity {
   private boolean backupIncludeTokens;
   private String pendingBackupJson;
   private String pendingBackupName;
+  // v0.1.0: how many PC profiles / chips the pending export JSON actually contains (shown in the
+  // export result toast + notice). Restored with the pending JSON across a recreate.
+  private int pendingBackupProfiles;
+  private int pendingBackupChips;
   // v0.0.6: restore result card, PC server compatibility notice and the single tracked dialog.
   private String backupNotice;
   private boolean backupNoticeError;
@@ -263,6 +270,8 @@ public final class MainActivity extends Activity {
       // and the result card / compatibility notice survive rotation & process death.
       pendingBackupJson = state.getString("pendingBackupJson");
       pendingBackupName = state.getString("pendingBackupName");
+      pendingBackupProfiles = state.getInt("pendingBackupProfiles", 0);
+      pendingBackupChips = state.getInt("pendingBackupChips", 0);
       backupNotice = state.getString("backupNotice");
       backupNoticeError = state.getBoolean("backupNoticeError", false);
       backupNoticeWarning = state.getBoolean("backupNoticeWarning", false);
@@ -310,6 +319,8 @@ public final class MainActivity extends Activity {
     out.putBoolean("backupIncludeTokens", backupIncludeTokens);
     if (pendingBackupJson != null) out.putString("pendingBackupJson", pendingBackupJson);
     if (pendingBackupName != null) out.putString("pendingBackupName", pendingBackupName);
+    out.putInt("pendingBackupProfiles", pendingBackupProfiles);
+    out.putInt("pendingBackupChips", pendingBackupChips);
     if (backupNotice != null) out.putString("backupNotice", backupNotice);
     out.putBoolean("backupNoticeError", backupNoticeError);
     out.putBoolean("backupNoticeWarning", backupNoticeWarning);
@@ -2604,6 +2615,7 @@ public final class MainActivity extends Activity {
     buildLanguageCard(page);
     buildIconCard(page);
     buildUpdateCard(page);
+    buildAppInfoCard(page);
     footer(page);
   }
 
@@ -2846,6 +2858,58 @@ public final class MainActivity extends Activity {
     Views.caption(card, Lang.t("conn_caption_trusted"));
   }
 
+  /**
+   * v0.1.0: "앱 정보" card — app version, the exactly four permissions the manifest declares
+   * (as chips), the minimum compatible PC server version and a saved-PC count badge, gathered in
+   * one place at the bottom of the SETTINGS tab.
+   */
+  private void buildAppInfoCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    TextView badge =
+        Views.chip(
+            this,
+            Lang.f("app_info_saved_badge", profiles.size(), AppFacts.maxProfiles()),
+            R.color.op_text_secondary,
+            R.color.op_surface_high);
+    Views.cardHeaderBadge(
+        card,
+        Lang.t("app_info_overline"),
+        badge,
+        Lang.t("app_info_title"),
+        Lang.t("app_info_summary"));
+
+    String ver = versionLabel();
+    Views.statusRow(
+        card,
+        Lang.t("app_info_version_label"),
+        null,
+        ver.isEmpty() ? Lang.t("app_info_version_unknown") : ver);
+
+    Views.statusRow(
+        card,
+        Lang.f("app_info_perms_label", AppFacts.permissionCount()),
+        null,
+        Lang.f("app_info_perms_pill", AppFacts.permissionCount()));
+    ViewGroup chipsRow = Views.chipFlow(this);
+    chipsRow.setPadding(0, Views.dp(this, 2), 0, 0);
+    card.addView(chipsRow, new LinearLayout.LayoutParams(-1, -2));
+    for (String permission : AppFacts.PERMISSIONS) {
+      chipsRow.addView(
+          Views.chip(
+              this,
+              AppFacts.shortPermission(permission),
+              R.color.op_text_secondary,
+              R.color.op_surface_high));
+    }
+    Views.caption(card, Lang.t("app_info_perms_note"));
+
+    Views.statusRow(
+        card,
+        Lang.t("app_info_server_label"),
+        null,
+        Lang.f("app_info_server_value", AppFacts.minServerCompat()));
+  }
+
   // ---------------------------------------------------------------- v0.0.5 JSON backup
 
   private RemoteBackup.Backup currentBackup() {
@@ -2864,8 +2928,14 @@ public final class MainActivity extends Activity {
 
   /** Asks the system file picker (SAF, no storage permission) where to write the JSON backup. */
   private void startBackupExport() {
-    pendingBackupJson = RemoteBackup.exportJson(currentBackup());
+    RemoteBackup.Backup backup = currentBackup();
+    // v0.1.0: count what exportJson actually writes (invalid entries / items over the cap are
+    // dropped there), so the result toast and notice say how many PCs and chips were saved.
+    RemoteBackup.ExportCounts counts = RemoteBackup.countExport(backup);
+    pendingBackupJson = RemoteBackup.exportJson(backup);
     pendingBackupName = RemoteBackup.fileName(System.currentTimeMillis());
+    pendingBackupProfiles = counts.profiles;
+    pendingBackupChips = counts.chips();
     Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
     intent.addCategory(Intent.CATEGORY_OPENABLE);
     intent.setType("application/json");
@@ -2875,6 +2945,8 @@ public final class MainActivity extends Activity {
     } catch (RuntimeException e) {
       pendingBackupJson = null;
       pendingBackupName = null;
+      pendingBackupProfiles = 0;
+      pendingBackupChips = 0;
       toast(Lang.t("backup_no_file_picker_toast"));
     }
   }
@@ -2901,8 +2973,12 @@ public final class MainActivity extends Activity {
     if (requestCode == REQ_BACKUP_EXPORT) {
       final String json = pendingBackupJson;
       final String name = pendingBackupName;
+      final int exportedProfiles = pendingBackupProfiles;
+      final int exportedChips = pendingBackupChips;
       pendingBackupJson = null;
       pendingBackupName = null;
+      pendingBackupProfiles = 0;
+      pendingBackupChips = 0;
       if (uri == null) return;
       if (json == null) {
         // The activity was recreated without its saved state while the picker was open.
@@ -2925,10 +3001,27 @@ public final class MainActivity extends Activity {
             deliver(
                 () -> {
                   if (!alive()) return;
-                  toast(
-                      written
-                          ? Lang.f("backup_exported_toast", name == null ? "" : name)
-                          : Lang.t("backup_write_failed_toast"));
+                  if (written) {
+                    // v0.1.0: the export result shows the saved PC profile / chip counts in
+                    // both the toast and the result callout under the backup buttons.
+                    String saved =
+                        Lang.f(
+                            "backup_exported_toast",
+                            name == null ? "" : name,
+                            String.valueOf(exportedProfiles),
+                            String.valueOf(exportedChips));
+                    backupNoticeError = false;
+                    backupNoticeWarning = false;
+                    backupNotice =
+                        Lang.f(
+                            "backup_export_notice",
+                            String.valueOf(exportedProfiles),
+                            String.valueOf(exportedChips));
+                    toast(saved);
+                    render();
+                  } else {
+                    toast(Lang.t("backup_write_failed_toast"));
+                  }
                 });
           });
       return;
