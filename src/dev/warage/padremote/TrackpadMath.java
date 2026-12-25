@@ -39,6 +39,11 @@ public final class TrackpadMath {
   /** Double-tap maximum distance in dp between the two taps. */
   public static final float DOUBLE_TAP_SLOP_DP = 28f;
 
+  /** Log finger-distance change that equals one zoom notch (Ctrl+wheel): about 12.7 %. */
+  public static final double PINCH_LOG_STEP = 0.12;
+  /** Minimum finger separation (px) before pinch zoom is measured, so close fingers do not jitter. */
+  public static final float PINCH_MIN_DIST_PX = 24f;
+
   public static int clampSensitivity(int percent) {
     return percent < SENS_MIN ? SENS_MIN : Math.min(percent, SENS_MAX);
   }
@@ -99,6 +104,28 @@ public final class TrackpadMath {
     return sinceLastTapMs >= 0L
         && sinceLastTapMs <= DOUBLE_TAP_MS
         && distanceDp <= DOUBLE_TAP_SLOP_DP;
+  }
+
+  /**
+   * Adds a two-finger distance change to the pinch accumulator (natural log of the distance ratio:
+   * fingers moving apart &gt; 0 → zoom in, together &lt; 0 → zoom out). Invalid or very small
+   * separations leave the accumulator unchanged.
+   */
+  public static double pinchAccumulate(double acc, double prevDistPx, double newDistPx) {
+    if (prevDistPx <= 0 || newDistPx <= 0) return acc;
+    if (prevDistPx < PINCH_MIN_DIST_PX || newDistPx < PINCH_MIN_DIST_PX) return acc;
+    return acc + Math.log(newDistPx / prevDistPx);
+  }
+
+  /** Whole zoom notches (Ctrl+wheel steps) due for the accumulator; positive = zoom in. */
+  public static int pinchSteps(double acc) {
+    if (Double.isNaN(acc) || Double.isInfinite(acc)) return 0;
+    return (int) (acc / PINCH_LOG_STEP);
+  }
+
+  /** Accumulator remainder after sending {@link #pinchSteps(double)} notches. */
+  public static double pinchRemainder(double acc, int steps) {
+    return acc - steps * PINCH_LOG_STEP;
   }
 
   /** Wheel steps for a 0–100 % volume slider: how many VK_VOLUME_UP/DOWN presses a delta makes. */

@@ -27,6 +27,7 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewParent;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -108,6 +109,20 @@ public final class MainActivity extends Activity {
   private EditText tokenField;
   private TrackpadView padView;
   private String lastBadgeText = "";
+  private TextView badgePillView;
+  private TextView badgeSubView;
+  private TextView connPillView;
+
+  // Connection latency ping (RTT badge) + automatic reconnect.
+  private static final long PING_INTERVAL_MS = 5000L;
+  private static final long PING_RETRY_UNAUTHORIZED_MS = 15000L;
+  private final Runnable pingTask = this::sendPing;
+  private int rttMs = -1;
+  private boolean resumedActivity;
+  private boolean pinging;
+  private boolean hadConnection;
+  private boolean userPausedConnection;
+  private boolean releaseDragOnResume;
 
   // Trackpad state.
   private boolean scrollMode;
@@ -179,7 +194,10 @@ public final class MainActivity extends Activity {
       clipText = state.getString("clipText", "");
       keyText = state.getString("keyText", "");
       scrollMode = state.getBoolean("scrollMode", false);
-      dragLock = state.getBoolean("dragLock", false);
+      // Never trust a restored drag lock: the previous instance released the PC's left button
+      // (onPause / onDestroy), so send one more button-up and start with the lock off.
+      if (state.getBoolean("dragLock", false)) releaseButtonAsync();
+      dragLock = false;
       iconNotice = state.getString("iconNotice");
       iconProblem = state.getString("iconProblem");
       updateNotice = state.getString("updateNotice");
@@ -222,40 +240,61 @@ public final class MainActivity extends Activity {
   @Override
   protected void onResume() {
     super.onResume();
+    resumedActivity = true;
     if (UpdateCenter.waitingInstallPermission(this)
         && UpdateCenter.canInstall(this)
         && !UpdateCenter.pendingApk(this).isEmpty()) {
       UpdateCenter.setWaitingInstallPermission(this, false);
       launchPendingInstall();
     }
-    // Quietly confirm a saved connection when the screen comes back.
-    if (connected && configured()) verifyConnection(false, null);
+    if (releaseDragOnResume) {
+      releaseDragOnResume = false;
+      render();
+    }
+    // Quietly confirm the saved connection, measure RTT and keep auto-reconnecting.
+    sendPing();
   }
 
   @Override
   protected void onPause() {
     super.onPause();
+    resumedActivity = false;
+    main.removeCallbacks(pingTask);
+    pinging = false;
+    if (padView != null) padView.cancelGesture();
+    // Leaving the screen must never leave the PC's left button held down by drag lock.
+    if (dragLock) {
+      dragLock = false;
+      releaseDragOnResume = true;
+      releaseButtonAsync();
+    }
+  }
+
+  /** Sends a left button-up on a daemon thread (survives pausing / the worker shutting down). */
+  private void releaseButtonAsync() {
+    final RemoteClient c = currentClient();
+    if (!c.isConfigured()) return;
+    final RemoteProtocol.Request up = RemoteProtocol.button("left", false);
+    Thread release =
+        new Thread(
+            () -> {
+              try {
+                c.execute(up);
+              } catch (RuntimeException ignored) {
+              }
+            });
+    release.setDaemon(true);
+    release.start();
   }
 
   @Override
   protected void onDestroy() {
     super.onDestroy();
-    // Never leave the PC's left button held down by an active drag lock: release it on its own
-    // daemon thread because the worker executor is about to be shut down.
+    main.removeCallbacksAndMessages(null);
+    // Never leave the PC's left button held down by an active drag lock.
     if (dragLock) {
       dragLock = false;
-      final RemoteClient c = currentClient();
-      if (c.isConfigured()) {
-        final RemoteProtocol.Request up = RemoteProtocol.button("left", false);
-        Thread release = new Thread(() -> {
-          try {
-            c.execute(up);
-          } catch (RuntimeException ignored) {
-          }
-        });
-        release.setDaemon(true);
-        release.start();
-      }
+      releaseButtonAsync();
     }
     worker.shutdownNow();
   }
@@ -360,6 +399,7 @@ public final class MainActivity extends Activity {
       }
       if (!connected) {
         connected = true;
+        hadConnection = true;
         RemotePrefs.setConnected(this, true);
         changed = true;
       }
@@ -415,7 +455,11 @@ public final class MainActivity extends Activity {
   }
 
   private String statusText() {
-    if (connected) return Lang.t("conn_status_on");
+    if (connected) {
+      return rttMs >= 0
+          ? Lang.f("conn_status_on_ms", String.valueOf(rttMs))
+          : Lang.t("conn_status_on");
+    }
     if (lastErrorTag != null) return Lang.t("conn_status_off");
     return Lang.t("conn_status_unknown");
   }
@@ -429,9 +473,69 @@ public final class MainActivity extends Activity {
   private String badgeSubtitle() {
     if (connected) {
       String addr = hostText + ":" + RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT);
-      return pcName.isEmpty() ? addr : Lang.f("pad_pc_name", pcName) + " · " + addr;
+      String base = pcName.isEmpty() ? addr : Lang.f("pad_pc_name", pcName) + " · " + addr;
+      return rttMs >= 0 ? base + " · " + Lang.f("pad_ping_ms", String.valueOf(rttMs)) : base;
+    }
+    if (configured() && lastErrorTag != null && !"unauthorized".equals(lastErrorTag)) {
+      return Lang.t("pad_auto_reconnecting");
     }
     return Lang.t("pad_tap_to_settings");
+  }
+
+  /** Refreshes the pills / subtitle in place (no full render, so typing is never interrupted). */
+  private void refreshStatusLabels() {
+    String label = statusText();
+    if (badgePillView != null) badgePillView.setText(label);
+    if (connPillView != null) connPillView.setText(label);
+    if (badgeSubView != null) badgeSubView.setText(badgeSubtitle());
+    if (padView != null) {
+      padView.setHint(Lang.t(connected ? "pad_hint_connected" : "pad_hint_disconnected"));
+    }
+  }
+
+  /**
+   * One /api/status round trip: measures the RTT shown in the badge, flips the connection state
+   * and keeps retrying every few seconds so the app reconnects by itself after a Wi-Fi blip.
+   */
+  private void sendPing() {
+    if (!resumedActivity || pinging || !configured() || userPausedConnection) return;
+    final RemoteClient client = currentClient();
+    final boolean wasConnected = connected;
+    pinging = true;
+    try {
+      worker.execute(
+          () -> {
+            long t0 = System.nanoTime();
+            final RemoteProtocol.Reply r = client.status();
+            final int ms = (int) Math.max(0L, Math.round((System.nanoTime() - t0) / 1_000_000.0));
+            main.post(
+                () -> {
+                  pinging = false;
+                  if (!alive()) return;
+                  boolean changed = applyConnectionState(r);
+                  if (r.ok()) {
+                    rttMs = ms;
+                    if (hadConnection && !wasConnected) toast(Lang.t("conn_reconnected_toast"));
+                    hadConnection = true;
+                  } else {
+                    rttMs = -1;
+                  }
+                  if (changed) render();
+                  else refreshStatusLabels();
+                  scheduleNextPing();
+                });
+          });
+    } catch (RuntimeException rejected) {
+      pinging = false; // executor already shut down
+    }
+  }
+
+  private void scheduleNextPing() {
+    main.removeCallbacks(pingTask);
+    if (!resumedActivity || !configured() || userPausedConnection) return;
+    long delay =
+        "unauthorized".equals(lastErrorTag) ? PING_RETRY_UNAUTHORIZED_MS : PING_INTERVAL_MS;
+    main.postDelayed(pingTask, delay);
   }
 
   /**
@@ -455,6 +559,7 @@ public final class MainActivity extends Activity {
   }
 
   private void verifyConnection(final boolean manual, final VerifyDone done) {
+    userPausedConnection = false;
     saveInputs();
     if (!RemoteLink.isValidHost(hostText)) {
       if (manual) {
@@ -476,11 +581,14 @@ public final class MainActivity extends Activity {
     final RemoteClient client = currentClient();
     worker.execute(
         () -> {
+          long t0 = System.nanoTime();
           final RemoteProtocol.Reply r = client.status();
+          final int ms = (int) Math.max(0L, Math.round((System.nanoTime() - t0) / 1_000_000.0));
           main.post(
               () -> {
                 if (!alive()) return;
                 boolean changed = applyConnectionState(r);
+                rttMs = r.ok() ? ms : -1;
                 if (r.ok()) {
                   RemoteProtocol.Reply okReply = r;
                   String name = RemoteProtocol.str(okReply.json(), "name");
@@ -494,6 +602,7 @@ public final class MainActivity extends Activity {
                   if (done != null) done.done(false, e);
                 }
                 render();
+                scheduleNextPing();
               });
         });
   }
@@ -522,6 +631,10 @@ public final class MainActivity extends Activity {
     }
     connected = false;
     lastErrorTag = null;
+    rttMs = -1;
+    hadConnection = false;
+    userPausedConnection = true;
+    main.removeCallbacks(pingTask);
     RemotePrefs.setConnected(this, false);
     toast(Lang.t("conn_disconnected_toast"));
     render();
@@ -685,6 +798,15 @@ public final class MainActivity extends Activity {
     action(RemoteProtocol.click(button, count));
   }
 
+  /** Two-finger pinch → Ctrl+wheel zoom on the PC (+ = zoom in). */
+  private void trackpadZoom(int steps) {
+    if (!connected) return;
+    RemoteProtocol.Request req = RemoteProtocol.zoom(steps);
+    if (req == null) return;
+    haptic(6);
+    send(req, false, null);
+  }
+
   private void setScrollMode(boolean on) {
     scrollMode = on;
     if (padView != null) padView.setScrollMode(on);
@@ -784,6 +906,9 @@ public final class MainActivity extends Activity {
     tokenField = null;
     padView = null;
     scrollBtn = null;
+    badgePillView = null;
+    badgeSubView = null;
+    connPillView = null;
 
     LinearLayout shell = new LinearLayout(this);
     shell.setOrientation(LinearLayout.VERTICAL);
@@ -1085,9 +1210,11 @@ public final class MainActivity extends Activity {
     badgeRow.setOrientation(LinearLayout.HORIZONTAL);
     badgeRow.setGravity(Gravity.CENTER_VERTICAL);
     TextView statePill = Views.pill(this, statusBool(), statusText());
+    badgePillView = statePill;
     badgeRow.addView(statePill, new LinearLayout.LayoutParams(-2, -2));
     TextView sub = new TextView(this);
     sub.setText(badgeSubtitle());
+    badgeSubView = sub;
     sub.setTextSize(Views.CAPTION);
     sub.setTextColor(ink(R.color.op_text_secondary));
     sub.setSingleLine(true);
@@ -1119,6 +1246,11 @@ public final class MainActivity extends Activity {
           @Override
           public void onScroll(float dxPx, float dyPx) {
             trackpadScroll(dxPx, dyPx);
+          }
+
+          @Override
+          public void onZoom(int steps) {
+            trackpadZoom(steps);
           }
 
           @Override
@@ -1286,10 +1418,13 @@ public final class MainActivity extends Activity {
           }
 
           @Override
-          public void onStartTrackingTouch(SeekBar seekBar) {}
+          public void onStartTrackingTouch(SeekBar seekBar) {
+            disallowScrollWhileDragging(seekBar, true);
+          }
 
           @Override
           public void onStopTrackingTouch(SeekBar seekBar) {
+            disallowScrollWhileDragging(seekBar, false);
             apply(seekBar.getProgress());
           }
         });
@@ -1371,10 +1506,13 @@ public final class MainActivity extends Activity {
           }
 
           @Override
-          public void onStartTrackingTouch(SeekBar seekBar) {}
+          public void onStartTrackingTouch(SeekBar seekBar) {
+            disallowScrollWhileDragging(seekBar, true);
+          }
 
           @Override
           public void onStopTrackingTouch(SeekBar seekBar) {
+            disallowScrollWhileDragging(seekBar, false);
             volumeValue = Math.max(0, Math.min(100, seekBar.getProgress()));
             RemotePrefs.setVolume(MainActivity.this, volumeValue);
             if (!connected) {
@@ -1584,8 +1722,13 @@ public final class MainActivity extends Activity {
     LinearLayout r4 = hrow(card, 0);
     gridButton(r4, Lang.t("key_down"), false, () -> keyTap("arrow_down", Lang.t("key_down")));
     gridButton(r4, Lang.t("key_right"), false, () -> keyTap("arrow_right", Lang.t("key_right")));
-    addSpacer(r4);
-    addSpacer(r4);
+    gridButton(r4, Lang.t("key_show_desktop"), false, () -> keyTap("show_desktop", Lang.t("key_show_desktop")));
+    gridButton(r4, Lang.t("key_f11"), false, () -> keyTap("f11", Lang.t("key_f11")));
+    LinearLayout r5 = hrow(card, 0);
+    gridButton(r5, Lang.t("key_ctrl_w"), false, () -> keyTap("ctrl_w", Lang.t("key_ctrl_w")));
+    gridButton(r5, Lang.t("key_ctrl_shift_t"), false, () -> keyTap("ctrl_shift_t", Lang.t("key_ctrl_shift_t")));
+    gridButton(r5, Lang.t("key_alt_f4"), false, () -> keyTap("alt_f4", Lang.t("key_alt_f4")));
+    addSpacer(r5);
   }
 
   private void keyTap(String action, String label) {
@@ -1747,7 +1890,8 @@ public final class MainActivity extends Activity {
     statusName.setTextSize(Views.BODY);
     statusName.setTextColor(ink(R.color.op_text));
     statusRow.addView(statusName, new LinearLayout.LayoutParams(0, -2, 1f));
-    statusRow.addView(Views.pill(this, statusBool(), statusText()), new LinearLayout.LayoutParams(-2, -2));
+    connPillView = Views.pill(this, statusBool(), statusText());
+    statusRow.addView(connPillView, new LinearLayout.LayoutParams(-2, -2));
     LinearLayout.LayoutParams srp = new LinearLayout.LayoutParams(-1, -2);
     srp.setMargins(0, Views.dp(this, 10), 0, 0);
     card.addView(statusRow, srp);
@@ -1944,13 +2088,25 @@ public final class MainActivity extends Activity {
           }
 
           @Override
-          public void onStartTrackingTouch(SeekBar seekBar) {}
+          public void onStartTrackingTouch(SeekBar seekBar) {
+            disallowScrollWhileDragging(seekBar, true);
+          }
 
           @Override
           public void onStopTrackingTouch(SeekBar seekBar) {
+            disallowScrollWhileDragging(seekBar, false);
             apply(seekBar.getProgress());
           }
         });
+  }
+
+  /**
+   * While a slider is being dragged, stop the surrounding ScrollView from stealing the touch
+   * (a slightly diagonal drag inside the ScrollView used to cancel the slider mid-gesture).
+   */
+  private static void disallowScrollWhileDragging(View bar, boolean disallow) {
+    ViewParent parent = bar == null ? null : bar.getParent();
+    if (parent != null) parent.requestDisallowInterceptTouchEvent(disallow);
   }
 
   // ---------------------------------------------------------------- ICON

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only — PadRemote PWA service worker.
  * Caches only the static shell; /api/* is never cached. On a plain-http LAN address browsers do
  * not register service workers (not a secure context), so the PWA still works online without it. */
-const CACHE = "padremote-v0.0.1";
+const CACHE = "padremote-v0.0.2";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

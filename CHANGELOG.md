@@ -1,6 +1,53 @@
 # PadRemote CHANGELOG
 
-PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.1`부터 기록합니다.
+PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.2`부터 기록합니다.
+
+## 변경점 (v0.0.2) — 벤치마크 · 깊은 버그 점검
+
+**유사 앱(Unified Remote · KDE Connect · Remote for Windows/RPad · Mouse Server/Mouse AIO · LocalSend) 벤치마크에서 고른 실용 기능 3종 + PC 서버·Android·PWA 전면 버그 점검.**
+
+### 1) 새 기능
+- **핀치 확대·축소 (Ctrl+휠)**: 트랙패드에서 두 손가락을 벌리거나 오므리면 PC로 `Ctrl+휠` 줌을 보냅니다. 서버 `POST /api/mouse/zoom` (`{"delta": ±1..10}`), Android `TrackpadView`(두 손가락 거리 로그비 0.12당 1노치, `TrackpadMath.pinchAccumulate/pinchSteps/pinchRemainder`), PWA 터치 제스처 모두 지원. 줌이 발생한 이동은 스크롤로 보내지 않아 손떨림을 막음.
+- **빠른 PC 단축키 5종**: 키보드 · 단축키 카드에 `바탕 화면(Win+D)` · `F11 전체화면` · `Ctrl+W 탭 닫기` · `Ctrl+Shift+T 닫은 탭 복구` · `Alt+F4 창 닫기` 버튼 추가(Android 4+3그리드 2줄, PWA 키그리드). 영상·웹툰 감상용. `Alt+F4`는 버튼을 직접 누른 명시적 동작이라 별도 확인 창 없이 전송(위험 표시 없음). 서버 허용 목록 `show_desktop/f11/ctrl_w/ctrl_shift_t/alt_f4`.
+- **연결 지연(RTT) 배지 · 자동 재연결**: `/api/status`를 5초(Android)/6초(PWA)마다 조용히 핑해 왕복 지연을 `연결됨 · 12ms` 배지·부제목에 표시. 연결이 끊기면 "다시 연결 시도 중…"으로 바꾸고 스스로 재시도하다 복구 시 "PC에 다시 연결됐어요" 토스트. Android는 상태 변경 때만 전체 `render()`하고 지연 숫자만 바뀔 때는 배지 텍스트만 제자리 갱신(입력 중 키보드·포커스 보존). 잘못된 토큰(401)이면 15초 간격으로 재시도, 사용자가 해제하면 자동 재연결 안 함.
+- 가로 스크롤은 v0.0.1부터 `MOUSE_HWHEEL`로 이미 지원되던 것을 확인·회귀 테스트로 고정.
+
+### 2) PC 서버 버그 수정 (`pc-server/`)
+- **64비트 Win32 `ctypes` 구조체 검증**: `INPUT`/`MOUSEINPUT`/`KEYBDINPUT`을 고정폭 타입(`c_int32/c_uint32/c_uint16/c_size_t`)으로 정의해 x64에서 `sizeof(INPUT) == 40`(타입 4 + 패딩 4 + 유니온 32, `union` 오프셋 8), x86에서 28임을 모듈 로드 시 확인. `wintypes`는 Windows 전용이라 Linux 테스트에서 레이아웃을 검증할 수 없던 문제 해결.
+- **누락된 argtypes/restype 보강**: `GlobalFree`(포인터 잘림 버그 — x64에서 HGLOBAL을 c_int로 넘기던 문제), `GlobalAlloc/GlobalLock/GlobalUnlock`, `OpenClipboard/CloseClipboard/EmptyClipboard/GetClipboardData/SetClipboardData`, `SendMessageTimeoutW`(WPARAM/LPARAM/결과 포인터), `LockWorkStation`, `powrprof.SetSuspendState`(BOOLEAN 인자), `SendInput`. host DLL은 Windows에서만 지연 바인딩.
+- **클립보드 HGLOBAL 누수 수정**: `GlobalLock` 실패, `OpenClipboard` 실패(10회 재시도 후), `EmptyClipboard`/`SetClipboardData` 실패 시 소유권이 넘어가지 않은 HGLOBAL을 `finally`에서 `GlobalFree`; `CloseClipboard`는 항상 `finally`; 성공 시 소유권 이전 후 이중 해제 없음.
+- **클립보드 읽기 이식성**: `ctypes.wstring_at`은 호스트 `wchar_t` 폭에 따라 2/4바이트로 해석되므로 16비트 코드 유닛을 직접 읽는 `read_utf16z()`로 교체(이모지 서로게이트 페어·한글 정확).
+- **유니코드 텍스트 입력 배치**: UTF-16 코드 유닛(이모지·한글)을 `MAX_INPUTS_PER_SEND=64` 이벤트씩 묶어 `SendInput` 호출 횟수를 최대 32자당 1회로 줄임. CRLF의 CR 무시, `\n`→Enter, `\t`→Tab.
+- **절전 인자 수정**: `SetSuspendState(False, True, False)` → `(False, False, False)` — `bForce=True`는 앱의 거부(저장 안 한 작업·녹화 등)를 무시하고 강제로 절전시키던 문제.
+- `ThreadingHTTPServer`: `allow_reuse_address`·`daemon_threads` 유지 확인, `request_queue_size = 64`로 드래그 중 몰리는 이동 요청 대비. `UnsupportedBackend`에 `zoom` 추가, `/api/status` features에 `zoom`·`shortcuts` 포함.
+- 마우스 상대 이동은 SendInput 상대 `MOUSE_MOVE`라 DPI 배율·다중 모니터 음수 좌표 영향 없음(주석으로 명시).
+
+### 3) Android 버그 수정 (`src/`)
+- **드래그 잠금 정리 강화**: `onPause`에서 진행 중 트랙패드 제스처 취소(`cancelGesture`) + 드래그 잠금이 켜져 있으면 전용 데몬 스레드로 왼쪽 버튼 up을 보내고 잠금 해제(복귀 시 화면 갱신). `onDestroy`도 같은 헬퍼 사용. 상태 복원(`onCreate`)에서 `dragLock=true`를 그대로 믿던 버그 수정 — 이전 인스턴스가 버튼을 뗀 뒤에도 UI가 "눌림"으로 남고 다시 켜면 down 없이 up만 가던 문제(복원값이 true면 안전하게 up을 한 번 더 전송하고 꺼진 상태로 시작).
+- **슬라이더 제스처 보호**: 감도 2개·볼륨·리퀴드 글래스 슬라이더 드래그 중 `requestDisallowInterceptTouchEvent(true)` → 주변 `ScrollView`가 비스듬한 드래그를 가로채던 문제 수정.
+- **`onConfigurationChanged` 안전성**: 마스터 테마/언어 변경 시 `render()` 재구성(입력 중 텍스트·스크롤 위치는 필드/`pendingScrollY`로 보존).
+- **트랙패드 핀치**: `TrackpadView`에 두 손가락 거리 추적·`onZoom(steps)` 콜백·`cancelGesture()` 추가, 핀치 노치가 나온 이동은 스크롤하지 않음.
+- 이동/스크롤 코얼레싱(이미 있던 `moveFlushing`/`scrollFlushing`) 동작 확인 — 빠른 손가락에도 HTTP 요청이 쌓이지 않고 다음 응답 후 합산 전송.
+- 트랙 두께 8dp·`DIALOG_PERCENT=0`·순수 뉴트럴 `#F5F6F8`/`#0E1014` 불변식 확인(수정 불필요).
+- 6개 언어 새 문구 9개 키: `conn_status_on_ms`, `pad_ping_ms`, `pad_auto_reconnecting`, `conn_reconnected_toast`, `key_show_desktop`, `key_f11`, `key_ctrl_w`, `key_ctrl_shift_t`, `key_alt_f4` (ko/en/zh/ja/ru/th 각각 번역).
+
+### 4) iPhone PWA 버그 수정·보강 (`pc-server/web/`)
+- **첫 페어링에서 호스트가 비던 버그**: QR/페어링 URL(`/?token=...`)로 처음 열면 토큰만 저장되고 `conn.host`가 비어 있어 `configured()`가 false라 모든 조작이 "PC 연결 정보를 먼저 입력하세요"로 막히던 문제. PWA는 PC 서버가 직접 서빙하므로 `location.hostname`/`location.port`를 PC 주소로 채우고 바로 연결 상태로 저장한다(이후 같은 주소로 재방문하면 자동 사용).
+- **평문 HTTP 클립보드 폴백**: `navigator.clipboard`는 HTTPS(보안 컨텍스트)에서만 존재. PC 클립보드 가져오기에서 기존에는 복사가 조용히 실패했는데, `copyTextCompat()`(보안 컨텍스트 → Clipboard API, 아니면 숨은 `textarea` + `execCommand('copy')`)로 시도하고 실패하면 입력창에 텍스트를 선택해 두고 "길게 눌러 복사하세요" 안내. 서버 명령 복사도 같은 헬퍼 사용.
+- **iOS Safari 세이프 에어리어**: 상단 바·페이지 좌우 패딩에 `env(safe-area-inset-left/right)` 적용(가로 모드 Dynamic Island/노치), 트랙패드에 `-webkit-touch-callout: none`, 버튼 `touch-action: manipulation`. `100dvh` 유지.
+- **RTT 배지 · 자동 재연결**: 6초 간격 상태 핑, `연결됨 · 12ms` 표시, 연결 끊김 시 "다시 연결 시도 중…" + 탭 복귀(`visibilitychange`) 시 즉시 핑, 복구 시 토스트. 잘못된 토큰은 설정 열기 안내.
+- **핀치 줌** 터치 제스처(로그 거리비 0.12당 1노치), 키그리드에 빠른 단축키 5개 추가, 안내 문구 갱신. 서비스 워커 캐시 이름 `padremote-v0.0.2`.
+
+### 5) 테스트 · 릴리스
+- **JVM 783체크**(+157) · **Python 42테스트**(+15). 신규: 핀치 줌 수식·`RemoteProtocol.zoom` 요청/클램프·새 단축키 허용 목록·Win32 `INPUT` 40바이트 레이아웃과 오프셋·가짜 Win32 DLL 대상 SendInput 마샬링(이동 누적·휠/가로 휠·Ctrl+휠 줌·단축키 조합·이모지/한글 서로게이트 페어·배치 상한·클립보드 왕복/실패 시 GlobalFree/CloseClipboard·절전 비강제)·`/api/mouse/zoom` 검증·PWA/서버/매니페스트 v0.0.2 불변식.
+- 버전: `versionName 0.0.2` · `versionCode 2` · `RemoteProtocol.VERSION 0.0.2` · `AppUpdater.USER_AGENT PadRemote/0.0.2` · 서버 `VERSION 0.0.2`.
+- 6개 언어 README · `pc-server/README.md` · `docs/releases/v0.0.2.md` 동기화.
+- 서명: 기존 `/workspace/padremote-keystore/padremote-release.jks` 재사용(v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`) — 키스토어 재생성·변경 없음.
+
+### 실기기 미검증 (v0.0.2, 정직한 기록)
+- 실제 Windows PC에서의 Win32 호출(가짜 DLL 자동 테스트로 마샬링은 검증했지만 실제 `SendInput`·클립보드·절전·Ctrl+휠 줌은 미실행).
+- 실제 iPhone Safari PWA 터치 제스처(핀치 줌·클립보드 폴백·세이프 에어리어 렌더링).
+- 물리 OPD2515에서의 앱 실행(핀치 줌·RTT 배지·슬라이더 드래그).
 
 ## 변경점 (v0.0.1)
 

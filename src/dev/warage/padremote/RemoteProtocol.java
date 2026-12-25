@@ -27,9 +27,11 @@ public final class RemoteProtocol {
   /** Default PC server port. */
   public static final int DEFAULT_PORT = 8765;
   /** Current server/app protocol version. */
-  public static final String VERSION = "0.0.1";
+  public static final String VERSION = "0.0.2";
   /** Maximum characters accepted for a clipboard / typed text payload. */
   public static final int MAX_TEXT = 200000;
+  /** Maximum zoom (Ctrl+wheel) notches the server accepts in one request. */
+  public static final int MAX_ZOOM_STEPS = 10;
 
   /** Whitelisted key / shortcut actions (anything else is rejected by client and server). */
   public static final Set<String> KEY_ACTIONS =
@@ -39,7 +41,8 @@ public final class RemoteProtocol {
                   "enter", "esc", "backspace", "delete", "tab", "space",
                   "win", "alt_tab", "ctrl_c", "ctrl_v", "ctrl_a", "ctrl_z", "ctrl_s",
                   "arrow_up", "arrow_down", "arrow_left", "arrow_right",
-                  "show_desktop", "copy", "paste")));
+                  "show_desktop", "copy", "paste",
+                  "f11", "ctrl_w", "ctrl_shift_t", "alt_f4")));
 
   /** Whitelisted media / volume key actions. */
   public static final Set<String> MEDIA_ACTIONS =
@@ -96,6 +99,16 @@ public final class RemoteProtocol {
 
   public static Request scroll(double dx, double dy) {
     return post("/api/mouse/scroll", "{\"dx\":" + number(dx) + ",\"dy\":" + number(dy) + "}");
+  }
+
+  /**
+   * Pinch-to-zoom: Ctrl + mouse wheel on the PC. Positive steps zoom in, negative zoom out;
+   * clamped to ±10 notches per request, zero returns null (nothing to send).
+   */
+  public static Request zoom(int steps) {
+    int n = steps < -MAX_ZOOM_STEPS ? -MAX_ZOOM_STEPS : Math.min(steps, MAX_ZOOM_STEPS);
+    if (n == 0) return null;
+    return post("/api/mouse/zoom", "{\"delta\":" + n + "}");
   }
 
   /** {@code action} must be in {@link #KEY_ACTIONS}; invalid actions return null. */

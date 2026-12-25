@@ -101,7 +101,7 @@ button { cursor: pointer; }
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: calc(env(safe-area-inset-top, 0px) + 8px) 14px 8px 16px;
+  padding: calc(env(safe-area-inset-top, 0px) + 8px) max(14px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
   background: var(--bg);
 }
 .logo { border-radius: 8px; display: block; }
@@ -120,7 +120,7 @@ button { cursor: pointer; }
 .pages {
   max-width: 960px;
   margin: 0 auto;
-  padding: 0 16px calc(env(safe-area-inset-bottom, 0px) + 118px);
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 118px) max(16px, env(safe-area-inset-left, 0px));
 }
 .page { display: flex; flex-direction: column; }
 .page[hidden] { display: none; }
@@ -211,6 +211,7 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   overflow: hidden;
   background: rgba(var(--card-rgb), var(--card-alpha));
   border: 1px solid var(--card-border);
@@ -253,6 +254,7 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
   line-height: 1.2;
   text-align: center;
   transition: transform 0.08s ease, filter 0.12s ease;
+  touch-action: manipulation;
 }
 .btn:active { transform: scale(0.975); filter: brightness(0.96); }
 .btn.tonal { background: var(--primary-container); color: var(--on-primary-container); }
@@ -501,7 +503,7 @@ html[data-theme="light"] .dock-indicator {
 .toast[hidden] { display: none; }
 
 @media (max-width: 360px) {
-  .pages { padding-left: 12px; padding-right: 12px; }
+  .pages { padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
   .card { padding: 16px 16px 18px; }
   .btn { font-size: 14px; padding: 10px 10px; }
 }

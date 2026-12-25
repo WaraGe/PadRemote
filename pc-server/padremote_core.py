@@ -15,7 +15,7 @@ import secrets
 import sys
 import urllib.parse
 
-VERSION = "0.0.1"
+VERSION = "0.0.2"
 DEFAULT_PORT = 8765
 TOKEN_HEADER = "X-PadRemote-Token"
 MAX_BODY_BYTES = 1024 * 1024
@@ -27,10 +27,14 @@ KEY_ACTIONS = {
     "win", "alt_tab", "ctrl_c", "ctrl_v", "ctrl_a", "ctrl_z", "ctrl_s",
     "arrow_up", "arrow_down", "arrow_left", "arrow_right",
     "show_desktop", "copy", "paste",
+    # v0.0.2 quick PC shortcuts for movie / webtoon watching
+    "f11", "ctrl_w", "ctrl_shift_t", "alt_f4",
 }
 MEDIA_ACTIONS = {"play_pause", "next", "prev", "stop", "mute", "vol_up", "vol_down"}
 POWER_ACTIONS = {"lock", "screen_off", "sleep", "restart", "shutdown"}
 DESTRUCTIVE_POWER = {"restart", "shutdown"}
+FEATURES = ["mouse", "keyboard", "media", "volume", "clipboard", "openurl", "power", "zoom", "shortcuts"]
+MAX_ZOOM_STEPS = 10
 
 
 class BackendUnavailable(RuntimeError):
@@ -196,7 +200,7 @@ def dispatch(backend, method, path, headers, body, token, query=None):
             "name": getattr(backend, "name", "PC"),
             "version": VERSION,
             "platform": getattr(backend, "platform_name", "unknown"),
-            "features": ["mouse", "keyboard", "media", "volume", "clipboard", "openurl", "power"],
+            "features": list(FEATURES),
         }
 
     if not route.startswith("/api/"):
@@ -250,6 +254,19 @@ def _dispatch_post(backend, route, data):
         dx = _num(data.get("dx"))
         dy = _num(data.get("dy"))
         backend.scroll(dx, dy)
+        return 200, {"ok": True}
+    if route == "/api/mouse/zoom":
+        # Pinch-to-zoom on the phone → Ctrl + mouse wheel on the PC (one notch per step).
+        raw = data.get("delta")
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            raise ValueError("bad_delta")
+        value = float(raw)
+        if math.isnan(value) or math.isinf(value):
+            raise ValueError("bad_delta")
+        steps = int(max(-MAX_ZOOM_STEPS, min(MAX_ZOOM_STEPS, round(value))))
+        if steps == 0:
+            raise ValueError("bad_delta")
+        backend.zoom(steps)
         return 200, {"ok": True}
     if route == "/api/key":
         action = data.get("action")

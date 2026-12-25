@@ -4,9 +4,10 @@
 
 **A PC trackpad, remote control and clipboard/link share suite over one Wi‑Fi network** — a Windows PC companion server (Python standard library only), an iPhone web app (PWA) served straight from the PC, and an Android tablet app on the same Liquid Glass frame as PadFont and PadCTS.
 
-- Latest version: **v0.0.1** (`versionCode 1`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.1.apk`, `PadRemote-0.0.1.apk.sha256`, `PadRemote-pc-server.zip`
+- Latest version: **v0.0.2** (`versionCode 2`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.2.apk`, `PadRemote-0.0.2.apk.sha256`, `PadRemote-pc-server.zip`
 - Signer fingerprint (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
+- What's new in v0.0.2: pinch-to-zoom (Ctrl+wheel), quick PC shortcuts (F11 · Ctrl+W · Ctrl+Shift+T · Alt+F4 · Desktop), RTT badge + auto-reconnect, Win32 64-bit struct and clipboard memory-leak fixes — [CHANGELOG.md](CHANGELOG.md)
 - License: GPL-3.0-only
 
 ## Components
@@ -15,7 +16,7 @@
 |---|---|---|
 | Windows PC server | `pc-server/` | Python 3.9+ standard library only (zero third-party packages). Real mouse move/click/scroll, keyboard, volume & media keys, clipboard read/write, open URL, screen lock/off/sleep/restart/shutdown through Win32 `ctypes`. Shows the QR code and LAN IP in the console and setup page. One-click `start-windows.bat` / `setup-windows.ps1`. |
 | iPhone web app (PWA) | `pc-server/web/` | Served by the PC server itself. `manifest.webmanifest`, Add to Home Screen on iOS, three tabs (Trackpad · Media/Share · Connect/Settings), pure neutral light/dark. |
-| Android tablet app | `src/` → `PadRemote-0.0.1.apk` | PadFont/PadCTS v1.2.2+ Liquid Glass frame (3-tab floating dock, 5 launcher icons, in-app updater). |
+| Android tablet app | `src/` → `PadRemote-0.0.2.apk` | PadFont/PadCTS v1.2.2+ Liquid Glass frame (3-tab floating dock, 5 launcher icons, in-app updater). |
 
 ## Features (three tabs, cleanly separated sections)
 
@@ -23,12 +24,14 @@
 - Large touch canvas: one-finger move, tap = left click, double tap = double click, two-finger drag = scroll, two-finger tap = right click
 - Dedicated button bar: **Left click / Scroll (mode) / Right click**
 - **Drag lock** (holds the left button), connection status badge, collapsible **sensitivity** panel
+- **Pinch to zoom**: spread or pinch two fingers to send **Ctrl+wheel** zoom on the PC
+- **Latency (RTT) badge · auto-reconnect**: the status pill shows the round-trip time in ms, and the app reconnects by itself every few seconds after a Wi‑Fi drop
 
 ### 2. Media · Share
 - **Media controls**: previous / play-pause / next
 - **Volume**: mute / − / + / slider
 - **Clipboard · link share**: send text/link to the PC, open URL on the PC, fetch the PC clipboard, recent sent history
-- **Keyboard · shortcuts**: send typed text, Enter / Esc / Backspace / Tab / Win / Alt+Tab / Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+Z / arrow keys
+- **Keyboard · shortcuts**: send typed text, Enter / Esc / Backspace / Tab / Win / Alt+Tab / Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+Z / arrow keys / **Desktop · F11 fullscreen · Ctrl+W close tab · Ctrl+Shift+T reopen tab · Alt+F4 close window**
 - **PC power**: lock / screen off / sleep / restart / shut down — restart and shutdown always go through an opaque confirmation dialog
 
 ### 3. Connect · Settings
@@ -51,7 +54,7 @@
 Open the QR/URL (`http://<PC IP>:8765/?token=...`) in Safari → **Share → Add to Home Screen**.
 
 ### 3) Android (OPD2515 etc.)
-Install `PadRemote-0.0.1.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
+Install `PadRemote-0.0.2.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
 
 ## Security
 
@@ -71,6 +74,7 @@ Install `PadRemote-0.0.1.apk` → **Connect · Settings → PC connection**: pas
 | `POST /api/mouse/click` | `{"button":"left\|right","count":1}` | Click |
 | `POST /api/mouse/button` | `{"button":"left","state":"down\|up"}` | Button down/up (drag lock) |
 | `POST /api/mouse/scroll` | `{"dx":0,"dy":120}` | Wheel scroll |
+| `POST /api/mouse/zoom` | `{"delta":2}` | Pinch zoom — Ctrl+wheel, 1 notch per step (clamped ±10) |
 | `POST /api/key` | `{"action":"ctrl_c"}` or `{"action":"type","text":"..."}` | Whitelisted keys/shortcuts, type text |
 | `POST /api/media` | `{"action":"play_pause"}` | Media key |
 | `POST /api/volume` | `{"value":40}` | Volume (stepped keys) |
@@ -84,7 +88,7 @@ Install `PadRemote-0.0.1.apk` → **Connect · Settings → PC connection**: pas
 # Android (JDK 17 + Android SDK 35 build-tools 35.0.0, no Gradle)
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# Tests (JVM 626 checks + Python 27 tests)
+# Tests (JVM 783 checks + Python 42 tests)
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # Run the PC server alone (development; input control answers 501 on non-Windows hosts)
@@ -93,8 +97,8 @@ python3 pc-server/padremote_server.py --port 8765 --no-browser
 
 ## Verification status (honest record)
 
-- **Automated tests pass**: JVM 626 checks (protocol serialization, URL whitelist, sensitivity/gesture math, neutral background / opaque dialog invariants, 5-icon consistency, `AppUpdater` 403→302 fallback, SHA-256, 6-language keys) · Python 27 tests (401/200, constant-time token, URL schemes, mocked clipboard, command dispatch, PWA static assets, manifest, pure neutral CSS, QR encoder).
-- **Not verified on hardware**: live mouse/keyboard/clipboard injection on a real Windows PC, real iPhone Safari PWA touch gestures, running the app on a physical OPD2515. This build environment has no Windows PC, iPhone or device. (The Windows `ctypes` path was code-reviewed only; real Win32 calls were not executed.)
+- **Automated tests pass**: JVM 783 checks (protocol serialization, URL whitelist, sensitivity/gesture math, neutral background / opaque dialog invariants, 5-icon consistency, `AppUpdater` 403→302 fallback, SHA-256, 6-language keys) · Python 42 tests (401/200, constant-time token, URL schemes, mocked clipboard, command dispatch, PWA static assets, manifest, pure neutral CSS, QR encoder, v0.0.2 pinch-zoom math, quick-shortcut whitelist, the 40-byte Win32 `INPUT` layout and marshalling against fake DLLs, PWA clipboard fallback / safe areas, server listen backlog).
+- **Not verified on hardware**: live mouse/keyboard/clipboard injection on a real Windows PC, real iPhone Safari PWA touch gestures, running the app on a physical OPD2515. This build environment has no Windows PC, iPhone or device. (v0.0.2 verifies the 64-bit Win32 `INPUT` layout, key combos, Unicode, clipboard ownership and sleep arguments in automated tests against recording fake Win32 DLLs on Linux, but real Windows calls were still not executed.)
 
 ## Credits · License
 

@@ -4,9 +4,10 @@
 
 **仅用一个 Wi‑Fi，把 PC 当作触控板、遥控器和剪贴板/链接传输工具** — Windows PC 配套服务器（仅用 Python 标准库）、由 PC 直接托管的 iPhone 网页应用（PWA），以及与 PadFont、PadCTS 同一套液态玻璃框架的 Android 平板应用。
 
-- 最新版本：**v0.0.1**（`versionCode 1`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.1.apk`、`PadRemote-0.0.1.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.0.2**（`versionCode 2`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.2.apk`、`PadRemote-0.0.2.apk.sha256`、`PadRemote-pc-server.zip`
 - 签名证书指纹（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，仅 v3）
+- v0.0.2 变更：双指缩放（Ctrl+滚轮）、快捷 PC 快捷键（F11 · Ctrl+W · Ctrl+Shift+T · Alt+F4 · 显示桌面）、延迟徽章与自动重连、Win32 64 位结构与剪贴板内存泄漏修复 — [CHANGELOG.md](CHANGELOG.md)
 - 许可证：GPL-3.0-only
 
 ## 组成
@@ -15,7 +16,7 @@
 |---|---|---|
 | Windows PC 服务器 | `pc-server/` | 仅 Python 3.9+ 标准库（零第三方依赖）。通过 Win32 `ctypes` 实现真实的鼠标移动/点击/滚动、键盘、音量与媒体键、剪贴板读写、打开 URL、屏幕锁定/关闭/睡眠/重启/关机。在控制台与设置页面显示二维码和局域网 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一键启动。 |
 | iPhone 网页应用（PWA） | `pc-server/web/` | 直接由 PC 服务器托管。包含 `manifest.webmanifest`、iOS 添加到主屏幕、三个标签页（触控板 · 媒体/传输 · 连接/设置）、纯中性浅色/深色。 |
-| Android 平板应用 | `src/` → `PadRemote-0.0.1.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
+| Android 平板应用 | `src/` → `PadRemote-0.0.2.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
 
 ## 功能（三个标签页，分区清晰）
 
@@ -23,12 +24,14 @@
 - 大尺寸触摸区域：单指移动、轻点=左键、双击=双击、双指拖动=滚动、双指轻点=右键
 - 专用按钮栏：**左键 / 滚动（模式）/ 右键**
 - **拖动锁定**（保持左键按下）、连接状态徽章、可折叠的**灵敏度调节**
+- **双指缩放**：两指张开或捏合即向 PC 发送 **Ctrl+滚轮** 缩放
+- **延迟（RTT）徽章 · 自动重连**：状态徽章显示往返延迟（ms），Wi‑Fi 断开后每隔几秒自动重连
 
 ### 2. 媒体 · 传输
 - **媒体控制**：上一首 / 播放·暂停 / 下一首
 - **音量**：静音 / − / + / 滑块
 - **剪贴板 · 链接传输**：发送文本/链接到 PC、在 PC 上直接打开 URL、获取 PC 剪贴板、最近发送记录
-- **键盘 · 快捷键**：发送文本，Enter / Esc / Backspace / Tab / Win / Alt+Tab / Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+Z / 方向键
+- **键盘 · 快捷键**：发送文本，Enter / Esc / Backspace / Tab / Win / Alt+Tab / Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+Z / 方向键 / **显示桌面 · F11 全屏 · Ctrl+W 关闭标签页 · Ctrl+Shift+T 恢复标签页 · Alt+F4 关闭窗口**
 - **PC 电源**：屏幕锁定 / 关闭屏幕 / 睡眠 / 重启 / 关机 — 重启和关机始终先弹出不透明确认对话框
 
 ### 3. 连接 · 设置
@@ -51,7 +54,7 @@
 在 Safari 打开二维码/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 添加到主屏幕**。
 
 ### 3) Android（OPD2515 等）
-安装 `PadRemote-0.0.1.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
+安装 `PadRemote-0.0.2.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
 
 ## 安全
 
@@ -71,6 +74,7 @@
 | `POST /api/mouse/click` | `{"button":"left\|right","count":1}` | 点击 |
 | `POST /api/mouse/button` | `{"button":"left","state":"down\|up"}` | 按下/松开（拖动锁定） |
 | `POST /api/mouse/scroll` | `{"dx":0,"dy":120}` | 滚轮滚动 |
+| `POST /api/mouse/zoom` | `{"delta":2}` | 双指缩放 — Ctrl+滚轮，每格 1 档（限 ±10） |
 | `POST /api/key` | `{"action":"ctrl_c"}` 或 `{"action":"type","text":"..."}` | 白名单按键/快捷键、输入文本 |
 | `POST /api/media` | `{"action":"play_pause"}` | 媒体键 |
 | `POST /api/volume` | `{"value":40}` | 音量（按步进按键） |
@@ -84,7 +88,7 @@
 # Android（JDK 17 + Android SDK 35 build-tools 35.0.0，不使用 Gradle）
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# 测试（JVM 626 项检查 + Python 27 个测试）
+# 测试（JVM 783 项检查 + Python 42 个测试）
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # 单独运行 PC 服务器（开发用；非 Windows 主机上输入控制返回 501）
@@ -93,8 +97,8 @@ python3 pc-server/padremote_server.py --port 8765 --no-browser
 
 ## 验证状态（如实记录）
 
-- **自动化测试通过**：JVM 626 项检查（协议序列化、URL 白名单、灵敏度/手势计算、中性背景/不透明对话框不变量、5 图标一致性、`AppUpdater` 403→302 回退、SHA-256、6 语言键）· Python 27 个测试（401/200、常量时间令牌、URL 协议、模拟剪贴板、命令分发、PWA 静态资源、manifest、纯中性 CSS、二维码编码器）。
-- **未在真机验证**：真实 Windows PC 上的鼠标/键盘/剪贴板注入、真实 iPhone Safari PWA 触摸手势、在实体 OPD2515 上运行应用。本构建环境没有 Windows、iPhone 或实体设备。（Windows `ctypes` 路径仅做了代码审查，未执行真实 Win32 调用。）
+- **自动化测试通过**：JVM 783 项检查（协议序列化、URL 白名单、灵敏度/手势计算、中性背景/不透明对话框不变量、5 图标一致性、`AppUpdater` 403→302 回退、SHA-256、6 语言键）· Python 42 个测试（401/200、常量时间令牌、URL 协议、模拟剪贴板、命令分发、PWA 静态资源、manifest、纯中性 CSS、二维码编码器，v0.0.2 双指缩放计算、快捷快捷键白名单、40 字节 Win32 `INPUT` 布局与假 DLL 模拟、PWA 剪贴板回退/安全区、服务器监听队列）。
+- **未在真机验证**：真实 Windows PC 上的鼠标/键盘/剪贴板注入、真实 iPhone Safari PWA 触摸手势、在实体 OPD2515 上运行应用。本构建环境没有 Windows、iPhone 或实体设备。（v0.0.2 已在 Linux 上用记录型假 Win32 DLL 自动验证 64 位 Win32 `INPUT` 布局、组合键、Unicode、剪贴板归属和睡眠参数，但仍未执行真实 Windows 调用。）
 
 ## 致谢 · 许可证
 

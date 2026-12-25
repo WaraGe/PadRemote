@@ -569,6 +569,8 @@ public final class Lang {
     row("pad_connection_off", "연결 안 됨", "Disconnected", "未连接", "未接続", "Нет подключения", "ไม่ได้เชื่อมต่อ");
     row("pad_tap_to_settings", "눌러서 연결 설정 열기", "Tap to open connection settings", "点按打开连接设置", "タップして接続設定を開く", "Нажмите, чтобы открыть настройки подключения", "แตะเพื่อเปิดการตั้งค่าการเชื่อมต่อ");
     row("pad_pc_name", "PC: {1}", "PC: {1}", "PC：{1}", "PC: {1}", "ПК: {1}", "PC: {1}");
+    row("pad_ping_ms", "{1}ms", "{1} ms", "{1} ms", "{1} ms", "{1} мс", "{1} ms");
+    row("pad_auto_reconnecting", "다시 연결 시도 중…", "Reconnecting…", "正在重新连接…", "再接続を試行中…", "Переподключение…", "กำลังเชื่อมต่อใหม่…");
     row("pad_a11y_canvas", "트랙패드 터치 영역", "Trackpad touch area", "触控板触摸区域", "トラックパッドのタッチ領域", "Сенсорная область трекпада", "พื้นที่สัมผัสแทร็กแพด");
     row("media_title", "미디어 · 전송", "Media · Share", "媒体 · 传输", "メディア · 送信", "Медиа · Передача", "มีเดีย · ส่งต่อ");
     row("media_summary", "미디어 재생, 볼륨, 클립보드·링크 전송, 키보드, PC 전원을 한곳에서 다뤄요.", "Media playback, volume, clipboard & link share, keyboard and PC power in one place.", "媒体播放、音量、剪贴板与链接传输、键盘和 PC 电源集中在这里。", "メディア再生、音量、クリップボード・リンク送信、キーボード、PC 電源をひとまとめに。", "Воспроизведение, громкость, буфер и ссылки, клавиатура и питание ПК — в одном месте.", "เล่นมีเดีย ระดับเสียง คลิปบอร์ดและลิงก์ คีย์บอร์ด และพลังงาน PC รวมที่เดียว");
@@ -618,6 +620,11 @@ public final class Lang {
     row("key_down", "↓", "↓", "↓", "↓", "↓", "↓");
     row("key_left", "←", "←", "←", "←", "←", "←");
     row("key_right", "→", "→", "→", "→", "→", "→");
+    row("key_show_desktop", "바탕 화면", "Desktop", "显示桌面", "デスクトップ", "Рабочий стол", "เดสก์ท็อป");
+    row("key_f11", "F11 전체화면", "F11 fullscreen", "F11 全屏", "F11 全画面", "F11 во весь экран", "F11 เต็มจอ");
+    row("key_ctrl_w", "Ctrl+W", "Ctrl+W", "Ctrl+W", "Ctrl+W", "Ctrl+W", "Ctrl+W");
+    row("key_ctrl_shift_t", "Ctrl+Shift+T", "Ctrl+Shift+T", "Ctrl+Shift+T", "Ctrl+Shift+T", "Ctrl+Shift+T", "Ctrl+Shift+T");
+    row("key_alt_f4", "Alt+F4", "Alt+F4", "Alt+F4", "Alt+F4", "Alt+F4", "Alt+F4");
     row("key_sent_toast", "PC로 보냈어요: {1}", "Sent to the PC: {1}", "已发送到 PC：{1}", "PC に送りました: {1}", "Отправлено на ПК: {1}", "ส่งไปยัง PC แล้ว: {1}");
     row("power_sec_title", "PC 전원", "PC power", "PC 电源", "PC 電源", "Питание ПК", "พลังงาน PC");
     row("power_sec_summary", "화면만 끄거나 잠그고, 재시작·종료는 확인 창을 거쳐요.", "Lock or turn off the screen; restart and shutdown ask for confirmation.", "可锁定或关闭屏幕；重启和关机需要确认。", "画面のロックやオフ、再起動・シャットダウンは確認画面を経ます。", "Блокировка или выключение экрана; перезагрузка и выключение — с подтверждением.", "ล็อกหรือปิดหน้าจอ ส่วนรีสตาร์ทและปิดเครื่องจะถามยืนยัน");
@@ -645,11 +652,13 @@ public final class Lang {
     row("conn_copy_cmd", "PC 서버 실행 명령 복사", "Copy PC server command", "复制 PC 服务器运行命令", "PC サーバー起動コマンドをコピー", "Копировать команду запуска сервера", "คัดลอกคำสั่งรันเซิร์ฟเวอร์ PC");
     row("conn_status_label", "상태", "Status", "状态", "状態", "Состояние", "สถานะ");
     row("conn_status_on", "연결됨", "Connected", "已连接", "接続済み", "Подключено", "เชื่อมต่อแล้ว");
+    row("conn_status_on_ms", "연결됨 · {1}ms", "Connected · {1}ms", "已连接 · {1}ms", "接続済み · {1}ms", "Подключено · {1} мс", "เชื่อมต่อแล้ว · {1}ms");
     row("conn_status_off", "끊김", "Disconnected", "已断开", "切断", "Отключено", "ตัดการเชื่อมต่อ");
     row("conn_status_unknown", "미확인", "Not checked", "未确认", "未確認", "Не проверено", "ยังไม่ตรวจ");
     row("conn_caption_trusted", "신뢰하는 집 Wi-Fi에서만 쓰세요. 공유기 포트 포워딩으로 인터넷에 열지 마세요.", "Use it only on trusted home Wi-Fi. Never expose it to the internet with router port forwarding.", "仅在可信的家庭 Wi‑Fi 中使用。切勿通过路由器端口转发暴露到互联网。", "信頼できる自宅 Wi‑Fi でのみ使ってください。ルーターのポート転送でインターネットに公開しないでください。", "Только в доверенной домашней Wi‑Fi. Не открывайте доступ из интернета через проброс портов.", "ใช้เฉพาะ Wi‑Fi บ้านที่เชื่อถือได้ อย่าเปิดสู่อินเทอร์เน็ตด้วยการ forward พอร์ตเราเตอร์");
     row("conn_caption_lan_warn", "입력한 주소가 공용 IP예요. 같은 Wi-Fi의 사설 IP(192.168.x.x 등)를 권장해요.", "That address is a public IP. Use the private IP on your Wi‑Fi (e.g. 192.168.x.x) instead.", "该地址是公网 IP。建议使用同一 Wi‑Fi 下的内网 IP（如 192.168.x.x）。", "入力したアドレスはグローバル IP です。同じ Wi‑Fi のプライベート IP（192.168.x.x など）を推奨します。", "Это публичный IP. Используйте частный IP в своей Wi‑Fi (напр. 192.168.x.x).", "ที่อยู่นี้เป็น IP สาธารณะ แนะนำให้ใช้ IP ภายใน Wi‑Fi เดียวกัน (เช่น 192.168.x.x)");
     row("conn_connected_toast", "PC에 연결됐어요: {1}", "Connected to {1}", "已连接到 {1}", "{1} に接続しました", "Подключено к {1}", "เชื่อมต่อกับ {1} แล้ว");
+    row("conn_reconnected_toast", "PC에 다시 연결됐어요.", "Reconnected to the PC.", "已重新连接到 PC。", "PC に再接続しました。", "Подключение к ПК восстановлено.", "เชื่อมต่อ PC ใหม่แล้ว");
     row("conn_disconnected_toast", "연결을 해제했어요.", "Disconnected.", "已断开连接。", "接続を解除しました。", "Отключено.", "ตัดการเชื่อมต่อแล้ว");
     row("conn_test_ok", "연결 테스트 성공: {1} (v{2})", "Connection test OK: {1} (v{2})", "连接测试成功：{1}（v{2}）", "接続テスト成功: {1} (v{2})", "Проверка подключения успешна: {1} (v{2})", "ทดสอบการเชื่อมต่อสำเร็จ: {1} (v{2})");
     row("conn_test_fail", "연결 실패: {1}", "Connection failed: {1}", "连接失败：{1}", "接続失敗: {1}", "Ошибка подключения: {1}", "เชื่อมต่อไม่สำเร็จ: {1}");

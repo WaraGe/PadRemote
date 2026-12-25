@@ -40,6 +40,9 @@
   var volume = typeof loadJSON("volume", 50) === "number" ? loadJSON("volume", 50) : 50;
   var scrollMode = false;
   var dragLock = false;
+  // Round-trip time of the last status ping (ms), -1 when unknown / disconnected.
+  var rttMs = -1;
+  var hadConnection = !!conn.connected;
 
   function saveSettings() { saveJSON("settings", settings); }
   function saveConn() { saveJSON("conn", conn); }
@@ -49,10 +52,22 @@
     try {
       var params = new URLSearchParams(location.search);
       var t = params.get("token");
+      var lh = location.hostname || "";
+      var lp = Number(location.port) || 8765;
       if (t) {
         conn.token = t.trim();
+        // The PWA is served by the PC itself: its origin is the PC address. Without this the
+        // first scan on an iPhone saved the token but left host empty, so every tap asked for
+        // connection details first.
+        if (lh) { conn.host = lh; conn.port = lp; }
+        conn.connected = true;
+        conn.error = "";
         saveConn();
         history.replaceState(null, "", location.pathname);
+      } else if (!conn.host && lh) {
+        conn.host = lh;
+        conn.port = lp;
+        saveConn();
       }
     } catch (e) {}
   })();
@@ -149,7 +164,8 @@
 
   function statusLabel() {
     var s = connStatus();
-    return s === "on" ? "연결됨" : s === "off" ? "연결 안 됨" : "미확인";
+    if (s === "on") return rttMs >= 0 ? "연결됨 · " + rttMs + "ms" : "연결됨";
+    return s === "off" ? "연결 안 됨" : "미확인";
   }
 
   function paintPill(el, label, state) {
@@ -169,7 +185,9 @@
     var addr = conn.host ? conn.host + ":" + port : "";
     var sub = state === "on"
       ? (conn.pcName ? "PC: " + conn.pcName + (addr ? " · " + addr : "") : addr)
-      : "눌러서 연결 설정 열기";
+      : (state === "off" && conn.error === "unauthorized"
+          ? "토큰이 올바르지 않음 — 눌러서 연결 설정 열기"
+          : (state === "off" && configured() ? "다시 연결 시도 중…" : "눌러서 연결 설정 열기"));
     $("padBadgeSub").textContent = sub || "눌러서 연결 설정 열기";
     $("padHint").textContent = state === "on" ? "손가락으로 움직이세요" : "먼저 연결 · 설정에서 PC를 연결하세요";
   }
@@ -235,6 +253,40 @@
       return { ok: false, status: 0, error: tag };
     });
   }
+
+  // ------------------------------------------------------------------ latency ping + auto-reconnect
+
+  var PING_MS = 6000;
+  var pingBusy = false;
+
+  function pingNow() {
+    if (pingBusy || !configured() || document.hidden) return;
+    if (conn.error === "unauthorized") return; // wrong token: wait for the user to fix it
+    pingBusy = true;
+    var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
+    var wasOn = connStatus() === "on";
+    api("/api/status", undefined, true).then(function (r) {
+      pingBusy = false;
+      if (r.ok) {
+        var t1 = (window.performance && performance.now) ? performance.now() : Date.now();
+        rttMs = Math.max(0, Math.round(t1 - t0));
+        if (hadConnection && !wasOn && conn.connected) toast("PC에 다시 연결됐어요.");
+        hadConnection = true;
+      } else {
+        rttMs = -1;
+      }
+      renderConnUI();
+    });
+  }
+
+  function startPing() {
+    pingNow();
+    setInterval(pingNow, PING_MS);
+  }
+
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && configured()) pingNow();
+  });
 
   // ------------------------------------------------------------------ trackpad
 
@@ -305,11 +357,27 @@
   var gesture = null;
   var lastTap = { t: 0, x: 0, y: 0 };
   var TAP_SLOP = 12, TAP_MAX_MS = 280, DOUBLE_MS = 320, DOUBLE_SLOP = 28;
+  // Pinch zoom: one Ctrl+wheel notch per ~12.7 % finger-distance change (log ratio step 0.12).
+  var ZOOM_LOG_STEP = 0.12, ZOOM_MIN_DIST = 24;
 
   function centroid(touches) {
     var x = 0, y = 0, n = touches.length;
     for (var i = 0; i < n; i++) { x += touches[i].clientX; y += touches[i].clientY; }
     return { x: x / n, y: y / n };
+  }
+
+  function fingerDistance(touches) {
+    if (!touches || touches.length < 2) return 0;
+    var dx = touches[0].clientX - touches[1].clientX;
+    var dy = touches[0].clientY - touches[1].clientY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  function sendZoom(steps) {
+    if (!steps) return;
+    if (connStatus() !== "on") return;
+    var n = Math.max(-5, Math.min(5, steps));
+    api("/api/mouse/zoom", { delta: n }, true);
   }
 
   pad.addEventListener("touchstart", function (e) {
@@ -323,10 +391,13 @@
       gesture.maxP = Math.max(gesture.maxP, e.touches.length);
       var c = centroid(e.touches);
       gesture.x = c.x; gesture.y = c.y;
+      gesture.dist = fingerDistance(e.touches);
+      gesture.zoomAcc = gesture.zoomAcc || 0;
     } else {
       var t = e.touches[0];
       gesture.x = t.clientX; gesture.y = t.clientY;
       gesture.anchorX = t.clientX; gesture.anchorY = t.clientY;
+      gesture.dist = 0;
     }
   }, { passive: false });
 
@@ -339,7 +410,19 @@
       var dx = c.x - gesture.x, dy = c.y - gesture.y;
       gesture.x = c.x; gesture.y = c.y;
       gesture.travel += Math.hypot(dx, dy);
-      queueScroll(dx, dy);
+      var dist = fingerDistance(e.touches);
+      var zoomed = false;
+      if (dist >= ZOOM_MIN_DIST && gesture.dist >= ZOOM_MIN_DIST) {
+        gesture.zoomAcc = (gesture.zoomAcc || 0) + Math.log(dist / gesture.dist);
+        var steps = Math.trunc(gesture.zoomAcc / ZOOM_LOG_STEP);
+        if (steps !== 0) {
+          gesture.zoomAcc -= steps * ZOOM_LOG_STEP;
+          sendZoom(steps);
+          zoomed = true;
+        }
+      }
+      gesture.dist = dist;
+      if (!zoomed) queueScroll(dx, dy);
     } else if (n === 1) {
       var t = e.touches[0];
       var mx = t.clientX - gesture.x, my = t.clientY - gesture.y;
@@ -356,9 +439,12 @@
       if (e.touches.length === 1) {
         var t = e.touches[0];
         gesture.x = t.clientX; gesture.y = t.clientY;
+        gesture.dist = 0;
+        gesture.zoomAcc = 0;
       } else {
         var c = centroid(e.touches);
         gesture.x = c.x; gesture.y = c.y;
+        gesture.dist = fingerDistance(e.touches);
       }
       return;
     }
@@ -589,8 +675,17 @@
       var text = (r.data && r.data.text) || "";
       if (!text) { toast("PC 클립보드가 비어 있어요."); return; }
       $("clipInput").value = text;
-      try { if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text); } catch (e) {}
-      toast("PC 클립보드를 가져왔어요.");
+      // iOS Safari only offers navigator.clipboard on HTTPS; on the plain-HTTP LAN address fall
+      // back to the textarea + execCommand copy, and if that is blocked still leave the text
+      // selected in the input so it can be copied by long-press.
+      copyTextCompat(text).then(function (copied) {
+        if (copied) {
+          toast("PC 클립보드를 가져왔어요.");
+        } else {
+          try { $("clipInput").focus(); $("clipInput").select(); } catch (e) {}
+          toast("PC 클립보드를 입력창에 담았어요. 길게 눌러 복사하세요.", 3200);
+        }
+      });
     });
   });
 
@@ -731,6 +826,7 @@
     $("tokenInput").value = conn.token;
     conn.connected = true; // allow the status call itself
     conn.error = "";
+    rttMs = -1;
     api("/api/status").then(function (r) {
       if (r.ok) {
         if (manual) toast("연결 테스트 성공: " + (conn.pcName || conn.host) + " (v" + ((r.data && r.data.version) || "?") + ")");
@@ -746,6 +842,8 @@
     if (!t.token) { toast("페어링 토큰을 입력하세요. PC 서버 화면에서 확인할 수 있어요."); return; }
     conn.host = t.host; conn.port = t.port; conn.token = t.token;
     conn.connected = true; conn.error = "";
+    rttMs = -1;
+    hadConnection = false;
     saveConn();
     $("hostInput").value = conn.host;
     $("portInput").value = String(conn.port);
@@ -768,6 +866,8 @@
     conn.connected = false;
     conn.error = "";
     conn.pcName = "";
+    rttMs = -1;
+    hadConnection = false;
     saveConn();
     renderConnUI();
     toast("연결을 해제했어요.");
@@ -778,26 +878,47 @@
   $("connCopyCmd").addEventListener("click", function () {
     var port = Number(($("portInput").value || "8765").trim()) || 8765;
     var cmd = "py -3 padremote_server.py --port " + port;
-    function done() { toast("명령을 복사했어요: " + cmd); }
-    if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(cmd).then(done, function () { fallbackCopy(cmd, done); });
-    } else {
-      fallbackCopy(cmd, done);
-    }
+    copyTextCompat(cmd).then(function (ok) {
+      if (ok) toast("명령을 복사했어요: " + cmd);
+      else toast("복사하지 못했어요.");
+    });
   });
 
-  function fallbackCopy(text, done) {
+  /** Copies text on the phone: async Clipboard API on HTTPS, textarea fallback on plain HTTP. */
+  function copyTextCompat(text) {
+    return new Promise(function (resolve) {
+      if (navigator.clipboard && window.isSecureContext && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(
+          function () { resolve(true); },
+          function () { resolve(copyWithTextarea(text)); }
+        );
+        return;
+      }
+      resolve(copyWithTextarea(text));
+    });
+  }
+
+  function copyWithTextarea(text) {
+    var ta = null;
     try {
-      var ta = document.createElement("textarea");
+      ta = document.createElement("textarea");
       ta.value = text;
+      ta.setAttribute("readonly", "");
       ta.style.position = "fixed";
+      ta.style.top = "0";
       ta.style.opacity = "0";
       document.body.appendChild(ta);
+      ta.focus();
       ta.select();
-      var ok = document.execCommand("copy");
-      document.body.removeChild(ta);
-      if (ok) done(); else toast("복사하지 못했어요.");
-    } catch (e) { toast("복사하지 못했어요."); }
+      ta.setSelectionRange(0, text.length);
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e2) { ok = false; }
+      return !!ok;
+    } catch (e) {
+      return false;
+    } finally {
+      if (ta && ta.parentNode) ta.parentNode.removeChild(ta);
+    }
   }
 
   $("hostInput").addEventListener("input", function () {
@@ -843,10 +964,10 @@
     renderConnUI();
     renderHistory();
     selectTab("pad");
-    // Quietly confirm a saved connection on launch, like the Android app.
-    if (configured() && conn.connected) {
+    // Quietly confirm a saved connection on launch, like the Android app, then poll RTT.
+    if (configured()) {
       conn.connected = true;
-      api("/api/status", undefined, true);
+      startPing();
     }
     if ("serviceWorker" in navigator && window.isSecureContext) {
       navigator.serviceWorker.register("/sw.js").catch(function () {});

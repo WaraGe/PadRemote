@@ -85,6 +85,7 @@ public final class PadRemoteTest {
     singleFlightAndUpdatePopup();
     glassSliderTrack();
     narrowLayout();
+    releaseV002Invariants();
     System.out.println("checks=" + checks + " failures=" + failures);
     if (failures > 0) System.exit(1);
   }
@@ -122,6 +123,22 @@ public final class PadRemoteTest {
     }
     check(RemoteProtocol.key("format_disk") == null, "unknown key rejected client-side");
     check(RemoteProtocol.key(null) == null, "null key rejected");
+
+    for (String k : new String[] {"show_desktop", "f11", "ctrl_w", "ctrl_shift_t", "alt_f4"}) {
+      RemoteProtocol.Request kr = RemoteProtocol.key(k);
+      check(kr != null && kr.path.equals("/api/key") && kr.body.equals("{\"action\":\"" + k + "\"}"),
+          "quick shortcut " + k);
+    }
+    check(RemoteProtocol.KEY_ACTIONS.containsAll(
+            Arrays.asList("f11", "ctrl_w", "ctrl_shift_t", "alt_f4", "show_desktop")),
+        "v0.0.2 shortcut whitelist");
+
+    eq("/api/mouse/zoom", RemoteProtocol.zoom(2).path, "zoom path");
+    eq("{\"delta\":2}", RemoteProtocol.zoom(2).body, "zoom in body");
+    eq("{\"delta\":-3}", RemoteProtocol.zoom(-3).body, "zoom out body");
+    eq("{\"delta\":10}", RemoteProtocol.zoom(99).body, "zoom clamped to +10");
+    eq("{\"delta\":-10}", RemoteProtocol.zoom(-99).body, "zoom clamped to -10");
+    check(RemoteProtocol.zoom(0) == null, "zero zoom not sent");
 
     eq(
         "{\"action\":\"type\",\"text\":\"hi \\\"there\\\"\\n\"}",
@@ -163,7 +180,7 @@ public final class PadRemoteTest {
 
     eq("X-PadRemote-Token", RemoteProtocol.TOKEN_HEADER, "token header name");
     eq(8765, RemoteProtocol.DEFAULT_PORT, "default port");
-    eq("0.0.1", RemoteProtocol.VERSION, "protocol version");
+    eq("0.0.2", RemoteProtocol.VERSION, "protocol version");
   }
 
   private static void jsonParsing() {
@@ -302,6 +319,21 @@ public final class PadRemoteTest {
     check(Math.abs(TrackpadMath.scrollWheel(0, 100, 200, true)) == 90.0, "scroll sens 200%");
     check(TrackpadMath.scrollWheel(0, 100000, 300, true) == TrackpadMath.MAX_WHEEL, "wheel clamped");
     check(TrackpadMath.scrollWheelX(10, 100, true) == 4.5, "horizontal wheel");
+
+    // v0.0.2 pinch-to-zoom (Ctrl+wheel notches from finger distance change).
+    double acc = TrackpadMath.pinchAccumulate(0.0, 100.0, 115.0);
+    check(Math.abs(acc - Math.log(1.15)) < 1e-9, "pinch accumulates log distance ratio");
+    eq(1, TrackpadMath.pinchSteps(acc), "15% apart is one zoom-in notch");
+    double rem = TrackpadMath.pinchRemainder(acc, 1);
+    check(rem > 0 && rem < TrackpadMath.PINCH_LOG_STEP, "pinch remainder keeps sub-step delta");
+    eq(0, TrackpadMath.pinchSteps(rem), "tiny remainder is not a notch");
+    eq(-1, TrackpadMath.pinchSteps(TrackpadMath.pinchAccumulate(0.0, 115.0, 100.0)), "pinch in zooms out");
+    eq(0, TrackpadMath.pinchSteps(TrackpadMath.pinchAccumulate(0.0, 100.0, 105.0)), "small wobble is not a zoom");
+    eq(2, TrackpadMath.pinchSteps(TrackpadMath.pinchAccumulate(0.0, 100.0, 130.0)), "30% apart is two notches");
+    eq(0.0, TrackpadMath.pinchAccumulate(0.0, 0.0, 100.0), "zero base distance ignored");
+    eq(0.0, TrackpadMath.pinchAccumulate(0.0, 10.0, 20.0), "fingers too close ignored");
+    eq(0, TrackpadMath.pinchSteps(Double.NaN), "NaN accumulator yields no zoom");
+    check(Math.abs(TrackpadMath.pinchRemainder(0.2399, 0) - 0.2399) < 1e-9, "zero steps keep remainder");
 
     check(TrackpadMath.isTap(1, 5f, 120, 0f), "short still touch is a tap");
     check(!TrackpadMath.isTap(1, 40f, 120, TrackpadMath.TAP_SLOP_DP), "travel beyond slop is not a tap");
@@ -676,8 +708,8 @@ public final class PadRemoteTest {
       check(!manifest.contains(bad), "no forbidden permission " + bad);
     }
     check(manifest.contains("package=\"dev.warage.padremote\""), "package name");
-    check(manifest.contains("android:versionCode=\"1\""), "versionCode 1");
-    check(manifest.contains("android:versionName=\"0.0.1\""), "versionName 0.0.1");
+    check(manifest.contains("android:versionCode=\"2\""), "versionCode 2");
+    check(manifest.contains("android:versionName=\"0.0.2\""), "versionName 0.0.2");
     check(manifest.contains("android:minSdkVersion=\"28\""), "minSdk 28");
     check(manifest.contains("android:targetSdkVersion=\"35\""), "targetSdk 35");
     check(manifest.contains("android:usesCleartextTraffic=\"true\""), "cleartext allowed for LAN HTTP");
@@ -732,7 +764,7 @@ public final class PadRemoteTest {
     eq("WaraGe/PadRemote", AppUpdater.REPO, "updater repo");
     eq("https://api.github.com/repos/WaraGe/PadRemote/releases/latest", AppUpdater.API_LATEST, "api latest url");
     eq("https://github.com/WaraGe/PadRemote/releases/latest", AppUpdater.RELEASES_LATEST, "web latest url");
-    eq("PadRemote/0.0.1", AppUpdater.USER_AGENT, "user agent");
+    eq("PadRemote/0.0.2", AppUpdater.USER_AGENT, "user agent");
     eq("PadRemote-0.0.1.apk", AppUpdater.apkFileName("0.0.1"), "apk file name");
     eq("PadRemote-0.0.1.apk", AppUpdater.apkFileName("v0.0.1"), "apk file name strips v");
     eq("dev.warage.padremote.updates", AppUpdater.PROVIDER_AUTHORITY, "provider authority");
@@ -898,5 +930,100 @@ public final class PadRemoteTest {
     eq(2, NarrowLayout.languageColumns(360), "narrow language 2 columns");
     check(NarrowLayout.stackCheckPill(360), "narrow stacks pill");
     check(!NarrowLayout.stackCheckPill(700), "wide keeps pill inline");
+  }
+
+  // ------------------------------------------------------------------ v0.0.2 regression guards
+
+  private static void releaseV002Invariants() {
+    // Android: drag-lock cleanup on pause / destroy / restore, sliders, pinch zoom, RTT ping.
+    String main = read("src/dev/warage/padremote/MainActivity.java");
+    check(main.contains("void onZoom(int steps)") && main.contains("trackpadZoom(steps)"),
+        "MainActivity wires TrackpadView.onZoom");
+    check(main.contains("padView.cancelGesture()"), "pause cancels in-progress trackpad gesture");
+    check(main.contains("private void releaseButtonAsync()"), "dedicated button-up release helper");
+    check(count(main, "releaseButtonAsync();") >= 2, "release helper used for pause and destroy");
+    check(!main.contains("dragLock = state.getBoolean(\"dragLock\", false)"),
+        "restored drag lock never stays enabled");
+    check(main.contains("if (state.getBoolean(\"dragLock\", false)) releaseButtonAsync();"),
+        "restored drag lock releases the PC button once");
+    int pauseAt = main.indexOf("protected void onPause()");
+    int destroyAt = main.indexOf("protected void onDestroy()");
+    check(pauseAt > 0 && destroyAt > pauseAt, "onPause precedes onDestroy");
+    if (pauseAt > 0 && destroyAt > pauseAt) {
+      String pauseBlock = main.substring(pauseAt, destroyAt);
+      check(pauseBlock.contains("dragLock") && pauseBlock.contains("releaseButtonAsync();")
+          && pauseBlock.contains("padView.cancelGesture();") && pauseBlock.contains("removeCallbacks(pingTask)"),
+          "onPause releases drag lock, cancels gesture and stops ping");
+    }
+    check(count(main, "disallowScrollWhileDragging(seekBar, true)") == 3,
+        "all three sliders keep the ScrollView from stealing the drag");
+    check(count(main, "disallowScrollWhileDragging(seekBar, false)") == 3,
+        "all three sliders re-enable page scrolling on release");
+    check(main.contains("private void sendPing()") && main.contains("scheduleNextPing()")
+        && main.contains("refreshStatusLabels()"), "RTT ping loop + in-place badge refresh");
+    for (String s : new String[] {"conn_status_on_ms", "pad_ping_ms", "pad_auto_reconnecting",
+        "conn_reconnected_toast", "key_show_desktop", "key_f11", "key_ctrl_w", "key_ctrl_shift_t",
+        "key_alt_f4"}) {
+      check(main.contains("\"" + s + "\""), "MainActivity uses new key " + s);
+    }
+    check(main.contains("gridButton(r4, Lang.t(\"key_f11\")") && main.contains("gridButton(r5, Lang.t(\"key_alt_f4\")"),
+        "quick shortcut buttons in keyboard card");
+
+    String view = read("src/dev/warage/padremote/TrackpadView.java");
+    for (String s : new String[] {"onZoom", "pinchAccumulate", "pinchSteps", "pinchRemainder", "cancelGesture()"}) {
+      check(view.contains(s), "TrackpadView v0.0.2: " + s);
+    }
+    check(view.contains("if (!zoomed && listener != null) listener.onScroll(dx, dy);"),
+        "pinch notch suppresses scroll for that move");
+
+    // Localized strings for the new UI exist in all six languages.
+    for (String key : new String[] {"conn_status_on_ms", "pad_ping_ms", "pad_auto_reconnecting",
+        "conn_reconnected_toast", "key_show_desktop", "key_f11", "key_ctrl_w", "key_ctrl_shift_t",
+        "key_alt_f4"}) {
+      check(Lang.keys().contains(key), "new lang key exists: " + key);
+      for (String lang : Lang.SUPPORTED) {
+        String v = Lang.t(lang, key);
+        check(v != null && !v.trim().isEmpty() && !v.equals(key), "new lang " + key + " [" + lang + "]");
+      }
+    }
+    check(Lang.f("conn_status_on_ms", "12").contains("12"), "conn_status_on_ms formats ms");
+    check(Lang.f("pad_ping_ms", "7").contains("7"), "pad_ping_ms formats ms");
+    eq("Connected · 12ms", Lang.t("en", "conn_status_on_ms").replace("{1}", "12"), "en connected-with-ms label");
+    eq("연결됨 · 12ms", Lang.t("ko", "conn_status_on_ms").replace("{1}", "12"), "ko connected-with-ms label");
+
+    // PWA: pinch zoom, plain-HTTP clipboard fallback, RTT badge / auto-reconnect, iOS safe areas.
+    String js = read("pc-server/web/app.js");
+    for (String s : new String[] {"/api/mouse/zoom", "sendZoom(steps)", "ZOOM_LOG_STEP", "fingerDistance",
+        "copyTextCompat", "copyWithTextarea", "document.execCommand(\"copy\")", "visibilitychange",
+        "다시 연결 시도 중", "연결됨 · ", "location.hostname", "padremote"}) {
+      check(js.contains(s), "PWA app.js v0.0.2: " + s);
+    }
+    check(!js.contains("if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text);"),
+        "clipGet no longer drops the copy silently");
+    String html = read("pc-server/web/index.html");
+    for (String k : new String[] {"show_desktop", "f11", "ctrl_w", "ctrl_shift_t", "alt_f4"}) {
+      check(html.contains("data-key=\"" + k + "\""), "PWA keygrid has " + k);
+    }
+    check(html.contains("확대·축소"), "PWA pad hint mentions pinch zoom");
+    String css = read("pc-server/web/style.css");
+    for (String s : new String[] {"100dvh", "safe-area-inset-left", "safe-area-inset-right", "-webkit-touch-callout",
+        "touch-action: manipulation"}) {
+      check(css.contains(s), "PWA style.css v0.0.2: " + s);
+    }
+    check(read("pc-server/web/sw.js").contains("padremote-v0.0.2"), "service worker cache bumped");
+
+    // PC server v0.0.2 Python invariants (also covered by the Python tests).
+    String core = read("pc-server/padremote_core.py");
+    check(core.contains("VERSION = \"0.0.2\""), "core VERSION 0.0.2");
+    for (String s : new String[] {"/api/mouse/zoom", "\"ctrl_shift_t\"", "\"alt_f4\"", "\"f11\"", "\"zoom\""}) {
+      check(core.contains(s), "core v0.0.2: " + s);
+    }
+    String win = read("pc-server/padremote_win.py");
+    for (String s : new String[] {"EXPECTED_INPUT_SIZE = 40", "SetSuspendState(False, False, False)",
+        "MAX_INPUTS_PER_SEND", "kernel32.GlobalFree(handle)", "def zoom(self, delta)", "def utf16_units(text)",
+        "def read_utf16z(ptr)", "def _bind_win32()"}) {
+      check(win.contains(s), "padremote_win.py v0.0.2: " + s);
+    }
+    check(read("pc-server/padremote_server.py").contains("request_queue_size = 64"), "server listen backlog bumped");
   }
 }

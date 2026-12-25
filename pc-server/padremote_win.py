@@ -1,11 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Windows input backend for PadRemote (ctypes + Win32 user32, zero third-party packages).
 
-Only imported for its classes; the ctypes declarations are created lazily on Windows so the
-module can be imported (and the HTTP server exercised with the unsupported backend) on any OS.
-Every call is best-effort: a failed Win32 call raises BackendError and the API answers 500.
+The ctypes ``INPUT`` structures use fixed-width integer types (``c_int32`` / ``c_uint32`` /
+``c_uint16`` / ``c_size_t``) instead of ``ctypes.wintypes`` so the exact memory layout is the same
+on every platform and is verified by the tests: on 64-bit Windows CPython ``sizeof(INPUT)`` must be
+40 bytes (4-byte ``type`` + 4 bytes padding + 32-byte union with 8-byte alignment, because
+``MOUSEINPUT.dwExtraInfo`` is ``ULONG_PTR``), and 28 bytes on 32-bit Windows. ``SendInput``
+silently rejects a buffer whose ``cbSize`` is wrong, so the module refuses to load if the layout
+does not match the pointer size.
+
+The actual Win32 DLL calls are bound only on Windows. Off Windows the module still imports (the
+HTTP server runs with the unsupported backend) and the tests drive ``WindowsBackend`` against
+recording fake user32/kernel32/powrprof objects to verify the marshalling, key combos, UTF-16
+surrogate pairs, clipboard ownership and zoom.
 """
 
+import ctypes
 import os
 import socket
 import subprocess
@@ -22,6 +32,9 @@ VK = {
     "backspace": 0x08,
     "tab": 0x09,
     "enter": 0x0D,
+    "shift": 0x10,
+    "control": 0x11,
+    "alt": 0x12,
     "esc": 0x1B,
     "space": 0x20,
     "left": 0x25,
@@ -30,9 +43,8 @@ VK = {
     "down": 0x28,
     "delete": 0x2E,
     "win": 0x5B,
-    "control": 0x11,
-    "alt": 0x12,
-    "a": 0x41, "c": 0x43, "d": 0x44, "s": 0x53, "v": 0x56, "z": 0x5A,
+    "a": 0x41, "c": 0x43, "d": 0x44, "s": 0x53, "t": 0x54, "v": 0x56, "w": 0x57, "z": 0x5A,
+    "f4": 0x73, "f11": 0x7A,
     "mute": 0xAD, "vol_down": 0xAE, "vol_up": 0xAF,
     "next": 0xB0, "prev": 0xB1, "stop": 0xB2, "play_pause": 0xB3,
 }
@@ -58,6 +70,11 @@ KEY_ACTIONS = {
     "show_desktop": ["win", "d"],
     "copy": ["control", "c"],
     "paste": ["control", "v"],
+    # v0.0.2 quick shortcuts for watching movies / webtoons on the PC
+    "f11": ["f11"],
+    "ctrl_w": ["control", "w"],
+    "ctrl_shift_t": ["control", "shift", "t"],
+    "alt_f4": ["alt", "f4"],
 }
 
 MOUSE_LEFT_DOWN = 0x0002
@@ -71,6 +88,9 @@ KEYEVENTF_KEYUP = 0x0002
 KEYEVENTF_UNICODE = 0x0004
 INPUT_MOUSE = 0
 INPUT_KEYBOARD = 1
+WHEEL_DELTA = 120
+MAX_ZOOM_STEPS = 10
+MAX_INPUTS_PER_SEND = 64
 
 CF_UNICODETEXT = 13
 GMEM_MOVEABLE = 0x0002
@@ -78,6 +98,126 @@ HWND_BROADCAST = 0xFFFF
 WM_SYSCOMMAND = 0x0112
 SC_MONITORPOWER = 0xF170
 SMTO_ABORTIFHUNG = 0x0002
+
+
+# ---- Win32 INPUT layout (identical on Windows and in the Linux unit tests) -------------------
+
+ULONG_PTR = ctypes.c_size_t
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [
+        ("dx", ctypes.c_int32),
+        ("dy", ctypes.c_int32),
+        ("mouseData", ctypes.c_uint32),
+        ("dwFlags", ctypes.c_uint32),
+        ("time", ctypes.c_uint32),
+        ("dwExtraInfo", ULONG_PTR),
+    ]
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [
+        ("wVk", ctypes.c_uint16),
+        ("wScan", ctypes.c_uint16),
+        ("dwFlags", ctypes.c_uint32),
+        ("time", ctypes.c_uint32),
+        ("dwExtraInfo", ULONG_PTR),
+    ]
+
+
+class HARDWAREINPUT(ctypes.Structure):
+    _fields_ = [
+        ("uMsg", ctypes.c_uint32),
+        ("wParamL", ctypes.c_uint16),
+        ("wParamH", ctypes.c_uint16),
+    ]
+
+
+class _INPUTUNION(ctypes.Union):
+    _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT), ("hi", HARDWAREINPUT)]
+
+
+class INPUT(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_uint32), ("union", _INPUTUNION)]
+
+
+# x64: type(4) + pad(4) + union(32, aligned 8) = 40. x86: type(4) + union(24, aligned 4) = 28.
+EXPECTED_INPUT_SIZE = 40 if ctypes.sizeof(ctypes.c_void_p) == 8 else 28
+if ctypes.sizeof(INPUT) != EXPECTED_INPUT_SIZE:
+    raise ImportError(
+        "PadRemote: INPUT size is %d, expected %d for this platform"
+        % (ctypes.sizeof(INPUT), EXPECTED_INPUT_SIZE)
+    )
+if ctypes.sizeof(MOUSEINPUT) != (32 if ctypes.sizeof(ctypes.c_void_p) == 8 else 24):
+    raise ImportError("PadRemote: MOUSEINPUT layout mismatch")
+if ctypes.sizeof(KEYBDINPUT) != (24 if ctypes.sizeof(ctypes.c_void_p) == 8 else 16):
+    raise ImportError("PadRemote: KEYBDINPUT layout mismatch")
+
+
+# Win32 DLL handles: bound only on Windows; tests replace them with recording fakes.
+_user32 = None
+_kernel32 = None
+_powrprof = None
+
+
+def _bind_win32():
+    """Declares argtypes/restypes for every Win32 call so 64-bit pointers are never truncated."""
+    global _user32, _kernel32, _powrprof
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    powrprof = ctypes.WinDLL("powrprof", use_last_error=True)
+
+    user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+    user32.SendInput.restype = wintypes.UINT
+    user32.keybd_event.argtypes = [wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ULONG_PTR]
+    user32.keybd_event.restype = None
+
+    kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = ctypes.c_void_p
+    kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalUnlock.restype = wintypes.BOOL
+    kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalFree.restype = ctypes.c_void_p
+
+    user32.OpenClipboard.argtypes = [ctypes.c_void_p]
+    user32.OpenClipboard.restype = wintypes.BOOL
+    user32.CloseClipboard.argtypes = []
+    user32.CloseClipboard.restype = wintypes.BOOL
+    user32.EmptyClipboard.argtypes = []
+    user32.EmptyClipboard.restype = wintypes.BOOL
+    user32.GetClipboardData.argtypes = [wintypes.UINT]
+    user32.GetClipboardData.restype = ctypes.c_void_p
+    user32.SetClipboardData.argtypes = [wintypes.UINT, ctypes.c_void_p]
+    user32.SetClipboardData.restype = ctypes.c_void_p
+
+    user32.SendMessageTimeoutW.argtypes = [
+        ctypes.c_void_p,
+        wintypes.UINT,
+        ctypes.c_size_t,
+        ctypes.c_ssize_t,
+        wintypes.UINT,
+        wintypes.UINT,
+        ctypes.POINTER(ctypes.c_size_t),
+    ]
+    user32.SendMessageTimeoutW.restype = ctypes.c_ssize_t
+    user32.LockWorkStation.argtypes = []
+    user32.LockWorkStation.restype = wintypes.BOOL
+
+    powrprof.SetSuspendState.argtypes = [wintypes.BOOLEAN, wintypes.BOOLEAN, wintypes.BOOLEAN]
+    powrprof.SetSuspendState.restype = wintypes.BOOLEAN
+
+    _user32 = user32
+    _kernel32 = kernel32
+    _powrprof = powrprof
+
+
+if IS_WINDOWS:
+    _bind_win32()
 
 
 class UnsupportedBackend:
@@ -96,6 +236,7 @@ class UnsupportedBackend:
     click = _unsupported
     button = _unsupported
     scroll = _unsupported
+    zoom = _unsupported
     key = _unsupported
     type_text = _unsupported
     media = _unsupported
@@ -106,58 +247,37 @@ class UnsupportedBackend:
     power = _unsupported
 
 
-if IS_WINDOWS:
-    import ctypes
-    from ctypes import wintypes
+def utf16_units(text):
+    """UTF-16 code units of ``text`` (Korean syllable = 1 unit, emoji = a surrogate pair)."""
+    raw = (text or "").encode("utf-16-le", "surrogatepass")
+    return [raw[i] | (raw[i + 1] << 8) for i in range(0, len(raw), 2)]
 
-    ULONG_PTR = ctypes.c_size_t
 
-    class MOUSEINPUT(ctypes.Structure):
-        _fields_ = [
-            ("dx", wintypes.LONG),
-            ("dy", wintypes.LONG),
-            ("mouseData", wintypes.DWORD),
-            ("dwFlags", wintypes.DWORD),
-            ("time", wintypes.DWORD),
-            ("dwExtraInfo", ULONG_PTR),
-        ]
+def read_utf16z(ptr):
+    """Reads a NUL-terminated UTF-16LE string from the raw address ``ptr`` (GlobalLock memory).
 
-    class KEYBDINPUT(ctypes.Structure):
-        _fields_ = [
-            ("wVk", wintypes.WORD),
-            ("wScan", wintypes.WORD),
-            ("dwFlags", wintypes.DWORD),
-            ("time", wintypes.DWORD),
-            ("dwExtraInfo", ULONG_PTR),
-        ]
+    Reads 16-bit code units explicitly instead of ``ctypes.wstring_at`` so it does not depend on
+    the host's ``wchar_t`` width (2 bytes on Windows, 4 bytes on Linux) and handles surrogate
+    pairs (emoji) exactly as the Windows clipboard stores them.
+    """
+    units = []
+    i = 0
+    while True:
+        unit = ctypes.c_uint16.from_address(ptr + i * 2).value
+        if unit == 0:
+            break
+        units.append(unit)
+        i += 1
+    raw = bytearray()
+    for u in units:
+        raw.append(u & 0xFF)
+        raw.append((u >> 8) & 0xFF)
+    return raw.decode("utf-16-le", "replace")
 
-    class HARDWAREINPUT(ctypes.Structure):
-        _fields_ = [
-            ("uMsg", wintypes.DWORD),
-            ("wParamL", wintypes.WORD),
-            ("wParamH", wintypes.WORD),
-        ]
 
-    class _INPUTUNION(ctypes.Union):
-        _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT), ("hi", HARDWAREINPUT)]
-
-    class INPUT(ctypes.Structure):
-        _fields_ = [("type", wintypes.DWORD), ("union", _INPUTUNION)]
-
-    _user32 = ctypes.windll.user32
-    _kernel32 = ctypes.windll.kernel32
-    _user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
-    _user32.SendInput.restype = wintypes.UINT
-    _kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
-    _kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
-    _kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
-    _kernel32.GlobalLock.restype = wintypes.LPVOID
-    _kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
-    _user32.GetClipboardData.argtypes = [wintypes.UINT]
-    _user32.GetClipboardData.restype = wintypes.HANDLE
-    _user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
-    _user32.SetClipboardData.restype = wintypes.HANDLE
-    _user32.keybd_event.argtypes = [wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ULONG_PTR]
+def wheel_data(delta):
+    """MOUSEINPUT.mouseData for a signed wheel delta (two's-complement DWORD)."""
+    return int(delta) & 0xFFFFFFFF
 
 
 class WindowsBackend(UnsupportedBackend):
@@ -177,26 +297,44 @@ class WindowsBackend(UnsupportedBackend):
 
     # ---- low level SendInput ------------------------------------------------
 
+    @staticmethod
+    def _user32():
+        if _user32 is None:
+            raise BackendUnavailable("Win32 user32 is not available on this host")
+        return _user32
+
+    @staticmethod
+    def _kernel32():
+        if _kernel32 is None:
+            raise BackendUnavailable("Win32 kernel32 is not available on this host")
+        return _kernel32
+
     def _send(self, inputs):
         n = len(inputs)
         if n == 0:
             return
         arr = (INPUT * n)(*inputs)
-        sent = _user32.SendInput(n, arr, ctypes.sizeof(INPUT))
+        sent = self._user32().SendInput(n, arr, ctypes.sizeof(INPUT))
         if sent != n:
             raise BackendError("SendInput sent %d of %d" % (sent, n))
 
-    def _mouse(self, flags, dx=0, dy=0, data=0):
-        mi = MOUSEINPUT(int(dx), int(dy), int(data) & 0xFFFFFFFF, flags, 0, 0)
+    @staticmethod
+    def _mouse_input(flags, dx=0, dy=0, data=0):
         inp = INPUT(INPUT_MOUSE)
-        inp.union.mi = mi
-        self._send([inp])
+        inp.union.mi = MOUSEINPUT(int(dx), int(dy), wheel_data(data), flags, 0, 0)
+        return inp
+
+    @staticmethod
+    def _key_input(vk, scan, flags):
+        inp = INPUT(INPUT_KEYBOARD)
+        inp.union.ki = KEYBDINPUT(int(vk), int(scan), flags, 0, 0)
+        return inp
+
+    def _mouse(self, flags, dx=0, dy=0, data=0):
+        self._send([self._mouse_input(flags, dx, dy, data)])
 
     def _vk(self, vk, up=False):
-        ki = KEYBDINPUT(vk, 0, KEYEVENTF_KEYUP if up else 0, 0, 0)
-        inp = INPUT(INPUT_KEYBOARD)
-        inp.union.ki = ki
-        self._send([inp])
+        self._send([self._key_input(vk, 0, KEYEVENTF_KEYUP if up else 0)])
 
     def _press(self, vk):
         self._vk(vk, False)
@@ -214,6 +352,8 @@ class WindowsBackend(UnsupportedBackend):
     # ---- mouse --------------------------------------------------------------
 
     def move(self, dx, dy):
+        # Relative MOUSE_MOVE through SendInput is in raw mouse counts: it is independent of the
+        # display DPI setting and works on negative multi-monitor coordinates without clamping.
         self._frac_x += float(dx)
         self._frac_y += float(dy)
         ix = int(round(self._frac_x))
@@ -247,6 +387,20 @@ class WindowsBackend(UnsupportedBackend):
         if horiz:
             self._mouse(MOUSE_HWHEEL, 0, 0, horiz)
 
+    def zoom(self, delta):
+        """Pinch zoom: hold Ctrl, turn the wheel ``delta`` notches (positive = zoom in)."""
+        steps = int(delta)
+        if steps == 0:
+            return
+        steps = max(-MAX_ZOOM_STEPS, min(MAX_ZOOM_STEPS, steps))
+        ctrl = VK["control"]
+        self._vk(ctrl, False)
+        try:
+            self._mouse(MOUSE_WHEEL, 0, 0, WHEEL_DELTA * steps)
+        finally:
+            self._vk(ctrl, True)
+
+
     # ---- keyboard -----------------------------------------------------------
 
     def key(self, action):
@@ -259,26 +413,29 @@ class WindowsBackend(UnsupportedBackend):
             self._combo(names)
 
     def type_text(self, text):
-        # Unicode SendInput: each UTF-16 code unit is sent as KEYEVENTF_UNICODE down/up.
-        # Newlines become VK_RETURN; tabs become VK_TAB.
-        units = text.encode("utf-16-le")
-        for i in range(0, len(units), 2):
-            unit = units[i] | (units[i + 1] << 8)
-            if unit == 0x0A:
-                self._press(VK["enter"])
-                continue
+        # Unicode SendInput: each UTF-16 code unit is sent as KEYEVENTF_UNICODE down/up (a surrogate
+        # pair is two consecutive units, which Windows composes into one emoji), batched into
+        # SendInput calls of at most MAX_INPUTS_PER_SEND events. Newlines become VK_RETURN; tabs
+        # become VK_TAB; CR of a CRLF pair is dropped.
+        pending = []
+
+        def flush():
+            if pending:
+                self._send(pending)
+                del pending[:]
+
+        for unit in utf16_units(text):
             if unit == 0x0D:
                 continue
-            if unit == 0x09:
-                self._press(VK["tab"])
+            if unit == 0x0A or unit == 0x09:
+                flush()
+                self._press(VK["enter"] if unit == 0x0A else VK["tab"])
                 continue
-            down = KEYBDINPUT(0, unit, KEYEVENTF_UNICODE, 0, 0)
-            up = KEYBDINPUT(0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, 0, 0)
-            a = INPUT(INPUT_KEYBOARD)
-            a.union.ki = down
-            b = INPUT(INPUT_KEYBOARD)
-            b.union.ki = up
-            self._send([a, b])
+            pending.append(self._key_input(0, unit, KEYEVENTF_UNICODE))
+            pending.append(self._key_input(0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
+            if len(pending) >= MAX_INPUTS_PER_SEND:
+                flush()
+        flush()
 
     # ---- media / volume -----------------------------------------------------
 
@@ -305,52 +462,59 @@ class WindowsBackend(UnsupportedBackend):
     # ---- clipboard ----------------------------------------------------------
 
     def _open_clipboard(self):
+        user32 = self._user32()
         for _ in range(10):
-            if _user32.OpenClipboard(None):
+            if user32.OpenClipboard(None):
                 return
             time.sleep(0.03)
         raise BackendError("OpenClipboard failed")
 
     def clipboard_get(self):
+        user32 = self._user32()
+        kernel32 = self._kernel32()
         self._open_clipboard()
         try:
-            handle = _user32.GetClipboardData(CF_UNICODETEXT)
+            handle = user32.GetClipboardData(CF_UNICODETEXT)
             if not handle:
                 return ""
-            ptr = _kernel32.GlobalLock(handle)
+            ptr = kernel32.GlobalLock(handle)
             if not ptr:
                 return ""
             try:
-                text = ctypes.wstring_at(ptr)
+                return read_utf16z(ptr)
             finally:
-                _kernel32.GlobalUnlock(handle)
-            return text
+                kernel32.GlobalUnlock(handle)
         finally:
-            _user32.CloseClipboard()
+            user32.CloseClipboard()
 
     def clipboard_set(self, text):
-        data = (text or "").encode("utf-16-le") + b"\x00\x00"
-        handle = _kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+        user32 = self._user32()
+        kernel32 = self._kernel32()
+        data = (text or "").encode("utf-16-le", "surrogatepass") + b"\x00\x00"
+        handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
         if not handle:
             raise BackendError("GlobalAlloc failed")
-        ptr = _kernel32.GlobalLock(handle)
-        if not ptr:
-            raise BackendError("GlobalLock failed")
+        owned = True  # we must GlobalFree the HGLOBAL unless SetClipboardData takes ownership
         try:
-            ctypes.memmove(ptr, data, len(data))
+            ptr = kernel32.GlobalLock(handle)
+            if not ptr:
+                raise BackendError("GlobalLock failed")
+            try:
+                ctypes.memmove(ptr, data, len(data))
+            finally:
+                kernel32.GlobalUnlock(handle)
+            self._open_clipboard()
+            try:
+                if not user32.EmptyClipboard():
+                    raise BackendError("EmptyClipboard failed")
+                if not user32.SetClipboardData(CF_UNICODETEXT, handle):
+                    raise BackendError("SetClipboardData failed")
+                owned = False  # ownership transferred to the clipboard
+            finally:
+                user32.CloseClipboard()
         finally:
-            _kernel32.GlobalUnlock(handle)
-        self._open_clipboard()
-        try:
-            if not _user32.EmptyClipboard():
-                raise BackendError("EmptyClipboard failed")
-            if not _user32.SetClipboardData(CF_UNICODETEXT, handle):
-                raise BackendError("SetClipboardData failed")
-            handle = None  # ownership transferred to the clipboard
-        finally:
-            _user32.CloseClipboard()
-            if handle:
-                _kernel32.GlobalFree(handle)
+            if owned:
+                kernel32.GlobalFree(handle)
 
     # ---- open URL / power ---------------------------------------------------
 
@@ -363,14 +527,19 @@ class WindowsBackend(UnsupportedBackend):
 
     def power(self, action):
         if action == "lock":
-            if not _user32.LockWorkStation():
+            if not self._user32().LockWorkStation():
                 raise BackendError("LockWorkStation failed")
         elif action == "screen_off":
-            _user32.SendMessageTimeoutW(
+            self._user32().SendMessageTimeoutW(
                 HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, 2, SMTO_ABORTIFHUNG, 1000, None
             )
         elif action == "sleep":
-            if not ctypes.windll.powrprof.SetSuspendState(False, True, False):
+            powrprof = _powrprof
+            if powrprof is None:
+                raise BackendUnavailable("Win32 powrprof is not available on this host")
+            # SetSuspendState(bHibernate=False, bForce=False, bWakeupEventsDisabled=False):
+            # never force — apps that veto sleep (unsaved work, recordings) stay safe.
+            if not powrprof.SetSuspendState(False, False, False):
                 raise BackendError("SetSuspendState failed")
         elif action == "restart":
             subprocess.Popen(["shutdown", "/r", "/t", "0"], shell=False)

@@ -62,6 +62,8 @@ SECURITY_HEADERS = {
 class PadRemoteServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    # Trackpad drags can arrive in short bursts after a stall: queue a few more than the 5 default.
+    request_queue_size = 64
 
     def __init__(self, addr, handler, token, backend, web_dir, port, lan_ip):
         super().__init__(addr, handler)

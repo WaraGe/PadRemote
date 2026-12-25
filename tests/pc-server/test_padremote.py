@@ -10,7 +10,10 @@ import stat
 import sys
 import tempfile
 import threading
+import types
 import unittest
+
+import ctypes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SERVER_DIR = os.path.abspath(os.path.join(HERE, "..", "..", "pc-server"))
@@ -44,6 +47,9 @@ class FakeBackend:
 
     def scroll(self, dx, dy):
         self.calls.append(("scroll", dx, dy))
+
+    def zoom(self, steps):
+        self.calls.append(("zoom", steps))
 
     def key(self, action):
         self.calls.append(("key", action))
@@ -112,7 +118,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertTrue(obj["ok"])
         self.assertEqual(obj["name"], "TEST-PC")
-        self.assertEqual(obj["version"], "0.0.1")
+        self.assertEqual(obj["version"], "0.0.2")
         self.assertEqual(self.b.calls, [])
 
     # ---- mouse ----
@@ -142,6 +148,43 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(post("/api/mouse/button", body={"state": "sideways"})[0], 400)
         self.assertEqual(post("/api/mouse/move", body={"dx": 1e9, "dy": 0})[1]["ok"], True)
         self.assertEqual(self.b.calls[-1], ("move", 10000.0, 0.0))
+
+    # ---- v0.0.2 zoom + quick shortcuts ----
+    def test_zoom_validation_and_clamp(self):
+        self.assertEqual(post("/api/mouse/zoom", body={"delta": 2})[0], 200)
+        self.assertEqual(self.b.calls[-1], ("zoom", 2))
+        self.assertEqual(post("/api/mouse/zoom", body={"delta": -3})[0], 200)
+        self.assertEqual(self.b.calls[-1], ("zoom", -3))
+        self.assertEqual(post("/api/mouse/zoom", body={"delta": 0.6})[0], 200)
+        self.assertEqual(self.b.calls[-1], ("zoom", 1))
+        self.assertEqual(post("/api/mouse/zoom", body={"delta": 99})[0], 200)
+        self.assertEqual(self.b.calls[-1], ("zoom", core.MAX_ZOOM_STEPS))
+        self.assertEqual(post("/api/mouse/zoom", body={"delta": -99})[0], 200)
+        self.assertEqual(self.b.calls[-1], ("zoom", -core.MAX_ZOOM_STEPS))
+        for bad in (0, 0.4, -0.2, "2", None, True, [1]):
+            code, obj = post("/api/mouse/zoom", body={"delta": bad})
+            self.assertEqual(code, 400, bad)
+            self.assertEqual(obj["error"], "bad_delta")
+        code, obj = core.dispatch(
+            self.b, "POST", "/api/mouse/zoom", {core.TOKEN_HEADER: TOKEN}, '{"delta":NaN}', TOKEN
+        )
+        self.assertEqual(code, 400)
+        self.assertEqual(obj["error"], "bad_delta")
+
+    def test_shortcut_actions_and_status_features(self):
+        for action in ("show_desktop", "f11", "ctrl_w", "ctrl_shift_t", "alt_f4"):
+            self.assertEqual(post("/api/key", body={"action": action})[0], 200, action)
+            self.assertEqual(self.b.calls[-1], ("key", action))
+        code, obj = core.dispatch(self.b, "GET", "/api/status", {core.TOKEN_HEADER: TOKEN}, None, TOKEN)
+        self.assertEqual(code, 200)
+        for feature in ("mouse", "keyboard", "zoom", "shortcuts"):
+            self.assertIn(feature, obj["features"])
+        stub = win.UnsupportedBackend()
+        code, obj = core.dispatch(
+            stub, "POST", "/api/mouse/zoom", {core.TOKEN_HEADER: TOKEN}, '{"delta":1}', TOKEN
+        )
+        self.assertEqual(code, 501)
+        self.assertEqual(obj["error"], "unsupported_platform")
 
     def test_bad_json_and_unknown_path(self):
         code, obj = core.dispatch(self.b, "POST", "/api/mouse/move", {core.TOKEN_HEADER: TOKEN}, "not json", TOKEN)
@@ -508,6 +551,321 @@ class ServerHttpTests(unittest.TestCase):
             "%s %s --version >/dev/null 2>&1" % (sys.executable, os.path.join(SERVER_DIR, "padremote_server.py"))
         )
         self.assertEqual(code, 0)
+        self.assertEqual(server.PadRemoteServer.request_queue_size, 64)
+        self.assertTrue(server.PadRemoteServer.allow_reuse_address)
+        self.assertTrue(server.PadRemoteServer.daemon_threads)
+
+    def test_v002_http_zoom_shortcuts_and_pwa_assets(self):
+        self.backend.calls.clear()
+        code, _, raw = self.request("POST", "/api/mouse/zoom", {"delta": 2}, token=TOKEN)
+        self.assertEqual(code, 200)
+        self.assertEqual(self.backend.calls[-1], ("zoom", 2))
+        code, _, raw = self.request("POST", "/api/mouse/zoom", {"delta": 0}, token=TOKEN)
+        self.assertEqual(code, 400)
+        code, _, raw = self.request("POST", "/api/key", {"action": "ctrl_shift_t"}, token=TOKEN)
+        self.assertEqual(code, 200)
+        self.assertEqual(self.backend.calls[-1], ("key", "ctrl_shift_t"))
+        code, _, raw = self.request("POST", "/api/key", {"action": "alt_f4"}, token=TOKEN)
+        self.assertEqual(code, 200)
+        self.assertEqual(self.backend.calls[-1], ("key", "alt_f4"))
+        code, _, raw = self.request("GET", "/api/status", token=TOKEN)
+        self.assertEqual(json.loads(raw)["version"], "0.0.2")
+
+        _, _, raw = self.request("GET", "/app.js")
+        js = raw.decode("utf-8")
+        for s in ("/api/mouse/zoom", "sendZoom(steps)", "copyTextCompat", "copyWithTextarea",
+                  'document.execCommand("copy")', "다시 연결 시도 중", "ZOOM_LOG_STEP", "visibilitychange",
+                  "location.hostname"):
+            self.assertIn(s, js)
+        _, _, raw = self.request("GET", "/")
+        html = raw.decode("utf-8")
+        for k in ("show_desktop", "f11", "ctrl_w", "ctrl_shift_t", "alt_f4"):
+            self.assertIn('data-key="%s"' % k, html)
+        _, _, raw = self.request("GET", "/style.css")
+        css = raw.decode("utf-8")
+        for s in ("100dvh", "safe-area-inset-left", "safe-area-inset-right", "-webkit-touch-callout",
+                  "touch-action: manipulation"):
+            self.assertIn(s, css)
+        _, _, raw = self.request("GET", "/sw.js")
+        self.assertIn("padremote-v0.0.2", raw.decode("utf-8"))
+
+
+# ------------------------------------------------------------------ Windows backend marshalling
+
+
+class FakeUser32:
+    def __init__(self):
+        self.calls = []
+        self.send_ok = True
+        self.clipboard = None
+        self.empty_ok = True
+        self.set_ok = True
+
+    def SendInput(self, n, arr, size):
+        events = []
+        for i in range(n):
+            inp = arr[i]
+            if inp.type == win.INPUT_MOUSE:
+                mi = inp.union.mi
+                events.append(("mouse", mi.dwFlags, mi.dx, mi.dy, mi.mouseData, size))
+            else:
+                ki = inp.union.ki
+                events.append(("key", ki.wVk, ki.wScan, ki.dwFlags, size))
+        self.calls.append(("send", n, size, events))
+        return n if self.send_ok else max(0, n - 1)
+
+    def OpenClipboard(self, hwnd):
+        self.calls.append(("open",))
+        return True
+
+    def CloseClipboard(self):
+        self.calls.append(("close",))
+        return True
+
+    def EmptyClipboard(self):
+        self.calls.append(("empty",))
+        self.clipboard = None
+        return self.empty_ok
+
+    def SetClipboardData(self, fmt, handle):
+        self.calls.append(("set", fmt, handle))
+        if not self.set_ok:
+            return 0
+        self.clipboard = handle
+        return handle
+
+    def GetClipboardData(self, fmt):
+        self.calls.append(("get", fmt))
+        return self.clipboard or 0
+
+    def SendMessageTimeoutW(self, *args):
+        self.calls.append(("smt",) + args)
+        return 1
+
+    def LockWorkStation(self):
+        self.calls.append(("lock",))
+        return True
+
+
+class FakeKernel32:
+    def __init__(self):
+        self.next = 0x1000
+        self.handles = {}
+        self.freed = []
+        self.fail_lock = False
+
+    def GlobalAlloc(self, flags, size):
+        handle = self.next
+        self.next += 0x1000
+        self.handles[handle] = ctypes.create_string_buffer(size)
+        return handle
+
+    def GlobalLock(self, handle):
+        if self.fail_lock or handle not in self.handles:
+            return 0
+        return ctypes.addressof(self.handles[handle])
+
+    def GlobalUnlock(self, handle):
+        return 1
+
+    def GlobalFree(self, handle):
+        self.freed.append(handle)
+        self.handles.pop(handle, None)
+        return 0
+
+
+class FakePowrprof:
+    def __init__(self):
+        self.calls = []
+
+    def SetSuspendState(self, hibernate, force, disable_wake):
+        self.calls.append((hibernate, force, disable_wake))
+        return 1
+
+
+class Win32MarshallingTests(unittest.TestCase):
+    """Drives WindowsBackend on Linux against recording fake Win32 DLLs."""
+
+    def setUp(self):
+        self._saved = (win._user32, win._kernel32, win._powrprof, win.time)
+        self.u = FakeUser32()
+        self.k = FakeKernel32()
+        self.p = FakePowrprof()
+        win._user32, win._kernel32, win._powrprof = self.u, self.k, self.p
+        win.time = types.SimpleNamespace(sleep=lambda _s: None)
+        self.backend = win.WindowsBackend()
+
+    def tearDown(self):
+        win._user32, win._kernel32, win._powrprof, win.time = self._saved
+
+    @staticmethod
+    def ptr_size():
+        return ctypes.sizeof(ctypes.c_void_p)
+
+    def input_size(self):
+        return 40 if self.ptr_size() == 8 else 28
+
+    def events(self):
+        out = []
+        for call in self.u.calls:
+            if call[0] == "send":
+                out.extend(call[3])
+        return out
+
+    def test_input_struct_layout_matches_pointer_size(self):
+        x64 = self.ptr_size() == 8
+        self.assertEqual(ctypes.sizeof(win.INPUT), 40 if x64 else 28)
+        self.assertEqual(ctypes.sizeof(win.MOUSEINPUT), 32 if x64 else 24)
+        self.assertEqual(ctypes.sizeof(win.KEYBDINPUT), 24 if x64 else 16)
+        self.assertEqual(win.INPUT.union.offset, 8 if x64 else 4)
+        self.assertEqual(win.MOUSEINPUT.dwExtraInfo.offset, 24 if x64 else 20)
+        self.assertEqual(win.KEYBDINPUT.dwExtraInfo.offset, 16 if x64 else 12)
+        self.assertEqual(win.EXPECTED_INPUT_SIZE, 40 if x64 else 28)
+
+    def test_utf16_units_and_wheel_data(self):
+        self.assertEqual(win.utf16_units("A안😀"), [0x41, 0xC548, 0xD83D, 0xDE00])
+        self.assertEqual(win.utf16_units(""), [])
+        self.assertEqual(win.wheel_data(-120), 0xFFFFFF88)
+        self.assertEqual(win.wheel_data(120), 120)
+
+    def test_move_sends_relative_move_and_accumulates_fraction(self):
+        self.backend.move(10, -20)
+        self.assertEqual(self.events(), [("mouse", win.MOUSE_MOVE, 10, -20, 0, self.input_size())])
+        self.u.calls.clear()
+        self.backend.move(0.4, 0.4)
+        self.assertEqual(self.u.calls, [])
+        self.backend.move(0.4, 0.4)
+        self.assertEqual(self.events(), [("mouse", win.MOUSE_MOVE, 1, 1, 0, self.input_size())])
+
+    def test_scroll_vertical_and_horizontal_wheel(self):
+        self.backend.scroll(0, 240)
+        self.backend.scroll(-120, 0)
+        self.backend.scroll(15, -240)
+        ev = self.events()
+        self.assertEqual(
+            ev,
+            [
+                ("mouse", win.MOUSE_WHEEL, 0, 0, 240, self.input_size()),
+                ("mouse", win.MOUSE_HWHEEL, 0, 0, 0xFFFFFF88, self.input_size()),
+                ("mouse", win.MOUSE_WHEEL, 0, 0, 0xFFFFFF10, self.input_size()),
+                ("mouse", win.MOUSE_HWHEEL, 0, 0, 15, self.input_size()),
+            ],
+        )
+
+    def test_zoom_holds_ctrl_around_wheel(self):
+        self.backend.zoom(2)
+        ev = self.events()
+        self.assertEqual(ev[0], ("key", 0x11, 0, 0, self.input_size()))
+        self.assertEqual(ev[1], ("mouse", win.MOUSE_WHEEL, 0, 0, 240, self.input_size()))
+        self.assertEqual(ev[2], ("key", 0x11, 0, win.KEYEVENTF_KEYUP, self.input_size()))
+        self.u.calls.clear()
+        self.backend.zoom(-1)
+        self.assertEqual(self.events()[1], ("mouse", win.MOUSE_WHEEL, 0, 0, 0xFFFFFF88, self.input_size()))
+        self.u.calls.clear()
+        self.backend.zoom(0)
+        self.assertEqual(self.u.calls, [])
+        self.backend.zoom(99)
+        self.assertEqual(self.events()[1][4], 1200)  # clamped to +10 notches
+
+    def test_shortcut_combos(self):
+        self.backend.key("ctrl_shift_t")
+        self.assertEqual(
+            [(e[1], e[3]) for e in self.events()],
+            [(0x11, 0), (0x10, 0), (0x54, 0), (0x54, 2), (0x10, 2), (0x11, 2)],
+        )
+        self.u.calls.clear()
+        self.backend.key("alt_f4")
+        self.assertEqual([(e[1], e[3]) for e in self.events()], [(0x12, 0), (0x73, 0), (0x73, 2), (0x12, 2)])
+        self.u.calls.clear()
+        self.backend.key("f11")
+        self.assertEqual([(e[1], e[3]) for e in self.events()], [(0x7A, 0), (0x7A, 2)])
+        self.u.calls.clear()
+        self.backend.key("show_desktop")
+        self.assertEqual([e[1] for e in self.events()], [0x5B, 0x44, 0x44, 0x5B])
+        self.u.calls.clear()
+        self.backend.key("ctrl_w")
+        self.assertEqual([e[1] for e in self.events()], [0x11, 0x57, 0x57, 0x11])
+        with self.assertRaises(core.BackendError):
+            self.backend.key("format_disk")
+
+    def test_type_text_unicode_emoji_newline_tab(self):
+        self.backend.type_text("A😀\n\rB\tC")
+        ev = self.events()
+        chars = [e for e in ev if e[0] == "key" and (e[3] & win.KEYEVENTF_UNICODE)]
+        self.assertEqual(
+            [e[2] for e in chars],
+            [0x41, 0x41, 0xD83D, 0xD83D, 0xDE00, 0xDE00, 0x42, 0x42, 0x43, 0x43],
+        )
+        vks = [(e[1], e[3]) for e in ev if e[0] == "key" and not (e[3] & win.KEYEVENTF_UNICODE)]
+        self.assertEqual(vks, [(0x0D, 0), (0x0D, 2), (0x09, 0), (0x09, 2)])
+        for call in self.u.calls:
+            if call[0] == "send":
+                self.assertEqual(call[2], self.input_size())
+
+    def test_type_text_batches_into_bounded_sendinput_calls(self):
+        self.backend.type_text("가" * 100)
+        sends = [c for c in self.u.calls if c[0] == "send"]
+        self.assertTrue(all(c[1] <= win.MAX_INPUTS_PER_SEND for c in sends))
+        self.assertGreater(len(sends), 1)
+        self.assertEqual(len(self.events()), 200)
+        self.assertEqual([e[2] for e in self.events()][:2], [0xAC00, 0xAC00])
+
+    def test_sendinput_short_count_raises_backend_error(self):
+        self.u.send_ok = False
+        with self.assertRaises(core.BackendError):
+            self.backend.move(10, 0)
+        code, obj = core.dispatch(
+            self.backend, "POST", "/api/mouse/move", {core.TOKEN_HEADER: TOKEN}, '{"dx":10,"dy":0}', TOKEN
+        )
+        self.assertEqual(code, 500)
+        self.assertEqual(obj["error"], "backend_error")
+
+    def test_clipboard_roundtrip_utf16_emoji_closes_and_transfers(self):
+        self.backend.clipboard_set("안녕 😀\n")
+        self.assertEqual(self.k.freed, [])
+        self.assertEqual(self.u.calls[-1], ("close",))
+        self.assertEqual(self.backend.clipboard_get(), "안녕 😀\n")
+        self.assertEqual(self.u.calls[-1], ("close",))
+        self.assertEqual(self.k.freed, [])
+        # GetClipboardData on an empty clipboard returns "" and still closes.
+        self.u.clipboard = None
+        self.assertEqual(self.backend.clipboard_get(), "")
+        self.assertEqual(self.u.calls[-1], ("close",))
+
+    def test_clipboard_errors_free_the_global_and_close(self):
+        self.u.empty_ok = False
+        with self.assertRaises(core.BackendError):
+            self.backend.clipboard_set("text")
+        self.assertEqual(len(self.k.freed), 1)
+        self.assertEqual(self.u.calls[-1], ("close",))
+
+        self.u.empty_ok = True
+        self.u.set_ok = False
+        with self.assertRaises(core.BackendError):
+            self.backend.clipboard_set("text")
+        self.assertEqual(len(self.k.freed), 2)
+        self.assertEqual(self.u.calls[-1], ("close",))
+
+        self.k.fail_lock = True
+        before = len(self.u.calls)
+        with self.assertRaises(core.BackendError):
+            self.backend.clipboard_set("text")
+        self.assertEqual(len(self.k.freed), 3)
+        self.assertEqual(len(self.u.calls), before)  # never opened the clipboard
+
+    def test_power_sleep_is_never_forced(self):
+        self.backend.power("sleep")
+        self.assertEqual(self.p.calls, [(False, False, False)])
+        self.backend.power("lock")
+        self.assertIn(("lock",), self.u.calls)
+        self.backend.power("screen_off")
+        smt = [c for c in self.u.calls if c[0] == "smt"]
+        self.assertEqual(
+            smt[-1],
+            ("smt", win.HWND_BROADCAST, win.WM_SYSCOMMAND, win.SC_MONITORPOWER, 2, win.SMTO_ABORTIFHUNG, 1000, None),
+        )
+        with self.assertRaises(core.BackendError):
+            self.backend.power("format")
 
 
 if __name__ == "__main__":
