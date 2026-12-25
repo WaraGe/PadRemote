@@ -35,12 +35,21 @@ public final class RemoteBackup {
   public static final String APP_ID = "PadRemote";
   /** Current backup format version (refuse anything newer). */
   public static final int FORMAT_VERSION = 1;
+  /**
+   * v0.0.9: schema identifier written next to the version ({@code "PadRemote.backup.v1"}).
+   * Older v1 backups written before v0.0.9 have no {@code schema} member and still import; a
+   * document whose top-level {@code schema} carries any other value is refused instead of being
+   * guessed at.
+   */
+  public static final String SCHEMA = "PadRemote.backup.v1";
   /** Maximum size of a backup file read or written. */
   public static final int MAX_BYTES = 262144;
   /**
    * Maximum JSON nesting depth accepted while parsing (a backup document is only 3 levels deep;
    * v0.0.8 regression tests pin that 17+ levels — including 64-level and 100,000-level input —
-   * are refused cleanly as null without a StackOverflowError).
+   * are refused cleanly as null without a StackOverflowError). v0.0.9 re-confirms that any nesting
+   * deeper than 64 levels (65, 100,000) is refused as well; the 16-level limit is stricter
+   * because a real backup never nests more than 3 levels (root → profiles → profile).
    */
   public static final int MAX_DEPTH = 16;
 
@@ -58,6 +67,8 @@ public final class RemoteBackup {
     public boolean haptics = true;
     /** False by default: the pairing token is never written unless the user explicitly opts in. */
     public boolean includeTokens = false;
+    /** v0.0.9: the document's top-level {@code exportedAt} (ms since epoch), 0 when absent. */
+    public long exportedAtMs = 0L;
     /** v0.0.6: entries skipped while parsing (invalid / duplicate / over the cap). */
     public RestoreSummary parseSummary = new RestoreSummary();
   }
@@ -132,12 +143,22 @@ public final class RemoteBackup {
 
   /** Serializes the backup as pretty-printed JSON (UTF-8 text; tokens only when opted in). */
   public static String exportJson(Backup backup) {
+    return exportJson(backup, System.currentTimeMillis());
+  }
+
+  /**
+   * v0.0.9: same export with an explicit {@code exportedAt} stamp (ms since epoch), so the
+   * desktop JVM tests can pin the meta field without a moving clock.
+   */
+  public static String exportJson(Backup backup, long exportedAtMs) {
     Backup b = backup == null ? new Backup() : backup;
+    long stamp = exportedAtMs > 0L ? exportedAtMs : System.currentTimeMillis();
     StringBuilder sb = new StringBuilder(1024);
     sb.append("{\n");
     sb.append("  \"app\": ").append(quote(APP_ID)).append(",\n");
+    sb.append("  \"schema\": ").append(quote(SCHEMA)).append(",\n");
     sb.append("  \"version\": ").append(FORMAT_VERSION).append(",\n");
-    sb.append("  \"exportedAt\": ").append(System.currentTimeMillis()).append(",\n");
+    sb.append("  \"exportedAt\": ").append(stamp).append(",\n");
     sb.append("  \"includeTokens\": ").append(b.includeTokens).append(",\n");
 
     sb.append("  \"profiles\": [");
@@ -208,7 +229,15 @@ public final class RemoteBackup {
   /**
    * Parses a backup JSON text. Returns null when the text is not a PadRemote backup of a
    * supported format version (wrong app marker, newer version, malformed JSON, over the size or
-   * depth limit). Individual invalid profiles / chips are skipped; settings are clamped.
+   * depth limit, or an unknown top-level {@code schema}). Individual invalid profiles / chips
+   * are skipped; settings are clamped.
+   *
+   * <p>v0.0.9: only the document's <b>top-level</b> members are read. {@code app}, {@code schema},
+   * {@code version}, {@code exportedAt}, {@code includeTokens}, {@code profiles}, {@code urlChips},
+   * {@code keyChips} and {@code settings} are looked up on the root object alone, so a nested
+   * object such as {@code {"meta":{"app":"OtherApp","profiles":[…]}}} is never mistaken for the
+   * backup itself (it has no top-level {@code app} → null), and a nested {@code profiles} array
+   * inside another member is never imported.
    */
   public static Backup parse(String json) {
     if (json == null) return null;
@@ -232,9 +261,22 @@ public final class RemoteBackup {
     if (!(ver instanceof Number)) return null;
     double v = ((Number) ver).doubleValue();
     if (v != Math.rint(v) || v < 1 || v > FORMAT_VERSION) return null;
+    // v0.0.9: optional schema marker. Pre-v0.0.9 v1 backups omit it and still import; any other
+    // top-level schema value (other app/format) is refused.
+    if (map.containsKey("schema")) {
+      Object schema = map.get("schema");
+      if (!(schema instanceof String) || !SCHEMA.equals(schema)) return null;
+    }
 
     Backup b = new Backup();
     b.includeTokens = boolOf(map.get("includeTokens"), false);
+    Object exportedAt = map.get("exportedAt");
+    if (exportedAt instanceof Number) {
+      double e = ((Number) exportedAt).doubleValue();
+      if (e == Math.rint(e) && !Double.isInfinite(e) && e >= 0 && e < 9.0e15) {
+        b.exportedAtMs = (long) e;
+      }
+    }
 
     RestoreSummary parsed = b.parseSummary;
     Object profiles = map.get("profiles");

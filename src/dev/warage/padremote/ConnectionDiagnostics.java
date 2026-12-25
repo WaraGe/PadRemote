@@ -27,7 +27,7 @@ public final class ConnectionDiagnostics {
   /**
    * Returns the diagnostic text (localized with {@link Lang}).
    *
-   * @param appVersion installed PadRemote version (e.g. {@code "0.0.8"})
+   * @param appVersion installed PadRemote version (e.g. {@code "0.0.9"})
    * @param profileLabel label of the saved profile matching the endpoint, or {@code ""}
    * @param host the PC host currently in the connection fields
    * @param port the PC port currently in the connection fields

@@ -57,7 +57,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.0.8 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.0.9 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -73,8 +73,8 @@ import java.util.concurrent.Executors;
  *       connection status, server version and ping RTT; v0.0.7 edit / duplicate buttons; host /
  *       port / token / MAC; Wake-on-LAN button with cause-specific guidance; connect /
  *       disconnect / test, copy the PC server command, v0.0.8 copy connection diagnostics
- *       (token never included); v0.0.5 JSON backup export / import with tokens excluded by
- *       default), 트랙패드 동작, 화면 · 테마, 리퀴드 글래스 (2 sliders, dialogs opaque), 언어,
+ *       (token never included; mirrored in the PWA in v0.0.9); v0.0.5 JSON backup export / import
+ *       with tokens excluded by default, v0.0.9 schema + exportedAt meta), 트랙패드 동작, 화면 · 테마, 리퀴드 글래스 (2 sliders, dialogs opaque), 언어,
  *       앱 아이콘 (5 choices), 앱 업데이트.
  * </ol>
  * No root, no hooks, minimal permissions (INTERNET, ACCESS_NETWORK_STATE, VIBRATE,

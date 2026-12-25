@@ -4,10 +4,10 @@
 
 **Wi‑Fi 하나로 PC를 트랙패드·리모컨·클립보드/링크 전송으로 다루는 세트** — Windows PC 동반 서버(Python 표준 라이브러리만), PC가 직접 서빙하는 iPhone 웹 앱(PWA), 그리고 PadFont·PadCTS와 같은 리퀴드 글래스 프레임의 Android 태블릿 앱.
 
-- 최신 버전: **v0.0.8** (`versionCode 8`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.8.apk`, `PadRemote-0.0.8.apk.sha256`, `PadRemote-pc-server.zip`
+- 최신 버전: **v0.0.9** (`versionCode 9`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.9.apk`, `PadRemote-0.0.9.apk.sha256`, `PadRemote-pc-server.zip`
 - 서명 지문 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- v0.0.8 변경점: PC 연결 카드의 `연결 진단 복사` 버튼(앱/서버 버전·호환 여부·RTT·마지막 성공·마지막 실패, 토큰 절대 미포함)과 저장된 PC 요약 줄("저장됨 N개 · 최근 연결"), 마감 회귀 감사(`readHtmlTag` canonical→og:url→twitter:url 우선, 엄격한 sha256sum 줄 파서, 손상/오래된 APK 정리 `cleanupStaleApks`, 백업 중첩 64 제한·짝 없는 서로게이트·UTF-8 바이트 상한, 테마 전환 시 열린 다이얼로그 팔레트 갱신·재생성 시 입력 상태 보존·`onDestroy` 콜백 누수 제거) — [CHANGELOG.md](CHANGELOG.md)
+- v0.0.9 변경점: PWA `연결 진단 복사` 버튼(앱 버전·PC 주소:포트·상태·PC 서버 버전/호환 여부·RTT·마지막 성공/마지막 실패, 토큰 절대 미포함)으로 Android와 대칭 유지, Android·PWA 백업 JSON에 `schema`/`exportedAt` 메타 필드 보강(기존 v1 백업 100% 호환), 마감 회귀 감사(백업 최상위 멤버만 읽기·깊이 64 초과 거부·짝 없는 서로게이트 UTF-8, `AppUpdater` `\u` 이스케이프 4자리 hex 엄격화·`cleanupStaleApks` PadRemote 한정, Win32 볼륨 동시 변경 일관성) — [CHANGELOG.md](CHANGELOG.md)
 - 라이선스: GPL-3.0-only
 
 ## 구성
@@ -16,7 +16,7 @@
 |---|---|---|
 | Windows PC 서버 | `pc-server/` | Python 3.9+ 표준 라이브러리만 사용(서드파티 패키지 0). Win32 `ctypes`로 실제 마우스 이동/클릭/스크롤, 키보드, 볼륨·미디어 키, 클립보드 읽기/쓰기, URL 열기, 화면 잠금/끄기/절전/재시작/종료. 콘솔과 설정 페이지에 QR 코드·LAN IP 표시. `start-windows.bat` / `setup-windows.ps1` 원클릭 실행. |
 | iPhone 웹 앱 (PWA) | `pc-server/web/` | PC 서버가 그대로 서빙. `manifest.webmanifest`, 홈 화면 추가(iOS), 트랙패드·미디어·전송·설정 3탭, 순수 뉴트럴 라이트/다크. |
-| Android 태블릿 앱 | `src/` → `PadRemote-0.0.8.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
+| Android 태블릿 앱 | `src/` → `PadRemote-0.0.9.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
 
 ## 기능 (3개 탭, 섹션 분리)
 
@@ -46,6 +46,7 @@
 - **복원 결과 요약 · PC 서버 호환 안내 (v0.0.6)**: 백업을 불러오면 PC 프로필·URL 칩·단축키 칩의 추가/갱신/건너뜀 수와 건너뜀 사유(잘못된 항목·중복·상한 초과)를 카드에 보여 줘요. PC 연결 시 `GET /api/ping`의 버전·기능 플래그를 확인해 PC 서버가 v0.0.6 미만이면 업데이트 안내를 표시해요.
 - **프로필 편집 · 복제 · 서버 버전/RTT 표시 (v0.0.7)**: 활성 프로필의 `편집`으로 이름·IP·포트를 한 창에서 고치고(같은 주소·포트 중복은 거부), `복제`로 새 이름의 사본을 만들어 다른 PC 주소로 저장할 수 있어요. 프로필 상태 캡션에는 `GET /api/ping`으로 확인한 PC 서버 버전과 왕복 지연(ms)을 함께 표시해요(예: "• 집 PC — 방금 전 연결됨 · v0.0.7 · 12ms").
 - **연결 진단 복사 · 저장된 PC 요약 (v0.0.8)**: PC 연결 카드의 `연결 진단 복사`를 누르면 앱 버전, PC 주소:포트, 연결 상태, PC 서버 버전과 호환 여부(최소 v0.0.6), 상태/핑 RTT(ms), 마지막 성공·마지막 실패 시각을 한 번에 복사해요 — **페어링 토큰은 생성기 파라미터에조차 없어 절대 포함되지 않아요**. 저장된 PC 칩 위에는 "저장됨 3개 · 최근 연결: 집 PC (방금 전)" 같은 한 줄 요약을 표시해요.
+- **PWA 연결 진단 복사 · 백업 메타 (v0.0.9)**: PWA(PC 서버 `web/`)의 연결 · 설정 → PC 연결 카드에도 `연결 진단 복사` 버튼을 추가해 Android와 같은 8줄 진단 블록(앱 버전 v0.0.9 (PWA), PC 라벨/주소:포트, 연결 상태, PC 서버 버전과 호환 여부, 상태 RTT, 마지막 성공/마지막 시도)을 복사합니다. 생성기는 일반 값만 받고 토큰은 인자에조차 없으며, 라벨·오류 태그의 제어문자/개행은 한 줄로 정리해 줄을 위조할 수 없습니다. Android `RemoteBackup`과 PWA 백업 JSON에는 `schema: "PadRemote.backup.v1"`와 `exportedAt`(ms) 메타가 들어가고, `schema`가 없는 기존 v1 백업도 100% 호환되며 다른 `schema` 값은 거부합니다.
 - **트랙패드 동작**: 커서·스크롤 감도(20~300%), 탭 클릭, 자연 스크롤, 햅틱 피드백
 - **화면 · 테마**: 자동 / 라이트 / 다크
 - **리퀴드 글래스**: 하단 바(`dock_glass_pct`)·카드(`card_glass_pct`) 0~100% 슬라이더 2개 분리, 100% 완전 투명, **모든 확인 창은 항상 불투명(`DIALOG_PERCENT=0`)**
@@ -64,7 +65,7 @@
 Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 화면에 추가**.
 
 ### 3) Android (OPD2515 등)
-`PadRemote-0.0.8.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
+`PadRemote-0.0.9.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
 
 ## 보안
 
@@ -77,6 +78,7 @@ Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 �
 - **호환성·프레이밍 감사 (v0.0.6)**: `GET /api/ping`(토큰 필요)이 `serverVersion`·`apiVersion`·`capabilities`를 돌려주고 `/api/status`에도 같은 필드를 추가했어요. `HEAD` 요청은 헤더만 보내고 본문을 보내지 않으며, 31자리 이상(4,300자리 초과 포함) `Content-Length`는 413 `payload_too_large`로 즉시 거부해요. `Content-Type`에 charset이 없는 UTF-8 본문과 UTF-8 BOM도 받아들이고, Win32 입력 시퀀스(콤보·`release_modifiers`·클릭·타이핑·볼륨)는 스레드 간 직렬화되며, `AuthThrottle`은 동시 요청에서도 시도 한도를 지키고 만료된 실패 기록을 먼저 정리해 활성 잠금을 축출하지 않아요. 비UTF-8 콘솔에서도 배너가 깨지지 않아요.
 - **마감 감사 (v0.0.7)**: `AuthThrottle`은 시계가 뒤로 가도(NTP 보정 등) 경과 시간을 고수위 기준으로 이어 계산해 오래된 실패가 영구히 남거나 잠금이 길어지지 않고 장시간 뒤 만료돼요. `--port`·`PADREMOTE_PORT`는 ASCII 숫자만 받아 `８０`·`8_765`·`+80`이 다른 포트로 열리지 않고, 오류 메시지는 cp1252/ASCII stderr에서도 깨지지 않아요. Win32 `_input_lock`은 재진입 가능한 유일한 잠금이고, 긴 타이핑·볼륨은 SendInput 배치/탭 단위로 잠금을 잡아요. Android JSON 파서는 중첩 64단계 제한(그 이상은 무시), `readHtmlTag`는 1~N바이트 임의 컷·겹치는 접두에서도 전체 본문과 같은 태그를 선형 시간으로 찾고, 최대 크기 백업(43,463바이트)도 256KiB 상한 안에서 왕복 무결성을 JVM 테스트로 고정했어요.
 - **마감 회귀 감사 (v0.0.8)**: 200 릴리스 HTML은 이제 `<link rel="canonical">` → `og:url` → `twitter:url` 우선으로 태그를 읽어 본문의 다른 릴리스 링크에 속지 않으며, 1바이트 컷·대소문자·홑따옴표·엔티티(`&amp;`)도 같은 결과예요. `.sha256`은 sha256sum/BSD/`sha256:` 줄 형식만 엄격히 받고 URL·JSON·단어 속 64자리 hex는 거부해요. 손상되거나 구버전인 대기 APK는 `apkFileIntact`/`pendingState`가 감지해 지우고 `cleanupStaleApks`가 오래된 APK·`.part`·고아 `.idsig`를 정리해요. 백업은 64중첩·10만 중첩을 안전하게 거부하고, 짝 없는 서로게이트는 `\uXXXX`로 내보내 UTF-8 왕복이 바이트까지 같으며, 256 KiB 상한은 문자 수가 아닌 UTF-8 바이트로 검사해요. 시스템 다크/라이트가 바뀌면 열려 있는 다이얼로그의 배경·글자·입력칸·버튼 팔레트가 바로 갱신되고, 테마 전환·재생성 뒤에도 입력 중인 연결 필드는 유지돼요. `onDestroy`는 진행 중인 업데이트 콜백을 놓아 활동 누수를 막아요.
+- **최종 감사 (v0.0.9)**: Android·PWA 백업은 문서의 최상위 멤버만 읽어 `{"meta":{"app":"OtherApp","profiles":[…]}}` 같은 중첩 문서를 백업으로 오독하지 않고(중첩된 profiles/칩/설정은 가져오지 않음), 깊이 64를 넘는 중첩(65·10만 중첩 포함)을 안전하게 거부합니다(PWA는 `JSON.parse` 전에 문자열/이스케이프를 건너뛰는 원문 스캔으로 검사). 짝 없는 서로게이트는 Android `\uXXXX` 이스케이프·PWA `JSON.stringify` 이스케이프로 UTF-8 왕복이 바이트까지 같습니다. `AppUpdater` JSON 파서는 `\u` 이스케이프에서 정확히 4자리 hex만 받아 `\u+123`을 거부하고, `cleanupStaleApks`는 `.part`/`.idsig`를 `PadRemote-` 접두 파일로 한정해 다른 앱 파일을 지우지 않습니다. Win32 `volume`은 호출 단위 잠금(`_volume_lock`, 락 순서 `_volume_lock`→`_input_lock`)으로 동시 반대 목표(90↔10)의 탭 교차를 막고 `SendInput` 중간 실패 시 실제 보낸 탭만 `_volume`에 반영합니다. `ConnectionDiagnostics`는 리플렉션·정적·6개 언어 동적 테스트로 토큰 파라미터·인증 헤더·토큰 문자열이 없음을 재확인했고, `GET /api/ping`·HEAD 무본문·`AuthThrottle` 고수위 시계·`parse_port_arg`·cp1252 콘솔·`_input_lock`·`readHtmlTag` canonical/`parseSha256File`/prerelease·draft 거부·JSON 64 제한을 회귀 테스트로 다시 고정했습니다.
 - PC에서 URL 열기는 **`http://`·`https://`만 허용** — `file://`, `cmd://`, `javascript:`, `data:` 등은 앱과 서버 양쪽에서 거부합니다. 백슬래시(`http://host\@evil`), 제로폭·양방향 같은 유니코드 포맷 문자, C1 제어문자, 포트 범위 밖도 거부합니다.
 - 재시작·종료는 API에서도 JSON 불리언 `"confirm": true`(`"true"`, `1` 불가)가 없으면 400으로 거부하고, 앱/PWA는 항상 불투명 확인 창을 먼저 띄웁니다.
 - Android 권한은 정확히 4개: `INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`. 루팅·훅·포그라운드 서비스 없음.
@@ -105,7 +107,7 @@ Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 �
 # Android (JDK 17 + Android SDK 35 build-tools 35.0.0, Gradle 없음)
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# 테스트 (JVM 3,161체크 + Python 137테스트)
+# 테스트 (JVM 3,276체크 + Python 150테스트)
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # PC 서버 단독 실행 (개발용, 비 Windows에서는 입력 제어가 501로 응답)
@@ -114,8 +116,8 @@ python3 pc-server/padremote_server.py --port 8765 --no-browser
 
 ## 검증 상태 (정직한 기록)
 
-- **자동 테스트 통과**: JVM 3,161체크(프로토콜 직렬화·URL 화이트리스트·감도/제스처 수식·뉴트럴 배경/불투명 다이얼로그 불변식·아이콘 5종 일관성·`AppUpdater` 403→302 폴백·SHA-256·6개 언어 키, v0.0.3 `PcProfiles` MAC 검증·매직 패킷 102바이트·직렬화/마이그레이션·`WakeOnLan.broadcastTargets`·`onConfigurationChanged` 제스처 취소/포커스 복원·새 31키 × 6언어·PWA 백오프/SW/재생 줄) · Python 137테스트(401/200·상수 시간 토큰·URL 스킴·클립보드 모의·명령 디스패치·PWA 정적 자산·매니페스트·순수 뉴트럴 CSS·QR 인코더, v0.0.2 핀치 줌·단축키·Win32 `INPUT` 40바이트 마샬링, v0.0.3 Origin·Sec-Fetch-Site·Host 가드 403·CORS 헤더 부재·루프백 주소 형식·음수 Content-Length 400·깊은 중첩 JSON 400·`confirm` 엄격 불리언·URL 강화·M/Space/방향키 매핑, v0.0.5 IPv6 스로틀 정규화·표 만원 배증·중복 Content-Length 400·이중 인코딩 URL 400·`RemoteBackup` 토큰 기본 제외/손상 상한/병합·`QuickChips` 구분자 이스케이프·MAC 4표기·WOL 실패 무시·WCAG 대비·6개 언어 플레이스홀더). v0.0.6: 호환 안내·복원 요약·HEAD 무본문·31자리 Content-Length 413·UTF-8 본문·Win32 입력 직렬화·스로틀 동시성/만료·`readHtmlTag` 512KB 초과 200 HTML·`parseSha256File` 64자·prerelease/draft 거부·PWA 백업 왕복(quickjs)·WCAG 대비. v0.0.7: 프로필 편집/복제 헬퍼·상태 캡션 버전/RTT, `readHtmlTag` 1~48바이트 컷·겹치는 접두·300k 런 선형 시간, JSON 중첩 64 제한(10만 중첩 무해), 최대 백업 43,463B 왕복·초과 거부, `PcProfiles` 중복/충돌, 6개 언어 키, WCAG 대비 유지, Python: `AuthThrottle` 시계 역행·긴 만료, `/api/ping` Origin/Host/Sec-Fetch-Site/토큰 HTTP 경계, 엄격 포트·cp1252 오류 콘솔, `_input_lock` 혼합 부하·배치/탭 단위 잠금, 0.0.7 서버 PWA 호환. v0.0.8: 연결 진단 6개 언어·토큰 미포함·줄 주입 방지, PC 프로필 요약, `readHtmlTag` canonical/og:url/twitter:url 우선(8종 컷), 엄격 sha256sum 줄, `apkFileIntact`/`cleanupStaleApks`, 백업 중첩 64/10만 안전·짝 없는 서로게이트 `\uXXXX`·UTF-8 바이트 상한, 다이얼로그 팔레트 훅·입력 상태 보존·`onDestroy` 콜백 해제, WCAG 대비 유지; Python: HEAD 401/403/404/429 무본문·`/api/ping` 쿼리/토큰 위치, `AuthThrottle` 반복 시계 역행, ASCII 스트림 콘솔, Win32 12스레드 혼합 부하, PWA `padremote-v0.0.8`·유니코드/서로게이트 백업 왕복.
-- **실기기 미검증**: 실제 Windows PC에서의 마우스/키보드/클립보드 주입, 실제 공유기·WOL 지원 PC에서의 Wake-on-LAN 매직 패킷 수신(패킷·대상 주소만 JVM 테스트로 검증), 실제 iPhone Safari PWA 터치 제스처·백오프 핑·네트워크 우선 SW, 물리 OPD2515에서의 프로필 전환·MAC 입력·포커스 복원·재생 조작, v0.0.5 Android SAF 백업 파일 선택/저장·PWA 파일 다운로드/불러오기·360px 좁은 화면·실기기 색 대비. 이 빌드 환경에는 Windows·iPhone·실기기가 없습니다. v0.0.6: 실제 구버전(0.0.5) PC 서버와의 호환 안내 표시, 실제 Windows PC에서의 동시 입력 직렬화·비UTF-8 콘솔, 물리 기기의 SAF 회전 상태 보존·복원 결과 카드·다이얼로그 중복 방지. v0.0.7: 물리 기기에서의 프로필 편집 다이얼로그·복제 흐름·상태 캡션 버전/RTT 표시, 실제 Windows PC에서의 긴 타이핑 중 마우스 반응·cp1252 stderr, 시간 보정이 일어나는 실환경의 스로틀 동작. v0.0.8: 물리 기기에서의 연결 진단 복사·요약 줄 표시, 시스템 테마 전환 중 열린 다이얼로그 팔레트 갱신·회전/재생성 후 입력 필드 유지, 실제 Windows PC에서의 12스레드 동시 입력·손상된 대기 APK 정리.
+- **자동 테스트 통과**: JVM 3,276체크(프로토콜 직렬화·URL 화이트리스트·감도/제스처 수식·뉴트럴 배경/불투명 다이얼로그 불변식·아이콘 5종 일관성·`AppUpdater` 403→302 폴백·SHA-256·6개 언어 키, v0.0.3 `PcProfiles` MAC 검증·매직 패킷 102바이트·직렬화/마이그레이션·`WakeOnLan.broadcastTargets`·`onConfigurationChanged` 제스처 취소/포커스 복원·새 31키 × 6언어·PWA 백오프/SW/재생 줄) · Python 150테스트(401/200·상수 시간 토큰·URL 스킴·클립보드 모의·명령 디스패치·PWA 정적 자산·매니페스트·순수 뉴트럴 CSS·QR 인코더, v0.0.2 핀치 줌·단축키·Win32 `INPUT` 40바이트 마샬링, v0.0.3 Origin·Sec-Fetch-Site·Host 가드 403·CORS 헤더 부재·루프백 주소 형식·음수 Content-Length 400·깊은 중첩 JSON 400·`confirm` 엄격 불리언·URL 강화·M/Space/방향키 매핑, v0.0.5 IPv6 스로틀 정규화·표 만원 배증·중복 Content-Length 400·이중 인코딩 URL 400·`RemoteBackup` 토큰 기본 제외/손상 상한/병합·`QuickChips` 구분자 이스케이프·MAC 4표기·WOL 실패 무시·WCAG 대비·6개 언어 플레이스홀더). v0.0.6: 호환 안내·복원 요약·HEAD 무본문·31자리 Content-Length 413·UTF-8 본문·Win32 입력 직렬화·스로틀 동시성/만료·`readHtmlTag` 512KB 초과 200 HTML·`parseSha256File` 64자·prerelease/draft 거부·PWA 백업 왕복(quickjs)·WCAG 대비. v0.0.7: 프로필 편집/복제 헬퍼·상태 캡션 버전/RTT, `readHtmlTag` 1~48바이트 컷·겹치는 접두·300k 런 선형 시간, JSON 중첩 64 제한(10만 중첩 무해), 최대 백업 43,463B 왕복·초과 거부, `PcProfiles` 중복/충돌, 6개 언어 키, WCAG 대비 유지, Python: `AuthThrottle` 시계 역행·긴 만료, `/api/ping` Origin/Host/Sec-Fetch-Site/토큰 HTTP 경계, 엄격 포트·cp1252 오류 콘솔, `_input_lock` 혼합 부하·배치/탭 단위 잠금, 0.0.7 서버 PWA 호환. v0.0.8: 연결 진단 6개 언어·토큰 미포함·줄 주입 방지, PC 프로필 요약, `readHtmlTag` canonical/og:url/twitter:url 우선(8종 컷), 엄격 sha256sum 줄, `apkFileIntact`/`cleanupStaleApks`, 백업 중첩 64/10만 안전·짝 없는 서로게이트 `\uXXXX`·UTF-8 바이트 상한, 다이얼로그 팔레트 훅·입력 상태 보존·`onDestroy` 콜백 해제, WCAG 대비 유지; Python: HEAD 401/403/404/429 무본문·`/api/ping` 쿼리/토큰 위치, `AuthThrottle` 반복 시계 역행, ASCII 스트림 콘솔, Win32 12스레드 혼합 부하, PWA `padremote-v0.0.8`·유니코드/서로게이트 백업 왕복. v0.0.9: PWA 연결 진단 복사(토큰 미포함·줄 주입 방지), 백업 schema/exportedAt·최상위 멤버만·깊이 64/65/10만 거부·서로게이트 `\uXXXX` UTF-8, AppUpdater `\u` 4자리 hex·`cleanupStaleApks` PadRemote 한정, Win32 동시 볼륨 일관성·부분 실패 상태; Python: `GET /api/ping`·HEAD 무본문·`AuthThrottle` 고수위·`parse_port_arg`·cp1252 콘솔, PWA quickjs 진단/백업/360px, WCAG 대비 유지.
+- **실기기 미검증**: 실제 Windows PC에서의 마우스/키보드/클립보드 주입, 실제 공유기·WOL 지원 PC에서의 Wake-on-LAN 매직 패킷 수신(패킷·대상 주소만 JVM 테스트로 검증), 실제 iPhone Safari PWA 터치 제스처·백오프 핑·네트워크 우선 SW, 물리 OPD2515에서의 프로필 전환·MAC 입력·포커스 복원·재생 조작, v0.0.5 Android SAF 백업 파일 선택/저장·PWA 파일 다운로드/불러오기·360px 좁은 화면·실기기 색 대비. 이 빌드 환경에는 Windows·iPhone·실기기가 없습니다. v0.0.6: 실제 구버전(0.0.5) PC 서버와의 호환 안내 표시, 실제 Windows PC에서의 동시 입력 직렬화·비UTF-8 콘솔, 물리 기기의 SAF 회전 상태 보존·복원 결과 카드·다이얼로그 중복 방지. v0.0.7: 물리 기기에서의 프로필 편집 다이얼로그·복제 흐름·상태 캡션 버전/RTT 표시, 실제 Windows PC에서의 긴 타이핑 중 마우스 반응·cp1252 stderr, 시간 보정이 일어나는 실환경의 스로틀 동작. v0.0.8: 물리 기기에서의 연결 진단 복사·요약 줄 표시, 시스템 테마 전환 중 열린 다이얼로그 팔레트 갱신·회전/재생성 후 입력 필드 유지, 실제 Windows PC에서의 12스레드 동시 입력·손상된 대기 APK 정리. v0.0.9: 물리 iPhone Safari에서의 PWA `연결 진단 복사` 클립보드 복사·360px 배치, 실제 Windows PC에서의 동시 볼륨 변경/중간 `SendInput` 실패, 실제 Android에서의 schema 포함 백업 내보내기/불러오기.
 
 ## 크레딧 · 라이선스
 

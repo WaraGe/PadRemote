@@ -120,7 +120,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertTrue(obj["ok"])
         self.assertEqual(obj["name"], "TEST-PC")
-        self.assertEqual(obj["version"], "0.0.8")
+        self.assertEqual(obj["version"], "0.0.9")
         self.assertEqual(self.b.calls, [])
 
     # ---- mouse ----
@@ -413,7 +413,7 @@ class V003CoreTests(unittest.TestCase):
         self.assertIn("m", core.KEY_ACTIONS)
         self.assertIn("m", win.KEY_ACTIONS)
         code, obj = core.dispatch(self.b, "GET", "/api/status", {core.TOKEN_HEADER: TOKEN}, None, TOKEN)
-        self.assertEqual(obj["version"], "0.0.8")
+        self.assertEqual(obj["version"], "0.0.9")
 
 
 class QrTests(unittest.TestCase):
@@ -649,7 +649,7 @@ class ServerHttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(self.backend.calls[-1], ("key", "alt_f4"))
         code, _, raw = self.request("GET", "/api/status", token=TOKEN)
-        self.assertEqual(json.loads(raw)["version"], "0.0.8")
+        self.assertEqual(json.loads(raw)["version"], "0.0.9")
 
         _, _, raw = self.request("GET", "/app.js")
         js = raw.decode("utf-8")
@@ -667,7 +667,7 @@ class ServerHttpTests(unittest.TestCase):
                   "touch-action: manipulation"):
             self.assertIn(s, css)
         _, _, raw = self.request("GET", "/sw.js")
-        self.assertIn("padremote-v0.0.8", raw.decode("utf-8"))
+        self.assertIn("padremote-v0.0.9", raw.decode("utf-8"))
 
 
 
@@ -773,7 +773,7 @@ class ServerHttpTests(unittest.TestCase):
     def test_v003_pwa_assets_and_playback_keys(self):
         _, _, raw = self.request("GET", "/sw.js")
         sw = raw.decode("utf-8")
-        self.assertIn("padremote-v0.0.8", sw)
+        self.assertIn("padremote-v0.0.9", sw)
         self.assertIn("Network-first", sw)
         self.assertNotIn("padremote-v0.0.4", sw)
         _, _, raw = self.request("GET", "/app.js")
@@ -1141,7 +1141,7 @@ class V004HttpTests(unittest.TestCase):
     def test_v004_pwa_assets(self):
         _, _, raw = self.request("GET", "/sw.js")
         sw = raw.decode("utf-8")
-        self.assertIn("padremote-v0.0.8", sw)
+        self.assertIn("padremote-v0.0.9", sw)
         self.assertNotIn("padremote-v0.0.5", sw)
         _, _, raw = self.request("GET", "/app.js")
         js = raw.decode("utf-8")
@@ -1753,7 +1753,7 @@ class V005CoreTests(unittest.TestCase):
         with contextlib.redirect_stdout(buf):
             server.print_banner("192.168.0.12", 8765, TOKEN, backend, show_qr=False)
         out = buf.getvalue()
-        self.assertIn("PadRemote PC server v0.0.8", out)
+        self.assertIn("PadRemote PC server v0.0.9", out)
         self.assertIn("First-run check (v0.0.6)", out)
         self.assertIn("http://192.168.0.12:8765/?token=" + TOKEN, out)
         self.assertIn("Windows Firewall", out)
@@ -1860,7 +1860,7 @@ class V005HttpTests(unittest.TestCase):
     def test_http_pwa_v005_assets(self):
         _, _, raw = self._request("GET", "/sw.js")
         sw = raw.decode("utf-8")
-        self.assertIn("padremote-v0.0.8", sw)
+        self.assertIn("padremote-v0.0.9", sw)
         self.assertNotIn("padremote-v0.0.5", sw)
         _, _, raw = self._request("GET", "/app.js")
         js = raw.decode("utf-8")
@@ -1974,8 +1974,8 @@ class V006CoreTests(unittest.TestCase):
         self.assertTrue(obj["ok"])
         self.assertTrue(obj["pong"])
         self.assertEqual(obj["serverVersion"], core.VERSION)
-        self.assertEqual(obj["serverVersion"], "0.0.8")
-        self.assertEqual(obj["version"], "0.0.8")
+        self.assertEqual(obj["serverVersion"], "0.0.9")
+        self.assertEqual(obj["version"], "0.0.9")
         self.assertEqual(obj["apiVersion"], core.API_VERSION)
         for cap in ("ping", "server_version", "status", "combos", "release_modifiers"):
             self.assertIn(cap, obj["capabilities"])
@@ -1988,7 +1988,7 @@ class V006CoreTests(unittest.TestCase):
         self.assertEqual(code, 405)
         code, obj = core.dispatch(self.b, "GET", "/api/status", hdr, None, TOKEN)
         self.assertEqual(code, 200)
-        self.assertEqual(obj["serverVersion"], "0.0.8")
+        self.assertEqual(obj["serverVersion"], "0.0.9")
         self.assertIn("ping", obj["capabilities"])
         self.assertEqual(self.b.calls, [])
 
@@ -2101,7 +2101,7 @@ class V006CoreTests(unittest.TestCase):
         finally:
             sys.stdout = saved
         text = raw_buf.getvalue().decode("ascii")
-        self.assertIn("PadRemote PC server v0.0.8", text)
+        self.assertIn("PadRemote PC server v0.0.9", text)
         self.assertIn("Windows Firewall", text)
         self.assertIn("?", text)  # em dash / Korean words replaced, never a crash
 
@@ -2273,7 +2273,7 @@ class V006HttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         obj = json.loads(raw.decode("utf-8"))
         self.assertTrue(obj["ok"] and obj["pong"])
-        self.assertEqual(obj["serverVersion"], "0.0.8")
+        self.assertEqual(obj["serverVersion"], "0.0.9")
         self.assertIn("ping", obj["capabilities"])
         self.assertEqual(headers.get("content-type"), "application/json; charset=utf-8")
         # Cross-site Origin is refused with 403, like the other /api routes (no CORS relaxation).
@@ -2474,6 +2474,7 @@ var __store = {};
 var __listeners = {};
 var __blobs = [];
 var __fetchQueue = [];
+var __copied = "";
 function makeEl(id) {
   var _value = "";
   var el = {
@@ -2564,13 +2565,15 @@ FileReader.prototype.readAsText = function(file){ this.result = file.text; if (t
 class PwaSandbox:
     """Loads the real pc-server/web/app.js in quickjs with a tiny stub DOM."""
 
-    def __init__(self, conn=None, store=None):
+    def __init__(self, conn=None, store=None, fetch_queue=None):
         self.ctx = quickjs.Context()
         self.ctx.eval(PWA_PRELUDE)
         if conn is not None:
             self.ctx.eval("__store['padremote.conn'] = " + json.dumps(json.dumps(conn)) + ";")
         for key, value in (store or {}).items():
             self.ctx.eval("__store[%s] = %s;" % (json.dumps("padremote." + key), json.dumps(json.dumps(value))))
+        for item in fetch_queue or []:
+            self.ctx.eval("__fetchQueue.push(%s);" % json.dumps(item))
         self.ctx.eval(server_static("app.js"))
 
     def drain(self, rounds=100):
@@ -2603,11 +2606,24 @@ class PwaSandbox:
         return json.loads(raw) if raw is not None else None
 
     def el(self, element_id):
+        key = json.dumps(element_id)
+        if not self.ctx.eval("!!__els[%s]" % key):
+            return {"text": "", "hidden": True, "value": ""}
         return {
-            "text": self.ctx.eval("__els[%s].textContent" % json.dumps(element_id)),
-            "hidden": self.ctx.eval("__els[%s].hidden" % json.dumps(element_id)),
-            "value": self.ctx.eval("__els[%s].value" % json.dumps(element_id)),
+            "text": self.ctx.eval("__els[%s].textContent" % key),
+            "hidden": self.ctx.eval("__els[%s].hidden" % key),
+            "value": self.ctx.eval("__els[%s].value" % key),
         }
+
+    def enable_clipboard(self):
+        """Makes copyTextCompat() capture into __copied instead of touching a DOM textarea."""
+        self.ctx.eval(
+            "window.isSecureContext = true;"
+            "navigator.clipboard = { writeText: function(t){ __copied = String(t); return Promise.resolve(); } };"
+        )
+
+    def copied(self):
+        return self.ctx.eval("__copied")
 
 
 def server_static(name):
@@ -2745,7 +2761,7 @@ class V006PwaTests(unittest.TestCase):
 
     def test_pwa_v006_static_assets_and_360px_rules(self):
         sw = server_static("sw.js")
-        self.assertIn('const CACHE = "padremote-v0.0.8";', sw)
+        self.assertIn('const CACHE = "padremote-v0.0.9";', sw)
         self.assertNotIn("padremote-v0.0.6", sw)
         js = server_static("app.js")
         for token in ("/api/ping", "MIN_SERVER_COMPAT", "probeServerCompat", "noteServerVersion",
@@ -2977,7 +2993,7 @@ class V007CoreTests(unittest.TestCase):
         finally:
             sys.stdout = saved
         text = raw.getvalue().decode("cp1252")
-        self.assertIn("PadRemote PC server v0.0.8", text)
+        self.assertIn("PadRemote PC server v0.0.9", text)
         self.assertIn("First-run check (v0.0.6)", text)
         self.assertIn("?", text)  # Korean words replaced, never a crash
 
@@ -3049,7 +3065,7 @@ class V007CoreTests(unittest.TestCase):
         self.assertIn("plain ascii text", "".join(fake.parts))
 
     def test_version_is_0_0_8(self):
-        self.assertEqual(core.VERSION, "0.0.8")
+        self.assertEqual(core.VERSION, "0.0.9")
         self.assertEqual(core.API_VERSION, 1)
         self.assertIn("ping", core.CAPABILITIES)
 
@@ -3122,7 +3138,7 @@ class V007HttpTests(unittest.TestCase):
             self.assertEqual(code, 200, (hdrs, raw))
             obj = json.loads(raw)
             self.assertTrue(obj["ok"] and obj["pong"])
-            self.assertEqual(obj["serverVersion"], "0.0.8")
+            self.assertEqual(obj["serverVersion"], "0.0.9")
             self.assertEqual(out.get("content-type"), "application/json; charset=utf-8")
             self.assertNotIn("access-control-allow-origin", out)
         # Token still required: missing / wrong → 401.
@@ -3274,15 +3290,15 @@ class V007PwaTests(unittest.TestCase):
 
     def test_pwa_static_assets_v007_and_360px_rules(self):
         sw = server_static("sw.js")
-        self.assertIn('const CACHE = "padremote-v0.0.8";', sw)
-        self.assertNotIn("padremote-v0.0.6", sw)
+        self.assertIn('const CACHE = "padremote-v0.0.9";', sw)
+        self.assertNotIn("padremote-v0.0.8", sw)
         self.assertIn("Network-first", sw)
         css = server_static("style.css")
         media = css.index("@media (max-width: 360px)")
         for token in ("flex-wrap: wrap", ".compat-note", ".backup-result", ".toast"):
             self.assertIn(token, css[media:], token)
         self.assertIn("overflow-wrap: anywhere", css)
-        self.assertEqual(core.VERSION, "0.0.8")
+        self.assertEqual(core.VERSION, "0.0.9")
 
 
 # ------------------------------------------------------------------ v0.0.8 regression tests
@@ -3358,7 +3374,7 @@ class V008HttpTests(unittest.TestCase):
         code, headers, raw = self._request("GET", "/api/ping?x=1&y=2", token=TOKEN, headers={"Host": host})
         self.assertEqual(code, 200)
         obj = json.loads(raw)
-        self.assertEqual(obj["serverVersion"], "0.0.8")
+        self.assertEqual(obj["serverVersion"], "0.0.9")
         self.assertEqual(obj["version"], core.VERSION)
         self.assertEqual(obj["apiVersion"], core.API_VERSION)
         self.assertTrue(obj["pong"])
@@ -3455,7 +3471,7 @@ class V008CoreTests(unittest.TestCase):
             sys.stdout, sys.stderr = saved_out, saved_err
         out = out_sink.data.decode("ascii")
         err = err_sink.data.decode("ascii")
-        self.assertIn("PadRemote PC server v0.0.8", out)
+        self.assertIn("PadRemote PC server v0.0.9", out)
         self.assertIn("?", out)
         self.assertIn("Invalid --host value", err)
 
@@ -3529,8 +3545,8 @@ class V008Win32LockTests(unittest.TestCase):
 class V008PwaTests(unittest.TestCase):
     def test_pwa_static_assets_v008_and_360px_rules(self):
         sw = server_static("sw.js")
-        self.assertIn('const CACHE = "padremote-v0.0.8";', sw)
-        self.assertNotIn("padremote-v0.0.7", sw)
+        self.assertIn('const CACHE = "padremote-v0.0.9";', sw)
+        self.assertNotIn("padremote-v0.0.8", sw)
         self.assertIn("Network-first", sw)
         js = server_static("app.js")
         self.assertIn('MIN_SERVER_COMPAT = "0.0.6"', js)
@@ -3556,6 +3572,455 @@ class V008PwaTests(unittest.TestCase):
         stored = box.stored("conn")
         self.assertEqual((stored["host"], stored["port"]), ("192.168.0.12", 8765))
         self.assertIn("white-space: pre-line", server_static("style.css"))
+
+
+# ------------------------------------------------------------------ v0.0.9 regression tests
+
+
+class V009HttpTests(unittest.TestCase):
+    """v0.0.9 audit: GET /api/ping, HEAD with no body and the auth boundary on real HTTP."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.backend = FakeBackend()
+        cls.srv = server.make_server("127.0.0.1", 0, TOKEN, cls.backend)
+        cls.port = cls.srv.server_address[1]
+        cls.srv.port = cls.port
+        cls.thread = threading.Thread(target=cls.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def tearDown(self):
+        self.srv.auth_throttle.reset()
+
+    def _request(self, method, path, token=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        hdrs = dict(headers or {})
+        if token is not None:
+            hdrs[core.TOKEN_HEADER] = token
+        conn.request(method, path, headers=hdrs)
+        res = conn.getresponse()
+        raw = res.read()
+        out = {k.lower(): v for k, v in res.getheaders()}
+        conn.close()
+        return res.status, out, raw
+
+    def test_v009_ping_contract_and_token_placement(self):
+        host = "127.0.0.1:%d" % self.port
+        code, headers, raw = self._request("GET", "/api/ping?probe=1", token=TOKEN, headers={"Host": host})
+        self.assertEqual(code, 200)
+        obj = json.loads(raw)
+        self.assertTrue(obj["ok"] and obj["pong"])
+        self.assertEqual(obj["serverVersion"], "0.0.9")
+        self.assertEqual(obj["version"], core.VERSION)
+        self.assertEqual(obj["apiVersion"], core.API_VERSION)
+        self.assertIn("ping", obj["capabilities"])
+        self.assertNotIn("access-control-allow-origin", headers)
+        gcode, ghead, gbody = self._request("GET", "/api/ping", token=TOKEN, headers={"Host": host})
+        hcode, hhead, hbody = self._request("HEAD", "/api/ping", token=TOKEN, headers={"Host": host})
+        self.assertEqual((gcode, hcode), (200, 200))
+        self.assertEqual(hbody, b"")
+        self.assertEqual(hhead.get("content-length"), str(len(gbody)))
+        self.assertEqual(hhead.get("content-length"), ghead.get("content-length"))
+        # Token is only accepted in the X-PadRemote-Token header, never in the query string.
+        code, _, _ = self._request("GET", "/api/ping?token=" + TOKEN, headers={"Host": host})
+        self.assertEqual(code, 401)
+        self.srv.auth_throttle.reset()
+        code, _, raw = self._request("POST", "/api/ping", token=TOKEN, headers={"Host": host})
+        self.assertEqual(code, 405)
+        self.assertEqual(json.loads(raw)["error"], "method_not_allowed")
+        code, headers, raw = self._request("OPTIONS", "/api/ping", headers={"Host": host})
+        self.assertEqual(code, 405)
+        self.assertNotIn("access-control-allow-origin", headers)
+
+    def test_v009_head_never_writes_a_body_anywhere(self):
+        host = "127.0.0.1:%d" % self.port
+        cases = [
+            ("/", None, 200), ("/app.js", None, 200), ("/missing.txt", None, 404),
+            ("/setup", None, 200), ("/api/status", TOKEN, 200), ("/api/ping", None, 401),
+            ("/api/ping", "bad-token", 401), ("/api/nope", TOKEN, 405),
+            ("/api/ping", TOKEN, 200),
+        ]
+        for path, tok, want in cases:
+            code, out, raw = self._request("HEAD", path, token=tok, headers={"Host": host})
+            self.assertEqual(code, want, (path, tok))
+            self.assertEqual(raw, b"", path)
+            self.assertIsNotNone(out.get("content-length"), path)
+            self.srv.auth_throttle.reset()
+        # A wrong Host on /api/* is still refused without a body.
+        code, out, raw = self._request("HEAD", "/api/ping", token=TOKEN, headers={"Host": "evil.example:%d" % self.port})
+        self.assertEqual(code, 403)
+        self.assertEqual(raw, b"")
+
+
+class V009CoreTests(unittest.TestCase):
+    """v0.0.9 audit: AuthThrottle high-water clock, strict port parsing, cp1252 console."""
+
+    def test_v009_throttle_high_water_and_expiry(self):
+        now = [5000.0]
+        t = core.AuthThrottle(max_failures=3, window_s=60.0, lockout_s=30.0, max_lockout_s=120.0, clock=lambda: now[0])
+        self.assertEqual(t.failure("c"), 0.0)
+        self.assertEqual(t.failure("c"), 0.0)
+        now[0] -= 9000.0  # clock jumps two and a half hours backwards
+        before_last = t._last
+        self.assertEqual(t.failure("c"), 30.0)
+        self.assertEqual(t._last, before_last)
+        self.assertAlmostEqual(t.check("c"), 30.0)
+        now[0] += 31.0
+        self.assertEqual(t.check("c"), 0.0)
+        # Long idle period: the escalated lockout expires normally after ten years.
+        self.assertEqual(t.failure("c"), 0.0)
+        self.assertEqual(t.failure("c"), 0.0)
+        self.assertEqual(t.failure("c"), 60.0)  # level 2: lockout doubled after the first lockout
+        now[0] += 10 * 365 * 24 * 3600.0
+        self.assertEqual(t.check("c"), 0.0)
+
+    def test_v009_parse_port_arg_rejects_lookalikes(self):
+        self.assertEqual(server.parse_port_arg("8765"), 8765)
+        self.assertEqual(server.parse_port_arg("1"), 1)
+        self.assertEqual(server.parse_port_arg("65535"), 65535)
+        for bad in ("", "0", "65536", "-1", "+80", "8_765", "８０", "80abc", "1e3", "0x50", None):
+            self.assertIsNone(server.parse_port_arg(bad), bad)
+
+    def test_v009_cp1252_console_never_raises(self):
+        class Cp1252Sink:
+            encoding = "cp1252"
+
+            def __init__(self):
+                self.buf = []
+
+            def write(self, s):
+                s.encode("cp1252")  # strict cp1252: Korean / em dash raise UnicodeEncodeError
+                self.buf.append(s)
+
+            def flush(self):
+                pass
+
+        saved_out, saved_err = sys.stdout, sys.stderr
+        out_sink, err_sink = Cp1252Sink(), Cp1252Sink()
+        sys.stdout, sys.stderr = out_sink, err_sink
+        try:
+            server.console_print("PadRemote PC server v" + core.VERSION + " — 한국어 →")
+            server.console_error_print("Invalid --host value: '우리집'")
+        finally:
+            sys.stdout, sys.stderr = saved_out, saved_err
+        out = "".join(out_sink.buf)
+        err = "".join(err_sink.buf)
+        self.assertIn("PadRemote PC server v0.0.9", out)
+        self.assertIn("Invalid --host value", err)
+
+
+class V009Win32LockTests(unittest.TestCase):
+    """v0.0.9 audit: WindowsBackend._input_lock + volume consistency under concurrency."""
+
+    def setUp(self):
+        self._saved = (win._user32, win._kernel32, win._powrprof, win.time)
+        self.u = FakeUser32()
+        self.k = FakeKernel32()
+        self.p = FakePowrprof()
+        win._user32, win._kernel32, win._powrprof = self.u, self.k, self.p
+        win.time = types.SimpleNamespace(sleep=lambda _s: None)
+        self.backend = win.WindowsBackend()
+
+    def tearDown(self):
+        win._user32, win._kernel32, win._powrprof, win.time = self._saved
+
+    def _volume_presses(self):
+        ups = downs = 0
+        for rec in self.u.calls:
+            if rec[0] != "send":
+                continue
+            for ev in rec[3]:
+                if ev[0] == "key" and ev[3] == 0:
+                    if ev[1] == 0xAF:
+                        ups += 1
+                    elif ev[1] == 0xAE:
+                        downs += 1
+        return ups, downs
+
+    def test_v009_concurrent_opposite_volume_targets_stay_consistent(self):
+        real_sleep = time.sleep
+
+        class SlowUser(FakeUser32):
+            def SendInput(self, n, arr, size):
+                real_sleep(0.0005)
+                return super().SendInput(n, arr, size)
+
+        self.u = SlowUser()
+        win._user32 = self.u
+        b = self.backend
+        errors = []
+
+        def call(v):
+            try:
+                b.volume(v)
+            except BaseException as exc:  # pragma: no cover - diagnostic
+                errors.append(exc)
+
+        threads = [threading.Thread(target=call, args=(v,)) for v in (90, 10)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(20)
+        self.assertFalse(any(t.is_alive() for t in threads))
+        self.assertEqual(errors, [])
+        ups, downs = self._volume_presses()
+        actual = max(0, min(100, 50 + 2 * (ups - downs)))
+        self.assertIn(b._volume, (10, 90))
+        self.assertEqual(b._volume, actual, "_volume must match the taps actually sent (up=%d down=%d)" % (ups, downs))
+
+    def test_v009_partial_volume_failure_keeps_actual_level(self):
+        self.u.fail_from = 3  # tap 1 completes; tap 2's key-down fails
+        with self.assertRaises(core.BackendError):
+            self.backend.volume(0)
+        self.assertEqual(self.backend._volume, 48)  # 50 - one completed 2-point tap
+        with self.assertRaises(core.BackendError):
+            self.backend.volume(100)
+        self.assertEqual(self.backend._volume, 48)
+
+    def test_v009_mixed_load_still_has_no_deadlock(self):
+        real_sleep = time.sleep
+        errors = []
+
+        class SlowUser(FakeUser32):
+            def SendInput(self, n, arr, size):
+                real_sleep(0.0001)
+                return super().SendInput(n, arr, size)
+
+        slow = SlowUser()
+        win._user32 = slow
+        self.u = slow
+        b = self.backend
+        ops = [
+            lambda: b.volume(100), lambda: b.volume(0), lambda: b.move(-1.5, 2.5),
+            lambda: b.key("combo:ctrl+shift+t"), lambda: b.key("release_modifiers"),
+            lambda: b.type_text("ab\n😀"), lambda: b.click("left", 1), lambda: b.media("next"),
+        ]
+
+        def worker(i):
+            try:
+                for k in range(20):
+                    ops[(i + k) % len(ops)]()
+            except BaseException as exc:  # pragma: no cover - diagnostic
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker, args=(i,)) for i in range(10)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(20)
+        self.assertFalse(any(t.is_alive() for t in threads))
+        self.assertEqual(errors, [])
+        ups, downs = self._volume_presses()
+        # After the concurrent calls finish, the tracked level equals the net taps from 50.
+        actual = max(0, min(100, 50 + 2 * (ups - downs)))
+        self.assertEqual(b._volume, actual, "_volume must match the taps actually sent (up=%d down=%d)" % (ups, downs))
+        b.volume(50)
+        self.assertEqual(b._volume, 50)
+
+
+@unittest.skipUnless(quickjs is not None, "quickjs is not installed")
+class V009PwaTests(unittest.TestCase):
+    def test_pwa_static_assets_v009_and_360px_rules(self):
+        sw = server_static("sw.js")
+        self.assertIn('const CACHE = "padremote-v0.0.9";', sw)
+        self.assertNotIn("padremote-v0.0.8", sw)
+        self.assertIn("Network-first", sw)
+        js = server_static("app.js")
+        self.assertIn('MIN_SERVER_COMPAT = "0.0.6"', js)
+        self.assertIn('var APP_VERSION = "0.0.9";', js)
+        self.assertIn('var BACKUP_SCHEMA = "PadRemote.backup.v1";', js)
+        self.assertIn("var BACKUP_MAX_DEPTH = 64;", js)
+        html = server_static("index.html")
+        self.assertIn('id="connDiagCopy"', html)
+        self.assertIn("연결 진단 복사", html)
+        self.assertIn('class="btn full" id="connDiagCopy"', html)
+        css = server_static("style.css")
+        media = css.index("@media (max-width: 360px)")
+        for token in ("flex-wrap: wrap", ".compat-note", ".backup-result", ".toast", ".btn"):
+            self.assertIn(token, css[media:], token)
+        self.assertIn("overflow-wrap: anywhere", css)
+
+    def test_pwa_backup_schema_and_top_level_members_only(self):
+        conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890", "connected": True,
+                "pcName": "HOME-PC", "serverVersion": "", "serverCompat": ""}
+        box = PwaSandbox(conn)
+        exported = box.export_backup(False)
+        self.assertEqual(exported["app"], "PadRemote")
+        self.assertEqual(exported["schema"], "PadRemote.backup.v1")
+        self.assertEqual(exported["version"], 1)
+        self.assertIsInstance(exported["exportedAt"], int)
+        self.assertGreater(exported["exportedAt"], 0)
+        # Old v1 backups written before v0.0.9 have no schema member and still import.
+        legacy = json.loads(android_style_backup())
+        self.assertNotIn("schema", legacy)
+        box2 = PwaSandbox(conn)
+        box2.import_backup(json.dumps(legacy, ensure_ascii=False))
+        self.assertFalse(box2.el("backupResult")["hidden"])
+        # A different schema value is refused outright.
+        bad = dict(legacy)
+        bad["schema"] = "OtherApp.backup.v1"
+        box3 = PwaSandbox(conn)
+        box3.import_backup(json.dumps(bad, ensure_ascii=False))
+        self.assertTrue(box3.el("backupResult")["hidden"])
+        self.assertIn("백업 파일을 읽을 수 없어요", box3.el("toast")["text"])
+        # A nested meta root is never read as the backup itself.
+        nested_root = {"meta": {"app": "PadRemote", "version": 1,
+                                 "profiles": [{"host": "10.0.0.5", "port": 8765, "token": "other"}]}}
+        box4 = PwaSandbox(conn)
+        box4.import_backup(json.dumps(nested_root))
+        self.assertTrue(box4.el("backupResult")["hidden"])
+        self.assertEqual(box4.stored("conn")["host"], "192.168.0.12")
+        # Top-level app but nested profiles / chips / settings are ignored (only top-level members).
+        nested_members = {
+            "app": "PadRemote", "version": 1,
+            "meta": {"app": "OtherApp", "profiles": [{"label": "nested", "host": "10.0.0.9", "port": 8765}],
+                     "urlChips": [{"label": "n", "url": "https://nested.example"}],
+                     "keyChips": [{"label": "k", "action": "enter"}],
+                     "settings": {"cursorSens": 300}},
+        }
+        box5 = PwaSandbox(conn)
+        box5.import_backup(json.dumps(nested_members))
+        self.assertFalse(box5.el("backupResult")["hidden"])
+        self.assertEqual(box5.stored("conn")["host"], "192.168.0.12")
+        self.assertEqual(box5.stored("urlChips"), [])
+        self.assertEqual(box5.stored("keyChips"), [])
+        self.assertEqual(box5.stored("settings")["cursorSens"], 100)
+
+    def test_pwa_backup_depth_limit_64(self):
+        conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890", "connected": True,
+                "pcName": "HOME-PC", "serverVersion": "", "serverCompat": ""}
+        ok_doc = '{"app":"PadRemote","version":1,"x":' + "[" * 63 + "]" * 63 + "}"
+        box = PwaSandbox(conn)
+        box.import_backup(ok_doc)  # root { + 63 arrays = depth 64
+        self.assertFalse(box.el("backupResult")["hidden"])
+        for depth in (64, 65, 100):
+            too_deep = '{"app":"PadRemote","version":1,"x":' + "[" * depth + "]" * depth + "}"
+            b = PwaSandbox(conn)
+            b.import_backup(too_deep)
+            self.assertTrue(b.el("backupResult")["hidden"], depth)
+            self.assertIn("백업 파일을 읽을 수 없어요", b.el("toast")["text"], depth)
+        huge = '{"app":"PadRemote","version":1,"x":' + "[" * 100000 + "]" * 100000 + "}"
+        self.assertLess(len(huge.encode("utf-8")), 262144)
+        b2 = PwaSandbox(conn)
+        b2.import_backup(huge)
+        self.assertTrue(b2.el("backupResult")["hidden"])
+        self.assertIn("백업 파일을 읽을 수 없어요", b2.el("toast")["text"])
+        # Brackets inside a string literal are not nesting.
+        in_string = json.dumps({"app": "PadRemote", "version": 1, "note": "[" * 200 + "]" * 200})
+        b3 = PwaSandbox(conn)
+        b3.import_backup(in_string)
+        self.assertFalse(b3.el("backupResult")["hidden"])
+
+    def test_pwa_backup_lone_surrogate_exports_valid_utf8(self):
+        conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890", "connected": True,
+                "pcName": "HOME-PC", "serverVersion": "", "serverCompat": ""}
+        box = PwaSandbox(conn)
+        doc = json.loads(android_style_backup())
+        doc["urlChips"] = [{"label": "A\ud800B", "url": "https://example.com"}]
+        doc["keyChips"] = [{"label": "C\udc00D", "action": "enter"}]
+        box.import_backup(json.dumps(doc, ensure_ascii=True))
+        self.assertFalse(box.el("backupResult")["hidden"])
+        box.ctx.eval("document.getElementById('backupTokens').checked = false;")
+        box.click("backupExport:click")
+        raw = box.ctx.eval("__blobs[__blobs.length - 1]")
+        raw.encode("utf-8")  # strict: the exported text is valid UTF-8
+        self.assertIn("\\ud800", raw)
+        self.assertIn("\\udc00", raw)
+        self.assertNotIn("\ufffd", raw)
+        exported = json.loads(raw)
+        self.assertEqual(exported["urlChips"][0]["label"], "A\ud800B")
+        self.assertEqual(exported["keyChips"][0]["label"], "C\udc00D")
+        box2 = PwaSandbox(conn)
+        box2.import_backup(raw)
+        self.assertFalse(box2.el("backupResult")["hidden"])
+        self.assertEqual(box2.stored("urlChips")[0]["label"], "A\ud800B")
+
+    def test_pwa_connection_diagnostics_copy_excludes_token(self):
+        secret = "SUPERSECRET_TOKEN_1234567890"
+        conn = {"host": "192.168.0.12", "port": 8765, "token": secret, "connected": True,
+                "pcName": "HOME-PC", "serverVersion": "0.0.9", "serverCompat": "ok",
+                "lastOkAt": 0, "lastFailAt": 0, "lastFailTag": ""}
+        box = PwaSandbox(conn)
+        box.drain()
+        box.enable_clipboard()
+        box.click("connDiagCopy:click")
+        text = box.copied()
+        lines = text.split("\n")
+        self.assertEqual(lines[0], "PadRemote 연결 진단")
+        self.assertIn("앱 버전: v0.0.9 (PWA)", text)
+        self.assertIn("PC: HOME-PC (192.168.0.12:8765)", text)
+        self.assertIn("상태: 연결됨", text)
+        self.assertIn("PC 서버: v0.0.9 · 호환 가능 (최소 v0.0.6)", text)
+        self.assertRegex(text, r"RTT: 상태 \d+ms")
+        self.assertIn("마지막 성공: 방금 전", text)
+        self.assertIn("마지막 실패: 없음", text)
+        self.assertEqual(len(lines), 8)
+        self.assertNotIn(secret, text)
+        self.assertNotIn("X-PadRemote-Token", text)
+        self.assertNotIn("Authorization", text)
+        self.assertIn("연결 진단을 복사했어요 (토큰 제외)", box.el("toast")["text"])
+
+        # Failed state: last success kept, failure tag shown, no token leaked.
+        now_ms = int(time.time() * 1000)
+        conn_fail = {"host": "192.168.0.12", "port": 8765, "token": secret, "connected": True,
+                     "pcName": "HOME-PC", "serverVersion": "0.0.5", "serverCompat": "outdated",
+                     "lastOkAt": now_ms - 60000, "lastFailAt": 0, "lastFailTag": ""}
+        box_fail = PwaSandbox(conn_fail, fetch_queue=[{"status": 401, "data": {"ok": False, "error": "unauthorized"}}])
+        box_fail.drain()
+        box_fail.enable_clipboard()
+        box_fail.click("connDiagCopy:click")
+        fail_text = box_fail.copied()
+        self.assertIn("상태: 연결 실패 (unauthorized)", fail_text)
+        self.assertIn("PC 서버: v0.0.5 · 구버전 (최소 v0.0.6 필요)", fail_text)
+        self.assertIn("마지막 성공: 1분 전", fail_text)
+        self.assertIn("마지막 시도: 방금 전 · 실패 (unauthorized)", fail_text)
+        self.assertIn("RTT: 확인 안 됨", fail_text)
+        self.assertEqual(len(fail_text.split("\n")), 8)
+        self.assertNotIn(secret, fail_text)
+
+        # Not configured: 4-line block; line breaks / NUL in fields cannot forge lines.
+        unconf = {"host": "", "port": 8765, "token": "", "connected": False, "pcName": "",
+                  "serverVersion": "", "serverCompat": "", "lastOkAt": 0, "lastFailAt": 0, "lastFailTag": ""}
+        box_un = PwaSandbox(unconf)
+        box_un.enable_clipboard()
+        box_un.click("connDiagCopy:click")
+        un_text = box_un.copied()
+        self.assertIn("PC: ?:8765", un_text)
+        self.assertIn("설정: PC 주소나 토큰이 비어 있어요", un_text)
+        self.assertEqual(len(un_text.split("\n")), 4)
+        inj = {"host": "192.168.0.12", "port": 8765, "token": secret, "connected": True,
+               "pcName": "집\nPC\u0000", "serverVersion": "0.0.9", "serverCompat": "weird",
+               "lastOkAt": 0, "lastFailAt": 0, "lastFailTag": ""}
+        box_inj = PwaSandbox(inj)
+        box_inj.drain()
+        box_inj.enable_clipboard()
+        box_inj.click("connDiagCopy:click")
+        inj_text = box_inj.copied()
+        self.assertIn("PC: 집 PC (192.168.0.12:8765)", inj_text)
+        self.assertNotIn("\u0000", inj_text)
+        self.assertIn("PC 서버: v0.0.9 · 호환 여부 확인 안 됨", inj_text)
+        self.assertEqual(len(inj_text.split("\n")), 8)
+        # Static guard: the builder body never touches conn / token / auth headers and the
+        # click handler passes plain values, never the token field.
+        js = server_static("app.js")
+        start = js.index("function buildConnectionDiagnostics(d)")
+        end = js.index('if ($("connDiagCopy"))', start)
+        body = js[start:end]
+        self.assertNotIn("conn.", body)
+        self.assertNotIn("token", body.lower())
+        self.assertNotIn("Authorization", body)
+        self.assertNotIn("X-PadRemote-Token", body)
+        h_start = end
+        h_end = js.index("JSON backup (v0.0.5)", h_start)
+        handler = js[h_start:h_end]
+        self.assertNotIn("conn.token", handler)
+        self.assertNotIn("token:", handler)
+        self.assertNotIn("X-PadRemote-Token", handler)
 
 
 if __name__ == "__main__":

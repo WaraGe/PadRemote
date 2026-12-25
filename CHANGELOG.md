@@ -2,6 +2,29 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.0.9) — PWA 연결 진단 복사 · 백업 schema/exportedAt · 마감 회귀 감사
+
+**PWA에도 Android와 대칭인 `연결 진단 복사` 버튼을 추가하고(토큰은 생성기 입력에조차 없음), Android·PWA 백업 JSON에 `schema`/`exportedAt` 메타 필드를 보강하고(기존 v1 백업 100% 호환), 백업 최상위 멤버·깊이 64 제한·짝 없는 서로게이트 UTF-8, `AppUpdater` 이스케이프·정리 범위, Win32 볼륨 동시성 등 경계를 다시 감사·수정한 마감 릴리스.**
+
+### 1) 새 기능
+- **PWA `연결 진단 복사` (v0.0.9)**: PC 서버가 서빙하는 PWA(`pc-server/web/`)의 연결 · 설정 → PC 연결 카드에 `연결 진단 복사` 버튼(`#connDiagCopy`)을 추가했습니다. 누르면 Android와 같은 8줄 평문 블록을 복사합니다 — `PadRemote 연결 진단`, `앱 버전: v0.0.9 (PWA)`, `PC: <라벨> (호스트:포트)`(라벨이 없으면 `PC: 호스트:포트`), `상태: 연결됨` / `연결 실패 (tag)` / `확인 안 됨`, `PC 서버: v<버전> · 호환 가능 (최소 v0.0.6)` / `구버전 (최소 v0.0.6 필요)` / `호환 여부 확인 안 됨`(버전을 모르면 `PC 서버: 버전 확인 안 됨 (최소 v0.0.6 필요)`), `RTT: 상태 Nms` / `RTT: 확인 안 됨`, `마지막 성공: N분 전` / `없음`, `마지막 시도: N분 전 · 실패 (tag)` / `마지막 실패: 없음`. 미설정 상태면 제목·앱·PC·`설정: PC 주소나 토큰이 비어 있어요` 4줄에서 끝납니다. `buildConnectionDiagnostics(d)`는 일반 값만 받고 `conn`/토큰을 참조하지 않으며(호출부도 `configured: configured()`만 전달), 라벨·오류 태그는 `diagOneLine()`이 제어문자·개행을 공백으로 바꾸고 길이를 잘라 줄 위조를 막습니다. 새 색상 없이 기존 `.btn full` 팔레트를 재사용합니다.
+- **백업 JSON `schema`/`exportedAt` 메타 (v0.0.9)**: Android `RemoteBackup.exportJson`과 PWA `buildBackupJson`이 `"schema": "PadRemote.backup.v1"`와 `exportedAt`(ms)을 함께 쓰도록 보강했습니다. `RemoteBackup`은 `exportedAtMs`를 파싱해 노출하고(음수·비수치 무시), 테스트용 `exportJson(Backup, long)` 오버로드를 추가했습니다. `schema`가 없는 기존 v1 백업은 100% 그대로 가져오고, 최상위 `schema`가 다른 값/비문자열이면 거부합니다.
+
+### 2) 심층 감사 · 수정 (재현 + 회귀 테스트 추가)
+- **백업 최상위 멤버만 읽기**: `RemoteBackup.parse`는 루트 객체의 최상위 멤버(`app`/`schema`/`version`/`exportedAt`/`includeTokens`/`profiles`/`urlChips`/`keyChips`/`settings`)만 읽습니다. PWA `applyBackupObject`도 `backupOwn()`(`Object.prototype.hasOwnProperty.call`)으로 최상위 멤버만 읽습니다. 중첩 문서 `{"meta":{"app":"OtherApp","profiles":[…]}}`는 루트 `app`이 없어 Android·PWA 모두 거부(null/오류 토스트)되고, 최상위 `meta` 안의 `profiles`/`urlChips`/`keyChips`/`settings`는 가져오지 않음을 JVM·quickjs 테스트로 고정했습니다.
+- **깊이 64 초과 거부**: Android `RemoteBackup`은 `MAX_DEPTH = 16`(백업 문서는 3단계)으로 17단계 이상을 `null`로 거부하며 64·65·100,000중첩 모두 `StackOverflowError` 없이 거부됨을 다시 고정했습니다. PWA는 `JSON.parse` 전에 문자열/이스케이프를 건너뛰는 원문 스캐너 `backupNestingExceeds(text, 64)`를 추가해 루트+63배열(64단계)까지 허용하고 65단계 이상·10만 중첩은 파서에 도달하지 않고 거부합니다. 문자열 안의 대괄호는 중첩으로 세지 않습니다.
+- **짝 없는 서로게이트 UTF-8**: Android `quote()`는 짝 없는 서로게이트를 `\uXXXX`로 내보내고, 엄격 UTF-8 인코더(`CodingErrorAction.REPORT`)로 내보낸 문서가 오류 없이 인코딩됨을 새로 검증했습니다. PWA는 `JSON.stringify`가 짝 없는 서로게이트를 `\ud800`/`\udc00` 이스케이프로 내보내 원문이 유효 UTF-8이고, 가져오기→내보내기→재가져오기 왕복이 보존됨을 quickjs로 고정했습니다.
+- **`AppUpdater`**: `JsonParser`의 `\u` 이스케이프가 `Integer.parseInt(..., 16)`의 부호 허용 때문에 `\u+123`을 U+0123으로 받던 문제를 재현·수정했습니다(정확히 4자리 hex만 허용, 비hex 거부). `cleanupStaleApks`의 `.part`/`.idsig` 패턴이 `PadRemote-` 접두가 아닌 모든 `.part`/`.apk.idsig`까지 지우던 문제를 고쳐 PadRemote 파일만 정리하고 다른 앱 파일·무관 파일은 보존함을 회귀 테스트로 고정했습니다. `readHtmlTag` canonical→og:url→twitter:url 우선/선형 스캔/청크 경계, `parseSha256File` 엄격 형식, `prerelease`/`draft` 거부, JSON 중첩 64 제한은 기존 테스트로 재확인했습니다.
+- **Python PC 서버 (`pc-server/`)**:
+  - **`WindowsBackend.volume` 동시성**: 두 스레드가 반대 목표(90·10)를 동시에 요청하면 탭이 교차해 `_volume`이 실제 PC 볼륨과 어긋나던 문제를 재현·수정했습니다. 호출 단위 `_volume_lock`(락 순서 `_volume_lock` → `_input_lock`)으로 볼륨 변경을 직렬화하고, 각 탭은 기존대로 `_input_lock`을 탭 단위로만 잡습니다. `SendInput` 중간 실패 시에는 실제로 보낸 탭만 `_volume`에 반영합니다.
+  - **재확인(기존 경계 유지)**: `GET /api/ping`(쿼리 허용·`?token=` 401·`POST` 405·`OPTIONS` 405+CORS 없음·`serverVersion` 0.0.9), 모든 `HEAD` 라우트 무본문(200/401/403/404/405/429), `AuthThrottle` 고수위 논리 시계와 장기 만료, `parse_port_arg` 엄격 숫자, cp1252/ASCII 콘솔을 0.0.9 회귀 테스트로 다시 고정했습니다. `/api/*` 경로·Origin/Host/Sec-Fetch-Site/토큰/`AuthThrottle` 경계 변화 없음.
+- **`ConnectionDiagnostics` 토큰 미포함 재확인**: 리플렉션으로 `build()`가 12개 값 파라미터만 가진 단일 static 메서드(토큰 파라미터 없음)임을, `ProfileStatus.Entry`에 token 필드가 없음을, 소스 시그니처에 `token`이 없고 파일에 `X-PadRemote-Token`/`Authorization`/`conn.token`이 없음을 검사했습니다. 6개 언어로 구성 상태 출력을 만들어 비밀 토큰 문자열·`token`·`authorization`·`x-padremote`·`токен`·`โทเคน`·`令牌`·`トークン`이 없음을 고정했고, PWA 빌더 본문도 `conn.`/토큰/인증 헤더를 참조하지 않음(정적+동적)을 확인했습니다.
+- **PWA**: `sw.js` 캐시 `padremote-v0.0.9`(네트워크 우선 유지), `MIN_SERVER_COMPAT` 0.0.6 유지. quickjs로 Android↔PWA 왕복(레거시 v1 백업, schema 포함 백업, 깊이 64/65/10만, 서로게이트, PWA 진단 복사 성공/실패/미설정/줄 주입)을 검증하고 360px 규칙(`.btn`, `.compat-note`, `.backup-result`, `.toast`, `flex-wrap`, `overflow-wrap: anywhere`)이 유지됨을 확인했습니다.
+- **WCAG 대비**: 새 PWA 버튼은 기존 `.btn full` 팔레트만 사용하고, Android·PWA의 텍스트 4.5:1 / 비텍스트 3:1 대비를 라이트/다크 JVM·Python 테스트로 재확인했습니다.
+- **README 6개 언어**: v0.0.9 버전·파일명·새 기능·감사 항목·테스트 수치(3,276 / 150) 갱신, 한국어 기본 + 6개 언어 전환 링크 유지.
+- `RemoteProtocol.VERSION 0.0.9`, `AppUpdater.USER_AGENT PadRemote/0.0.9`, manifest `versionCode 9`/`versionName 0.0.9`, `padremote_core.py VERSION 0.0.9`.
+- **JVM 3,276체크**(+115) · **Python 150테스트**(+13).
+
 ## 변경점 (v0.0.8) — 연결 진단 복사·저장된 PC 요약 · 마감 회귀 감사
 
 **PC 연결 카드에서 연결 진단을 한 번에 복사하고(토큰은 생성기 파라미터에 없어 절대 미포함) 저장된 PC 요약 줄을 보여 주며, Android·PC 서버·Win32·PWA의 경계를 다시 감사·수정한 마감 릴리스.**

@@ -332,6 +332,11 @@ class WindowsBackend(UnsupportedBackend):
         # 50 taps (~1 s) under the lock, so other requests waited past the phone's 3.5 s read
         # timeout and looked deadlocked. Both now take the lock per SendInput batch / per tap.
         self._input_lock = threading.RLock()
+        # v0.0.9: volume changes are serialized per call so two concurrent requests (e.g. 90 and
+        # 10) cannot interleave their up/down taps and leave _volume disagreeing with what the
+        # PC actually received. Only volume() takes this lock, always before _input_lock, so
+        # there is no lock-order cycle and other input still takes _input_lock per tap.
+        self._volume_lock = threading.Lock()
         try:
             self.name = os.environ.get("COMPUTERNAME") or socket.gethostname() or "PC"
         except Exception:
@@ -584,19 +589,38 @@ class WindowsBackend(UnsupportedBackend):
 
     def volume(self, value):
         v = max(0, min(100, int(value)))
+        # v0.0.9: one volume change at a time (see _volume_lock); the state read is still under
+        # _input_lock and each tap holds _input_lock only for that tap.
+        with self._volume_lock:
+            self._adjust_volume(v)
+
+    def _adjust_volume(self, v):
         with self._input_lock:
             diff = v - self._volume
-            self._volume = v
-        if diff != 0:
+            if diff == 0:
+                return
             presses = int(round(abs(diff) / 2.0))
             if presses < 1:
                 presses = 1
+            presses = min(presses, 50)
+            step = 2 if diff > 0 else -2
             vk = VK["vol_up"] if diff > 0 else VK["vol_down"]
-            for _ in range(min(presses, 50)):
+        done = 0
+        try:
+            for _ in range(presses):
                 # v0.0.7: lock per tap (not for all 50 taps ~1 s); _tap keeps key-up paired.
                 with self._input_lock:
                     self._tap(vk)
+                done += 1
                 time.sleep(0.01)
+        finally:
+            # v0.0.9: count only the taps actually sent, so a mid-way SendInput failure does not
+            # leave _volume claiming a value the PC never reached.
+            with self._input_lock:
+                if done >= presses:
+                    self._volume = v
+                else:
+                    self._volume = max(0, min(100, self._volume + step * done))
 
     # ---- clipboard ----------------------------------------------------------
 

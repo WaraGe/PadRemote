@@ -6,6 +6,8 @@
   "use strict";
 
   var LS = "padremote.";
+  // v0.0.9: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
+  var APP_VERSION = "0.0.9";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -1332,13 +1334,123 @@
     });
   });
 
+  // ------------------------------------------------------------------ connection diagnostics (v0.0.9)
+
+  // Same plain-text block as the Android app's "연결 진단 복사" (ConnectionDiagnostics): app
+  // version, PC endpoint, connection state, PC server version + compatibility verdict, RTT and
+  // the last success / last attempt times. The pairing token is deliberately NOT an input of
+  // buildConnectionDiagnostics(): the click handler passes plain values (never conn or its
+  // token field), so the copied text can never carry the token. Free-form values pass through
+  // diagOneLine() which strips control characters / line breaks so they cannot forge lines.
+  var DIAG_MIN_COMPAT = MIN_SERVER_COMPAT;
+
+  function diagOneLine(value, max) {
+    if (value === null || value === undefined) return "";
+    var s = String(value);
+    var out = "";
+    for (var i = 0; i < s.length && out.length < max; i++) {
+      var c = s.charCodeAt(i);
+      if (c < 0x20 || c === 0x7f || (c >= 0x80 && c <= 0x9f)) out += " ";
+      else out += s.charAt(i);
+    }
+    return out.replace(/^\s+|\s+$/g, "");
+  }
+
+  function diagAge(ts, nowMs) {
+    if (!ts) return "";
+    var sec = Math.max(0, Math.round((nowMs - ts) / 1000));
+    if (sec < 60) return "방금 전";
+    var min = Math.round(sec / 60);
+    if (min < 60) return min + "분 전";
+    var hr = Math.round(min / 60);
+    if (hr < 24) return hr + "시간 전";
+    return Math.round(hr / 24) + "일 전";
+  }
+
+  function diagVersion(value) {
+    var v = diagOneLine(value, 24).replace(/^v/i, "");
+    return /^[0-9A-Za-z._?+\-]+$/.test(v) ? v : "";
+  }
+
+  function buildConnectionDiagnostics(d) {
+    var lines = ["PadRemote 연결 진단"];
+    lines.push("앱 버전: v" + diagOneLine(d.appVersion, 24) + " (PWA)");
+    var host = diagOneLine(d.host, 253);
+    var port = Number(d.port);
+    if (!(port >= 1 && port <= 65535) || Math.round(port) !== port) port = 8765;
+    var endpoint = (host || "?") + ":" + port;
+    var label = diagOneLine(d.label, 64);
+    lines.push(label ? "PC: " + label + " (" + endpoint + ")" : "PC: " + endpoint);
+    if (!d.configured) {
+      lines.push("설정: PC 주소나 토큰이 비어 있어요");
+      return lines.join("\n");
+    }
+    var state;
+    if (d.connected) state = "연결됨";
+    else if (d.errorTag) state = "연결 실패 (" + diagOneLine(d.errorTag, 24) + ")";
+    else state = "확인 안 됨";
+    lines.push("상태: " + state);
+    var ver = diagVersion(d.serverVersion);
+    var compatText;
+    if (d.serverCompat === "ok") compatText = "호환 가능 (최소 v" + DIAG_MIN_COMPAT + ")";
+    else if (d.serverCompat === "outdated") compatText = "구버전 (최소 v" + DIAG_MIN_COMPAT + " 필요)";
+    else compatText = "호환 여부 확인 안 됨";
+    if (!ver) lines.push("PC 서버: 버전 확인 안 됨 (최소 v" + DIAG_MIN_COMPAT + " 필요)");
+    else lines.push("PC 서버: v" + ver + " · " + compatText);
+    var ms = Number(d.rttMs);
+    if (!isFinite(ms) || ms < 0) lines.push("RTT: 확인 안 됨");
+    else {
+      ms = Math.round(ms);
+      if (ms > 60000) ms = 60000;
+      lines.push("RTT: 상태 " + ms + "ms");
+    }
+    var nowMs = Number(d.nowMs) || Date.now();
+    lines.push(d.lastOkAt ? "마지막 성공: " + diagAge(Number(d.lastOkAt), nowMs) : "마지막 성공: 없음");
+    if (d.lastFailAt && !d.connected) {
+      var tag = diagOneLine(d.lastFailTag, 24) || "?";
+      lines.push("마지막 시도: " + diagAge(Number(d.lastFailAt), nowMs) + " · 실패 (" + tag + ")");
+    } else {
+      lines.push("마지막 실패: 없음");
+    }
+    return lines.join("\n");
+  }
+
+  if ($("connDiagCopy")) {
+    $("connDiagCopy").addEventListener("click", function () {
+      // Only plain values are passed to the builder; the token is not one of them.
+      var text = buildConnectionDiagnostics({
+        appVersion: APP_VERSION,
+        label: conn.pcName || "",
+        host: conn.host || "",
+        port: conn.port || 8765,
+        configured: configured(),
+        connected: !!conn.connected,
+        errorTag: conn.error || "",
+        serverVersion: conn.serverVersion || "",
+        serverCompat: conn.serverCompat || "",
+        rttMs: rttMs,
+        lastOkAt: conn.lastOkAt || 0,
+        lastFailAt: conn.lastFailAt || 0,
+        lastFailTag: conn.lastFailTag || "",
+        nowMs: Date.now()
+      });
+      copyTextCompat(text).then(function (ok) {
+        toast(ok ? "연결 진단을 복사했어요 (토큰 제외)" : "복사하지 못했어요.");
+      });
+    });
+  }
+
   // ------------------------------------------------------------------ JSON backup (v0.0.5)
 
   // Same document shape as the Android RemoteBackup (app / version / profiles / urlChips /
   // keyChips / settings). Pairing tokens are left out unless the user ticks "백업에 토큰 포함".
   var BACKUP_APP = "PadRemote";
+  // v0.0.9: schema marker next to the version. v1 backups written before v0.0.9 have no schema
+  // member and still import; any other top-level schema value is refused.
+  var BACKUP_SCHEMA = "PadRemote.backup.v1";
   var BACKUP_VERSION = 1;
   var BACKUP_MAX_BYTES = 262144;
+  var BACKUP_MAX_DEPTH = 64;
 
   function backupFileName() {
     var d = new Date();
@@ -1357,6 +1469,7 @@
     };
     return {
       app: BACKUP_APP,
+      schema: BACKUP_SCHEMA,
       version: BACKUP_VERSION,
       exportedAt: Date.now(),
       includeTokens: !!includeTokens,
@@ -1441,31 +1554,89 @@
   }
 
   /**
+   * v0.0.9: true when the JSON text nests objects/arrays deeper than limit levels (a backup
+   * document is 3 levels deep). Scans the raw text while skipping string literals and escapes,
+   * so a huge nesting (100,000 arrays) is rejected before the engine's JSON.parse recurses.
+   */
+  function backupNestingExceeds(text, limit) {
+    var depth = 0;
+    var inString = false;
+    var escaped = false;
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') { inString = true; continue; }
+      if (ch === "{" || ch === "[") {
+        depth++;
+        if (depth > limit) return true;
+      } else if (ch === "}" || ch === "]") {
+        depth--;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * v0.0.9: parses backup text with a BOM strip, size cap, nesting cap (64) and a root-object
+   * requirement. Returns the parsed top-level object or null.
+   */
+  function parseBackupText(text) {
+    if (typeof text !== "string") return null;
+    var s = text;
+    if (s.charCodeAt(0) === 0xfeff) s = s.slice(1);
+    s = s.trim();
+    if (!s || s.length > BACKUP_MAX_BYTES) return null;
+    if (s.charAt(0) !== "{") return null;
+    if (backupNestingExceeds(s, BACKUP_MAX_DEPTH)) return null;
+    try {
+      return JSON.parse(s);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** True when key is an own top-level member of obj (never inherited). */
+  function backupOwn(obj, key) {
+    return Object.prototype.hasOwnProperty.call(obj, key);
+  }
+
+  /**
    * Applies a parsed backup object (same shape as the Android RemoteBackup export) and returns
    * the restore summary, or null when the file is not a PadRemote backup (v0.0.6).
+   * v0.0.9: only own TOP-LEVEL members of the root object are read — a nested meta object such
+   * as {"meta":{"app":"OtherApp","profiles":[...]}} is never mistaken for the backup root,
+   * and a nested profiles / urlChips / keyChips / settings member is never imported.
    */
   function applyBackupObject(obj) {
-    if (!obj || typeof obj !== "object" || obj.app !== BACKUP_APP) return null;
-    if (typeof obj.version !== "number" || obj.version < 1 || obj.version > BACKUP_VERSION) return null;
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+    if (!backupOwn(obj, "app") || obj.app !== BACKUP_APP) return null;
+    if (!backupOwn(obj, "version") || typeof obj.version !== "number" || obj.version < 1 || obj.version > BACKUP_VERSION) return null;
+    if (backupOwn(obj, "schema") && obj.schema !== BACKUP_SCHEMA) return null;
     var summary = {
       profilesAdded: 0, profilesUpdated: 0, profilesSkipped: 0,
       urlChipsAdded: 0, urlChipsUpdated: 0, urlChipsSkipped: 0,
       keyChipsAdded: 0, keyChipsUpdated: 0, keyChipsSkipped: 0,
       skippedInvalid: 0, skippedDuplicate: 0, skippedCap: 0, settingsApplied: false
     };
-    var urls = mergeImportedChips("url", obj.urlChips, summary);
+    var urls = mergeImportedChips("url", backupOwn(obj, "urlChips") ? obj.urlChips : null, summary);
     urlChips = urls.list;
     summary.urlChipsAdded = urls.added;
     summary.urlChipsUpdated = urls.updated;
     summary.urlChipsSkipped = urls.skipped;
-    var keys = mergeImportedChips("key", obj.keyChips, summary);
+    var keys = mergeImportedChips("key", backupOwn(obj, "keyChips") ? obj.keyChips : null, summary);
     keyChips = keys.list;
     summary.keyChipsAdded = keys.added;
     summary.keyChipsUpdated = keys.updated;
     summary.keyChipsSkipped = keys.skipped;
     saveUrlChips();
     saveKeyChips();
-    var s = (obj.settings && typeof obj.settings === "object") ? obj.settings : {};
+    var rawSettings = backupOwn(obj, "settings") ? obj.settings : null;
+    var s = (rawSettings && typeof rawSettings === "object" && !Array.isArray(rawSettings)) ? rawSettings : {};
     if (typeof s.cursorSens === "number") settings.cursorSens = clampSensValue(s.cursorSens, settings.cursorSens);
     if (typeof s.scrollSens === "number") settings.scrollSens = clampSensValue(s.scrollSens, settings.scrollSens);
     if (typeof s.tapClick === "boolean") settings.tapClick = s.tapClick;
@@ -1476,7 +1647,8 @@
     syncSettingsUI();
     // Connection: the PWA keeps one PC connection, so the first valid profile is applied. An
     // empty token keeps the current token when the host matches (token-free backup).
-    var list = Array.isArray(obj.profiles) ? obj.profiles : [];
+    var list = backupOwn(obj, "profiles") ? obj.profiles : null;
+    if (!Array.isArray(list)) list = [];
     var applied = false;
     for (var i = 0; i < list.length; i++) {
       var prof = list[i];
@@ -1560,8 +1732,7 @@
       var reader = new FileReader();
       reader.onload = function () {
         input.value = "";
-        var obj = null;
-        try { obj = JSON.parse(String(reader.result || "")); } catch (err) { obj = null; }
+        var obj = parseBackupText(String(reader.result || ""));
         var summary = applyBackupObject(obj);
         if (summary === null) { toast("백업 파일을 읽을 수 없어요. PadRemote 백업 JSON인지 확인하세요.", 3200); return; }
         var resultEl = $("backupResult");

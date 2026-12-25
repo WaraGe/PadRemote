@@ -46,7 +46,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.0.8";
+  public static final String USER_AGENT = "PadRemote/0.0.9";
   /** Connect/read timeout for the release check. */
   public static final int TIMEOUT_MS = 8000;
   /** Download timeout for the APK (bytes can be slower than the JSON check). */
@@ -382,9 +382,12 @@ public final class AppUpdater {
    *
    * <p>Keeps only {@code keepName} when it is a safe name whose version is still newer than the
    * installed app (the pending APK the install card is offering). Every other {@code
-   * PadRemote-*.apk} (already installed / older / oddly named), every leftover {@code *.part}
-   * write and every orphan {@code *.apk.idsig} companion is deleted. Unrelated files and
-   * subdirectories are left alone. Returns how many files were removed.
+   * PadRemote-*.apk} (already installed / older / oddly named), every leftover PadRemote
+   * {@code PadRemote-*.apk.part} write and every orphan {@code PadRemote-*.apk.idsig} companion
+   * is deleted. Unrelated files (including another app's {@code *.part} / {@code *.idsig}) and
+   * subdirectories are left alone (v0.0.9: the .part/.idsig patterns are anchored to the
+   * PadRemote- prefix instead of matching any file with that suffix). Returns how many files
+   * were removed.
    */
   public static int cleanupStaleApks(File dir, String keepName, String currentVersion) {
     if (dir == null || !dir.isDirectory()) return 0;
@@ -398,9 +401,10 @@ public final class AppUpdater {
     for (File f : files) {
       if (f == null || !f.isFile()) continue;
       String n = f.getName();
-      boolean part = n.endsWith(".part");
-      boolean apk = n.startsWith(APK_PREFIX) && n.endsWith(APK_SUFFIX);
-      boolean idsig = n.endsWith(APK_SUFFIX + ".idsig");
+      boolean prefixed = n.startsWith(APK_PREFIX);
+      boolean part = prefixed && n.endsWith(APK_SUFFIX + ".part");
+      boolean apk = prefixed && n.endsWith(APK_SUFFIX);
+      boolean idsig = prefixed && n.endsWith(APK_SUFFIX + ".idsig");
       if (!part && !apk && !idsig) continue;
       if (keep && (n.equals(keepName) || n.equals(keepName + ".idsig"))) continue;
       if (f.delete()) removed++;
@@ -669,11 +673,15 @@ public final class AppUpdater {
             break;
           case 'u':
             if (i + 4 > s.length()) throw new IllegalArgumentException("bad \\u escape");
-            try {
-              sb.append((char) Integer.parseInt(s.substring(i, i + 4), 16));
-            } catch (NumberFormatException ex) {
-              throw new IllegalArgumentException("bad \\u escape");
+            // v0.0.9: exactly four hex digits. Integer.parseInt(..., 16) also accepted a sign
+            // ("\\u+123" → U+0123) or mixed sign text, so validate each digit explicitly.
+            int code = 0;
+            for (int k = 0; k < 4; k++) {
+              int d = Character.digit(s.charAt(i + k), 16);
+              if (d < 0) throw new IllegalArgumentException("bad \\u escape");
+              code = (code << 4) | d;
             }
+            sb.append((char) code);
             i += 4;
             break;
           default:
