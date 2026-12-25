@@ -44,7 +44,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.0.6";
+  public static final String USER_AGENT = "PadRemote/0.0.7";
   /** Connect/read timeout for the release check. */
   public static final int TIMEOUT_MS = 8000;
   /** Download timeout for the APK (bytes can be slower than the JSON check). */
@@ -57,6 +57,14 @@ public final class AppUpdater {
    * larger than the old 512 KB whole-body buffer is still handled.
    */
   public static final int MAX_HTML_BYTES = 2 * 1024 * 1024;
+  /**
+   * v0.0.7: maximum JSON nesting depth (objects + arrays) accepted by the release API parser.
+   * The recursive-descent parser used to recurse without a bound: a hostile / broken payload
+   * of 100,000 nested arrays raised a StackOverflowError that escaped parseReleaseJson (it only
+   * caught RuntimeException) and crashed the updater thread. At 64 levels a ReleaseInfo payload
+   * (root object + 1 nested array of assets) is still parsed.
+   */
+  public static final int MAX_JSON_DEPTH = 64;
   /** Automatic check interval: once a day after a successful check. */
   public static final long CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L;
   /** After a failed check (offline / 403), try again quietly this much sooner than a full day. */
@@ -357,6 +365,9 @@ public final class AppUpdater {
       root = new JsonParser(json).parseValue();
     } catch (RuntimeException e) {
       return null;
+    } catch (StackOverflowError e) {
+      // Belt and suspenders: the depth limit (MAX_JSON_DEPTH) stops runaway recursion first.
+      return null;
     }
     if (!(root instanceof Map)) return null;
     Map<?, ?> map = (Map<?, ?>) root;
@@ -416,10 +427,17 @@ public final class AppUpdater {
   /** Minimal recursive-descent JSON reader (objects → LinkedHashMap, arrays → ArrayList). */
   private static final class JsonParser {
     private final String s;
+    private final int maxDepth;
     private int i;
+    private int depth;
 
     JsonParser(String s) {
+      this(s, MAX_JSON_DEPTH);
+    }
+
+    JsonParser(String s, int maxDepth) {
       this.s = s;
+      this.maxDepth = maxDepth;
     }
 
     Object parseValue() {
@@ -461,11 +479,13 @@ public final class AppUpdater {
     }
 
     private Map<String, Object> object() {
+      if (++depth > maxDepth) throw new IllegalArgumentException("JSON nested too deep");
       Map<String, Object> map = new LinkedHashMap<>();
       i++; // {
       ws();
       if (i < s.length() && s.charAt(i) == '}') {
         i++;
+        depth--;
         return map;
       }
       while (true) {
@@ -481,17 +501,22 @@ public final class AppUpdater {
         ws();
         if (i >= s.length()) throw new IllegalArgumentException("unterminated object");
         char c = s.charAt(i++);
-        if (c == '}') return map;
+        if (c == '}') {
+          depth--;
+          return map;
+        }
         if (c != ',') throw new IllegalArgumentException("expected , or } at " + (i - 1));
       }
     }
 
     private List<Object> array() {
+      if (++depth > maxDepth) throw new IllegalArgumentException("JSON nested too deep");
       List<Object> list = new ArrayList<>();
       i++; // [
       ws();
       if (i < s.length() && s.charAt(i) == ']') {
         i++;
+        depth--;
         return list;
       }
       while (true) {
@@ -499,7 +524,10 @@ public final class AppUpdater {
         ws();
         if (i >= s.length()) throw new IllegalArgumentException("unterminated array");
         char c = s.charAt(i++);
-        if (c == ']') return list;
+        if (c == ']') {
+          depth--;
+          return list;
+        }
         if (c != ',') throw new IllegalArgumentException("expected , or ] at " + (i - 1));
       }
     }
@@ -799,13 +827,20 @@ public final class AppUpdater {
    * read so far is not accepted yet — it may continue in the next chunk — so a read boundary
    * inside {@code /releases/tag/v0.0.6} cannot return a truncated tag such as {@code v0.0}.
    * Throws when the body exceeds {@code cap} without containing a tag.
+   *
+   * <p>v0.0.7: a candidate whose tag run reaches the end of the buffer keeps its scan position
+   * in {@code resume[1]} so the next chunk continues where the previous one stopped. Before,
+   * every chunk rescanned the whole open run from the marker again, so a 1-byte read stream
+   * (or a page that streams in tiny pieces) over a long candidate cost O(n²) byte comparisons.
    */
   static String readHtmlTag(InputStream in, int cap) throws IOException {
     byte[] data = new byte[16 * 1024];
     int len = 0;
     byte[] buf = new byte[16 * 1024];
     int total = 0;
-    int[] resume = new int[] {0};
+    // resume[0] = next marker search position (or the marker of an open tag run),
+    // resume[1] = scan position inside that open tag run (-1 when none is open).
+    int[] resume = new int[] {0, -1};
     while (true) {
       int n = in.read(buf);
       if (n < 0) return scanHtmlTagBytes(data, len, resume, true);
@@ -825,21 +860,34 @@ public final class AppUpdater {
     }
   }
 
-  /** Scans buffered bytes for a complete {@code /releases/tag/<tag>} candidate (v0.0.6). */
+  /** Scans buffered bytes for a complete {@code /releases/tag/<tag>} candidate (v0.0.6, v0.0.7). */
   private static String scanHtmlTagBytes(byte[] data, int len, int[] resume, boolean eof) {
     final int markerLen = RELEASE_TAG_MARKER.length;
     int from = resume[0];
     while (true) {
-      int at = indexOfMarker(data, len, from);
-      if (at < 0) {
-        resume[0] = Math.max(from, len - (markerLen - 1));
-        return null;
+      int at;
+      int start;
+      int p;
+      if (resume[1] >= 0) {
+        // Continue the tag run that touched the previous buffer end (no rescan).
+        at = resume[0];
+        start = at + markerLen;
+        p = resume[1];
+        resume[1] = -1;
+      } else {
+        at = indexOfMarker(data, len, from);
+        if (at < 0) {
+          resume[0] = Math.max(from, len - (markerLen - 1));
+          return null;
+        }
+        start = at + markerLen;
+        p = start;
       }
-      int start = at + markerLen;
-      int p = start;
       while (p < len && isTagByte(data[p])) p++;
       if (p == len && !eof) {
+        // The marker or its tag run touches the end of what we have: wait for more bytes.
         resume[0] = at;
+        resume[1] = p;
         return null;
       }
       if (p > start) {
@@ -850,6 +898,8 @@ public final class AppUpdater {
         }
       }
       from = start;
+      resume[0] = from;
+      resume[1] = -1;
     }
   }
 

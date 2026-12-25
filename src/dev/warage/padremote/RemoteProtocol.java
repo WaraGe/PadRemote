@@ -27,7 +27,9 @@ public final class RemoteProtocol {
   /** Default PC server port. */
   public static final int DEFAULT_PORT = 8765;
   /** Current server/app protocol version. */
-  public static final String VERSION = "0.0.6";
+  public static final String VERSION = "0.0.7";
+  /** v0.0.7: maximum JSON nesting depth accepted when parsing a server reply (objects + arrays). */
+  public static final int MAX_JSON_DEPTH = 64;
   /** v0.0.6: oldest PC server release that answers GET /api/ping with serverVersion/capabilities. */
   public static final String MIN_SERVER_COMPAT = "0.0.6";
   /** Capability flag reported by GET /api/ping on a 0.0.6+ PC server. */
@@ -283,6 +285,9 @@ public final class RemoteProtocol {
         return m;
       }
     } catch (RuntimeException ignored) {
+    } catch (StackOverflowError ignored) {
+      // v0.0.7: the Parser depth guard (MAX_JSON_DEPTH) rejects deep nesting first; this keeps a
+      // stray recursive descent from crashing the main thread with an Error.
     }
     return Collections.emptyMap();
   }
@@ -378,6 +383,7 @@ public final class RemoteProtocol {
   private static final class Parser {
     final String s;
     int i;
+    int depth;
 
     Parser(String s) {
       this.s = s;
@@ -414,11 +420,13 @@ public final class RemoteProtocol {
     }
 
     Map<String, Object> object() {
+      if (++depth > MAX_JSON_DEPTH) throw new IllegalArgumentException("JSON nested too deep");
       Map<String, Object> m = new LinkedHashMap<>();
       i++; // {
       ws();
       if (i < s.length() && s.charAt(i) == '}') {
         i++;
+        depth--;
         return m;
       }
       while (true) {
@@ -433,15 +441,18 @@ public final class RemoteProtocol {
         if (c == '}') break;
         if (c != ',') throw new IllegalArgumentException("comma");
       }
+      depth--;
       return m;
     }
 
     List<Object> array() {
+      if (++depth > MAX_JSON_DEPTH) throw new IllegalArgumentException("JSON nested too deep");
       List<Object> a = new ArrayList<>();
       i++; // [
       ws();
       if (i < s.length() && s.charAt(i) == ']') {
         i++;
+        depth--;
         return a;
       }
       while (true) {
@@ -452,6 +463,7 @@ public final class RemoteProtocol {
         if (c == ']') break;
         if (c != ',') throw new IllegalArgumentException("comma");
       }
+      depth--;
       return a;
     }
 

@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.0.6.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.0.7.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -41,7 +41,18 @@ A random 32-character token is created once per Windows user and stored in
 - **HEAD / framing / encoding (v0.0.6)**: `HEAD` responses carry the GET headers (`Content-Length`, `Content-Type`) but never a body; a 31+ digit `Content-Length` (including a 4,300+ digit value that Python's `int()` refuses) is answered 413 `payload_too_large` and the connection is closed; UTF-8 request bodies with a charset-less `Content-Type` (or no Content-Type) and a leading UTF-8 BOM are accepted. Console output falls back to replacement characters on a console that cannot encode an em dash or Korean text instead of crashing the server at startup.
 - **Throttle concurrency & expiry (v0.0.6)**: `AuthThrottle.begin()/finish()/cancel()` reserve an attempt slot atomically with the lockout check, so a burst of concurrent wrong-token requests is limited to `max_failures` token comparisons (the rest get 429 `too_many_attempts`). Eviction prunes expired lockouts and expired failure windows before dropping a live lockout, and a freshly locked client's recency is its real lockout start.
 - **Win32 input serialization (v0.0.6)**: `WindowsBackend._input_lock` (re-entrant lock) serializes combos, `release_modifiers`, key taps, typing, clicks/buttons/scrolls, zoom, volume and the fractional mouse accumulator across request threads, so a concurrent `release_modifiers` can no longer lift a modifier in the middle of a `combo:` sequence.
+- **Clock rollback, ports & lock hold time (v0.0.7)**: the throttle compensates a backwards clock step instead of keeping stale failures or stretching lockouts; `--port` / `PADREMOTE_PORT` refuse non-ASCII-digit values (`８０`, `8_765`, `+80`); stderr errors survive a cp1252/ASCII console; `type_text` and `volume` hold `_input_lock` per SendInput batch / per tap so other requests are not blocked for seconds.
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
+
+## v0.0.7 additions
+
+- **Profile status caption (Android)**: `GET /api/ping` is now timed separately on every connect / reconnect, and the saved-PC caption shows the server version and ping RTT in ms (e.g. "Home PC — just now connected · v0.0.7 · 12 ms").
+- **`AuthThrottle` logical clock**: a backwards step of the clock (NTP correction) no longer makes old failure timestamps look "fresh" or stretches a lockout; elapsed time continues from the high-water mark and failures / lockouts expire normally after long idle periods (`_now()`).
+- **Strict port parsing**: `--port` and `PADREMOTE_PORT` accept plain ASCII digits (1–65535) only (`parse_port_arg`); full-width digits (`８０`), `8_765`, `+80` and spaces are refused with exit code 2 instead of binding a different port.
+- **Error console encoding**: startup error lines (invalid `--host` / `--port`, bind failure) go through `console_error_write` / `console_error_print`, so a cp1252 or ASCII stderr shows replacement characters instead of a traceback.
+- **Win32 `_input_lock` granularity**: `type_text` takes the lock per SendInput batch and `volume` per tap, so a long paste or a 50-tap volume change no longer blocks mouse / keyboard / `release_modifiers` requests for seconds. The RLock is the only lock (no lock-order cycle; `key("release_modifiers")` re-enters it safely).
+- **PWA v0.0.7** (`web/`): service worker cache `padremote-v0.0.7`; a 0.0.7 server is accepted as compatible (`MIN_SERVER_COMPAT` stays `0.0.6`), 360px wrapping rules unchanged.
+- **Server version**: `0.0.7` (`GET /api/status` → `version: "0.0.7"`, `GET /api/ping` → `serverVersion: "0.0.7"`). All `/api/*` guards and endpoints are unchanged; `/api/ping` keeps the same Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` checks (covered by HTTP regression tests, including `OPTIONS` 405 without CORS headers and HEAD without a body).
 
 ## v0.0.6 additions
 

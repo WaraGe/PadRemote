@@ -2,6 +2,29 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.6`부터 기록합니다.
 
+## 변경점 (v0.0.7) — 프로필 편집·복제 · 서버 버전/RTT 상태 표시 · 마감 회귀 감사
+
+**저장된 PC 프로필을 한 창에서 편집·복제하고, 프로필 상태 캡션에 PC 서버 버전과 `GET /api/ping` 왕복 지연(ms)을 보여 주며, Android·PC 서버·Win32·PWA의 경계를 다시 감사·수정한 릴리스.**
+
+### 1) 새 기능
+- **저장된 PC 프로필 편집 · 복제**: 활성 프로필의 `편집` 버튼이 불투명 다이얼로그(`DIALOG_PERCENT=0`)에서 이름·IP·포트를 한 번에 고칩니다(잘못된 주소·포트·다른 프로필과 겹치는 host:port는 거부). `복제` 버튼은 새 id·`"{이름} 복사"` 라벨로 사본을 열어 다른 PC 주소로 바꿔 저장할 수 있어요. 순수 Java `PcProfiles.copyLabel`/`duplicate`/`findConflict`/`findById` 헬퍼와 6개 언어 키 6개(`profile_edit_*`, `profile_duplicate_btn`, `profile_copy_suffix`)를 추가했습니다.
+- **프로필 상태 캡션에 서버 버전 · ping RTT**: `ProfileStatus.Entry`에 `serverVersion`·`rttMs`를 추가하고(`encode` 7필드, 기존 5필드 기록도 계속 복호화), 연결·연결 테스트·자동 재연결 때 `GET /api/ping`의 왕복 시간을 따로 재어 `ProfileStatus.caption`이 "• 집 PC — 방금 전 연결됨 · v0.0.7 · 12ms"처럼 표시합니다. 실패·ping 없는 응답은 마지막 버전/RTT를 유지하고, 서버 버전이 바뀌면 30초 제한보다 먼저 저장합니다.
+
+### 2) 심층 감사 · 수정 (재현 + 회귀 테스트 추가)
+- **`AppUpdater.readHtmlTag`**: 1~48바이트 임의 컷 12종 페이지(마커·태그가 경계에 걸침, 본문 끝 태그, 겹치는 `/releases/ta` 접두, 실패 후보 뒤의 정상 태그, UTF-8 한글 패딩)에서 전체 본문 스캔과 같은 태그를 돌려줌을 고정. 청크 경계에서 열린 태그 런의 스캔 위치를 `resume[1]`에 보관해 다음 청크가 이어서 읽도록 최적화했습니다 — 이전에는 1바이트 읽기에서 긴 후보 런을 매번 처음부터 다시 스캔해 O(n²)였습니다(300k 후보 런 1바이트 읽기 선형 시간 테스트).
+- **JSON 중첩 64 제한**: `AppUpdater.JsonParser`·`RemoteProtocol.Parser`에 `MAX_JSON_DEPTH = 64` 가드를 추가하고 `StackOverflowError`도 `null`/빈 맵으로 처리합니다. 100,000중첩 배열에서 `parseReleaseJson`이 `StackOverflowError`(catch 밖 Error)로 업데이터 스레드를 죽이던 문제를 재현·수정했습니다. 64단계는 통과, 65단계 이상은 거부.
+- **`RemoteBackup` 최대 크기 자기 백업**: 최대 구성(프로필 12: 40자 라벨·253자 호스트·256자 토큰·MAC, 4096자 URL 칩 8, 단축키 칩 8, 감도 300/20)이 **43,463바이트**로 262,144바이트(256 KiB) 상한 안에 여유 있게 들어가고, 토큰 포함/제외 모두 파싱·병합 왕복 무결성(프로필 12·URL 8·키 8·설정)을 테스트로 고정했습니다. 상한 초과 파일은 그대로 거부합니다.
+- **PC 서버 (`pc-server/`)**:
+  - **`AuthThrottle` 시계 역행 · 장시간 만료**: 주입 시계가 뒤로 가도(NTP 보정 등) `_now()`가 고수위 기준 논리 시간으로 경과를 이어 계산해, 오래된 실패 타임스탬프가 "미래"로 남아 창 안에 머물거나 잠금이 그만큼 길어지던 문제를 수정했습니다. 10년 전진 시 실패·잠금이 정상 만료되고, 잠금 배증 단계와 표 상한은 유지됩니다.
+  - **`GET /api/ping` HTTP 경계**: 실제 HTTP 스택에서 잘못된 `Origin`·`Host`(DNS 리바인딩)·`Sec-Fetch-Site: cross-site`가 403(그 전에 토큰 비교·스로틀 미소모), 토큰 누락/오류 401, `OPTIONS` 405 + CORS 헤더 없음, `POST` 405, `HEAD` 무본문 200, 잘못된 토큰 12연속 → 401×10 + 429×2 후 올바른 토큰도 429임을 회귀 테스트로 고정했습니다.
+  - **잘못된 포트 · 유니코드/cp1252 콘솔**: `--port`·`PADREMOTE_PORT`가 `parse_port_arg`로 ASCII 숫자만 받도록 바꿔 `８０`(전각)·`8_765`·`+80`·공백 같은 값이 다른 포트로 바인딩되지 않고 종료 코드 2를 냅니다. 오류 메시지는 `console_error_write/print`로 stderr가 cp1252/ASCII여도 깨지지 않습니다.
+  - **`WindowsBackend._input_lock` 데드락 점검**: RLock이 유일한 잠금이고 재진입(`key("release_modifiers")`)도 안전해 잠금 순환은 없습니다. 실제 위험은 과도한 점유였습니다 — `type_text`가 최대 200,000자 전체를 한 번에, `volume`이 50탭(~1초)을 잠금 안에서 처리해 다른 요청이 폰의 3.5초 타임아웃을 넘겨 막혔습니다. 이제 SendInput 배치/탭 단위로 잠금을 잡습니다(혼합 동시 부하 8스레드 20회 무교착 스트레스 테스트, 잠금 획득 횟수 단위 테스트).
+- **PWA**: `sw.js` 캐시 `padremote-v0.0.7`, 0.0.7 서버를 `ok`로 판정(최소 호환 0.0.6 유지), quickjs 샌드박스로 Android↔PWA 백업 왕복·호환 안내 재검증, 360px 규칙 유지.
+- **WCAG 대비**: 새 편집 다이얼로그는 기존 팔레트(불투명 다이얼로그 배경, `op_text`/`op_text_secondary`/`op_choice_stroke`)만 사용하며 캡션(`op_text_muted`)·필드 라벨·테두리 대비를 라이트/다크 JVM 테스트로 재확인했습니다.
+- **README 6개 언어**: v0.0.7 버전·파일명·변경점·새 기능·감사 항목·테스트 수치(2,599 / 128) 갱신, 한국어 기본 + 6개 언어 전환 링크 유지.
+- `VERSION 0.0.7`(서버·`RemoteProtocol`), `USER_AGENT PadRemote/0.0.7`, manifest `versionCode 7`/`versionName 0.0.7`. `/api/*` Origin/Host/토큰/`AuthThrottle` 경계는 그대로입니다.
+- **JVM 2,599체크**(+225) · **Python 128테스트**(+16).
+
 ## 변경점 (v0.0.6) — PC 서버 호환 안내 · 복원 결과 요약 · 호환성/동시성 심층 감사
 
 **PC 서버 `GET /api/ping`의 버전·기능 플래그로 구버전 서버를 안내하고, 백업 복원 결과(추가·갱신·건너뜀 수와 사유)를 카드로 보여 주며, Android·PC 서버·Win32·PWA를 다시 감사·수정한 릴리스.**

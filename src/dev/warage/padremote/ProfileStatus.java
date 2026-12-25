@@ -20,6 +20,10 @@ public final class ProfileStatus {
   public static final int MAX = 24;
   /** Stored strings longer than this are treated as corrupt and ignored (v0.0.5). */
   public static final int MAX_STORED = 32768;
+  /** Maximum length kept for a stored server version string (v0.0.7). */
+  public static final int MAX_VERSION = 24;
+  /** Ping round-trip times above this are clamped (a LAN round trip is a few ms) (v0.0.7). */
+  public static final int MAX_RTT_MS = 60000;
   /** Age buckets returned by {@link #ageKey(long, long)}; the values are Lang keys. */
   public static final String TIME_JUST = Lang.TIME_JUST;
   public static final String TIME_MIN = Lang.TIME_MIN;
@@ -37,13 +41,23 @@ public final class ProfileStatus {
     public final long lastOkMs;
     public final long lastMs;
     public final String tag;
+    /** v0.0.7: server version reported by GET /api/ping (empty when never probed). */
+    public final String serverVersion;
+    /** v0.0.7: GET /api/ping round-trip time in ms (-1 when unknown). */
+    public final int rttMs;
 
     public Entry(String host, int port, long lastOkMs, long lastMs, String tag) {
+      this(host, port, lastOkMs, lastMs, tag, "", -1);
+    }
+
+    public Entry(String host, int port, long lastOkMs, long lastMs, String tag, String serverVersion, int rttMs) {
       this.host = host == null ? "" : host;
       this.port = port;
       this.lastOkMs = Math.max(0L, lastOkMs);
       this.lastMs = Math.max(0L, lastMs);
       this.tag = cleanTag(tag);
+      this.serverVersion = cleanVersion(serverVersion);
+      this.rttMs = clampRtt(rttMs);
     }
 
     public boolean sameEndpoint(String h, int p) {
@@ -59,6 +73,32 @@ public final class ProfileStatus {
     public boolean everConnected() {
       return lastOkMs > 0L;
     }
+
+    /** True when a server version and/or ping RTT were recorded from GET /api/ping (v0.0.7). */
+    public boolean hasPingInfo() {
+      return !serverVersion.isEmpty() || rttMs >= 0;
+    }
+  }
+
+  /** Normalizes a reported server version to "0.0.7"-like tokens (empty for invalid). */
+  public static String cleanVersion(String version) {
+    if (version == null) return "";
+    String t = version.trim();
+    StringBuilder b = new StringBuilder();
+    for (int i = 0; i < t.length() && b.length() < MAX_VERSION; i++) {
+      char c = t.charAt(i);
+      if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+          || c == '.' || c == '_' || c == '-' || c == '+') {
+        b.append(c);
+      }
+    }
+    return b.toString();
+  }
+
+  /** Clamps a ping RTT to 0..MAX_RTT_MS, keeping -1 (unknown) for negative values. */
+  public static int clampRtt(int rttMs) {
+    if (rttMs < 0) return -1;
+    return Math.min(rttMs, MAX_RTT_MS);
   }
 
   /** The record for host + port, or null. */
@@ -78,6 +118,24 @@ public final class ProfileStatus {
    */
   public static List<Entry> record(
       List<Entry> list, String host, int port, boolean ok, String tag, long nowMs) {
+    return record(list, host, port, ok, tag, nowMs, null, -1);
+  }
+
+  /**
+   * v0.0.7: same as {@link #record(List, String, int, boolean, String, long)} and also stores
+   * the PC server version and the GET /api/ping round-trip time shown in the profile caption.
+   * A null/empty version or negative RTT (e.g. a plain action reply with no ping data, or a
+   * failed attempt) keeps the previously recorded value instead of wiping it.
+   */
+  public static List<Entry> record(
+      List<Entry> list,
+      String host,
+      int port,
+      boolean ok,
+      String tag,
+      long nowMs,
+      String serverVersion,
+      int rttMs) {
     List<Entry> out = new ArrayList<>();
     String h = RemoteLink.cleanHost(host);
     if (!RemoteLink.isValidHost(h) || !RemoteLink.isValidPort(port)) {
@@ -86,7 +144,11 @@ public final class ProfileStatus {
     }
     Entry old = find(list, h, port);
     long lastOk = ok ? nowMs : (old == null ? 0L : old.lastOkMs);
-    out.add(new Entry(h, port, lastOk, nowMs, ok ? OK : cleanTag(tag)));
+    String ver = cleanVersion(serverVersion);
+    if (ver.isEmpty() && old != null) ver = old.serverVersion;
+    int rtt = clampRtt(rttMs);
+    if (rtt < 0 && old != null) rtt = old.rttMs;
+    out.add(new Entry(h, port, lastOk, nowMs, ok ? OK : cleanTag(tag), ver, rtt));
     if (list != null) {
       for (Entry e : list) {
         if (e != null && !e.sameEndpoint(h, port) && out.size() < MAX) out.add(e);
@@ -107,7 +169,9 @@ public final class ProfileStatus {
           .append('\t').append(e.port)
           .append('\t').append(e.lastOkMs)
           .append('\t').append(e.lastMs)
-          .append('\t').append(cleanTag(e.tag));
+          .append('\t').append(cleanTag(e.tag))
+          .append('\t').append(cleanVersion(e.serverVersion))
+          .append('\t').append(clampRtt(e.rttMs));
       n++;
     }
     return b.toString();
@@ -119,7 +183,9 @@ public final class ProfileStatus {
     for (String part : stored.split(String.valueOf(SEP), -1)) {
       if (out.size() >= MAX) break;
       String[] f = part.split("\t", -1);
-      if (f.length != 5) continue;
+      // v0.0.7: 7 fields keep serverVersion + ping RTT; 5-field records from v0.0.4–v0.0.6
+      // still decode (with no ping info).
+      if (f.length != 5 && f.length != 7) continue;
       String host = RemoteLink.cleanHost(f[0]);
       if (!RemoteLink.isValidHost(host)) continue;
       try {
@@ -127,6 +193,15 @@ public final class ProfileStatus {
         long lastOk = Long.parseLong(f[2].trim());
         long last = Long.parseLong(f[3].trim());
         if (!RemoteLink.isValidPort(port)) continue;
+        String ver = f.length == 7 ? f[5] : "";
+        int rtt = -1;
+        if (f.length == 7) {
+          try {
+            rtt = Integer.parseInt(f[6].trim());
+          } catch (NumberFormatException badRtt) {
+            rtt = -1;
+          }
+        }
         // v0.0.5: a duplicated endpoint would make find() and record() disagree; keep the first.
         boolean dup = false;
         for (Entry e : out) {
@@ -135,7 +210,7 @@ public final class ProfileStatus {
             break;
           }
         }
-        if (!dup) out.add(new Entry(host, port, lastOk, last, f[4]));
+        if (!dup) out.add(new Entry(host, port, lastOk, last, f[4], ver, rtt));
       } catch (NumberFormatException ignored) {
         // malformed record: skipped like PcProfiles.decode does
       }
@@ -166,6 +241,29 @@ public final class ProfileStatus {
     String key = ageKey(nowMs, thenMs);
     if (TIME_JUST.equals(key)) return Lang.t(TIME_JUST);
     return Lang.f(key, ageCount(nowMs, thenMs));
+  }
+
+  /**
+   * v0.0.7: the caption under the saved-PC chips for one record — last success / failure age,
+   * plus the PC server version and GET /api/ping round-trip time when recorded. Returns "" when
+   * there is nothing to show yet.
+   */
+  public static String caption(Entry st, long nowMs) {
+    if (st == null) return "";
+    String text;
+    if (st.isOk() && st.everConnected()) {
+      text = Lang.f("profile_status_ok", ageText(nowMs, st.lastOkMs));
+      if (!st.serverVersion.isEmpty()) text = text + " · v" + st.serverVersion;
+      if (st.rttMs >= 0) text = text + " · " + Lang.f("pad_ping_ms", String.valueOf(st.rttMs));
+    } else if (st.lastMs > 0L) {
+      text = Lang.f("profile_status_fail", ageText(nowMs, st.lastMs));
+      if (st.everConnected()) {
+        text = text + " · " + Lang.f("conn_last_ok", ageText(nowMs, st.lastOkMs));
+      }
+    } else {
+      return "";
+    }
+    return text;
   }
 
   /** Normalizes an error tag to a short lowercase token ("unauthorized", "timeout"…). */

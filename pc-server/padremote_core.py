@@ -19,7 +19,7 @@ import time
 import unicodedata
 import urllib.parse
 
-VERSION = "0.0.6"
+VERSION = "0.0.7"
 # v0.0.6: wire API level reported by GET /api/ping and GET /api/status. An older PC server
 # (0.0.5 and earlier) answers /api/ping with 405 and has no serverVersion/capabilities fields,
 # so the Android app and the PWA can tell the user to update the PC server.
@@ -285,10 +285,31 @@ class AuthThrottle:
         # before the first failure is recorded (the old check()+failure() pair was two separate
         # lock acquisitions).
         self._inflight = {}
+        # v0.0.7: logical time offset that absorbs backwards steps of the injected clock.
+        self._offset = 0.0
+        self._last = None
 
     def _size(self):
         """Number of distinct clients currently tracked (failures, lockouts and in-flight)."""
         return len(set(self._failures) | set(self._locked) | set(self._inflight))
+
+    def _now(self):
+        """Logical time for throttle bookkeeping (v0.0.7; call while holding ``self._lock``).
+
+        The clock may be wall-clock based and step backwards (NTP correction, a test clock).
+        Without compensation a backwards step made every recorded failure timestamp lie in the
+        future (``now - t`` negative, so it still counted as inside the window), kept stale
+        lockouts alive for the length of the jump, and could lock a client out for an hour
+        after a one-hour correction. ``_offset`` absorbs the backwards step so elapsed time
+        keeps counting from the high-water mark; stored timestamps are never rewritten.
+        """
+        raw = float(self._clock())
+        t = raw + self._offset
+        if self._last is not None and t < self._last:
+            self._offset += self._last - t
+            t = self._last
+        self._last = t
+        return t
 
     def _lockout_for_level(self, level):
         """Lockout seconds for an escalation level (capped; no huge exponent for old levels)."""
@@ -300,8 +321,8 @@ class AuthThrottle:
 
     def check(self, client):
         """Seconds ``client`` must still wait (0.0 means the request may proceed)."""
-        now = float(self._clock())
         with self._lock:
+            now = self._now()
             until, _level = self._locked.get(client, (0.0, 0))
             return until - now if until > now else 0.0
 
@@ -315,8 +336,8 @@ class AuthThrottle:
         ``max_failures`` attempts instead of all passing the gate before the first failure lands.
         The caller must call :meth:`finish` with the outcome of the dispatch.
         """
-        now = float(self._clock())
         with self._lock:
+            now = self._now()
             until, _level = self._locked.get(client, (0.0, 0))
             if until > now:
                 return until - now
@@ -349,8 +370,8 @@ class AuthThrottle:
         Releases the in-flight slot and records the outcome in the same lock acquisition: a
         failed attempt counts toward the lockout; a successful one clears the client's state.
         """
-        now = float(self._clock())
         with self._lock:
+            now = self._now()
             self._release_slot(client)
             if failed:
                 return self._failure_locked(client, now)
@@ -397,8 +418,8 @@ class AuthThrottle:
 
     def failure(self, client):
         """Records one failed auth for ``client``; returns the lockout seconds now in effect."""
-        now = float(self._clock())
         with self._lock:
+            now = self._now()
             return self._failure_locked(client, now)
 
     def success(self, client):
@@ -411,6 +432,8 @@ class AuthThrottle:
             self._failures.clear()
             self._locked.clear()
             self._inflight.clear()
+            self._offset = 0.0
+            self._last = None
 
     def _recency(self, client):
         """Sort key for eviction: last failure time, lockout start, or in-flight start."""

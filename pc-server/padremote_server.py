@@ -98,6 +98,47 @@ def console_print(text=""):
         pass
 
 
+def console_error_write(text):
+    """Writes ``text`` to stderr without raising UnicodeEncodeError (v0.0.7).
+
+    Error lines can quote what the user typed (``--host '우리집'``). On a cp1252 / ASCII
+    stderr that print used to die with UnicodeEncodeError instead of showing the usage hint.
+    """
+    stream = sys.stderr
+    try:
+        stream.write(text)
+    except UnicodeEncodeError:
+        enc = getattr(stream, "encoding", None) or "utf-8"
+        try:
+            stream.write(text.encode(enc, "replace").decode(enc, "replace"))
+        except Exception:
+            stream.write(text.encode("ascii", "replace").decode("ascii"))
+    except Exception:
+        pass
+
+
+def console_error_print(text=""):
+    console_error_write(str(text) + "\n")
+    try:
+        sys.stderr.flush()
+    except Exception:
+        pass
+
+
+def parse_port_arg(text):
+    """Strict CLI / env port: plain ASCII digits, value 1..65535, else None (v0.0.7).
+
+    ``int()`` (argparse ``type=int``) also accepted '+80', '8_765', ' 80' and full-width
+    digits ('８０' == 80), silently binding a different port than the user typed. Only
+    ASCII digits are accepted now.
+    """
+    raw = "" if text is None else str(text).strip()
+    if not raw or len(raw) > 5 or not (raw.isascii() and raw.isdigit()):
+        return None
+    port = int(raw, 10)
+    return port if core.is_valid_port(port) else None
+
+
 def sanitize_log_path(path):
     """Path as it may appear in the console log: control characters (ESC, CR, NUL…) removed.
 
@@ -543,18 +584,16 @@ def make_server(host, port, token, backend=None, web_dir=WEB_DIR):
 
 
 def _env_port():
-    """PADREMOTE_PORT default: a non-numeric value falls back to DEFAULT_PORT instead of crashing."""
-    raw = (os.environ.get("PADREMOTE_PORT") or "").strip()
-    try:
-        port = int(raw, 10)
-    except ValueError:
-        return core.DEFAULT_PORT
-    return port if core.is_valid_port(port) else core.DEFAULT_PORT
+    """PADREMOTE_PORT default: strict ASCII digits 1..65535, else DEFAULT_PORT (v0.0.7)."""
+    port = parse_port_arg(os.environ.get("PADREMOTE_PORT") or "")
+    return port if port is not None else core.DEFAULT_PORT
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="PadRemote PC companion server")
-    parser.add_argument("--port", type=int, default=_env_port())
+    # v0.0.7: keep the raw text so parse_port_arg can reject '+80', '8_765' and unicode digits
+    # (type=int accepted all of those) while still returning exit code 2 for a bad value.
+    parser.add_argument("--port", default=str(_env_port()))
     parser.add_argument("--host", default=os.environ.get("PADREMOTE_HOST", "0.0.0.0"))
     parser.add_argument("--token", default=None, help="override the saved per-install token (development only)")
     parser.add_argument("--config", default=core.default_config_path(), help="token config file path")
@@ -565,14 +604,15 @@ def main(argv=None):
     if args.version:
         print(core.VERSION)
         return 0
-    if not core.is_valid_port(args.port):
-        print("Invalid port: %s (expected 1-65535)" % args.port, file=sys.stderr)
+    port = parse_port_arg(args.port)
+    if port is None:
+        console_error_print("Invalid port: %s (expected 1-65535)" % args.port)
         return 2
+    args.port = port
     if not core.is_valid_bind_host(args.host):
-        print(
+        console_error_print(
             "Invalid --host value: %r (use an IP such as 0.0.0.0 / :: or a host name, without :port)"
-            % args.host,
-            file=sys.stderr,
+            % args.host
         )
         return 2
     token = (args.token or "").strip() or core.load_or_create_token(args.config)
@@ -580,8 +620,8 @@ def main(argv=None):
     try:
         srv = make_server(args.host, args.port, token, backend)
     except OSError as exc:
-        print("Could not start the server on %s port %d: %s" % (args.host, args.port, exc), file=sys.stderr)
-        print("Is another PadRemote server already running, or is the port in use?", file=sys.stderr)
+        console_error_print("Could not start the server on %s port %d: %s" % (args.host, args.port, exc))
+        console_error_print("Is another PadRemote server already running, or is the port in use?")
         return 1
     ip = srv.lan_ip
     print_banner(ip, args.port, token, backend, show_qr=not args.no_qr)

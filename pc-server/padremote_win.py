@@ -324,6 +324,13 @@ class WindowsBackend(UnsupportedBackend):
         # and the combo's release loop could lift a key another request just pressed. One
         # re-entrant lock serializes every multi-event input sequence (and the fractional
         # move / volume state) across request threads.
+        # v0.0.7 deadlock audit: _input_lock is an RLock and the only lock this backend takes
+        # (clipboard calls use the OS clipboard lock outside it), so there is no lock-order
+        # cycle; key("release_modifiers") re-enters it from release_modifiers() on the same
+        # thread, which the RLock allows. The real hazard was holding it too long: type_text()
+        # covered the whole text (up to 200,000 chars + a sleep per newline) and volume() up to
+        # 50 taps (~1 s) under the lock, so other requests waited past the phone's 3.5 s read
+        # timeout and looked deadlocked. Both now take the lock per SendInput batch / per tap.
         self._input_lock = threading.RLock()
         try:
             self.name = os.environ.get("COMPUTERNAME") or socket.gethostname() or "PC"
@@ -541,26 +548,30 @@ class WindowsBackend(UnsupportedBackend):
         # pair is two consecutive units, which Windows composes into one emoji), batched into
         # SendInput calls of at most MAX_INPUTS_PER_SEND events. Newlines become VK_RETURN; tabs
         # become VK_TAB; CR of a CRLF pair is dropped.
-        with self._input_lock:
-            pending = []
+        # v0.0.7: the lock is taken per SendInput batch (and per Enter/Tab tap) rather than for
+        # the whole text, so a long paste cannot block mouse / keyboard / release_modifiers
+        # requests from other threads for seconds. Every batch is still sent atomically.
+        pending = []
 
-            def flush():
-                if pending:
+        def flush():
+            if pending:
+                with self._input_lock:
                     self._send(pending)
-                    del pending[:]
+                del pending[:]
 
-            for unit in utf16_units(text):
-                if unit == 0x0D:
-                    continue
-                if unit == 0x0A or unit == 0x09:
-                    flush()
+        for unit in utf16_units(text):
+            if unit == 0x0D:
+                continue
+            if unit == 0x0A or unit == 0x09:
+                flush()
+                with self._input_lock:
                     self._press(VK["enter"] if unit == 0x0A else VK["tab"])
-                    continue
-                pending.append(self._key_input(0, unit, KEYEVENTF_UNICODE))
-                pending.append(self._key_input(0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
-                if len(pending) >= MAX_INPUTS_PER_SEND:
-                    flush()
-            flush()
+                continue
+            pending.append(self._key_input(0, unit, KEYEVENTF_UNICODE))
+            pending.append(self._key_input(0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
+            if len(pending) >= MAX_INPUTS_PER_SEND:
+                flush()
+        flush()
 
     # ---- media / volume -----------------------------------------------------
 
@@ -575,16 +586,17 @@ class WindowsBackend(UnsupportedBackend):
         v = max(0, min(100, int(value)))
         with self._input_lock:
             diff = v - self._volume
-            if diff != 0:
-                presses = int(round(abs(diff) / 2.0))
-                if presses < 1:
-                    presses = 1
-                vk = VK["vol_up"] if diff > 0 else VK["vol_down"]
-                for _ in range(min(presses, 50)):
-                    # _tap guarantees the volume key-up even when the next SendInput fails.
-                    self._tap(vk)
-                    time.sleep(0.01)
             self._volume = v
+        if diff != 0:
+            presses = int(round(abs(diff) / 2.0))
+            if presses < 1:
+                presses = 1
+            vk = VK["vol_up"] if diff > 0 else VK["vol_down"]
+            for _ in range(min(presses, 50)):
+                # v0.0.7: lock per tap (not for all 50 taps ~1 s); _tap keeps key-up paired.
+                with self._input_lock:
+                    self._tap(vk)
+                time.sleep(0.01)
 
     # ---- clipboard ----------------------------------------------------------
 

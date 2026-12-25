@@ -196,6 +196,60 @@ public final class PcProfiles {
     return null;
   }
 
+  /** Returns the profile with the given id, or null (v0.0.7). */
+  public static Profile findById(List<Profile> list, String id) {
+    if (list == null || id == null) return null;
+    for (Profile p : list) {
+      if (p != null && id.equals(p.id)) return p;
+    }
+    return null;
+  }
+
+  /**
+   * v0.0.7: the saved profile (other than {@code keepId}) that already uses host:port, or null.
+   * The profile edit dialog uses this to refuse an edit that would give two profiles the same
+   * PC endpoint (applyProfile / status lookup / backup merge all key on host:port).
+   */
+  public static Profile findConflict(List<Profile> list, String host, int port, String keepId) {
+    if (list == null) return null;
+    String h = RemoteLink.cleanHost(host);
+    for (Profile p : list) {
+      if (p == null) continue;
+      if (keepId != null && keepId.equals(p.id)) continue;
+      if (p.host.equals(h) && p.port == port) return p;
+    }
+    return null;
+  }
+
+  /**
+   * v0.0.7: label for a duplicated profile — the source's display label plus {@code suffix}
+   * (e.g. " copy"), trimmed to {@link #MAX_LABEL} without cutting off the suffix first.
+   */
+  public static String copyLabel(Profile source, String suffix) {
+    if (source == null) return "";
+    String base = source.displayLabel();
+    String sfx = suffix == null ? "" : suffix;
+    int room = Math.max(0, MAX_LABEL - sfx.length());
+    if (base.length() > room) base = base.substring(0, room);
+    return (base + sfx).trim();
+  }
+
+  /**
+   * v0.0.7: duplicates the profile with {@code id} under a new id and a copy label
+   * ({@link #copyLabel}), keeping host / port / token / MAC so the edit dialog can point the
+   * copy at another PC. Returns the list unchanged when the id is unknown or the
+   * MAX_PROFILES cap is reached.
+   */
+  public static List<Profile> duplicate(List<Profile> list, String id, String suffix) {
+    List<Profile> out = new ArrayList<>();
+    if (list != null) out.addAll(list);
+    Profile src = findById(out, id);
+    if (src == null || out.size() >= MAX_PROFILES) return out;
+    Profile copy = sanitize(new Profile(newId(out), copyLabel(src, suffix), src.host, src.port, src.token, src.mac));
+    if (copy != null) out.add(copy);
+    return out;
+  }
+
   /** Replaces the profile with the same id (in place) or appends it; capped at MAX_PROFILES. */
   public static List<Profile> upsert(List<Profile> list, Profile profile) {
     List<Profile> out = new ArrayList<>();

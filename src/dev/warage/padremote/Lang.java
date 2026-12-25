@@ -485,6 +485,13 @@ public final class Lang {
     row("profile_delete_ok", "삭제", "Delete", "删除", "削除", "Удалить", "ลบ");
     row("profile_deleted_toast", "프로필을 삭제했어요", "Profile deleted", "已删除配置文件", "プロフィールを削除しました", "Профиль удалён", "ลบโปรไฟล์แล้ว");
     row("profile_full_toast", "프로필은 최대 12개까지 저장할 수 있어요", "You can save up to 12 profiles", "最多可保存 12 个配置文件", "プロフィールは最大 12 個まで保存できます", "Можно сохранить до 12 профилей", "บันทึกโปรไฟล์ได้สูงสุด 12 โปรไฟล์");
+    // ---- v0.0.7: profile edit / duplicate dialog + server version·ping RTT in the status caption ----
+    row("profile_edit_btn", "편집", "Edit", "编辑", "編集", "Изменить", "แก้ไข");
+    row("profile_duplicate_btn", "복제", "Duplicate", "复制", "複製", "Дублировать", "ทำสำเนา");
+    row("profile_edit_title", "PC 프로필 편집", "Edit PC profile", "编辑 PC 配置文件", "PC プロフィールを編集", "Изменить профиль ПК", "แก้ไขโปรไฟล์ PC");
+    row("profile_copy_suffix", " 복사", " copy", " 副本", " のコピー", " (копия)", " สำเนา");
+    row("profile_edit_port_bad", "포트는 1~65535 사이 숫자로 입력하세요", "Enter a port number between 1 and 65535", "请输入 1~65535 之间的端口号", "ポートは 1〜65535 の数字で入力してください", "Введите порт от 1 до 65535", "กรอกพอร์ตเป็นตัวเลข 1–65535");
+    row("profile_edit_conflict", "이미 같은 주소·포트를 쓰는 프로필이 있어요: {1}", "Another profile already uses this address and port: {1}", "已有配置文件使用相同的地址和端口：{1}", "同じアドレス・ポートのプロフィールが既にあります: {1}", "Профиль с таким адресом и портом уже есть: {1}", "มีโปรไฟล์ที่ใช้ที่อยู่และพอร์ตนี้อยู่แล้ว: {1}");
     row("a11y_profile_selected", "{1} 프로필, 선택됨", "{1} profile, selected", "{1} 配置文件，已选择", "{1} プロフィール、選択中", "Профиль «{1}», выбран", "โปรไฟล์ {1} ถูกเลือก");
     row("a11y_profile_unselected", "{1} 프로필, 눌러서 전환", "{1} profile, tap to switch", "{1} 配置文件，点按切换", "{1} プロフィール、タップして切り替え", "Профиль «{1}», нажмите для переключения", "โปรไฟล์ {1} แตะเพื่อสลับ");
     row("mac_label", "MAC 주소 (Wake-on-LAN, 선택)", "MAC address (Wake-on-LAN, optional)", "MAC 地址（Wake-on-LAN，可选）", "MAC アドレス（Wake-on-LAN、任意）", "MAC-адрес (Wake-on-LAN, необязательно)", "ที่อยู่ MAC (Wake-on-LAN ไม่บังคับ)");

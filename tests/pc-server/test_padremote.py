@@ -120,7 +120,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertTrue(obj["ok"])
         self.assertEqual(obj["name"], "TEST-PC")
-        self.assertEqual(obj["version"], "0.0.6")
+        self.assertEqual(obj["version"], "0.0.7")
         self.assertEqual(self.b.calls, [])
 
     # ---- mouse ----
@@ -413,7 +413,7 @@ class V003CoreTests(unittest.TestCase):
         self.assertIn("m", core.KEY_ACTIONS)
         self.assertIn("m", win.KEY_ACTIONS)
         code, obj = core.dispatch(self.b, "GET", "/api/status", {core.TOKEN_HEADER: TOKEN}, None, TOKEN)
-        self.assertEqual(obj["version"], "0.0.6")
+        self.assertEqual(obj["version"], "0.0.7")
 
 
 class QrTests(unittest.TestCase):
@@ -649,7 +649,7 @@ class ServerHttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(self.backend.calls[-1], ("key", "alt_f4"))
         code, _, raw = self.request("GET", "/api/status", token=TOKEN)
-        self.assertEqual(json.loads(raw)["version"], "0.0.6")
+        self.assertEqual(json.loads(raw)["version"], "0.0.7")
 
         _, _, raw = self.request("GET", "/app.js")
         js = raw.decode("utf-8")
@@ -667,7 +667,7 @@ class ServerHttpTests(unittest.TestCase):
                   "touch-action: manipulation"):
             self.assertIn(s, css)
         _, _, raw = self.request("GET", "/sw.js")
-        self.assertIn("padremote-v0.0.6", raw.decode("utf-8"))
+        self.assertIn("padremote-v0.0.7", raw.decode("utf-8"))
 
 
 
@@ -773,7 +773,7 @@ class ServerHttpTests(unittest.TestCase):
     def test_v003_pwa_assets_and_playback_keys(self):
         _, _, raw = self.request("GET", "/sw.js")
         sw = raw.decode("utf-8")
-        self.assertIn("padremote-v0.0.6", sw)
+        self.assertIn("padremote-v0.0.7", sw)
         self.assertIn("Network-first", sw)
         self.assertNotIn("padremote-v0.0.4", sw)
         _, _, raw = self.request("GET", "/app.js")
@@ -1141,7 +1141,7 @@ class V004HttpTests(unittest.TestCase):
     def test_v004_pwa_assets(self):
         _, _, raw = self.request("GET", "/sw.js")
         sw = raw.decode("utf-8")
-        self.assertIn("padremote-v0.0.6", sw)
+        self.assertIn("padremote-v0.0.7", sw)
         self.assertNotIn("padremote-v0.0.5", sw)
         _, _, raw = self.request("GET", "/app.js")
         js = raw.decode("utf-8")
@@ -1753,7 +1753,7 @@ class V005CoreTests(unittest.TestCase):
         with contextlib.redirect_stdout(buf):
             server.print_banner("192.168.0.12", 8765, TOKEN, backend, show_qr=False)
         out = buf.getvalue()
-        self.assertIn("PadRemote PC server v0.0.6", out)
+        self.assertIn("PadRemote PC server v0.0.7", out)
         self.assertIn("First-run check (v0.0.6)", out)
         self.assertIn("http://192.168.0.12:8765/?token=" + TOKEN, out)
         self.assertIn("Windows Firewall", out)
@@ -1860,7 +1860,7 @@ class V005HttpTests(unittest.TestCase):
     def test_http_pwa_v005_assets(self):
         _, _, raw = self._request("GET", "/sw.js")
         sw = raw.decode("utf-8")
-        self.assertIn("padremote-v0.0.6", sw)
+        self.assertIn("padremote-v0.0.7", sw)
         self.assertNotIn("padremote-v0.0.5", sw)
         _, _, raw = self._request("GET", "/app.js")
         js = raw.decode("utf-8")
@@ -1974,8 +1974,8 @@ class V006CoreTests(unittest.TestCase):
         self.assertTrue(obj["ok"])
         self.assertTrue(obj["pong"])
         self.assertEqual(obj["serverVersion"], core.VERSION)
-        self.assertEqual(obj["serverVersion"], "0.0.6")
-        self.assertEqual(obj["version"], "0.0.6")
+        self.assertEqual(obj["serverVersion"], "0.0.7")
+        self.assertEqual(obj["version"], "0.0.7")
         self.assertEqual(obj["apiVersion"], core.API_VERSION)
         for cap in ("ping", "server_version", "status", "combos", "release_modifiers"):
             self.assertIn(cap, obj["capabilities"])
@@ -1988,7 +1988,7 @@ class V006CoreTests(unittest.TestCase):
         self.assertEqual(code, 405)
         code, obj = core.dispatch(self.b, "GET", "/api/status", hdr, None, TOKEN)
         self.assertEqual(code, 200)
-        self.assertEqual(obj["serverVersion"], "0.0.6")
+        self.assertEqual(obj["serverVersion"], "0.0.7")
         self.assertIn("ping", obj["capabilities"])
         self.assertEqual(self.b.calls, [])
 
@@ -2101,7 +2101,7 @@ class V006CoreTests(unittest.TestCase):
         finally:
             sys.stdout = saved
         text = raw_buf.getvalue().decode("ascii")
-        self.assertIn("PadRemote PC server v0.0.6", text)
+        self.assertIn("PadRemote PC server v0.0.7", text)
         self.assertIn("Windows Firewall", text)
         self.assertIn("?", text)  # em dash / Korean words replaced, never a crash
 
@@ -2273,7 +2273,7 @@ class V006HttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         obj = json.loads(raw.decode("utf-8"))
         self.assertTrue(obj["ok"] and obj["pong"])
-        self.assertEqual(obj["serverVersion"], "0.0.6")
+        self.assertEqual(obj["serverVersion"], "0.0.7")
         self.assertIn("ping", obj["capabilities"])
         self.assertEqual(headers.get("content-type"), "application/json; charset=utf-8")
         # Cross-site Origin is refused with 403, like the other /api routes (no CORS relaxation).
@@ -2745,8 +2745,8 @@ class V006PwaTests(unittest.TestCase):
 
     def test_pwa_v006_static_assets_and_360px_rules(self):
         sw = server_static("sw.js")
-        self.assertIn('const CACHE = "padremote-v0.0.6";', sw)
-        self.assertNotIn("padremote-v0.0.5", sw)
+        self.assertIn('const CACHE = "padremote-v0.0.7";', sw)
+        self.assertNotIn("padremote-v0.0.6", sw)
         js = server_static("app.js")
         for token in ("/api/ping", "MIN_SERVER_COMPAT", "probeServerCompat", "noteServerVersion",
                       "serverCompat", "mergeImportedChips", "backupResult", "backupSummaryText",
@@ -2852,6 +2852,437 @@ class V006ContrastTests(unittest.TestCase):
         self.assertGreaterEqual(self.ratio("#61728A", "#1C1C1C"), 3.0)
         self.assertNotIn("#55657A", server_static("style.css"))
         self.assertEqual(self._pwa_vars(True).get("track"), "#61728A")
+
+
+# ------------------------------------------------------------------ v0.0.7 regression tests
+
+
+class V007CoreTests(unittest.TestCase):
+    """AuthThrottle clock rollback / long expiry, strict port parsing, console encoding."""
+
+    def test_throttle_clock_rollback_keeps_elapsed_time(self):
+        now = [1000.0]
+        t = core.AuthThrottle(
+            max_failures=5, window_s=60.0, lockout_s=30.0, max_lockout_s=120.0, clock=lambda: now[0]
+        )
+        for _ in range(4):
+            self.assertEqual(t.failure("a"), 0.0)
+        # One hour backwards (NTP correction): the 4 failures must not become "fresh forever".
+        now[0] -= 3600.0
+        self.assertEqual(t.check("a"), 0.0)
+        self.assertEqual(t.failure("a"), 30.0)  # 5th failure still locks
+        self.assertAlmostEqual(t.check("a"), 30.0)  # NOT ~3630 s
+        now[0] += 29.0  # real time passes; the logical clock follows the high-water mark
+        self.assertAlmostEqual(t.check("a"), 1.0)
+        now[0] += 2.0
+        self.assertEqual(t.check("a"), 0.0)
+
+    def test_throttle_rollback_does_not_extend_lockout_or_wedge_inflight(self):
+        now = [5000.0]
+        t = core.AuthThrottle(
+            max_failures=1, window_s=60.0, lockout_s=30.0, max_lockout_s=120.0, clock=lambda: now[0]
+        )
+        self.assertEqual(t.failure("peer"), 30.0)
+        self.assertGreater(t.check("peer"), 0.0)
+        now[0] = 0.0  # huge backwards jump
+        self.assertLessEqual(t.check("peer"), 30.0)
+        self.assertGreater(t.check("peer"), 0.0)
+        now[0] += 30.0
+        self.assertEqual(t.check("peer"), 0.0)
+        # An in-flight slot reserved before a rollback is still released by finish().
+        self.assertEqual(t.begin("b"), 0.0)
+        now[0] -= 1000.0
+        self.assertEqual(t.finish("b", True), 30.0)
+        self.assertIsNone(t._inflight.get("b"))
+        self.assertGreater(t.check("b"), 0.0)
+
+    def test_throttle_long_time_expiry(self):
+        now = [100.0]
+        t = core.AuthThrottle(
+            max_failures=3, window_s=60.0, lockout_s=30.0, max_lockout_s=120.0, clock=lambda: now[0]
+        )
+        for _ in range(2):
+            self.assertEqual(t.failure("a"), 0.0)
+        # Ten years later: old failures are long outside the window.
+        now[0] += 10 * 365 * 86400.0
+        self.assertEqual(t.check("a"), 0.0)
+        self.assertEqual(t.failure("a"), 0.0)  # first of a new window, not a lockout
+        self.assertEqual(t.failure("a"), 0.0)
+        self.assertEqual(t.failure("a"), 30.0)  # 3 fresh failures lock again (level persisted)
+        now[0] += 10 * 365 * 86400.0
+        self.assertEqual(t.check("a"), 0.0)
+        for _ in range(3):
+            lock = t.failure("a")
+        self.assertEqual(lock, 60.0)  # escalation level survived the long idle gap
+        # A huge forward jump after an active lockout expires it and releases the next attempt.
+        now[0] += 1e12
+        self.assertEqual(t.check("a"), 0.0)
+        self.assertEqual(t.begin("a"), 0.0)
+        self.assertEqual(t.finish("a", True), 0.0)
+
+    def test_throttle_long_time_evicted_entries_stay_bounded(self):
+        now = [0.0]
+        t = core.AuthThrottle(max_failures=2, max_entries=8, lockout_s=10.0, clock=lambda: now[0])
+        for i in range(50):
+            t.failure("c%d" % i)
+            now[0] += 1000.0  # every entry is stale by the time the next client arrives
+        self.assertLessEqual(t._size(), 8)
+        # An expired lockout does not count after a very long jump.
+        t2 = core.AuthThrottle(max_failures=1, lockout_s=5.0, clock=lambda: 0.0)
+        self.assertEqual(t2.failure("x"), 5.0)
+        big = [1e15]
+        t3 = core.AuthThrottle(max_failures=1, lockout_s=5.0, clock=lambda: big[0])
+        self.assertEqual(t3.failure("x"), 5.0)
+        big[0] = 0.0  # rollback from a huge value
+        self.assertLessEqual(t3.check("x"), 5.0)
+
+    def test_parse_port_arg_rejects_unicode_underscore_and_signs(self):
+        self.assertEqual(server.parse_port_arg("8765"), 8765)
+        self.assertEqual(server.parse_port_arg(" 8765 "), 8765)
+        self.assertEqual(server.parse_port_arg("1"), 1)
+        self.assertEqual(server.parse_port_arg("65535"), 65535)
+        for bad in ("", None, "0", "65536", "70000", "-1", "+80", "8_765", "abc", "８０", "80.0", "0x50", "  "):
+            self.assertIsNone(server.parse_port_arg(bad), repr(bad))
+        self.assertEqual(server.parse_port_arg("00080"), 80)
+
+    def test_env_port_and_main_reject_bad_ports_with_exit_2(self):
+        env = os.environ.get("PADREMOTE_PORT")
+        try:
+            for raw in ("８０", "8_765", "+9000", "abc", "99999"):
+                os.environ["PADREMOTE_PORT"] = raw
+                self.assertEqual(server._env_port(), core.DEFAULT_PORT, raw)
+            os.environ["PADREMOTE_PORT"] = " 8765 "
+            self.assertEqual(server._env_port(), 8765)
+        finally:
+            if env is None:
+                os.environ.pop("PADREMOTE_PORT", None)
+            else:
+                os.environ["PADREMOTE_PORT"] = env
+        for bad in ("８０", "8_765", "+80", "70000", "-1", "abc", "0"):
+            self.assertEqual(server.main(["--port", bad]), 2, bad)
+        self.assertEqual(server.main(["--host", "192.168.0.5:8765", "--port", "8765"]), 2)
+        self.assertEqual(server.main(["--host", "우리집:8765", "--port", "8765"]), 2)
+
+    def test_cp1252_console_never_raises(self):
+        import contextlib
+        import io
+
+        raw = io.BytesIO()
+        cp_out = io.TextIOWrapper(raw, encoding="cp1252", errors="strict", newline="")
+        saved = sys.stdout
+        try:
+            sys.stdout = cp_out
+            server.print_banner("192.168.0.12", 8765, TOKEN, win.UnsupportedBackend(), show_qr=False)
+            cp_out.flush()
+        finally:
+            sys.stdout = saved
+        text = raw.getvalue().decode("cp1252")
+        self.assertIn("PadRemote PC server v0.0.7", text)
+        self.assertIn("First-run check (v0.0.6)", text)
+        self.assertIn("?", text)  # Korean words replaced, never a crash
+
+        # A non-ASCII --host error on a cp1252 stderr prints a hint instead of raising.
+        err_raw = io.BytesIO()
+        cp_err = io.TextIOWrapper(err_raw, encoding="cp1252", errors="strict", newline="")
+        saved_err = sys.stderr
+        try:
+            sys.stderr = cp_err
+            code = server.main(["--host", "우리집:8765", "--port", "8765"])
+            code2 = server.main(["--port", "８０"])
+            cp_err.flush()
+        finally:
+            sys.stderr = saved_err
+        self.assertEqual(code, 2)
+        self.assertEqual(code2, 2)
+        err_text = err_raw.getvalue().decode("cp1252")
+        self.assertIn("Invalid --host value", err_text)
+        self.assertIn("Invalid port", err_text)
+
+        # console_error_write replaces characters the stream refuses on the first write.
+        class StrictStream:
+            encoding = "cp1252"
+
+            def __init__(self):
+                self.parts = []
+                self.flush_calls = 0
+
+            def write(self, s):
+                if any(ord(c) > 255 for c in s):
+                    raise UnicodeEncodeError("cp1252", s, 0, len(s), "character not in range")
+                self.parts.append(s)
+                return len(s)
+
+            def flush(self):
+                self.flush_calls += 1
+
+        fake = StrictStream()
+        saved_err2 = sys.stderr
+        try:
+            sys.stderr = fake
+            server.console_error_print("오류: 한글 메시지 — test")
+        finally:
+            sys.stderr = saved_err2
+        joined = "".join(fake.parts)
+        self.assertIn("?", joined)
+        self.assertIn("test", joined)
+        self.assertGreaterEqual(fake.flush_calls, 1)
+
+    def test_console_write_survives_stream_without_encoding(self):
+        class NoEnc:
+            def __init__(self):
+                self.parts = []
+
+            def write(self, s):
+                self.parts.append(s)
+                return len(s)
+
+            def flush(self):
+                pass
+
+        fake = NoEnc()
+        saved = sys.stdout
+        try:
+            sys.stdout = fake
+            server.console_print("plain ascii text")
+        finally:
+            sys.stdout = saved
+        self.assertIn("plain ascii text", "".join(fake.parts))
+
+    def test_version_is_0_0_7(self):
+        self.assertEqual(core.VERSION, "0.0.7")
+        self.assertEqual(core.API_VERSION, 1)
+        self.assertIn("ping", core.CAPABILITIES)
+
+
+class V007HttpTests(unittest.TestCase):
+    """GET /api/ping through the real HTTP stack: Origin / Host / Sec-Fetch-Site / token."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.backend = FakeBackend()
+        cls.srv = server.make_server("127.0.0.1", 0, TOKEN, cls.backend)
+        cls.port = cls.srv.server_address[1]
+        cls.srv.port = cls.port
+        cls.thread = threading.Thread(target=cls.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def tearDown(self):
+        self.srv.auth_throttle.reset()
+
+    def _request(self, method, path, token=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        hdrs = dict(headers or {})
+        if token is not None:
+            hdrs[core.TOKEN_HEADER] = token
+        conn.request(method, path, headers=hdrs)
+        res = conn.getresponse()
+        raw = res.read()
+        out = {k.lower(): v for k, v in res.getheaders()}
+        conn.close()
+        return res.status, out, raw
+
+    def test_ping_guards_origin_host_fetch_site_and_token(self):
+        host = "127.0.0.1:%d" % self.port
+        # 403 guards run BEFORE the token check / throttle, so none of these count as a failure.
+        cases = [
+            ({"Origin": "http://evil.example", "Host": host}, "forbidden_origin"),
+            ({"Origin": "http://evil.example:80", "Host": host}, "forbidden_origin"),
+            ({"Origin": "null", "Host": host}, "forbidden_origin"),
+            ({"Host": "evil.example:%d" % self.port}, "forbidden_host"),
+            ({"Host": "127.0.0.1.evil.example:%d" % self.port}, "forbidden_host"),
+            ({"Host": host, "Sec-Fetch-Site": "cross-site"}, "forbidden_origin"),
+        ]
+        for hdrs, err in cases:
+            h = dict(hdrs)
+            h.setdefault("Host", host)
+            code, _, raw = self._request("GET", "/api/ping", token=TOKEN, headers=h)
+            self.assertEqual(code, 403, (hdrs, raw))
+            self.assertEqual(json.loads(raw)["error"], err, hdrs)
+            self.assertNotIn("access-control-allow-origin", {k.lower() for k in h})
+        self.assertEqual(self.srv.auth_throttle.check("127.0.0.1"), 0.0)
+        # A cross-site request without a token is still refused by the guard (403, not 401).
+        code, _, raw = self._request("GET", "/api/ping", headers={"Host": host, "Origin": "http://evil.example"})
+        self.assertEqual(code, 403)
+        self.assertEqual(json.loads(raw)["error"], "forbidden_origin")
+        # Allowed: matching Origin, same-origin fetch metadata, no Origin at all.
+        for hdrs in (
+            {"Host": host, "Origin": "http://" + host},
+            {"Host": host, "Origin": "http://" + host.upper()},
+            {"Host": host, "Origin": "http://" + host + "/"},
+            {"Host": host, "Sec-Fetch-Site": "same-origin"},
+            {"Host": host, "Sec-Fetch-Site": "none"},
+            {"Host": host},
+        ):
+            code, out, raw = self._request("GET", "/api/ping", token=TOKEN, headers=hdrs)
+            self.assertEqual(code, 200, (hdrs, raw))
+            obj = json.loads(raw)
+            self.assertTrue(obj["ok"] and obj["pong"])
+            self.assertEqual(obj["serverVersion"], "0.0.7")
+            self.assertEqual(out.get("content-type"), "application/json; charset=utf-8")
+            self.assertNotIn("access-control-allow-origin", out)
+        # Token still required: missing / wrong → 401.
+        code, _, raw = self._request("GET", "/api/ping", headers={"Host": host})
+        self.assertEqual(code, 401)
+        self.assertEqual(json.loads(raw)["error"], "unauthorized")
+        code, _, raw = self._request("GET", "/api/ping", token="wrong-token", headers={"Host": host})
+        self.assertEqual(code, 401)
+        # OPTIONS is 405 with no CORS headers; POST is 405; HEAD is a bodyless 200.
+        code, out, _ = self._request("OPTIONS", "/api/ping", headers={"Host": host})
+        self.assertEqual(code, 405)
+        self.assertNotIn("access-control-allow-origin", out)
+        code, _, raw = self._request("POST", "/api/ping", token=TOKEN, headers={"Host": host})
+        self.assertEqual(code, 405)
+        self.assertEqual(json.loads(raw)["error"], "method_not_allowed")
+        code, out, raw = self._request("HEAD", "/api/ping", token=TOKEN, headers={"Host": host})
+        self.assertEqual(code, 200)
+        self.assertEqual(raw, b"")
+        self.assertGreater(int(out.get("content-length", "0")), 0)
+
+    def test_ping_burst_still_throttled(self):
+        host = "127.0.0.1:%d" % self.port
+        statuses = []
+        for _ in range(12):
+            code, _, _ = self._request("GET", "/api/ping", token="bad", headers={"Host": host})
+            statuses.append(code)
+        self.assertEqual(statuses.count(401), 10)
+        self.assertEqual(statuses.count(429), 2)
+        # Even a correct token is gated while locked out.
+        code, _, raw = self._request("GET", "/api/ping", token=TOKEN, headers={"Host": host})
+        self.assertEqual(code, 429)
+        self.assertEqual(json.loads(raw)["error"], "too_many_attempts")
+
+
+class V007Win32LockTests(unittest.TestCase):
+    """WindowsBackend._input_lock: no deadlock under mixed load, lock held per batch not per text."""
+
+    def setUp(self):
+        self._saved = (win._user32, win._kernel32, win._powrprof, win.time)
+        self.u = FakeUser32()
+        self.k = FakeKernel32()
+        self.p = FakePowrprof()
+        win._user32, win._kernel32, win._powrprof = self.u, self.k, self.p
+        win.time = types.SimpleNamespace(sleep=lambda _s: None)
+        self.backend = win.WindowsBackend()
+
+    def tearDown(self):
+        win._user32, win._kernel32, win._powrprof, win.time = self._saved
+
+    def test_mixed_concurrent_calls_never_deadlock(self):
+        real_sleep = time.sleep
+        errors = []
+
+        class SlowUser(FakeUser32):
+            def SendInput(self, n, arr, size):
+                real_sleep(0.0002)
+                return super().SendInput(n, arr, size)
+
+        slow = SlowUser()
+        win._user32 = slow
+        b = self.backend
+        ops = [
+            lambda: b.move(3.5, -1.5),
+            lambda: b.click("left", 1),
+            lambda: b.key("combo:ctrl+shift+t"),
+            lambda: b.key("release_modifiers"),
+            lambda: b.release_modifiers(),
+            lambda: b.type_text("abc def\n한글"),
+            lambda: b.volume(70),
+            lambda: b.zoom(2),
+            lambda: b.scroll(0, 120),
+            lambda: b.media("play_pause"),
+        ]
+
+        def worker(i):
+            try:
+                for k in range(20):
+                    ops[(i + k) % len(ops)]()
+            except BaseException as exc:  # pragma: no cover - diagnostic
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(20)
+        self.assertFalse(any(t.is_alive() for t in threads), "worker thread still blocked (possible deadlock)")
+        self.assertEqual(errors, [])
+        self.assertGreater(slow.send_count, 100)
+
+    def _counting_lock(self):
+        class CountingLock:
+            def __init__(self):
+                self._l = threading.RLock()
+                self.enters = 0
+
+            def __enter__(self):
+                self._l.acquire()
+                self.enters += 1
+                return self
+
+            def __exit__(self, *exc):
+                self._l.release()
+                return False
+
+        c = CountingLock()
+        self.backend._input_lock = c
+        return c
+
+    def test_type_text_locks_per_batch_not_whole_text(self):
+        c = self._counting_lock()
+        self.backend.type_text("a" * 2000)  # 4,000 events → 63 batches of MAX_INPUTS_PER_SEND
+        batches = -(-4000 // win.MAX_INPUTS_PER_SEND)
+        self.assertEqual(self.u.send_count, batches)
+        # v0.0.6 took the lock once for the whole text; v0.0.7 takes it once per batch.
+        self.assertEqual(c.enters, batches)
+        c2 = self._counting_lock()
+        before = self.u.send_count
+        self.backend.type_text("ab\ncd")  # a batch, an Enter tap (down+up), a batch → 3 lock holds
+        self.assertEqual(c2.enters, 3)
+        self.assertEqual(self.u.send_count - before, 4)
+
+    def test_volume_locks_per_tap_not_for_all_taps(self):
+        c = self._counting_lock()
+        self.backend.volume(0)  # 50 → 0: 25 taps, each its own lock hold + 1 state lock
+        self.assertGreaterEqual(c.enters, 25)
+        self.assertEqual(self.u.send_count, 50)  # key-down + key-up per tap
+        c2 = self._counting_lock()
+        self.backend.volume(0)  # no change → no taps
+        self.assertEqual(c2.enters, 1)
+
+
+@unittest.skipUnless(quickjs is not None, "quickjs is not installed")
+class V007PwaTests(unittest.TestCase):
+    def test_pwa_accepts_0_0_7_server_and_shows_version(self):
+        conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890", "connected": True,
+                "pcName": "HOME-PC", "serverVersion": "", "serverCompat": ""}
+        box = PwaSandbox(conn)
+        box.ctx.eval(
+            "__fetchQueue.push({status:200, data:{ok:true, name:'HOME-PC', version:'0.0.7', serverVersion:'0.0.7', apiVersion:1, capabilities:['ping'], features:['mouse']}});"
+            "__fetchQueue.push({status:200, data:{ok:true, pong:true, name:'HOME-PC', serverVersion:'0.0.7', apiVersion:1, capabilities:['ping'], features:['mouse']}});"
+        )
+        box.click("connTest:click")
+        stored = box.stored("conn")
+        self.assertEqual(stored["serverVersion"], "0.0.7")
+        self.assertEqual(stored["serverCompat"], "ok")
+        self.assertTrue(box.el("serverCompat")["hidden"])
+        self.assertIn('MIN_SERVER_COMPAT = "0.0.6"', server_static("app.js"))
+
+    def test_pwa_static_assets_v007_and_360px_rules(self):
+        sw = server_static("sw.js")
+        self.assertIn('const CACHE = "padremote-v0.0.7";', sw)
+        self.assertNotIn("padremote-v0.0.6", sw)
+        self.assertIn("Network-first", sw)
+        css = server_static("style.css")
+        media = css.index("@media (max-width: 360px)")
+        for token in ("flex-wrap: wrap", ".compat-note", ".backup-result", ".toast"):
+            self.assertIn(token, css[media:], token)
+        self.assertIn("overflow-wrap: anywhere", css)
+        self.assertEqual(core.VERSION, "0.0.7")
 
 
 if __name__ == "__main__":

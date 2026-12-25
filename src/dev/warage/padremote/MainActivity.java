@@ -57,7 +57,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.0.6 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.0.7 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -70,10 +70,11 @@ import java.util.concurrent.Executors;
  *       키보드 · 단축키 (modifier lock Ctrl/Shift/Alt/Win combos, A–Z letter keys and pinned
  *       shortcut chips) and PC 전원 (restart / shutdown behind an opaque confirmation dialog).
  *   <li><b>연결 · 설정</b> — PC 연결 (saved PC profiles for 1-tap switching with each PC's last
- *       connection status; host / port / token / MAC; Wake-on-LAN button with cause-specific
- *       guidance; connect / disconnect / test, copy the PC server command; v0.0.5 JSON backup
- *       export / import with tokens excluded by default), 트랙패드 동작, 화면 · 테마, 리퀴드
- *       글래스 (2 sliders, dialogs opaque), 언어, 앱 아이콘 (5 choices), 앱 업데이트.
+ *       connection status, server version and ping RTT; v0.0.7 edit / duplicate buttons; host /
+ *       port / token / MAC; Wake-on-LAN button with cause-specific guidance; connect /
+ *       disconnect / test, copy the PC server command; v0.0.5 JSON backup export / import with
+ *       tokens excluded by default), 트랙패드 동작, 화면 · 테마, 리퀴드 글래스 (2 sliders, dialogs
+ *       opaque), 언어, 앱 아이콘 (5 choices), 앱 업데이트.
  * </ol>
  * No root, no hooks, minimal permissions (INTERNET, ACCESS_NETWORK_STATE, VIBRATE,
  * REQUEST_INSTALL_PACKAGES).
@@ -539,6 +540,14 @@ public final class MainActivity extends Activity {
    * caller should re-render to show it).
    */
   private boolean applyConnectionState(RemoteProtocol.Reply r) {
+    return applyConnectionState(r, null, -1);
+  }
+
+  /**
+   * v0.0.7: same as {@link #applyConnectionState(RemoteProtocol.Reply)} and records the PC server
+   * version + GET /api/ping round-trip time for the saved-PC caption (null / -1 keeps old values).
+   */
+  private boolean applyConnectionState(RemoteProtocol.Reply r, String serverVersion, int pingMs) {
     boolean nowOk = r != null && !r.transportError && r.code >= 200 && r.code < 300;
     boolean changed = false;
     if (nowOk) {
@@ -557,7 +566,7 @@ public final class MainActivity extends Activity {
         lastErrorTag = null;
         changed = true;
       }
-      recordProfileStatus(true, null);
+      recordProfileStatus(true, null, serverVersion, pingMs);
     } else {
       String tag;
       if (r == null) tag = "network";
@@ -574,24 +583,36 @@ public final class MainActivity extends Activity {
         RemotePrefs.setConnected(this, false);
         changed = true;
       }
-      recordProfileStatus(false, tag);
+      recordProfileStatus(false, tag, null, -1);
     }
     return changed;
   }
 
   /** v0.0.4: remembers this PC's last success time / failure tag for the profile captions. */
   private void recordProfileStatus(boolean ok, String tag) {
+    recordProfileStatus(ok, tag, null, -1);
+  }
+
+  /**
+   * v0.0.7: same as above and also stores the server version / ping RTT reported by GET /api/ping
+   * (empty version or negative RTT keeps what was recorded before). The preference is rewritten
+   * at most once every 30 s unless the server version changed, so a burst of trackpad replies
+   * does not hammer SharedPreferences.
+   */
+  private void recordProfileStatus(boolean ok, String tag, String serverVersion, int pingMs) {
     int port = RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT);
     String host = RemoteLink.cleanHost(hostText);
     if (!RemoteLink.isValidHost(host) || !RemoteLink.isValidPort(port)) return;
     long now = System.currentTimeMillis();
     ProfileStatus.Entry old = ProfileStatus.find(profileStatuses, host, port);
+    String ver = ProfileStatus.cleanVersion(serverVersion);
+    boolean versionChanged = !ver.isEmpty() && (old == null || !ver.equals(old.serverVersion));
     if (old != null && old.isOk() == ok && old.tag.equals(ok ? ProfileStatus.OK : ProfileStatus.cleanTag(tag))
-        && now >= old.lastMs && now - old.lastMs < 30000L) {
+        && !versionChanged && now >= old.lastMs && now - old.lastMs < 30000L) {
       // Every trackpad move reply would otherwise rewrite the preference: about one update / 30 s.
       return;
     }
-    profileStatuses = ProfileStatus.record(profileStatuses, host, port, ok, tag, now);
+    profileStatuses = ProfileStatus.record(profileStatuses, host, port, ok, tag, now, serverVersion, pingMs);
     RemotePrefs.saveProfileStatuses(this, profileStatuses);
     refreshConnLast();
   }
@@ -699,14 +720,29 @@ public final class MainActivity extends Activity {
             long t0 = System.nanoTime();
             final RemoteProtocol.Reply r = client.status();
             final int ms = (int) Math.max(0L, Math.round((System.nanoTime() - t0) / 1_000_000.0));
+            // v0.0.7: time GET /api/ping as well, so the saved-PC caption can show the server
+            // version and the ping round-trip time (the status RTT stays the trackpad badge).
+            final RemoteProtocol.Reply ping;
+            final int pingMs;
+            if (r.ok()) {
+              long p0 = System.nanoTime();
+              ping = client.ping();
+              pingMs = ping.ok()
+                  ? (int) Math.max(0L, Math.round((System.nanoTime() - p0) / 1_000_000.0))
+                  : -1;
+            } else {
+              ping = null;
+              pingMs = -1;
+            }
+            final String sv = RemoteProtocol.serverVersion((ping != null && ping.ok() ? ping : r).json());
             deliver(
                 () -> {
                   pinging = false;
                   if (!alive()) return;
-                  boolean changed = applyConnectionState(r);
+                  boolean changed = applyConnectionState(r, sv, pingMs);
                   if (r.ok()) {
                     rttMs = ms;
-                    if (applyServerCompat(r, null)) changed = true;
+                    if (applyServerCompat(r, ping)) changed = true;
                     if (hadConnection && !wasConnected) toast(Lang.t("conn_reconnected_toast"));
                     hadConnection = true;
                   } else {
@@ -807,11 +843,24 @@ public final class MainActivity extends Activity {
           final int ms = (int) Math.max(0L, Math.round((System.nanoTime() - t0) / 1_000_000.0));
           // v0.0.6: after a successful status, probe GET /api/ping for serverVersion/capabilities
           // (a 0.0.5 server answers 405; compat then falls back to status's "version" field).
-          final RemoteProtocol.Reply ping = r.ok() ? client.ping() : null;
+          // v0.0.7: time the ping separately — the profile caption shows this RTT in ms.
+          final RemoteProtocol.Reply ping;
+          final int pingMs;
+          if (r.ok()) {
+            long p0 = System.nanoTime();
+            ping = client.ping();
+            pingMs = ping.ok()
+                ? (int) Math.max(0L, Math.round((System.nanoTime() - p0) / 1_000_000.0))
+                : -1;
+          } else {
+            ping = null;
+            pingMs = -1;
+          }
+          final String sv = RemoteProtocol.serverVersion((ping != null && ping.ok() ? ping : r).json());
           deliver(
               () -> {
                 if (!alive()) return;
-                boolean changed = applyConnectionState(r);
+                boolean changed = applyConnectionState(r, sv, pingMs);
                 rttMs = r.ok() ? ms : -1;
                 if (r.ok()) {
                   applyServerCompat(r, ping);
@@ -2447,21 +2496,13 @@ public final class MainActivity extends Activity {
       }
       Views.caption(card, Lang.t("profile_caption"));
       // v0.0.4: each saved PC's last success / failure (stored newest first in profileStatuses).
+      // v0.0.7: the same caption also shows the server version and GET /api/ping RTT (ms).
       long nowMs = System.currentTimeMillis();
       for (PcProfiles.Profile p : profiles) {
         ProfileStatus.Entry st = ProfileStatus.find(profileStatuses, p.host, p.port);
         if (st == null) continue;
-        String text;
-        if (st.isOk() && st.everConnected()) {
-          text = Lang.f("profile_status_ok", ProfileStatus.ageText(nowMs, st.lastOkMs));
-        } else if (st.lastMs > 0L) {
-          text = Lang.f("profile_status_fail", ProfileStatus.ageText(nowMs, st.lastMs));
-          if (st.everConnected()) {
-            text = text + " · " + Lang.f("conn_last_ok", ProfileStatus.ageText(nowMs, st.lastOkMs));
-          }
-        } else {
-          continue;
-        }
+        String text = ProfileStatus.caption(st, nowMs);
+        if (text.isEmpty()) continue;
         TextView line = Views.caption(card, "• " + p.displayLabel() + " — " + text);
         line.setSingleLine(true);
         line.setEllipsize(TextUtils.TruncateAt.END);
@@ -2471,6 +2512,10 @@ public final class MainActivity extends Activity {
     Views.button(profileRow, Lang.t("profile_save_btn"), this::saveCurrentProfile);
     PcProfiles.Profile activeProfile = matchingProfile();
     if (activeProfile != null) {
+      // v0.0.7: one-tap edit (rename / change host + port) and duplicate for the active profile.
+      Views.button(
+          profileRow, Lang.t("profile_edit_btn"), () -> showProfileEditDialog(activeProfile, false));
+      Views.button(profileRow, Lang.t("profile_duplicate_btn"), () -> duplicateProfile(activeProfile));
       Views.dangerButton(
           profileRow,
           Lang.f("profile_delete_btn", activeProfile.displayLabel()),
@@ -2991,6 +3036,129 @@ public final class MainActivity extends Activity {
       w.setLayout(Math.max(1, width), WindowManager.LayoutParams.WRAP_CONTENT);
     }
     showTrackedDialog(dialog);
+  }
+
+  /**
+   * v0.0.7: one-tap edit of the active profile (name / host / port). When {@code asCopy} is true
+   * the dialog edits a brand-new copy of {@code source} (new id, prefilled copy label) and saves
+   * it only when the user confirms; a host:port already used by another profile is refused.
+   */
+  private void showProfileEditDialog(final PcProfiles.Profile source, final boolean asCopy) {
+    if (source == null || !alive()) return;
+    final Dialog dialog = new Dialog(this);
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setBackground(LiquidGlassDrawable.dialog(this));
+    int pad = Views.dp(this, 26);
+    box.setPadding(pad, pad, pad, pad);
+
+    TextView title = new TextView(this);
+    title.setText(Lang.t("profile_edit_title"));
+    title.setTextSize(Views.TITLE);
+    title.setTypeface(Views.medium());
+    title.setTextColor(ink(R.color.op_text));
+    box.addView(title);
+
+    fieldLabel(box, Lang.t("profile_save_title"));
+    final EditText nameF =
+        editField(
+            box,
+            asCopy ? PcProfiles.copyLabel(source, Lang.t("profile_copy_suffix")) : source.label,
+            Lang.t("profile_save_hint"),
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+            false,
+            1);
+    fieldLabel(box, "IP");
+    final EditText hostF =
+        editField(
+            box,
+            source.host,
+            Lang.t("conn_host_hint"),
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+            false,
+            1);
+    hostF.setContentDescription(Lang.t("conn_host_hint"));
+    fieldLabel(box, Lang.t("conn_port_hint"));
+    final EditText portF =
+        editField(
+            box,
+            String.valueOf(source.port),
+            Lang.t("conn_port_hint"),
+            InputType.TYPE_CLASS_NUMBER,
+            false,
+            1);
+    portF.setContentDescription(Lang.t("conn_port_hint"));
+
+    LinearLayout row = Views.actions(box);
+    Views.button(row, Lang.t("power_cancel"), () -> dialog.dismiss());
+    Views.primaryButton(
+        row,
+        Lang.t("profile_save_ok"),
+        () -> {
+          String rawHost = hostF.getText() == null ? "" : hostF.getText().toString().trim();
+          String host = RemoteLink.cleanHost(rawHost);
+          if (!RemoteLink.isValidHost(host)) {
+            toast(Lang.t("conn_err_host"));
+            return;
+          }
+          String portRaw = portF.getText() == null ? "" : portF.getText().toString();
+          int port = RemoteLink.parsePort(portRaw, -1);
+          if (!RemoteLink.isValidPort(port)) {
+            toast(Lang.t("profile_edit_port_bad"));
+            return;
+          }
+          String editingId = asCopy ? null : source.id;
+          PcProfiles.Profile conflict = PcProfiles.findConflict(profiles, host, port, editingId);
+          if (conflict != null) {
+            toast(Lang.f("profile_edit_conflict", conflict.displayLabel()));
+            return;
+          }
+          String label = nameF.getText() == null ? "" : nameF.getText().toString().trim();
+          if (label.length() > PcProfiles.MAX_LABEL) label = label.substring(0, PcProfiles.MAX_LABEL);
+          String id = editingId == null ? PcProfiles.newId(profiles) : editingId;
+          PcProfiles.Profile edited =
+              new PcProfiles.Profile(id, label, host, port, source.token, source.mac);
+          boolean wasActive = !asCopy && profileMatchesInputs(source);
+          profiles = PcProfiles.upsert(profiles, edited);
+          RemotePrefs.saveProfiles(this, profiles);
+          if (wasActive) {
+            // Keep the connection fields in sync with the edited profile.
+            hostText = edited.host;
+            portText = String.valueOf(edited.port);
+            tokenText = edited.token;
+            RemotePrefs.saveConnection(
+                this, new RemoteLink.Target(edited.host, edited.port, edited.token));
+          }
+          dialog.dismiss();
+          toast(
+              Lang.f(
+                  asCopy ? "profile_saved_toast" : "profile_updated_toast",
+                  edited.displayLabel()));
+          render();
+        });
+
+    dialog.setContentView(box);
+    Window w = dialog.getWindow();
+    if (w != null) {
+      w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+      int width =
+          Math.min(
+              Views.dp(this, 520),
+              getResources().getDisplayMetrics().widthPixels - Views.dp(this, 32));
+      w.setLayout(Math.max(1, width), WindowManager.LayoutParams.WRAP_CONTENT);
+    }
+    showTrackedDialog(dialog);
+  }
+
+  /** v0.0.7: opens the edit dialog prefilled as a copy of {@code p} (new id, copy label). */
+  private void duplicateProfile(final PcProfiles.Profile p) {
+    if (p == null) return;
+    if (profiles.size() >= PcProfiles.MAX_PROFILES) {
+      toast(Lang.t("profile_full_toast"));
+      return;
+    }
+    showProfileEditDialog(p, true);
   }
 
   private void confirmDeleteProfile(final PcProfiles.Profile p) {
