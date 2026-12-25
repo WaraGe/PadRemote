@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.0.4";
+  public static final String USER_AGENT = "PadRemote/0.0.5";
   /** Connect/read timeout for the release check. */
   public static final int TIMEOUT_MS = 8000;
   /** Download timeout for the APK (bytes can be slower than the JSON check). */
@@ -607,15 +607,44 @@ public final class AppUpdater {
         && ((bytes[2] == 3 && bytes[3] == 4) || (bytes[2] == 5 && bytes[3] == 6));
     if (!startZip) return "not_apk";
     // The ZIP end-of-central-directory record (PK\x05\x06) sits in the last 22 + 65535 bytes.
-    boolean eocd = false;
+    // v0.0.5: the candidate record is validated field by field (disk 0, comment inside the file,
+    // central directory inside the file) so random bytes / an HTML page containing the
+    // signature cannot pass, and the search continues earlier if a comment happens to contain
+    // the signature after the real record.
     int floor = Math.max(0, bytes.length - 22 - 0xFFFF);
     for (int i = bytes.length - 22; i >= floor; i--) {
       if (bytes[i] == 'P' && bytes[i + 1] == 'K' && bytes[i + 2] == 5 && bytes[i + 3] == 6) {
-        eocd = true;
-        break;
+        if (validEocd(bytes, i)) return null;
       }
     }
-    return eocd ? null : "truncated";
+    return "truncated";
+  }
+
+  private static int le16(byte[] b, int off) {
+    return (b[off] & 0xFF) | ((b[off + 1] & 0xFF) << 8);
+  }
+
+  private static long le32(byte[] b, int off) {
+    return (b[off] & 0xFFL) | ((b[off + 1] & 0xFFL) << 8) | ((b[off + 2] & 0xFFL) << 16)
+        | ((b[off + 3] & 0xFFL) << 24);
+  }
+
+  /** Structural check of a ZIP end-of-central-directory record at ``pos`` (v0.0.5). */
+  private static boolean validEocd(byte[] b, int pos) {
+    if (pos < 0 || pos + 22 > b.length) return false;
+    int disk = le16(b, pos + 4);
+    int cdDisk = le16(b, pos + 6);
+    int entriesDisk = le16(b, pos + 8);
+    int entries = le16(b, pos + 10);
+    long cdSize = le32(b, pos + 12);
+    long cdOffset = le32(b, pos + 16);
+    int commentLen = le16(b, pos + 20);
+    if (disk != 0 || cdDisk != 0) return false;
+    if (entriesDisk != entries) return false;
+    // The record plus its comment must end exactly at EOF (no trailing junk after the EOCD).
+    if ((long) pos + 22L + commentLen != b.length) return false;
+    if (cdOffset + cdSize > (long) pos) return false;
+    return true;
   }
 
   /** Picks the ".apk.sha256" companion asset, if the release includes one. */
@@ -685,18 +714,44 @@ public final class AppUpdater {
     t = t.substring(0, cut).trim();
     if (t.isEmpty()) return null;
     for (int k = 0; k < t.length(); k++) {
-      char ch = t.charAt(k);
-      boolean ok =
-          (ch >= 'a' && ch <= 'z')
-              || (ch >= 'A' && ch <= 'Z')
-              || (ch >= '0' && ch <= '9')
-              || ch == '.'
-              || ch == '_'
-              || ch == '-'
-              || ch == '+';
-      if (!ok) return null;
+      if (!isTagChar(t.charAt(k))) return null;
     }
     return t;
+  }
+
+  private static boolean isTagChar(char ch) {
+    return (ch >= 'a' && ch <= 'z')
+        || (ch >= 'A' && ch <= 'Z')
+        || (ch >= '0' && ch <= '9')
+        || ch == '.'
+        || ch == '_'
+        || ch == '-'
+        || ch == '+';
+  }
+
+  /**
+   * Extracts the tag from a github.com release page body (v0.0.5). The 302-followed-by-proxy
+   * case returns HTML in which the tag is followed by a quote or `<` (``href="…/releases/tag/
+   * v0.0.5"``); the old code fed the rest of the HTML into {@link #tagFromReleaseLocation} and
+   * rejected it for the trailing quote. Scans every ``/releases/tag/`` occurrence for the first
+   * valid tag.
+   */
+  public static String tagFromReleasePage(String body) {
+    if (body == null) return null;
+    String needle = "/releases/tag/";
+    int from = 0;
+    while (true) {
+      int i = body.indexOf(needle, from);
+      if (i < 0) return null;
+      int start = i + needle.length();
+      int end = start;
+      while (end < body.length() && isTagChar(body.charAt(end))) end++;
+      if (end > start) {
+        String tag = body.substring(start, end);
+        if (tagFromReleaseLocation("https://github.com/x/releases/tag/" + tag) != null) return tag;
+      }
+      from = start;
+    }
   }
 
   /**
@@ -990,11 +1045,8 @@ public final class AppUpdater {
       if (code == HttpURLConnection.HTTP_OK) {
         // Some networks/proxies already resolve the redirect: look for /releases/tag/<tag> in the body.
         String body = readText(c.getInputStream());
-        int i = body.indexOf("/releases/tag/");
-        if (i >= 0) {
-          String t = tagFromReleaseLocation("https://github.com" + body.substring(i));
-          if (t != null) return t;
-        }
+        String t = tagFromReleasePage(body);
+        if (t != null) return t;
         throw new IOException("latest release tag not found in page");
       }
       throw new IOException("redirect HTTP " + code);
@@ -1029,6 +1081,12 @@ public final class AppUpdater {
           continue;
         }
         if (code != HttpURLConnection.HTTP_OK) return null;
+        // v0.0.5: refuse an over-sized asset before reading it (Content-Length is advisory).
+        try {
+          long declared = conn.getContentLengthLong();
+          if (declared > MAX_APK_BYTES) return null;
+        } catch (Exception ignored) {
+        }
         InputStream in = conn.getInputStream();
         try {
           ByteArrayOutputStream out = new ByteArrayOutputStream();

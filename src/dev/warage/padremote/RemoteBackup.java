@@ -1,0 +1,528 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// PadRemote — pure-Java JSON backup for PC profiles, quick chips and trackpad settings (v0.0.5).
+package dev.warage.padremote;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * One small JSON document that carries a user's PadRemote setup between phones or as a personal
+ * backup: saved PC profiles (host / port / MAC and — only when the user opts in — the pairing
+ * token), quick URL chips, shortcut chips and the trackpad settings (cursor / scroll sensitivity,
+ * tap click, natural scroll, haptics).
+ *
+ * <p>No Android imports: the desktop JVM tests drive the exact exporter, parser and merge rules.
+ * Security rules:
+ * <ul>
+ *   <li>Tokens are <b>excluded by default</b>: {@link Backup#includeTokens} defaults to false and
+ *       {@link #exportJson(Backup)} writes an empty {@code "token"} string unless it is true.
+ *       On import an empty token keeps the token already stored for that host:port (or id), so a
+ *       token-free backup never wipes a working connection.
+ *   <li>Every imported value is re-validated by the same code the UI uses ({@link PcProfiles},
+ *       {@link QuickChips}, {@link RemoteLink}, {@link TrackpadMath}); unknown schemes/actions
+ *       and malformed hosts are skipped, never trusted.
+ *   <li>Input is capped at {@link #MAX_BYTES} and nesting at {@link #MAX_DEPTH}, so a corrupt or
+ *       hostile file cannot exhaust memory or overflow the parser stack.
+ * </ul>
+ */
+public final class RemoteBackup {
+  /** Marker written as "app" so a random JSON file is not imported as a backup. */
+  public static final String APP_ID = "PadRemote";
+  /** Current backup format version (refuse anything newer). */
+  public static final int FORMAT_VERSION = 1;
+  /** Maximum size of a backup file read or written. */
+  public static final int MAX_BYTES = 262144;
+  /** Maximum JSON nesting depth accepted while parsing. */
+  public static final int MAX_DEPTH = 16;
+
+  private RemoteBackup() {}
+
+  /** Parsed / built backup content. Mutable while the UI fills it before export. */
+  public static final class Backup {
+    public List<PcProfiles.Profile> profiles = new ArrayList<>();
+    public List<QuickChips.Chip> urlChips = new ArrayList<>();
+    public List<QuickChips.Chip> keyChips = new ArrayList<>();
+    public int cursorSens = TrackpadMath.SENS_DEFAULT;
+    public int scrollSens = TrackpadMath.SENS_DEFAULT;
+    public boolean tapClick = true;
+    public boolean naturalScroll = true;
+    public boolean haptics = true;
+    /** False by default: the pairing token is never written unless the user explicitly opts in. */
+    public boolean includeTokens = false;
+  }
+
+  /** Suggested file name ("PadRemote-backup-20261226-0452.json"). */
+  public static String fileName(long nowMs) {
+    String stamp = new SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT).format(new Date(nowMs));
+    return "PadRemote-backup-" + stamp + ".json";
+  }
+
+  // ---------------------------------------------------------------- export
+
+  /** Serializes the backup as pretty-printed JSON (UTF-8 text; tokens only when opted in). */
+  public static String exportJson(Backup backup) {
+    Backup b = backup == null ? new Backup() : backup;
+    StringBuilder sb = new StringBuilder(1024);
+    sb.append("{\n");
+    sb.append("  \"app\": ").append(quote(APP_ID)).append(",\n");
+    sb.append("  \"version\": ").append(FORMAT_VERSION).append(",\n");
+    sb.append("  \"exportedAt\": ").append(System.currentTimeMillis()).append(",\n");
+    sb.append("  \"includeTokens\": ").append(b.includeTokens).append(",\n");
+
+    sb.append("  \"profiles\": [");
+    boolean first = true;
+    int written = 0;
+    for (PcProfiles.Profile raw : b.profiles) {
+      if (raw == null || written >= PcProfiles.MAX_PROFILES) continue;
+      PcProfiles.Profile p =
+          new PcProfiles.Profile(raw.id, raw.label, raw.host, raw.port, raw.token, raw.mac);
+      if (!RemoteLink.isValidHost(p.host) || !RemoteLink.isValidPort(p.port)) continue;
+      if (!first) sb.append(',');
+      first = false;
+      sb.append("\n    {\"id\": ").append(quote(profileId(p)))
+          .append(", \"label\": ").append(quote(p.label))
+          .append(", \"host\": ").append(quote(p.host))
+          .append(", \"port\": ").append(p.port)
+          .append(", \"token\": ").append(quote(b.includeTokens ? p.token : ""))
+          .append(", \"mac\": ").append(quote(p.mac))
+          .append('}');
+      written++;
+    }
+    if (!first) sb.append("\n  ");
+    sb.append("],\n");
+
+    appendChips(sb, "urlChips", b.urlChips, true);
+    appendChips(sb, "keyChips", b.keyChips, false);
+
+    sb.append("  \"settings\": {");
+    sb.append("\"cursorSens\": ").append(TrackpadMath.clampSensitivity(b.cursorSens));
+    sb.append(", \"scrollSens\": ").append(TrackpadMath.clampSensitivity(b.scrollSens));
+    sb.append(", \"tapClick\": ").append(b.tapClick);
+    sb.append(", \"naturalScroll\": ").append(b.naturalScroll);
+    sb.append(", \"haptics\": ").append(b.haptics);
+    sb.append("}\n}\n");
+    return sb.toString();
+  }
+
+  private static String profileId(PcProfiles.Profile p) {
+    return p.id == null ? "" : p.id;
+  }
+
+  private static void appendChips(
+      StringBuilder sb, String field, List<QuickChips.Chip> list, boolean wantUrl) {
+    sb.append("  \"").append(field).append("\": [");
+    boolean first = true;
+    int written = 0;
+    if (list != null) {
+      for (QuickChips.Chip raw : list) {
+        if (raw == null || written >= QuickChips.MAX) continue;
+        if (raw.url != wantUrl) continue;
+        QuickChips.Chip c =
+            wantUrl ? QuickChips.urlChip(raw.label, raw.value) : QuickChips.keyChip(raw.label, raw.value);
+        if (c == null) continue;
+        if (!first) sb.append(',');
+        first = false;
+        sb.append("\n    {\"label\": ").append(quote(c.label)).append(", ")
+            .append(wantUrl ? "\"url\": " : "\"action\": ")
+            .append(quote(c.value)).append('}');
+        written++;
+      }
+    }
+    if (!first) sb.append("\n  ");
+    sb.append("],\n");
+  }
+
+  // ---------------------------------------------------------------- parse
+
+  /**
+   * Parses a backup JSON text. Returns null when the text is not a PadRemote backup of a
+   * supported format version (wrong app marker, newer version, malformed JSON, over the size or
+   * depth limit). Individual invalid profiles / chips are skipped; settings are clamped.
+   */
+  public static Backup parse(String json) {
+    if (json == null) return null;
+    String text = json.trim();
+    if (text.length() > MAX_BYTES) return null;
+    if (text.startsWith("\uFEFF")) text = text.substring(1).trim();
+    if (text.isEmpty() || text.charAt(0) != '{') return null;
+    Object root;
+    try {
+      root = new Parser(text, MAX_DEPTH).parse();
+    } catch (RuntimeException e) {
+      return null;
+    }
+    if (!(root instanceof Map)) return null;
+    Map<?, ?> map = (Map<?, ?>) root;
+    if (!APP_ID.equals(map.get("app"))) return null;
+    Object ver = map.get("version");
+    if (!(ver instanceof Number)) return null;
+    double v = ((Number) ver).doubleValue();
+    if (v != Math.rint(v) || v < 1 || v > FORMAT_VERSION) return null;
+
+    Backup b = new Backup();
+    b.includeTokens = boolOf(map.get("includeTokens"), false);
+
+    Object profiles = map.get("profiles");
+    if (profiles instanceof List) {
+      List<?> arr = (List<?>) profiles;
+      for (Object item : arr) {
+        if (b.profiles.size() >= PcProfiles.MAX_PROFILES) break;
+        if (!(item instanceof Map)) continue;
+        Map<?, ?> pm = (Map<?, ?>) item;
+        String host = RemoteLink.cleanHost(strOf(pm.get("host"), ""));
+        if (!RemoteLink.isValidHost(host)) continue;
+        // v0.0.5: a profile with a missing / non-numeric / out-of-range port is corrupt and
+        // skipped instead of being silently pointed at the default port.
+        int port = intOf(pm.get("port"), -1);
+        if (!RemoteLink.isValidPort(port)) continue;
+        String token = strOf(pm.get("token"), "").trim();
+        if (!token.isEmpty() && !RemoteLink.isValidToken(token)) token = "";
+        String id = strOf(pm.get("id"), "").replaceAll("[^A-Za-z0-9_-]", "");
+        String label = strOf(pm.get("label"), "");
+        String mac = strOf(pm.get("mac"), "");
+        PcProfiles.Profile p =
+            new PcProfiles.Profile(
+                id.isEmpty() ? PcProfiles.newId(b.profiles) : id, label, host, port, token, mac);
+        b.profiles = upsertList(b.profiles, p);
+      }
+    }
+
+    Object urlChips = map.get("urlChips");
+    if (urlChips instanceof List) {
+      for (Object item : (List<?>) urlChips) {
+        if (b.urlChips.size() >= QuickChips.MAX) break;
+        if (!(item instanceof Map)) continue;
+        Map<?, ?> cm = (Map<?, ?>) item;
+        QuickChips.Chip c = QuickChips.urlChip(strOf(cm.get("label"), ""), strOf(cm.get("url"), ""));
+        if (c != null && !QuickChips.contains(b.urlChips, c)) b.urlChips.add(c);
+      }
+    }
+    Object keyChips = map.get("keyChips");
+    if (keyChips instanceof List) {
+      for (Object item : (List<?>) keyChips) {
+        if (b.keyChips.size() >= QuickChips.MAX) break;
+        if (!(item instanceof Map)) continue;
+        Map<?, ?> cm = (Map<?, ?>) item;
+        QuickChips.Chip c =
+            QuickChips.keyChip(strOf(cm.get("label"), ""), strOf(cm.get("action"), ""));
+        if (c != null && !QuickChips.contains(b.keyChips, c)) b.keyChips.add(c);
+      }
+    }
+
+    Object settings = map.get("settings");
+    if (settings instanceof Map) {
+      Map<?, ?> sm = (Map<?, ?>) settings;
+      b.cursorSens = TrackpadMath.clampSensitivity(intOf(sm.get("cursorSens"), TrackpadMath.SENS_DEFAULT));
+      b.scrollSens = TrackpadMath.clampSensitivity(intOf(sm.get("scrollSens"), TrackpadMath.SENS_DEFAULT));
+      b.tapClick = boolOf(sm.get("tapClick"), true);
+      b.naturalScroll = boolOf(sm.get("naturalScroll"), true);
+      b.haptics = boolOf(sm.get("haptics"), true);
+    }
+    return b;
+  }
+
+  private static List<PcProfiles.Profile> upsertList(List<PcProfiles.Profile> list, PcProfiles.Profile p) {
+    List<PcProfiles.Profile> out = new ArrayList<>();
+    if (list != null) out.addAll(list);
+    for (int i = 0; i < out.size(); i++) {
+      PcProfiles.Profile q = out.get(i);
+      if (q != null && q.id.equals(p.id)) {
+        out.set(i, p);
+        return out;
+      }
+    }
+    if (out.size() < PcProfiles.MAX_PROFILES) out.add(p);
+    return out;
+  }
+
+  // ---------------------------------------------------------------- merge on import
+
+  /**
+   * Merges imported profiles into the existing list. An imported profile replaces the existing
+   * one with the same host:port (keeping its id) or id; an empty imported token keeps the
+   * existing token for that PC, so importing a token-free backup never breaks a working login.
+   * The result is capped at {@link PcProfiles#MAX_PROFILES}.
+   */
+  public static List<PcProfiles.Profile> mergeProfiles(
+      List<PcProfiles.Profile> existing, List<PcProfiles.Profile> imported) {
+    List<PcProfiles.Profile> out = new ArrayList<>();
+    if (existing != null) {
+      for (PcProfiles.Profile p : existing) if (p != null) out.add(p);
+    }
+    if (imported == null) return out;
+    for (PcProfiles.Profile p : imported) {
+      if (p == null) continue;
+      PcProfiles.Profile sameEndpoint = PcProfiles.findByEndpoint(out, p.host, p.port);
+      PcProfiles.Profile sameId = null;
+      for (PcProfiles.Profile q : out) {
+        if (q != null && q.id.equals(p.id)) {
+          sameId = q;
+          break;
+        }
+      }
+      String token = p.token;
+      if (token.isEmpty()) {
+        if (sameEndpoint != null && !sameEndpoint.token.isEmpty()) token = sameEndpoint.token;
+        else if (sameId != null && !sameId.token.isEmpty()) token = sameId.token;
+      }
+      String id;
+      if (sameEndpoint != null) {
+        id = sameEndpoint.id;
+      } else if (sameId == null) {
+        id = p.id;
+      } else {
+        id = PcProfiles.newId(out);
+      }
+      PcProfiles.Profile candidate =
+          new PcProfiles.Profile(id, p.label, p.host, p.port, token, p.mac);
+      out = PcProfiles.upsert(out, candidate);
+    }
+    return out;
+  }
+
+  /** Merges imported chips of one kind into the existing list (same value replaces, cap MAX). */
+  public static List<QuickChips.Chip> mergeChips(
+      List<QuickChips.Chip> existing, List<QuickChips.Chip> imported, boolean wantUrl) {
+    List<QuickChips.Chip> out = new ArrayList<>();
+    if (existing != null) {
+      for (QuickChips.Chip c : existing) if (c != null) out.add(c);
+    }
+    if (imported == null) return out;
+    for (QuickChips.Chip c : imported) {
+      if (c == null || c.url != wantUrl) continue;
+      out = QuickChips.add(out, c);
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- tiny JSON writer/parser
+
+  /** JSON string literal with every control character escaped (safe to store U+0000–U+001F). */
+  public static String quote(String s) {
+    if (s == null) return "\"\"";
+    StringBuilder out = new StringBuilder(s.length() + 16);
+    out.append('"');
+    for (int i = 0; i < s.length(); i++) {
+      char ch = s.charAt(i);
+      switch (ch) {
+        case '"':
+          out.append("\\\"");
+          break;
+        case '\\':
+          out.append("\\\\");
+          break;
+        case '\n':
+          out.append("\\n");
+          break;
+        case '\r':
+          out.append("\\r");
+          break;
+        case '\t':
+          out.append("\\t");
+          break;
+        case '\b':
+          out.append("\\b");
+          break;
+        case '\f':
+          out.append("\\f");
+          break;
+        default:
+          if (ch < 0x20 || ch == 0x7F || (ch >= 0x80 && ch <= 0x9F)) {
+            out.append(String.format(Locale.ROOT, "\\u%04x", (int) ch));
+          } else {
+            out.append(ch);
+          }
+      }
+    }
+    out.append('"');
+    return out.toString();
+  }
+
+  private static String strOf(Object v, String def) {
+    return v instanceof String ? (String) v : def;
+  }
+
+  private static boolean boolOf(Object v, boolean def) {
+    if (v instanceof Boolean) return (Boolean) v;
+    return def;
+  }
+
+  private static int intOf(Object v, int def) {
+    if (v instanceof Number) {
+      double d = ((Number) v).doubleValue();
+      if (d == Math.rint(d) && !Double.isInfinite(d) && Math.abs(d) < 1e9) return (int) d;
+    }
+    return def;
+  }
+
+  /** Minimal recursive-descent JSON parser with a depth limit (objects → Map, arrays → List). */
+  private static final class Parser {
+    private final String s;
+    private final int maxDepth;
+    private int i;
+    private int depth;
+
+    Parser(String s, int maxDepth) {
+      this.s = s;
+      this.maxDepth = maxDepth;
+    }
+
+    Object parse() {
+      ws();
+      Object v = value();
+      ws();
+      if (i != s.length()) throw new IllegalArgumentException("trailing data");
+      return v;
+    }
+
+    private void ws() {
+      while (i < s.length()) {
+        char c = s.charAt(i);
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t') i++;
+        else break;
+      }
+    }
+
+    private Object value() {
+      ws();
+      if (i >= s.length()) throw new IllegalArgumentException("eof");
+      char c = s.charAt(i);
+      if (c == '{') return object();
+      if (c == '[') return array();
+      if (c == '"') return string();
+      if (s.startsWith("true", i)) {
+        i += 4;
+        return Boolean.TRUE;
+      }
+      if (s.startsWith("false", i)) {
+        i += 5;
+        return Boolean.FALSE;
+      }
+      if (s.startsWith("null", i)) {
+        i += 4;
+        return null;
+      }
+      return number();
+    }
+
+    private Map<String, Object> object() {
+      if (++depth > maxDepth) throw new IllegalArgumentException("deep");
+      Map<String, Object> m = new LinkedHashMap<>();
+      i++; // {
+      ws();
+      if (i < s.length() && s.charAt(i) == '}') {
+        i++;
+        depth--;
+        return m;
+      }
+      while (true) {
+        ws();
+        if (i >= s.length() || s.charAt(i) != '"') throw new IllegalArgumentException("key");
+        String key = string();
+        ws();
+        expect(':');
+        m.put(key, value());
+        ws();
+        if (i >= s.length()) throw new IllegalArgumentException("eof");
+        char c = s.charAt(i++);
+        if (c == '}') break;
+        if (c != ',') throw new IllegalArgumentException("comma");
+      }
+      depth--;
+      return m;
+    }
+
+    private List<Object> array() {
+      if (++depth > maxDepth) throw new IllegalArgumentException("deep");
+      List<Object> a = new ArrayList<>();
+      i++; // [
+      ws();
+      if (i < s.length() && s.charAt(i) == ']') {
+        i++;
+        depth--;
+        return a;
+      }
+      while (true) {
+        a.add(value());
+        ws();
+        if (i >= s.length()) throw new IllegalArgumentException("eof");
+        char c = s.charAt(i++);
+        if (c == ']') break;
+        if (c != ',') throw new IllegalArgumentException("comma");
+      }
+      depth--;
+      return a;
+    }
+
+    private String string() {
+      expect('"');
+      StringBuilder out = new StringBuilder();
+      while (i < s.length()) {
+        char c = s.charAt(i++);
+        if (c == '"') return out.toString();
+        if (c != '\\') {
+          if (c < 0x20) throw new IllegalArgumentException("control");
+          out.append(c);
+          continue;
+        }
+        if (i >= s.length()) throw new IllegalArgumentException("escape");
+        char e = s.charAt(i++);
+        switch (e) {
+          case 'n':
+            out.append('\n');
+            break;
+          case 'r':
+            out.append('\r');
+            break;
+          case 't':
+            out.append('\t');
+            break;
+          case 'b':
+            out.append('\b');
+            break;
+          case 'f':
+            out.append('\f');
+            break;
+          case 'u':
+            if (i + 4 > s.length()) throw new IllegalArgumentException("unicode");
+            int code = Integer.parseInt(s.substring(i, i + 4), 16);
+            out.append((char) code);
+            i += 4;
+            break;
+          default:
+            out.append(e);
+        }
+      }
+      throw new IllegalArgumentException("unterminated");
+    }
+
+    private Number number() {
+      int start = i;
+      while (i < s.length()) {
+        char c = s.charAt(i);
+        if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E') i++;
+        else break;
+      }
+      if (start == i) throw new IllegalArgumentException("number");
+      String n = s.substring(start, i);
+      try {
+        if (n.indexOf('.') < 0 && n.indexOf('e') < 0 && n.indexOf('E') < 0) {
+          return Long.valueOf(Long.parseLong(n));
+        }
+        return Double.valueOf(Double.parseDouble(n));
+      } catch (NumberFormatException e) {
+        throw new IllegalArgumentException("bad number");
+      }
+    }
+
+    private void expect(char ch) {
+      if (i >= s.length() || s.charAt(i) != ch) throw new IllegalArgumentException("expected " + ch);
+      i++;
+    }
+  }
+}

@@ -8,7 +8,7 @@
   <color name="op_outline">#FFDAE0E7</color>
   <color name="op_text">#FF14202C</color>
   <color name="op_text_secondary">#FF475565</color>
-  <color name="op_text_muted">#FF66727F</color>
+  <color name="op_text_muted">#FF626E7B</color>
   <color name="op_primary">#FF1B5FA8</color>
   <color name="op_on_primary">#FFFFFFFF</color>
   <color name="op_primary_container">#FFDCE8F7</color>
@@ -25,7 +25,9 @@
        stronger unselected border (≥3:1 on the neutral #F5F6F8 background) and a visible track. -->
   <color name="op_choice_fill">#FFEBF0F6</color>
   <color name="op_choice_stroke">#FF74879D</color>
-  <color name="op_slider_track">#FF8C9DB1</color>
+  <!-- v0.0.5: WCAG AA contrast — muted text ≥4.5:1 on op_surface_high (#F4F4F4), slider track
+       ≥3:1 on every light surface (was #66727F 4.46:1 / #8C9DB1 2.52:1). -->
+  <color name="op_slider_track">#FF788A9F</color>
   <color name="op_slider_thumb_ring">#FFFFFFFF</color>
   <!-- Adaptive-icon backgrounds for the five launcher variants (kept in values/ only so they never change with night mode). -->
   <color name="icon_bg_classic">#FF141B24</color>

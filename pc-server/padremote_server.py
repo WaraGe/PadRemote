@@ -90,13 +90,13 @@ def sanitize_log_path(path):
 
 
 def client_key(address):
-    """Normalized client address used as the brute-force limiter key (no IPv6 zone id)."""
-    host = str(address or "").strip().lower()
-    if "%" in host:
-        host = host.split("%", 1)[0]
-    if host.startswith("::ffff:") and "." in host:
-        host = host[7:]
-    return host
+    """Normalized client address used as the brute-force limiter key (v0.0.5: one key per peer).
+
+    Delegates to :func:`padremote_core.normalize_client_address`, so IPv4-mapped IPv6 forms
+    (``::ffff:127.0.0.1`` / ``::ffff:7f00:1``), expanded forms (``0:0:0:0:0:0:0:1``), zone ids
+    and uppercase hex all collapse to the same key as the plain address.
+    """
+    return core.normalize_client_address(address)
 
 
 class PadRemoteServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
@@ -151,7 +151,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _send(self, code, body=b"", content_type="application/json; charset=utf-8", extra=None, head=False):
         if isinstance(body, str):
-            body = body.encode("utf-8")
+            try:
+                body = body.encode("utf-8")
+            except UnicodeEncodeError:
+                # A lone surrogate (e.g. from a malformed clipboard block) must never crash the
+                # response thread; replace it with U+FFFD so the reply is valid UTF-8.
+                body = body.encode("utf-8", "replace")
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -194,11 +199,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # / request smuggling). This server only accepts a plain Content-Length body.
         if core.header_get(self.headers, "Transfer-Encoding"):
             return b"", 400
+        # v0.0.5: conflicting / duplicate Content-Length headers are a classic request-smuggling
+        # vector (a proxy may pick the other value). Accept exactly one all-ASCII-digits header.
+        lengths = []
         try:
-            raw = self.headers.get("Content-Length", "0")
-            length = int(str(raw).strip() or "0")
-        except ValueError:
+            lengths = list(self.headers.get_all("Content-Length") or [])
+        except Exception:
+            lengths = []
+        if len(lengths) > 1 or len(set(str(v).strip() for v in lengths)) > 1:
             return b"", 400
+        raw = str(lengths[0]).strip() if lengths else str(self.headers.get("Content-Length", "0")).strip()
+        if raw == "":
+            length = 0
+        else:
+            if not (raw.isascii() and raw.isdigit()):
+                return b"", 400
+            try:
+                length = int(raw, 10)
+            except ValueError:
+                return b"", 400
         if length < 0:
             return b"", 400
         if length > core.MAX_BODY_BYTES:
@@ -444,6 +463,14 @@ def print_banner(ip, port, token, backend, show_qr=True):
         "    %s" % url,
         "  Host / Port / Token:",
         "    %s  /  %d  /  %s" % (ip, port, token),
+        "",
+        "  First-run check (v0.0.5):",
+        "    1. If Windows Firewall asks, allow Python on Private networks (home Wi-Fi).",
+        "       If the phone cannot connect, allow TCP %d in Windows Defender Firewall for Private." % port,
+        "    2. This PC's setup page: http://127.0.0.1:%d/setup  (QR, token and this URL again)" % port,
+        "    3. Phone and PC must be on the same Wi-Fi; guest Wi-Fi often blocks device-to-device traffic.",
+        "    4. Android app: 연결 · 설정 → PC 연결 (paste the Pairing URL) / iPhone: scan the QR",
+        "       or open the Pairing URL in Safari, then 공유 → 홈 화면에 추가.",
         "",
     ]
     print("\n".join(lines))

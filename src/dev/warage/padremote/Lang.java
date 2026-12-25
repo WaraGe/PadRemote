@@ -85,9 +85,6 @@ public final class Lang {
     row("a11y_lang_unselected", "{1}, 눌러서 선택", "{1}, tap to select", "{1}，点按选择", "{1}、タップして選択", "{1}, нажмите, чтобы выбрать", "{1} แตะเพื่อเลือก");
 
     // ---- header / footer ----
-    row("app_tagline", "서클 투 서치 · 제미나이", "Circle to Search · Gemini", "即圈即搜 · Gemini", "かこって検索 · Gemini", "Поиск по обводке · Gemini", "Circle to Search · Gemini");
-    row("app_summary", "임시 루팅(su)만으로 빠른 설정 타일과 원탭 실행을 켜요. Vector·Zygisk·Xposed·런처 훅 없음.", "Quick Settings tiles and one-tap launch with temporary root (su) only. No Vector, Zygisk, Xposed or launcher hooks.", "仅靠临时 root（su）即可使用快捷设置磁贴和一键启动。没有 Vector、Zygisk、Xposed 或桌面钩子。", "一時 root（su）だけでクイック設定タイルとワンタップ実行を使えます。Vector・Zygisk・Xposed・ランチャーフックなし。", "Быстрые плитки и запуск в одно касание только с временным root (su). Без Vector, Zygisk, Xposed и хуков лаунчера.", "ใช้ไทล์การตั้งค่าด่วนและการเรียกใช้แตะครั้งเดียวด้วย root ชั่วคราว (su) เท่านั้น ไม่มี Vector, Zygisk, Xposed หรือฮุกตัวเรียกใช้");
-    row("footer_credit", " · GPL-3.0-only · UI 참고: wolfdate25/ember · 로그·호출 사실 참고: JngVedere/OPD2515_CST", " · GPL-3.0-only · UI reference: wolfdate25/ember · Log/trigger facts: JngVedere/OPD2515_CST", " · GPL-3.0-only · UI 参考：wolfdate25/ember · 日志与调用事实参考：JngVedere/OPD2515_CST", " · GPL-3.0-only · UI 参考: wolfdate25/ember · ログ・呼び出し事実の参考: JngVedere/OPD2515_CST", " · GPL-3.0-only · UI: wolfdate25/ember · Факты журналов и вызовов: JngVedere/OPD2515_CST", " · GPL-3.0-only · UI อ้างอิง: wolfdate25/ember · ข้อมูลบันทึกและการเรียก: JngVedere/OPD2515_CST");
     row("theme_to_light", "라이트 테마로 전환", "Switch to light theme", "切换到浅色主题", "ライトテーマに切り替え", "Переключить на светлую тему", "สลับเป็นธีมสว่าง");
     row("theme_to_dark", "다크 테마로 전환", "Switch to dark theme", "切换到深色主题", "ダークテーマに切り替え", "Переключить на тёмную тему", "สลับเป็นธีมมืด");
     row("back_busy_toast", "작업이 진행 중이에요. 끝날 때까지 기다려 주세요.", "Work in progress. Please wait until it finishes.", "任务正在进行中，请等待完成。", "処理中です。終わるまでお待ちください。", "Идёт работа. Подождите до завершения.", "กำลังดำเนินการ โปรดรอจนเสร็จ");
@@ -250,7 +247,6 @@ public final class Lang {
 
     // ---- ICON card ----
     row("icon_title", "앱 아이콘", "App icon", "应用图标", "アプリアイコン", "Значок приложения", "ไอคอนแอป");
-    row("icon_summary", "마음에 드는 아이콘을 누르면 런처에 바로 반영돼요.", "Tap the icon you like and it applies to the launcher right away.", "点按喜欢的图标即可立即应用到桌面。", "お好みのアイコンをタップするとランチャーにすぐ反映されます。", "Нажмите понравившийся значок — он сразу применится в лаунчере.", "แตะไอคอนที่ชอบเพื่อใช้กับตัวเรียกใช้ทันที");
     row("icon_switch_failed_title", "아이콘을 바꾸지 못했어요", "Could not change the icon", "无法更换图标", "アイコンを変更できませんでした", "Не удалось сменить значок", "เปลี่ยนไอคอนไม่สำเร็จ");
     row("icon_switched_title", "앱 아이콘을 바꿨어요", "App icon changed", "已更换应用图标", "アプリアイコンを変更しました", "Значок приложения изменён", "เปลี่ยนไอคอนแอปแล้ว");
     row("icon_current_caption", "지금은 {1} 아이콘을 쓰고 있어요. 선택은 이 기기에 저장돼요.", "Currently using the {1} icon. The choice is saved on this device.", "当前使用{1}图标。选择保存在此设备上。", "現在は {1} アイコンを使用中です。選択はこの端末に保存されます。", "Сейчас используется значок «{1}». Выбор сохраняется на этом устройстве.", "ขณะนี้ใช้ไอคอน {1} อยู่ ตัวเลือกจะถูกบันทึกในอุปกรณ์นี้");
@@ -463,20 +459,15 @@ public final class Lang {
 
     // ---- v1.0.0: Liquid Glass tabs, settings, in-app update, real-device tips ----
     row("tab_home", "홈", "Home", "首页", "ホーム", "Главная", "หน้าแรก");
-    row("tab_settings", "설정", "Settings", "设置", "設定", "Настройки", "ตั้งค่า");
     row("tab_guide", "가이드", "Guide", "指南", "ガイド", "Руководство", "คู่มือ");
     row("a11y_tab_selected", "{1} 탭, 선택됨", "{1} tab, selected", "{1} 标签页，已选择", "{1} タブ、選択中", "Вкладка «{1}» выбрана", "แท็บ {1} ถูกเลือก");
     row("a11y_tab_unselected", "{1} 탭, 눌러서 전환", "{1} tab, tap to switch", "{1} 标签页，点按切换", "{1} タブ、タップして切り替え", "Вкладка «{1}», нажмите, чтобы открыть", "แท็บ {1} แตะเพื่อสลับ");
-    row("settings_title", "설정", "Settings", "设置", "設定", "Настройки", "ตั้งค่า");
-    row("settings_summary", "테마·Liquid Glass 투명도·언어·아이콘·최근 앱 숨기기·업데이트를 여기서 바꿔요.", "Change the theme, Liquid Glass transparency, language, icon, recents visibility and updates here.", "在这里更改主题、Liquid Glass 透明度、语言、图标、最近任务显示和更新。", "テーマ・Liquid Glass の透明度・言語・アイコン・最近のアプリ表示・更新をここで変更します。", "Здесь меняются тема, прозрачность Liquid Glass, язык, значок, скрытие в недавних и обновления.", "เปลี่ยนธีม ความโปร่งใสของ Liquid Glass ภาษา ไอคอน การซ่อนจากแอปล่าสุด และการอัปเดตได้ที่นี่");
     row("theme_title", "테마", "Theme", "主题", "テーマ", "Тема", "ธีม");
     row("theme_summary", "다크·라이트·자동(시스템) 테마를 고르면 바로 적용돼요.", "Pick dark, light or auto (system); it applies right away.", "选择深色、浅色或自动（系统）主题，立即生效。", "ダーク・ライト・自動（システム）テーマを選ぶとすぐに反映されます。", "Выберите тёмную, светлую или авто (система) тему — применится сразу.", "เลือกธีมมืด สว่าง หรืออัตโนมัติ (ระบบ) แล้วมีผลทันที");
     row("theme_dark", "다크", "Dark", "深色", "ダーク", "Тёмная", "มืด");
     row("theme_light", "라이트", "Light", "浅色", "ライト", "Светлая", "สว่าง");
     row("theme_auto", "자동(시스템)", "Auto (system)", "自动（系统）", "自動（システム）", "Авто (система)", "อัตโนมัติ (ระบบ)");
     row("theme_auto_hint", "자동은 태블릿의 다크 모드를 따라가고, 시스템이 바뀌면 화면과 도크 색상도 바로 따라 바뀌어요.", "Auto follows the tablet's dark mode; when the system switches, the screen and dock colors follow right away.", "自动会跟随平板的深色模式，系统切换时屏幕和程序坞颜色也会立即随之变化。", "自動はタブレットのダークモードに合わせ、システムが切り替わると画面とドックの色もすぐに変わります。", "Авто следует тёмной теме планшета: при смене системной темы экран и цвета дока сразу меняются.", "อัตโนมัติจะตามโหมดมืดของแท็บเล็ต เมื่อระบบเปลี่ยน สีหน้าจอและแท่นด้านล่างจะเปลี่ยนตามทันที");
-    row("update_title", "앱 업데이트", "App updates", "应用更新", "アプリの更新", "Обновления приложения", "อัปเดตแอป");
-    row("update_summary", "앱을 열 때 GitHub 최신 릴리스를 확인하고, 새 버전이 있으면 바로 팝업으로 알려요. 업데이트를 누르면 SHA-256을 검증한 뒤 설치 화면을 열어요.", "Checks GitHub's latest release when the app opens and shows a popup right away if a newer version exists. Tap Update to verify the SHA-256 and open the install screen.", "打开应用时检查 GitHub 最新发布，有新版本时立即弹窗提示。点按“更新”会校验 SHA-256 并打开安装界面。", "アプリを開いたときに GitHub の最新リリースを確認し、新しい版があればすぐにポップアップで知らせます。「更新」を押すと SHA-256 を検証してインストール画面を開きます。", "При открытии приложения проверяет последний релиз на GitHub и сразу показывает окно, если есть новая версия. Нажмите «Обновить» — будет проверен SHA-256 и открыт экран установки.", "ตรวจสอบรีลีสล่าสุดบน GitHub เมื่อเปิดแอป และเด้งป๊อปอัปทันทีหากมีเวอร์ชันใหม่ กดอัปเดตเพื่อตรวจ SHA-256 แล้วเปิดหน้าจอติดตั้ง");
     // ---- v0.0.3: saved PC profiles, Wake-on-LAN, playback presets ----
     row("profile_sec", "저장된 PC", "Saved PCs", "已保存的 PC", "保存済み PC", "Сохранённые ПК", "PC ที่บันทึกไว้");
     row("profile_empty", "아직 저장된 PC가 없어요. 아래에서 연결 정보를 입력하고 '현재 PC 저장'을 누르세요.", "No saved PCs yet. Enter the connection below and tap 'Save current PC'.", "还没有保存的 PC。在下方输入连接信息后点按“保存当前 PC”。", "保存済みの PC はまだありません。下で接続情報を入力し「現在の PC を保存」を押してください。", "Сохранённых ПК пока нет. Введите данные подключения ниже и нажмите «Сохранить этот ПК».", "ยังไม่มี PC ที่บันทึกไว้ ป้อนข้อมูลเชื่อมต่อด้านล่างแล้วแตะ 'บันทึก PC ปัจจุบัน'");
@@ -781,6 +772,19 @@ public final class Lang {
     row("wol_guide_not_wifi", "같은 Wi‑Fi에 연결되어 있지 않아요. 휴대폰을 PC와 같은 Wi‑Fi에 연결한 뒤 다시 시도하세요 (UDP 브로드캐스트는 같은 네트워크 안에서만 전달돼요).", "You're not on Wi‑Fi right now. Connect the phone to the same Wi‑Fi as the PC and try again — UDP broadcasts only travel inside one network.", "当前未连接 Wi‑Fi。请将手机连到与 PC 相同的 Wi‑Fi 后重试——UDP 广播只会在同一网络内传输。", "Wi‑Fi に接続されていません。スマホを PC と同じ Wi‑Fi に接続して再試行してください（UDP ブロードキャストは同じネットワーク内だけに届きます）。", "Вы сейчас не в Wi‑Fi. Подключите телефон к той же Wi‑Fi, что и ПК, и повторите — UDP-броадкаст проходит только внутри одной сети.", "ตอนนี้ไม่ได้เชื่อมต่อ Wi‑Fi เชื่อมมือถือกับ Wi‑Fi เดียวกับ PC แล้วลองอีกครั้ง (UDP broadcast ไปได้เฉพาะในเครือข่ายเดียวกัน)");
     row("wol_guide_socket", "네트워크 소켓을 열지 못해 매직 패킷을 보내지 못했어요. Wi‑Fi(VPN·비행기 모드 아님)를 확인하고 다시 시도하세요.", "Could not open a network socket, so no magic packet was sent. Check Wi‑Fi (no VPN / airplane mode) and try again.", "无法打开网络套接字，未发送魔术包。请检查 Wi‑Fi（非 VPN / 飞行模式）后重试。", "ネットワークソケットを開けず、マジックパケットを送れませんでした。Wi‑Fi（VPN・機内モードでないこと）を確認して再試行してください。", "Не удалось открыть сетевой сокет, магический пакет не отправлен. Проверьте Wi‑Fi (без VPN и авиарежима) и повторите.", "เปิดซ็อกเก็ตเครือข่ายไม่ได้ จึงไม่ได้ส่งแพ็กเก็ต ตรวจ Wi‑Fi (ไม่ใช่ VPN/โหมดเครื่องบิน) แล้วลองอีกครั้ง");
     row("update_apk_corrupt", "받은 업데이트 파일이 손상되었거나 APK가 아니어서 설치를 중단했어요.", "The downloaded update is damaged or not an APK — installation stopped.", "下载的更新文件已损坏或不是 APK，已停止安装。", "ダウンロードした更新ファイルが破損しているか APK ではないため、インストールを中止しました。", "Загруженный файл обновления повреждён или не является APK — установка остановлена.", "ไฟล์อัปเดตที่ดาวน์โหลดมาเสียหายหรือไม่ใช่ APK จึงหยุดการติดตั้ง");
+    // ---- v0.0.5 JSON backup (PC profiles, quick chips, trackpad settings; tokens opt-in) ----
+    row("backup_sec", "백업 · 복원", "Backup & restore", "备份与恢复", "バックアップと復元", "Резервная копия и восстановление", "สำรองและกู้คืน");
+    row("backup_caption", "PC 프로필 · URL 칩 · 단축키 칩 · 트랙패드 설정을 JSON 파일로 저장하고 불러와요.", "Save and restore PC profiles, URL chips, shortcut chips and trackpad settings in a JSON file.", "将 PC 配置、URL 芯片、快捷键芯片和触控板设置保存为 JSON 文件并恢复。", "PC プロフィール・URL チップ・ショートカットチップ・トラックパッド設定を JSON ファイルに保存して読み込みます。", "Сохраняйте и загружайте профили ПК, URL-чипы, чипы-сочетания и настройки трекпада в JSON-файле.", "บันทึกและโหลดโปรไฟล์ PC ชิป URL ชิปคีย์ลัด และการตั้งค่าแทร็กแพดเป็นไฟล์ JSON");
+    row("backup_tokens_title", "백업에 토큰 포함", "Include tokens in backup", "备份中包含令牌", "バックアップにトークンを含める", "Включить токены в копию", "รวมโทเค็นในไฟล์สำรอง");
+    row("backup_tokens_sub", "끄면 PC 페어링 토큰을 파일에 쓰지 않아요 (기본값, 안전).", "When off, PC pairing tokens are not written to the file (default, safer).", "关闭时不会把 PC 配对令牌写入文件（默认，更安全）。", "オフにすると PC のペアリングトークンをファイルに書きません（既定・安全）。", "Выключено — токены сопряжения ПК не записываются в файл (по умолчанию, безопаснее).", "ปิดไว้จะไม่เขียนโทเค็นจับคู่ PC ลงในไฟล์ (ค่าเริ่มต้น ปลอดภัยกว่า)");
+    row("backup_export_btn", "백업 내보내기", "Export backup", "导出备份", "バックアップを書き出す", "Экспорт копии", "ส่งออกไฟล์สำรอง");
+    row("backup_import_btn", "백업 불러오기", "Import backup", "导入备份", "バックアップを読み込む", "Импорт копии", "นำเข้าไฟล์สำรอง");
+    row("backup_exported_toast", "백업을 저장했어요: {1}", "Backup saved: {1}", "已保存备份：{1}", "バックアップを保存しました: {1}", "Копия сохранена: {1}", "บันทึกไฟล์สำรองแล้ว: {1}");
+    row("backup_imported_toast", "백업을 불러왔어요 — PC {1}개 · 칩 {2}개", "Backup restored — {1} PCs, {2} chips", "已恢复备份——PC {1} 台、芯片 {2} 个", "バックアップを読み込みました — PC {1} 台・チップ {2} 個", "Копия загружена — ПК: {1}, чипов: {2}", "นำเข้าไฟล์สำรองแล้ว — PC {1} เครื่อง ชิป {2} อัน");
+    row("backup_invalid_toast", "백업 파일을 읽을 수 없어요. PadRemote 백업 JSON인지 확인하세요.", "Could not read the backup file. Check that it is a PadRemote backup JSON.", "无法读取备份文件。请确认是 PadRemote 备份 JSON。", "バックアップファイルを読み込めません。PadRemote のバックアップ JSON か確認してください。", "Не удалось прочитать файл копии. Убедитесь, что это JSON-копия PadRemote.", "อ่านไฟล์สำรองไม่ได้ ตรวจว่าเป็น JSON สำรองของ PadRemote");
+    row("backup_read_failed_toast", "백업 파일을 열지 못했어요.", "Could not open the backup file.", "无法打开备份文件。", "バックアップファイルを開けませんでした。", "Не удалось открыть файл копии.", "เปิดไฟล์สำรองไม่ได้");
+    row("backup_write_failed_toast", "백업을 저장하지 못했어요.", "Could not save the backup.", "无法保存备份。", "バックアップを保存できませんでした。", "Не удалось сохранить копию.", "บันทึกไฟล์สำรองไม่ได้");
+    row("backup_no_file_picker_toast", "이 기기에서 파일 선택 화면을 열 수 없어요.", "No file picker is available on this device.", "此设备无法打开文件选择器。", "この端末ではファイル選択画面を開けません。", "На этом устройстве нет окна выбора файлов.", "อุปกรณ์นี้ไม่มีหน้าจอเลือกไฟล์");
   }
 
   private Lang() {}

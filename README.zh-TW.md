@@ -4,10 +4,10 @@
 
 **只靠一個 Wi‑Fi，把 PC 當作觸控板、遙控器與剪貼簿/連結傳送工具** — Windows PC 搭配伺服器（只用 Python 標準函式庫）、由 PC 直接提供的 iPhone 網頁應用程式（PWA），以及與 PadFont、PadCTS 同一套液態玻璃框架的 Android 平板應用程式。
 
-- 最新版本：**v0.0.4**（`versionCode 4`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.4.apk`、`PadRemote-0.0.4.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.0.5**（`versionCode 5`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.5.apk`、`PadRemote-0.0.5.apk.sha256`、`PadRemote-pc-server.zip`
 - 簽署憑證指紋（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，僅 v3）
-- v0.0.4 變更：修飾鍵鎖定（Ctrl/Shift/Alt/Win 組合）· 我的快速鍵晶片 · 快速 URL 晶片 · 各設定檔的最後狀態 · Wake-on-LAN 原因提示 · PC 伺服器驗證暴力破解防護（429）— [CHANGELOG.md](CHANGELOG.md)
+- v0.0.5 變更：JSON 備份與還原（PC 設定檔、快速鍵/URL 晶片、觸控板設定，預設不含代碼）· 安全複審（驗證限流 IPv6 正規化、拒絕重複 Content-Length、攔截編碼/雙重編碼 URL、Win32 修飾鍵釋放復原）· WCAG 對比修正 · 360dp 窄螢幕調整 — [CHANGELOG.md](CHANGELOG.md)
 - 授權：GPL-3.0-only
 
 ## 組成
@@ -16,7 +16,7 @@
 |---|---|---|
 | Windows PC 伺服器 | `pc-server/` | 僅使用 Python 3.9+ 標準函式庫（零第三方套件）。透過 Win32 `ctypes` 實際控制滑鼠移動/點擊/捲動、鍵盤、音量與媒體鍵、剪貼簿讀寫、開啟 URL、螢幕鎖定/關閉/睡眠/重新啟動/關機。在主控台與設定頁面顯示 QR 碼與區網 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一鍵啟動。 |
 | iPhone 網頁應用程式（PWA） | `pc-server/web/` | 直接由 PC 伺服器提供。含 `manifest.webmanifest`、iOS 加入主畫面、三個分頁（觸控板 · 媒體/傳送 · 連線/設定）、純中性淺色/深色。 |
-| Android 平板應用程式 | `src/` → `PadRemote-0.0.4.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
+| Android 平板應用程式 | `src/` → `PadRemote-0.0.5.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
 
 ## 功能（三個分頁，區塊分明）
 
@@ -41,6 +41,7 @@
 - **PC 連線**：IP · 連接埠 · 代碼（可整段貼上配對 URL）、連線 / 中斷 / 測試連線、複製 PC 伺服器啟動命令
 - **Wake-on-LAN（選用）**：輸入 MAC（`AA:BB:CC:DD:EE:FF` / `AA-BB-CC-DD-EE-FF`）後點按 **喚醒 PC（WOL）** — 純 Java UDP 魔術封包（102 位元組，UDP 9），不新增權限
 - **Wake-on-LAN 提示改良（v0.0.4）**：每個目標送出 3 次魔術封包，並依結果提供原因提示（未連同一 Wi‑Fi / 通訊端失敗 / 已送出——請檢查 BIOS WOL、有線網路、快速啟動）
+- **JSON 備份 · 還原（v0.0.5）**：在 PC 連線卡片中，`匯出備份` / `匯入備份` 將已儲存的 PC 設定檔（最多 12 個）、快速 URL 晶片、快速鍵晶片與觸控板設定（游標/捲動靈敏度、點按點擊、自然捲動、觸覺回饋）存成或還原自一個 JSON 檔案。`備份中包含代碼` 預設關閉（不會把配對代碼寫入檔案），不帶代碼匯入時同一 PC 的現有代碼會保留。Android 使用系統檔案選擇器（不新增儲存權限），PWA 透過檔案下載/選擇操作，兩者格式互通。
 - **觸控板行為**：游標與捲動靈敏度（20–300%）、輕點點擊、自然捲動、觸覺回饋
 - **顯示 · 主題**：自動 / 淺色 / 深色
 - **液態玻璃**：底部列（`dock_glass_pct`）與卡片（`card_glass_pct`）兩個獨立的 0–100% 滑桿，100% 完全透明，**所有對話框一律不透明（`DIALOG_PERCENT=0`）**
@@ -59,7 +60,7 @@
 在 Safari 開啟 QR/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 加入主畫面**。
 
 ### 3) Android（OPD2515 等）
-安裝 `PadRemote-0.0.4.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
+安裝 `PadRemote-0.0.5.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
 
 ## 安全性
 
@@ -68,6 +69,7 @@
 - 顯示 QR 碼與代碼的 `/setup` 頁面**僅限本機（回送位址）存取**（IPv4 `127.0.0.0/8`、IPv6 `::1`、IPv4 對應 `::ffff:127.0.0.1`，以 `ipaddress` 判定）。
 - **CSRF / Origin / DNS 重新綁定防護**：`/api/*` 拒絕其他來源的 `Origin`（403 `forbidden_origin`）、`Sec-Fetch-Site: cross-site` 以及公網網域 `Host`（403 `forbidden_host`）；絕不傳送 `Access-Control-Allow-Origin`，`OPTIONS` 回傳 405。
 - **驗證暴力破解防護（v0.0.4）**：同一裝置 60 秒內輸錯代碼 10 次即鎖定 30 秒（重複最多 5 分鐘），回傳 HTTP 429 `too_many_attempts` 與 `Retry-After`；代碼正確即清除紀錄。拒絕分塊請求主體（`Transfer-Encoding`）並關閉連線，閒置 keep-alive 連線 30 秒逾時。
+- **安全複審（v0.0.5）**：用戶端位址依 IPv6 正規化（`::ffff:127.0.0.1`、`::ffff:7f00:1`、`0:0:0:0:0:0:0:1` → 同一鍵），切換位址族無法讓嘗試額度加倍；限流表以不重複用戶端數封頂，滿表時仍保留鎖定加倍等級。重複/非數字 `Content-Length`（正負號、底線、非 ASCII 數字）回傳 400；`/api/openurl` 拒絕 `%0a`、`%250a` 等編碼/雙重編碼控制字元與反斜線、含百分號的主機與全形連接埠；`/api/clipboard` 的非字串文字回傳 400 `bad_text`。Win32 的 `release_modifiers` 即使某一鍵釋放失敗仍會重試全部四個修飾鍵，`SendInput` 失敗會附上 Win32 錯誤碼。
 - 「在 PC 開啟 URL」**只允許 `http://` 與 `https://`** — `file://`、`cmd://`、`javascript:`、`data:` 等都會被應用程式與伺服器雙方拒絕。反斜線（`http://host\@evil`）、零寬/雙向等不可見 Unicode 格式字元、C1 控制字元和超出範圍的連接埠同樣拒絕。
 - 重新啟動與關機在 API 層必須帶 JSON 布林值 `"confirm": true`（`"true"`、`1` 均無效），否則回傳 400；應用程式/PWA 一律先顯示不透明確認對話框。
 - Android 權限恰好四個：`INTERNET`、`ACCESS_NETWORK_STATE`、`VIBRATE`、`REQUEST_INSTALL_PACKAGES`。無 root、無 hook、無前景服務。
@@ -95,7 +97,7 @@
 # Android（JDK 17 + Android SDK 35 build-tools 35.0.0，不使用 Gradle）
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# 測試（JVM 1,710 項檢查 + Python 79 個測試）
+# 測試（JVM 2,061 項檢查 + Python 93 個測試）
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # 單獨執行 PC 伺服器（開發用；非 Windows 主機上輸入控制回傳 501）
@@ -104,8 +106,8 @@ python3 pc-server/padremote_server.py --port 8765 --no-browser
 
 ## 驗證狀態（據實記錄）
 
-- **自動化測試通過**：JVM 1,710 項檢查（協定序列化、URL 白名單、靈敏度/手勢計算、中性背景/不透明對話框不變量、5 圖示一致性、`AppUpdater` 403→302 退回、SHA-256、6 語言鍵值；v0.0.3 `PcProfiles` MAC 驗證、102 位元組魔術封包、序列化/遷移、`WakeOnLan.broadcastTargets`、`onConfigurationChanged` 手勢取消/焦點還原、新增 31 個鍵 × 6 語言、PWA 退避/SW/播放列）· Python 79 個測試（401/200、定時比較代碼、URL 協定、模擬剪貼簿、命令分派、PWA 靜態資源、manifest、純中性 CSS、QR 編碼器，v0.0.2 雙指縮放/快速鍵/40 位元組 Win32 `INPUT` 模擬，v0.0.3 Origin · Sec-Fetch-Site · Host 防護 403、無 CORS 標頭、回送位址格式、負 Content-Length 400、深層巢狀 JSON 400、嚴格布林 `confirm`、URL 強化、M/Space/方向鍵對應）。
-- **未在實機驗證**：真實 Windows PC 上的滑鼠/鍵盤/剪貼簿注入、真實路由器/WOL 電腦上的 Wake-on-LAN 魔術封包接收（僅封包位元組與廣播位址由 JVM 測試涵蓋）、真實 iPhone Safari PWA 觸控手勢/退避 ping/網路優先 SW、實體 OPD2515 上的設定檔切換·MAC 輸入·焦點還原·播放操作列。此建置環境沒有 Windows、iPhone 或實體裝置。
+- **自動化測試通過**：JVM 2,061 項檢查（協定序列化、URL 白名單、靈敏度/手勢計算、中性背景/不透明對話框不變量、5 圖示一致性、`AppUpdater` 403→302 退回、SHA-256、6 語言鍵值；v0.0.3 `PcProfiles` MAC 驗證、102 位元組魔術封包、序列化/遷移、`WakeOnLan.broadcastTargets`、`onConfigurationChanged` 手勢取消/焦點還原、新增 31 個鍵 × 6 語言、PWA 退避/SW/播放列）· Python 93 個測試（401/200、定時比較代碼、URL 協定、模擬剪貼簿、命令分派、PWA 靜態資源、manifest、純中性 CSS、QR 編碼器，v0.0.2 雙指縮放/快速鍵/40 位元組 Win32 `INPUT` 模擬，v0.0.3 Origin · Sec-Fetch-Site · Host 防護 403、無 CORS 標頭、回送位址格式、負 Content-Length 400、深層巢狀 JSON 400、嚴格布林 `confirm`、URL 強化、M/Space/方向鍵對應；v0.0.5 IPv6 限流正規化、滿表鎖定加倍、重複 Content-Length 400、雙重編碼 URL 400、`RemoteBackup` 預設不含代碼/上限/合併、`QuickChips` 分隔字元逸出、4 種 MAC 寫法、WOL 失敗容錯、WCAG 對比、6 語言佔位符一致）。
+- **未在實機驗證**：真實 Windows PC 上的滑鼠/鍵盤/剪貼簿注入、真實路由器/WOL 電腦上的 Wake-on-LAN 魔術封包接收（僅封包位元組與廣播位址由 JVM 測試涵蓋）、真實 iPhone Safari PWA 觸控手勢/退避 ping/網路優先 SW、實體 OPD2515 上的設定檔切換·MAC 輸入·焦點還原·播放操作列，以及 v0.0.5 的 Android SAF 備份檔案選擇、PWA 備份檔案下載/匯入、360px 窄螢幕版面與實機色彩對比。此建置環境沒有 Windows、iPhone 或實體裝置。
 
 ## 致謝 · 授權
 

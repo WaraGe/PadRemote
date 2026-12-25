@@ -266,8 +266,12 @@ class UnsupportedBackend:
 
 
 def utf16_units(text):
-    """UTF-16 code units of ``text`` (Korean syllable = 1 unit, emoji = a surrogate pair)."""
-    raw = (text or "").encode("utf-16-le", "surrogatepass")
+    """UTF-16 code units of ``text`` (Korean syllable = 1 unit, emoji = a surrogate pair).
+
+    v0.0.5: lone surrogates (e.g. a JSON ``\\ud800`` escape) are replaced with U+FFFD instead
+    of being sent as an invalid UTF-16 code unit to ``SendInput``.
+    """
+    raw = (text or "").encode("utf-16-le", "replace")
     return [raw[i] | (raw[i + 1] << 8) for i in range(0, len(raw), 2)]
 
 
@@ -339,7 +343,13 @@ class WindowsBackend(UnsupportedBackend):
         arr = (INPUT * n)(*inputs)
         sent = self._user32().SendInput(n, arr, ctypes.sizeof(INPUT))
         if sent != n:
-            raise BackendError("SendInput sent %d of %d" % (sent, n))
+            # v0.0.5: include the Win32 error code when available (UIPI=5 means an elevated
+            # foreground window refused the input, 87=ERROR_INVALID_PARAMETER).
+            try:
+                err = int(ctypes.get_last_error())
+            except Exception:
+                err = 0
+            raise BackendError("SendInput sent %d of %d (error %d)" % (sent, n, err))
 
     @staticmethod
     def _mouse_input(flags, dx=0, dy=0, data=0):
@@ -424,9 +434,24 @@ class WindowsBackend(UnsupportedBackend):
                 self._try_keyup(vk)
 
     def release_modifiers(self):
-        """Sends key-up for Shift, Ctrl, Alt and Win (the PC-side stuck-modifier cleanup)."""
+        """Sends key-up for Shift, Ctrl, Alt and Win (the PC-side stuck-modifier cleanup).
+
+        v0.0.5: every modifier gets its key-up attempt (with one retry) even when an earlier
+        release fails; the first failure used to abort the loop and leave the remaining
+        modifiers held down. BackendError is raised after all four have been tried.
+        """
+        failed = []
         for name in MODIFIER_NAMES:
-            self._vk(VK[name], True)
+            vk = VK[name]
+            try:
+                self._vk(vk, True)
+            except BackendError:
+                try:
+                    self._vk(vk, True)
+                except BackendError:
+                    failed.append(name)
+        if failed:
+            raise BackendError("release_modifiers failed: " + ",".join(failed))
 
     # ---- mouse --------------------------------------------------------------
 
@@ -618,7 +643,11 @@ class WindowsBackend(UnsupportedBackend):
         # Defense in depth: the core layer already whitelists http/https, re-check before opening.
         if not is_valid_open_url(url):
             raise BackendError("refused non-http(s) URL")
-        if not webbrowser.open(url, new=2):
+        try:
+            opened = webbrowser.open(url, new=2)
+        except Exception as exc:
+            raise BackendError("could not open the default browser: %s" % exc)
+        if not opened:
             raise BackendError("could not open the default browser")
 
     def power(self, action):

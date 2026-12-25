@@ -27,7 +27,7 @@ public final class RemoteProtocol {
   /** Default PC server port. */
   public static final int DEFAULT_PORT = 8765;
   /** Current server/app protocol version. */
-  public static final String VERSION = "0.0.4";
+  public static final String VERSION = "0.0.5";
   /** Maximum characters accepted for a clipboard / typed text payload. */
   public static final int MAX_TEXT = 200000;
   /** Maximum zoom (Ctrl+wheel) notches the server accepts in one request. */

@@ -4,10 +4,10 @@
 
 **1 つの Wi‑Fi で PC をトラックパッド・リモコン・クリップボード/リンク送信に使うセット** — Windows PC の常駐サーバー（Python 標準ライブラリのみ）、PC が直接配信する iPhone ウェブアプリ（PWA）、そして PadFont・PadCTS と同じリキッドグラス枠の Android タブレットアプリ。
 
-- 最新バージョン: **v0.0.4**（`versionCode 4`）· パッケージ `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- ダウンロード: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.4.apk`、`PadRemote-0.0.4.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新バージョン: **v0.0.5**（`versionCode 5`）· パッケージ `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- ダウンロード: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.5.apk`、`PadRemote-0.0.5.apk.sha256`、`PadRemote-pc-server.zip`
 - 署名証明書の指紋 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release、RSA 2048、v3 のみ）
-- v0.0.4 の変更点：修飾キーロック（Ctrl/Shift/Alt/Win の組み合わせ）· マイショートカットチップ · クイック URL チップ · プロフィールごとの最後の状態 · Wake-on-LAN の原因別案内 · PC サーバーの認証ブルートフォース対策（429）— [CHANGELOG.md](CHANGELOG.md)
+- v0.0.5 の変更点：JSON バックアップ・復元（PC プロフィール・ショートカット/URL チップ・トラックパッド設定、トークンは既定で除外）· セキュリティ再監査（認証スロットルの IPv6 正規化・重複 Content-Length 拒否・URL 二重エンコード遮断・Win32 修飾キー解放の復旧）· WCAG コントラスト補正 · 360dp 狭い画面の調整 — [CHANGELOG.md](CHANGELOG.md)
 - ライセンス: GPL-3.0-only
 
 ## 構成
@@ -16,7 +16,7 @@
 |---|---|---|
 | Windows PC サーバー | `pc-server/` | Python 3.9+ 標準ライブラリのみ（サードパーティ 0）。Win32 `ctypes` で実際のマウス移動/クリック/スクロール、キーボード、音量・メディアキー、クリップボード読み書き、URL を開く、画面ロック/オフ/スリープ/再起動/シャットダウン。コンソールと設定ページに QR コードと LAN IP を表示。`start-windows.bat` / `setup-windows.ps1` でワンクリック起動。 |
 | iPhone ウェブアプリ（PWA） | `pc-server/web/` | PC サーバーがそのまま配信。`manifest.webmanifest`、iOS のホーム画面に追加、3 タブ（トラックパッド · メディア/送信 · 接続/設定）、純中立のライト/ダーク。 |
-| Android タブレットアプリ | `src/` → `PadRemote-0.0.4.apk` | PadFont/PadCTS v1.2.2+ のリキッドグラス枠（3 タブのフローティングドック、アイコン 5 種、アプリ内更新）。 |
+| Android タブレットアプリ | `src/` → `PadRemote-0.0.5.apk` | PadFont/PadCTS v1.2.2+ のリキッドグラス枠（3 タブのフローティングドック、アイコン 5 種、アプリ内更新）。 |
 
 ## 機能（3 タブ、セクションを明確に分離）
 
@@ -41,6 +41,7 @@
 - **PC 接続**：IP · ポート · トークン（ペアリング URL を丸ごと貼り付け可）、接続 / 切断 / 接続テスト、PC サーバー起動コマンドのコピー
 - **Wake-on-LAN（任意）**：MAC（`AA:BB:CC:DD:EE:FF` / `AA-BB-CC-DD-EE-FF`）を入力して **PC を起動 (WOL)** — 純 Java の UDP マジックパケット（102 バイト、UDP 9）、新しい権限なし
 - **Wake-on-LAN の案内改善（v0.0.4）**：対象ごとにマジックパケットを 3 回送り、結果に応じた原因別の案内（同じ Wi‑Fi でない / ソケット失敗 / 送信済み — BIOS WOL・有線 LAN・高速スタートアップを確認）を表示します
+- **JSON バックアップ · 復元（v0.0.5）**：PC 接続カードの `バックアップを書き出す` / `バックアップを読み込む` で、保存済み PC プロフィール（最大 12）・クイック URL チップ・ショートカットチップ・トラックパッド設定（カーソル/スクロール感度・タップクリック・自然スクロール・ハプティクス）を 1 つの JSON ファイルに保存・復元します。`バックアップにトークンを含める` は既定でオフ（ペアリングトークンはファイルに書きません）、トークンなしで読み込むと同じ PC の既存トークンは保持されます。Android はシステムのファイル選択画面（ストレージ権限の追加なし）、PWA はファイルのダウンロード/選択で動作し、形式は相互互換です。
 - **トラックパッドの動作**：カーソル・スクロール感度（20〜300%）、タップクリック、自然スクロール、触覚フィードバック
 - **画面 · テーマ**：自動 / ライト / ダーク
 - **リキッドグラス**：下部ドック（`dock_glass_pct`）とカード（`card_glass_pct`）の 0〜100% スライダー 2 本、100% は完全に透明、**すべてのダイアログは常に不透明（`DIALOG_PERCENT=0`）**
@@ -59,7 +60,7 @@
 Safari で QR/URL（`http://<PC IP>:8765/?token=...`）を開き、**共有 → ホーム画面に追加**。
 
 ### 3) Android（OPD2515 など）
-`PadRemote-0.0.4.apk` をインストール → **接続 · 設定 → PC 接続** でペアリング URL を丸ごと貼るか、IP · ポート · トークンを入力 → **接続**。
+`PadRemote-0.0.5.apk` をインストール → **接続 · 設定 → PC 接続** でペアリング URL を丸ごと貼るか、IP · ポート · トークンを入力 → **接続**。
 
 ## セキュリティ
 
@@ -68,6 +69,7 @@ Safari で QR/URL（`http://<PC IP>:8765/?token=...`）を開き、**共有 → 
 - QR コードとトークンを表示する `/setup` ページは**この PC 自身（ループバック）からのみ**開けます（IPv4 `127.0.0.0/8`、IPv6 `::1`、IPv4 マップ `::ffff:127.0.0.1` を `ipaddress` で判定）。
 - **CSRF · Origin · DNS リバインディングガード**：`/api/*` は他オリジンの `Origin`（403 `forbidden_origin`）、`Sec-Fetch-Site: cross-site`、公開ドメインの `Host`（403 `forbidden_host`）を拒否し、`Access-Control-Allow-Origin` は一切返さず `OPTIONS` は 405 です。
 - **認証ブルートフォース対策（v0.0.4）**：同じ端末で 60 秒間にトークンを 10 回間違えると 30 秒（繰り返すと最大 5 分）ロックし、HTTP 429 `too_many_attempts` と `Retry-After` を返します。正しいトークンで記録を消します。チャンク本文（`Transfer-Encoding`）は 400 で拒否して接続を閉じ、アイドルの keep-alive 接続は 30 秒でタイムアウトします。
+- **セキュリティ再監査（v0.0.5）**：クライアントアドレスを IPv6 正規化（`::ffff:127.0.0.1`・`::ffff:7f00:1`・`0:0:0:0:0:0:0:1` → 同一キー）し、アドレスファミリーを変えて試行枠を二重にできないようにしました。スロットル表は重複しないクライアント数で上限を守り、満杯でもロックの倍加段階を保持します。重複・非数字の `Content-Length`（符号・アンダースコア・非 ASCII 数字）は 400、`/api/openurl` は `%0a`・`%250a` などのエンコード/二重エンコードの制御文字・バックスラッシュ・パーセントを含むホスト・全角ポートを拒否し、`/api/clipboard` の非文字列テキストは 400 `bad_text` です。Win32 の `release_modifiers` は 1 つのキー解除が失敗しても 4 つの修飾キーすべてを再試行し、`SendInput` 失敗には Win32 エラーコードを含めます。
 - PC で URL を開く機能は **`http://`・`https://` のみ許可** — `file://`、`cmd://`、`javascript:`、`data:` などはアプリとサーバーの両方で拒否します。バックスラッシュ（`http://host\@evil`）、ゼロ幅・双方向などの Unicode 書式文字、C1 制御文字、範囲外ポートも拒否します。
 - 再起動・シャットダウンは API でも JSON 真偽値 `"confirm": true`（`"true"`・`1` は不可）が無ければ 400 で拒否し、アプリ/PWA は常に不透明な確認ダイアログを先に表示します。
 - Android の権限はちょうど 4 つ：`INTERNET`、`ACCESS_NETWORK_STATE`、`VIBRATE`、`REQUEST_INSTALL_PACKAGES`。root・フック・フォアグラウンドサービスなし。
@@ -95,7 +97,7 @@ Safari で QR/URL（`http://<PC IP>:8765/?token=...`）を開き、**共有 → 
 # Android（JDK 17 + Android SDK 35 build-tools 35.0.0、Gradle 不使用）
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# テスト（JVM 1,710 チェック + Python 79 テスト）
+# テスト（JVM 2,061 チェック + Python 93 テスト）
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # PC サーバー単体で起動（開発用、非 Windows では入力制御が 501）
@@ -104,8 +106,8 @@ python3 pc-server/padremote_server.py --port 8765 --no-browser
 
 ## 検証状況（正直な記録）
 
-- **自動テスト合格**：JVM 1,710 チェック（プロトコル直列化・URL ホワイトリスト・感度/ジェスチャー計算・中立背景/不透明ダイアログの不変条件・アイコン 5 種の一貫性・`AppUpdater` 403→302 フォールバック・SHA-256・6 言語キー、v0.0.3 の `PcProfiles` MAC 検証・102 バイトのマジックパケット・直列化/移行・`WakeOnLan.broadcastTargets`・`onConfigurationChanged` ジェスチャー取消/フォーカス復元・新 31 キー × 6 言語・PWA バックオフ/SW/再生行）· Python 79 テスト（401/200・定数時間トークン・URL スキーム・クリップボードのモック・コマンドディスパッチ・PWA 静的アセット・マニフェスト・純中立 CSS・QR エンコーダー、v0.0.2 のピンチズーム/ショートカット/40 バイト Win32 `INPUT` マーシャリング、v0.0.3 の Origin・Sec-Fetch-Site・Host ガード 403・CORS ヘッダー無し・ループバック住所形式・負の Content-Length 400・深いネスト JSON 400・`confirm` 厳格真偽値・URL 強化・M/Space/矢印キーのマッピング）。
-- **実機未検証**：実際の Windows PC でのマウス/キーボード/クリップボード注入、実際のルーター・WOL 対応 PC での Wake-on-LAN マジックパケット受信（パケットとブロードキャスト先のみ JVM テストで検証）、実際の iPhone Safari PWA のタッチジェスチャー・バックオフ ピング・ネットワーク優先 SW、実機 OPD2515 でのプロフィール切替・MAC 入力・フォーカス復元・再生操作行。このビルド環境には Windows・iPhone・実機がありません。
+- **自動テスト合格**：JVM 2,061 チェック（プロトコル直列化・URL ホワイトリスト・感度/ジェスチャー計算・中立背景/不透明ダイアログの不変条件・アイコン 5 種の一貫性・`AppUpdater` 403→302 フォールバック・SHA-256・6 言語キー、v0.0.3 の `PcProfiles` MAC 検証・102 バイトのマジックパケット・直列化/移行・`WakeOnLan.broadcastTargets`・`onConfigurationChanged` ジェスチャー取消/フォーカス復元・新 31 キー × 6 言語・PWA バックオフ/SW/再生行）· Python 93 テスト（401/200・定数時間トークン・URL スキーム・クリップボードのモック・コマンドディスパッチ・PWA 静的アセット・マニフェスト・純中立 CSS・QR エンコーダー、v0.0.2 のピンチズーム/ショートカット/40 バイト Win32 `INPUT` マーシャリング、v0.0.3 の Origin・Sec-Fetch-Site・Host ガード 403・CORS ヘッダー無し・ループバック住所形式・負の Content-Length 400・深いネスト JSON 400・`confirm` 厳格真偽値・URL 強化・M/Space/矢印キーのマッピング、v0.0.5 の IPv6 スロットル正規化・満杯時のロック倍加・重複 Content-Length 400・二重エンコード URL 400・`RemoteBackup` トークン既定除外/上限/マージ・`QuickChips` 区切り文字エスケープ・MAC 4 表記・WOL 失敗耐性・WCAG コントラスト・6 言語プレースホルダー一致）。
+- **実機未検証**：実際の Windows PC でのマウス/キーボード/クリップボード注入、実際のルーター・WOL 対応 PC での Wake-on-LAN マジックパケット受信（パケットとブロードキャスト先のみ JVM テストで検証）、実際の iPhone Safari PWA のタッチジェスチャー・バックオフ ピング・ネットワーク優先 SW、実機 OPD2515 でのプロフィール切替・MAC 入力・フォーカス復元・再生操作行、v0.0.5 の Android SAF バックアップファイル選択・PWA バックアップの保存/読み込み・360px 狭幅レイアウト・実機での色コントラスト。このビルド環境には Windows・iPhone・実機がありません。
 
 ## クレジット · ライセンス
 

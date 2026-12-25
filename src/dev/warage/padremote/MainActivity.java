@@ -44,6 +44,10 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -52,7 +56,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.0.4 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.0.5 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -61,15 +65,14 @@ import java.util.concurrent.Executors;
  *       collapsible 감도 조절 panel.
  *   <li><b>미디어 · 전송</b> — sharply separated cards for 미디어 제어 (with a compact YouTube /
  *       Netflix playback row: ← 5s · Space play/pause · → 5s · M mute), 볼륨, 클립보드 · 링크 전송
- *       (send text/link, open URL on the PC, quick URL chips v0.0.4, fetch PC clipboard, recent
- *       history), 키보드 · 단축키 (modifier lock Ctrl/Shift/Alt/Win combos, A–Z letter keys and
- *       pinned shortcut chips v0.0.4) and PC 전원 (restart / shutdown behind an opaque
- *       confirmation dialog).
+ *       (send text/link, open URL on the PC, quick URL chips, fetch PC clipboard, recent history),
+ *       키보드 · 단축키 (modifier lock Ctrl/Shift/Alt/Win combos, A–Z letter keys and pinned
+ *       shortcut chips) and PC 전원 (restart / shutdown behind an opaque confirmation dialog).
  *   <li><b>연결 · 설정</b> — PC 연결 (saved PC profiles for 1-tap switching with each PC's last
- *       connection status v0.0.4; host / port / token / MAC; Wake-on-LAN button with cause-specific
- *       guidance v0.0.4; connect / disconnect / test, copy the PC server command),
- *       트랙패드 동작, 화면 · 테마, 리퀴드 글래스 (2 sliders, dialogs opaque), 언어, 앱 아이콘
- *       (5 choices), 앱 업데이트.
+ *       connection status; host / port / token / MAC; Wake-on-LAN button with cause-specific
+ *       guidance; connect / disconnect / test, copy the PC server command; v0.0.5 JSON backup
+ *       export / import with tokens excluded by default), 트랙패드 동작, 화면 · 테마, 리퀴드
+ *       글래스 (2 sliders, dialogs opaque), 언어, 앱 아이콘 (5 choices), 앱 업데이트.
  * </ol>
  * No root, no hooks, minimal permissions (INTERNET, ACCESS_NETWORK_STATE, VIBRATE,
  * REQUEST_INSTALL_PACKAGES).
@@ -128,6 +131,12 @@ public final class MainActivity extends Activity {
   private boolean wolNoticeError;
   private TextView connLastView;
   private String renderedSignature = "";
+  // v0.0.5: JSON backup (SAF file picker; tokens excluded unless the user opts in).
+  private static final int REQ_BACKUP_EXPORT = 4201;
+  private static final int REQ_BACKUP_IMPORT = 4202;
+  private boolean backupIncludeTokens;
+  private String pendingBackupJson;
+  private String pendingBackupName;
   private TrackpadView padView;
   private String lastBadgeText = "";
   private TextView badgePillView;
@@ -228,6 +237,7 @@ public final class MainActivity extends Activity {
       iconProblem = state.getString("iconProblem");
       updateNotice = state.getString("updateNotice");
       updateNoticeError = state.getBoolean("updateNoticeError", false);
+      backupIncludeTokens = state.getBoolean("backupIncludeTokens", false);
     }
     iconChoice = LauncherIcons.selected(this);
     LauncherIcons.sync(this);
@@ -262,6 +272,7 @@ public final class MainActivity extends Activity {
     out.putString("iconProblem", iconProblem);
     out.putString("updateNotice", updateNotice);
     out.putBoolean("updateNoticeError", updateNoticeError);
+    out.putBoolean("backupIncludeTokens", backupIncludeTokens);
   }
 
   @Override
@@ -1346,7 +1357,12 @@ public final class MainActivity extends Activity {
     e.setHintTextColor(ink(R.color.op_text_muted));
     e.setTextColor(ink(R.color.op_text));
     e.setTextSize(Views.BODY);
-    e.setBackground(Views.rounded(this, ink(R.color.op_surface_high), 12));
+    // v0.0.5: visible 1dp border (choice-stroke ≥3:1 in both themes) so a text field is
+    // recognisable without relying on the faint surface-high fill alone.
+    android.graphics.drawable.GradientDrawable fieldBg =
+        Views.rounded(this, ink(R.color.op_surface_high), 12);
+    fieldBg.setStroke(Math.max(1, Views.dp(this, 1)), ink(R.color.op_choice_stroke));
+    e.setBackground(fieldBg);
     e.setPadding(Views.dp(this, 14), Views.dp(this, 12), Views.dp(this, 14), Views.dp(this, 12));
     e.setInputType(inputType);
     if (multiLine) {
@@ -2464,11 +2480,171 @@ public final class MainActivity extends Activity {
     LinearLayout cmdRow = Views.actions(card);
     Views.button(cmdRow, Lang.t("conn_copy_cmd"), this::copyServerCommand);
 
+    // ---- v0.0.5 JSON backup: PC profiles + quick chips + trackpad settings (tokens opt-in) ----
+    Views.divider(card);
+    Views.caption(card, Lang.t("backup_sec"));
+    Views.caption(card, Lang.t("backup_caption"));
+    Views.toggleRow(
+        card,
+        Lang.t("backup_tokens_title"),
+        Lang.t("backup_tokens_sub"),
+        backupIncludeTokens,
+        (bv, checked) -> backupIncludeTokens = checked);
+    LinearLayout backupRow = Views.actions(card);
+    Views.button(backupRow, Lang.t("backup_export_btn"), this::startBackupExport);
+    Views.button(backupRow, Lang.t("backup_import_btn"), this::startBackupImport);
+
     RemoteLink.Target parsed = RemoteLink.parsePairingLink(hostText);
     if (parsed.hasHost() && !RemoteLink.isLanHost(parsed.host)) {
       Views.callout(card, Views.Tone.WARNING, null, Lang.t("conn_caption_lan_warn"));
     }
     Views.caption(card, Lang.t("conn_caption_trusted"));
+  }
+
+  // ---------------------------------------------------------------- v0.0.5 JSON backup
+
+  private RemoteBackup.Backup currentBackup() {
+    RemoteBackup.Backup b = new RemoteBackup.Backup();
+    b.profiles.addAll(profiles);
+    b.urlChips.addAll(QuickChips.urls(chips));
+    b.keyChips.addAll(QuickChips.keys(chips));
+    b.cursorSens = RemotePrefs.cursorSens(this);
+    b.scrollSens = RemotePrefs.scrollSens(this);
+    b.tapClick = RemotePrefs.tapClick(this);
+    b.naturalScroll = RemotePrefs.naturalScroll(this);
+    b.haptics = RemotePrefs.haptics(this);
+    b.includeTokens = backupIncludeTokens;
+    return b;
+  }
+
+  /** Asks the system file picker (SAF, no storage permission) where to write the JSON backup. */
+  private void startBackupExport() {
+    pendingBackupJson = RemoteBackup.exportJson(currentBackup());
+    pendingBackupName = RemoteBackup.fileName(System.currentTimeMillis());
+    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+    intent.addCategory(Intent.CATEGORY_OPENABLE);
+    intent.setType("application/json");
+    intent.putExtra(Intent.EXTRA_TITLE, pendingBackupName);
+    try {
+      startActivityForResult(intent, REQ_BACKUP_EXPORT);
+    } catch (RuntimeException e) {
+      pendingBackupJson = null;
+      pendingBackupName = null;
+      toast(Lang.t("backup_no_file_picker_toast"));
+    }
+  }
+
+  /** Opens the system document picker for a PadRemote backup JSON file. */
+  private void startBackupImport() {
+    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+    intent.addCategory(Intent.CATEGORY_OPENABLE);
+    intent.setType("*/*");
+    intent.putExtra(
+        Intent.EXTRA_MIME_TYPES,
+        new String[] {"application/json", "text/plain", "application/octet-stream"});
+    try {
+      startActivityForResult(intent, REQ_BACKUP_IMPORT);
+    } catch (RuntimeException e) {
+      toast(Lang.t("backup_no_file_picker_toast"));
+    }
+  }
+
+  @Override
+  protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    super.onActivityResult(requestCode, resultCode, data);
+    Uri uri = resultCode == RESULT_OK && data != null ? data.getData() : null;
+    if (requestCode == REQ_BACKUP_EXPORT) {
+      final String json = pendingBackupJson;
+      final String name = pendingBackupName;
+      pendingBackupJson = null;
+      pendingBackupName = null;
+      if (uri == null || json == null) return;
+      worker.execute(
+          () -> {
+            boolean ok = false;
+            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+              if (out != null) {
+                out.write(json.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                ok = true;
+              }
+            } catch (Exception ignored) {
+              ok = false;
+            }
+            final boolean written = ok;
+            main.post(
+                () -> {
+                  if (!alive()) return;
+                  toast(
+                      written
+                          ? Lang.f("backup_exported_toast", name == null ? "" : name)
+                          : Lang.t("backup_write_failed_toast"));
+                });
+          });
+      return;
+    }
+    if (requestCode == REQ_BACKUP_IMPORT && uri != null) {
+      worker.execute(
+          () -> {
+            String text = null;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+              if (in != null) {
+                ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                byte[] chunk = new byte[8192];
+                int n;
+                int total = 0;
+                boolean tooBig = false;
+                while ((n = in.read(chunk)) > 0) {
+                  total += n;
+                  if (total > RemoteBackup.MAX_BYTES) {
+                    tooBig = true;
+                    break;
+                  }
+                  buf.write(chunk, 0, n);
+                }
+                if (!tooBig) text = new String(buf.toByteArray(), StandardCharsets.UTF_8);
+              }
+            } catch (Exception ignored) {
+              text = null;
+            }
+            final String body = text;
+            main.post(
+                () -> {
+                  if (!alive()) return;
+                  if (body == null) {
+                    toast(Lang.t("backup_read_failed_toast"));
+                    return;
+                  }
+                  applyBackup(body);
+                });
+          });
+    }
+  }
+
+  /** Validates a backup JSON and merges its profiles / chips / settings into the local prefs. */
+  private void applyBackup(String json) {
+    RemoteBackup.Backup backup = RemoteBackup.parse(json);
+    if (backup == null) {
+      toast(Lang.t("backup_invalid_toast"));
+      return;
+    }
+    profiles = RemoteBackup.mergeProfiles(profiles, backup.profiles);
+    RemotePrefs.saveProfiles(this, profiles);
+    chips = RemoteBackup.mergeChips(chips, backup.urlChips, true);
+    chips = RemoteBackup.mergeChips(chips, backup.keyChips, false);
+    RemotePrefs.saveChips(this, chips);
+    RemotePrefs.setCursorSens(this, backup.cursorSens);
+    RemotePrefs.setScrollSens(this, backup.scrollSens);
+    RemotePrefs.setBool(this, RemotePrefs.KEY_TAP_CLICK, backup.tapClick);
+    RemotePrefs.setBool(this, RemotePrefs.KEY_NATURAL_SCROLL, backup.naturalScroll);
+    RemotePrefs.setBool(this, RemotePrefs.KEY_HAPTICS, backup.haptics);
+    if (padView != null) padView.setTapClick(backup.tapClick);
+    toast(
+        Lang.f(
+            "backup_imported_toast",
+            String.valueOf(profiles.size()),
+            String.valueOf(chips.size())));
+    render();
   }
 
   // ---------------------------------------------------------------- v0.0.3 PC profiles + WOL

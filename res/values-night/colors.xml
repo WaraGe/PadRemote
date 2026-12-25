@@ -24,7 +24,9 @@
   <!-- v1.2.2: choice cells (unselected fill + border) and Liquid Glass slider parts —
        stronger unselected border (≥3:1 on the neutral #0C0E12 background) and a visible track. -->
   <color name="op_choice_fill">#FF1B222C</color>
-  <color name="op_choice_stroke">#FF5A6A80</color>
+  <!-- v0.0.5: WCAG AA non-text contrast — unselected choice border ≥3:1 on op_choice_fill (#1B222C)
+       and on the dark background (was #5A6A80 2.90:1 on the fill). -->
+  <color name="op_choice_stroke">#FF62738A</color>
   <color name="op_slider_track">#FF55657A</color>
   <color name="op_slider_thumb_ring">#FF101419</color>
 </resources>

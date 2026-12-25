@@ -118,7 +118,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertTrue(obj["ok"])
         self.assertEqual(obj["name"], "TEST-PC")
-        self.assertEqual(obj["version"], "0.0.4")
+        self.assertEqual(obj["version"], "0.0.5")
         self.assertEqual(self.b.calls, [])
 
     # ---- mouse ----
@@ -411,7 +411,7 @@ class V003CoreTests(unittest.TestCase):
         self.assertIn("m", core.KEY_ACTIONS)
         self.assertIn("m", win.KEY_ACTIONS)
         code, obj = core.dispatch(self.b, "GET", "/api/status", {core.TOKEN_HEADER: TOKEN}, None, TOKEN)
-        self.assertEqual(obj["version"], "0.0.4")
+        self.assertEqual(obj["version"], "0.0.5")
 
 
 class QrTests(unittest.TestCase):
@@ -647,7 +647,7 @@ class ServerHttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(self.backend.calls[-1], ("key", "alt_f4"))
         code, _, raw = self.request("GET", "/api/status", token=TOKEN)
-        self.assertEqual(json.loads(raw)["version"], "0.0.4")
+        self.assertEqual(json.loads(raw)["version"], "0.0.5")
 
         _, _, raw = self.request("GET", "/app.js")
         js = raw.decode("utf-8")
@@ -665,7 +665,7 @@ class ServerHttpTests(unittest.TestCase):
                   "touch-action: manipulation"):
             self.assertIn(s, css)
         _, _, raw = self.request("GET", "/sw.js")
-        self.assertIn("padremote-v0.0.4", raw.decode("utf-8"))
+        self.assertIn("padremote-v0.0.5", raw.decode("utf-8"))
 
 
 
@@ -771,9 +771,9 @@ class ServerHttpTests(unittest.TestCase):
     def test_v003_pwa_assets_and_playback_keys(self):
         _, _, raw = self.request("GET", "/sw.js")
         sw = raw.decode("utf-8")
-        self.assertIn("padremote-v0.0.4", sw)
+        self.assertIn("padremote-v0.0.5", sw)
         self.assertIn("Network-first", sw)
-        self.assertNotIn("padremote-v0.0.3", sw)
+        self.assertNotIn("padremote-v0.0.4", sw)
         _, _, raw = self.request("GET", "/app.js")
         js = raw.decode("utf-8")
         for s in ("PING_MAX_MS", "scheduleNextPing(", "if (document.hidden) {",
@@ -1139,8 +1139,8 @@ class V004HttpTests(unittest.TestCase):
     def test_v004_pwa_assets(self):
         _, _, raw = self.request("GET", "/sw.js")
         sw = raw.decode("utf-8")
-        self.assertIn("padremote-v0.0.4", sw)
-        self.assertNotIn("padremote-v0.0.3", sw)
+        self.assertIn("padremote-v0.0.5", sw)
+        self.assertNotIn("padremote-v0.0.4", sw)
         _, _, raw = self.request("GET", "/app.js")
         js = raw.decode("utf-8")
         for s in (
@@ -1589,6 +1589,368 @@ class Win32MarshallingTests(unittest.TestCase):
         self.assertEqual(win.VK["home"], 0x24)
         self.assertEqual(win.VK["pagedown"], 0x22)
         self.assertIn("release_modifiers", win.KEY_ACTIONS)
+
+
+# ------------------------------------------------------------------ v0.0.5 security audit tests
+
+
+class V005CoreTests(unittest.TestCase):
+    def setUp(self):
+        global BACKEND
+        BACKEND = FakeBackend()
+        self.b = BACKEND
+
+    # ---- client address / throttle ----
+    def test_client_key_normalizes_every_ipv6_form(self):
+        same_loopback = ["127.0.0.1", "::ffff:127.0.0.1", "::ffff:7f00:1", "::FFFF:7F00:1", " 127.0.0.1 "]
+        for raw in same_loopback:
+            self.assertEqual(server.client_key(raw), "127.0.0.1", raw)
+            self.assertEqual(core.normalize_client_address(raw), "127.0.0.1", raw)
+        for raw in ("::1", "0:0:0:0:0:0:0:1", "::1%lo", "0000:0000:0000:0000:0000:0000:0000:0001"):
+            self.assertEqual(server.client_key(raw), "::1", raw)
+        self.assertEqual(server.client_key("FE80::1%12"), "fe80::1")
+        self.assertEqual(server.client_key("::FFFF:192.168.0.7"), "192.168.0.7")
+        self.assertEqual(server.client_key(""), "")
+        self.assertEqual(server.client_key(None), "")
+        self.assertEqual(server.client_key("Not-An-IP"), "not-an-ip")
+        self.assertEqual(len(server.client_key("x" * 500)), 64)
+
+    def test_throttle_shares_one_lockout_across_ipv6_aliases(self):
+        now = [100.0]
+        t = core.AuthThrottle(max_failures=3, lockout_s=30.0, clock=lambda: now[0])
+        for alias in ("::ffff:7f00:1", "127.0.0.1", "::ffff:127.0.0.1"):
+            t.failure(server.client_key(alias))
+        self.assertEqual(t.failure(server.client_key("127.0.0.1")), 30.0)
+        # An alias of the same peer is locked out too (no double budget by switching address family).
+        self.assertGreater(t.check(server.client_key("::ffff:7f00:1")), 0.0)
+        self.assertEqual(t.check(server.client_key("127.0.0.2")), 0.0)
+
+    def test_throttle_full_table_keeps_backoff_level_and_size_cap(self):
+        now = [0.0]
+        t = core.AuthThrottle(
+            max_failures=1, window_s=60.0, lockout_s=5.0, max_lockout_s=60.0, max_entries=2,
+            clock=lambda: now[0])
+        self.assertEqual(t.failure("a"), 5.0)  # level 1
+        self.assertEqual(t.failure("b"), 5.0)  # level 1, table full
+        now[0] += 10.0  # both lockouts expired
+        self.assertEqual(t.failure("b"), 10.0)  # second lockout doubles even at a full table
+        self.assertEqual(t._size(), 2)
+        # Distinct-client cap: flooding many clients never grows the table beyond max_entries.
+        t2 = core.AuthThrottle(max_failures=2, max_entries=8, clock=lambda: 0.0)
+        for i in range(300):
+            t2.failure("c%d" % i)
+            if i % 7 == 0:
+                t2.failure("c%d" % i)
+        self.assertLessEqual(t2._size(), 8)
+        # An already-locked client stays locked if failure() is called again concurrently.
+        t3 = core.AuthThrottle(max_failures=1, lockout_s=30.0, clock=lambda: 5.0)
+        self.assertEqual(t3.failure("x"), 30.0)
+        self.assertEqual(t3.failure("x"), 30.0)
+
+    # ---- combo parsing edge cases ----
+    def test_combo_parsing_rejects_every_bad_shape(self):
+        good = {
+            "combo:ctrl+a": ["control", "a"],
+            "combo:ctrl+shift+alt+win+pagedown": ["control", "shift", "alt", "win", "pagedown"],
+            "combo:win+f12": ["win", "f12"],
+            "combo:shift+0": ["shift", "0"],
+        }
+        for action, names in good.items():
+            self.assertEqual(core.parse_combo_action(action), names, action)
+        bad = (
+            "", "combo:", "combo:+", "combo:++", "combo:+a", "combo:ctrl+", "combo:ctrl++a",
+            "combo:ctrl+shift+", "combo:+ctrl+a", "combo:ctrl+shift+alt+win+ctrl+a",
+            "combo:ctrl+ctrl+a", "combo:shift+shift+tab", "combo:alt+hyper+a", "combo:ctrl+A",
+            "combo:ctrl+TAB", "combo:ctrl+ a", "combo:ctrl+a ", " combo:ctrl+a", "combo: ctrl+a",
+            "combo:ctrl+a+b", "combo:ctrl+win", "combo:win", "combo:f1", "combo:ctrl+f1",
+            "combo:ctrl+enter+esc", "COMBO:CTRL+A", "combo:ctrl+a\x00", "combo:ctrl+가",
+            "combo:" + "+".join(["ctrl"] * 40) + "+a", "x" * 500, "combo:ctrl+" + "a" * 60,
+            123, None, ["combo:ctrl+a"], {"action": "combo:ctrl+a"},
+        )
+        for action in bad:
+            self.assertIsNone(core.parse_combo_action(action), repr(action))
+            self.assertFalse(core.is_valid_combo_action(action), repr(action))
+        # combo_action builder mirrors the same rules and de-duplicates.
+        self.assertEqual(core.combo_action("ctrl+ctrl", "a"), "combo:ctrl+a")
+        self.assertEqual(core.combo_action("win alt shift ctrl", "f12"), "combo:ctrl+shift+alt+win+f12")
+        self.assertIsNone(core.combo_action("ctrl+a", "b"))
+        self.assertIsNone(core.combo_action("", ""))
+        self.assertIsNone(core.combo_action("ctrl", "a\x00"))
+        self.assertIsNone(core.combo_action(7, "a"))
+        self.assertEqual(core.parse_combo_action(core.combo_action("ctrl+shift", "pagedown")),
+                         ["control", "shift", "pagedown"])
+
+    # ---- clipboard / text bounds ----
+    def test_clipboard_and_type_text_reject_non_strings_and_over_limit(self):
+        for bad_text in (None, 5, True, 1.5, ["x"], {"a": 1}):
+            code, obj = post("/api/clipboard", body={"op": "set", "text": bad_text})
+            self.assertEqual(code, 400, repr(bad_text))
+            self.assertEqual(obj["error"], "bad_text", repr(bad_text))
+            code, obj = post("/api/key", body={"action": "type", "text": bad_text})
+            self.assertEqual(code, 400, repr(bad_text))
+            self.assertEqual(obj["error"], "bad_text", repr(bad_text))
+        for bad_op in (None, 5, ["set"], "SET", "clear", ""):
+            code, obj = post("/api/clipboard", body={"op": bad_op})
+            self.assertEqual(code, 400, repr(bad_op))
+            self.assertEqual(obj["error"], "bad_op", repr(bad_op))
+        code, obj = post("/api/clipboard", body={"op": "set", "text": "a" * core.MAX_TEXT_CHARS})
+        self.assertEqual(code, 200)
+        self.assertEqual(obj["length"], core.MAX_TEXT_CHARS)
+        code, obj = post("/api/clipboard", body={"op": "set", "text": "a" * (core.MAX_TEXT_CHARS + 1)})
+        self.assertEqual(code, 400)
+        self.assertEqual(obj["error"], "too_long")
+        # A JSON body over MAX_BODY_BYTES is refused even for the clipboard endpoint.
+        huge = b"x" * (core.MAX_BODY_BYTES + 1)
+        code, obj = core.dispatch(self.b, "POST", "/api/clipboard", {core.TOKEN_HEADER: TOKEN}, huge, TOKEN)
+        self.assertEqual(code, 400)
+        self.assertEqual(obj["error"], "invalid_json")
+        # Lone surrogate in JSON text is accepted as a string and never crashes the reply encoder.
+        code, obj = core.dispatch(
+            self.b, "POST", "/api/clipboard", {core.TOKEN_HEADER: TOKEN}, '{"op":"set","text":"\\ud800"}', TOKEN
+        )
+        self.assertEqual(code, 200)
+
+    # ---- openurl bypass sequences ----
+    def test_open_url_rejects_encoded_and_raw_bypass_sequences(self):
+        bad = [
+            "http://example.com/%0a", "http://example.com/%0d%0a", "http://example.com/%09",
+            "http://example.com/%00", "http://example.com/%1f", "http://example.com/%7f",
+            "http://example.com/%5c", "http://example.com/%5Cwin",
+            "http://example.com/%250a", "http://example.com/%250d%250a", "http://example.com/%25250a",
+            "http://example.com/%2509", "http://example.com/%255c", "http://example.com/%25250d%25250a",
+            "http://example.com/%e2%80%8b", "http://example.com/%e2%80%ae",
+            "http://evil.com%0a.example.com/", "http://example.com%2e.evil/",
+            "http://exa%20mple.com/", "http://example.com:８０/", "http://example.com:80:80/",
+            "http://exa\tmple.com/", "http://example.com/a\nb", "https://example.com/\u3000x",
+            "http://example.com/a\u2028b", "http://example.com\\evil",
+        ]
+        for raw in bad:
+            self.assertIsNone(core.normalize_open_url(raw), repr(raw))
+            self.assertFalse(core.is_valid_open_url(raw), repr(raw))
+            code, obj = post("/api/openurl", body={"url": raw})
+            self.assertEqual(code, 400, repr(raw))
+            self.assertEqual(obj["error"], "invalid_url_scheme", repr(raw))
+        self.assertEqual([c for c in self.b.calls if c[0] == "open_url"], [])
+        # Legitimate percent-encoded spaces and IPv6 literals still open.
+        good = {
+            "https://example.com/a%20b?q=hello%20world": "https://example.com/a%20b?q=hello%20world",
+            "http://[::1]:8765/?token=abc": "http://[::1]:8765/?token=abc",
+            "https://example.com/%2520": "https://example.com/%2520",
+        }
+        for raw, expected in good.items():
+            self.assertEqual(core.normalize_open_url(raw), expected, raw)
+            code, _ = post("/api/openurl", body={"url": raw})
+            self.assertEqual(code, 200, raw)
+
+    # ---- console banner guidance ----
+    def test_print_banner_includes_first_run_guidance(self):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        backend = win.UnsupportedBackend()
+        with contextlib.redirect_stdout(buf):
+            server.print_banner("192.168.0.12", 8765, TOKEN, backend, show_qr=False)
+        out = buf.getvalue()
+        self.assertIn("PadRemote PC server v0.0.5", out)
+        self.assertIn("http://192.168.0.12:8765/?token=" + TOKEN, out)
+        self.assertIn("Windows Firewall", out)
+        self.assertIn("TCP 8765", out)
+        self.assertIn("http://127.0.0.1:8765/setup", out)
+        self.assertIn("same Wi-Fi", out)
+
+
+class V005HttpTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.backend = FakeBackend()
+        cls.srv = server.make_server("127.0.0.1", 0, TOKEN, cls.backend)
+        cls.port = cls.srv.server_address[1]
+        cls.srv.port = cls.port
+        cls.thread = threading.Thread(target=cls.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def tearDown(self):
+        self.srv.auth_throttle.reset()
+
+    def _raw(self, payload):
+        sock = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        try:
+            sock.sendall(payload)
+            chunks = []
+            while True:
+                try:
+                    part = sock.recv(4096)
+                except socket.timeout:
+                    break
+                if not part:
+                    break
+                chunks.append(part)
+            return b"".join(chunks)
+        finally:
+            sock.close()
+
+    def _request(self, method, path, body=None, token=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        hdrs = dict(headers or {})
+        if token is not None:
+            hdrs[core.TOKEN_HEADER] = token
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            hdrs["Content-Type"] = "application/json"
+        conn.request(method, path, body=data, headers=hdrs)
+        res = conn.getresponse()
+        raw = res.read()
+        out_headers = {k.lower(): v for k, v in res.getheaders()}
+        conn.close()
+        return res.status, out_headers, raw
+
+    def test_duplicate_or_malformed_content_length_rejected(self):
+        base = (
+            "POST /api/clipboard HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-PadRemote-Token: %s\r\n"
+            "Content-Type: application/json\r\nConnection: close\r\n" % (self.port, TOKEN)
+        )
+        body = b'{"op":"get"}'
+        for header in (
+            "Content-Length: %d\r\nContent-Length: %d\r\n" % (len(body), len(body) + 5),
+            "Content-Length: %d\r\nContent-Length: %d\r\n" % (len(body), len(body)),
+            "Content-Length: +11\r\n",
+            "Content-Length: 1_1\r\n",
+            "Content-Length: ١١\r\n",  # Arabic-Indic digits: int() accepts them, the wire does not
+        ):
+            raw = self._raw((base + header + "\r\n").encode("utf-8") + body)
+            self.assertTrue(raw.startswith(b"HTTP/1.1 400"), (header, raw[:60]))
+            self.assertIn(b"bad_request", raw)
+            self.assertEqual(raw.count(b"HTTP/1.1"), 1)
+        self.assertEqual([c for c in self.backend.calls if c[0] == "clipboard_get"], [])
+        # A normal single Content-Length still works.
+        code, _, raw = self._request("POST", "/api/clipboard", {"op": "get"}, token=TOKEN)
+        self.assertEqual(code, 200)
+
+    def test_http_clipboard_nonstring_and_openurl_bypass(self):
+        code, _, raw = self._request("POST", "/api/clipboard", {"op": "set", "text": 12345}, token=TOKEN)
+        self.assertEqual(code, 400)
+        self.assertEqual(json.loads(raw)["error"], "bad_text")
+        code, _, raw = self._request("POST", "/api/openurl", {"url": "http://example.com/%250d%250a"}, token=TOKEN)
+        self.assertEqual(code, 400)
+        self.assertEqual(json.loads(raw)["error"], "invalid_url_scheme")
+        big = b"x" * (core.MAX_BODY_BYTES + 10)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.putrequest("POST", "/api/clipboard")
+        conn.putheader(core.TOKEN_HEADER, TOKEN)
+        conn.putheader("Content-Type", "application/json")
+        conn.putheader("Content-Length", str(len(big)))
+        conn.endheaders()
+        try:
+            conn.send(big[:1024])
+            res = conn.getresponse()
+            res.read()
+            self.assertEqual(res.status, 413)
+        finally:
+            conn.close()
+
+    def test_http_pwa_v005_assets(self):
+        _, _, raw = self._request("GET", "/sw.js")
+        sw = raw.decode("utf-8")
+        self.assertIn("padremote-v0.0.5", sw)
+        self.assertNotIn("padremote-v0.0.4", sw)
+        _, _, raw = self._request("GET", "/app.js")
+        js = raw.decode("utf-8")
+        for s in ("backupExport", "backupImport", "backupFile", "backupTokens", "buildBackupJson",
+                  "applyBackupObject", "normalizeOpenUrl", "%25"):
+            self.assertIn(s, js)
+        _, _, raw = self._request("GET", "/")
+        html = raw.decode("utf-8")
+        for s in ('id="backupTokens"', 'id="backupExport"', 'id="backupImport"', 'id="backupFile"'):
+            self.assertIn(s, html)
+        _, _, raw = self._request("GET", "/style.css")
+        css = raw.decode("utf-8")
+        for s in ("max-width: 360px", "--muted: #626E7B", "--track: #788A9F", "--choice-stroke: #62738A",
+                  "border: 1px solid var(--choice-stroke)"):
+            self.assertIn(s, css)
+
+
+class V005Win32Tests(unittest.TestCase):
+    """v0.0.5 Win32 recovery tests (fake user32, same harness as Win32MarshallingTests)."""
+
+    def setUp(self):
+        self._saved = (win._user32, win._kernel32, win._powrprof, win.time)
+        self.u = FakeUser32()
+        self.k = FakeKernel32()
+        self.p = FakePowrprof()
+        win._user32, win._kernel32, win._powrprof = self.u, self.k, self.p
+        win.time = types.SimpleNamespace(sleep=lambda _s: None)
+        self.backend = win.WindowsBackend()
+
+    def tearDown(self):
+        win._user32, win._kernel32, win._powrprof, win.time = self._saved
+
+    def events(self):
+        out = []
+        for call in self.u.calls:
+            if call[0] == "send":
+                out.extend(call[3])
+        return out
+
+    def test_release_modifiers_tries_all_four_when_one_fails(self):
+        self.u.fail_once_at = 1  # first Shift key-up fails once, retry succeeds
+        self.backend.release_modifiers()
+        ev = [(e[1], e[3]) for e in self.events()]
+        self.assertEqual(self.u.send_count, 5)
+        self.assertEqual(ev, [
+            (0x10, win.KEYEVENTF_KEYUP), (0x10, win.KEYEVENTF_KEYUP),
+            (0x11, win.KEYEVENTF_KEYUP), (0x12, win.KEYEVENTF_KEYUP), (0x5B, win.KEYEVENTF_KEYUP),
+        ])
+        # Even when every SendInput fails, all four modifiers are attempted twice before raising.
+        self.u.calls.clear()
+        self.u.send_count = 0
+        self.u.fail_from = 1
+        with self.assertRaises(core.BackendError):
+            self.backend.release_modifiers()
+        tried = {e[1] for e in self.events() if e[3] == win.KEYEVENTF_KEYUP}
+        self.assertEqual(tried, {0x10, 0x11, 0x12, 0x5B})
+        self.assertEqual(self.u.send_count, 8)
+
+    def test_utf16_units_replaces_lone_surrogate(self):
+        # Python's utf-16 "replace" encoder substitutes '?' for a lone surrogate (same as clipboard_set).
+        self.assertEqual(win.utf16_units("a\ud800b"), [0x61, 0x3F, 0x62])
+        self.assertEqual(win.utf16_units("A안😀"), [0x41, 0xC548, 0xD83D, 0xDE00])
+        self.u.calls.clear()
+        self.backend.type_text("a\ud800b")
+        units = [e[2] for e in self.events() if e[0] == "key" and (e[3] & win.KEYEVENTF_UNICODE)]
+        self.assertEqual(units, [0x61, 0x61, 0x3F, 0x3F, 0x62, 0x62])
+        self.assertNotIn(0xD800, units)
+
+    def test_combo_releases_keys_when_sleep_is_interrupted(self):
+        class Boom(BaseException):
+            pass
+
+        def boom(_s):
+            raise Boom()
+
+        win.time = types.SimpleNamespace(sleep=boom)
+        with self.assertRaises(Boom):
+            self.backend.key("combo:ctrl+shift+t")
+        ev = [(e[1], e[3]) for e in self.events()]
+        self.assertEqual(ev[:3], [(0x11, 0), (0x10, 0), (0x54, 0)])
+        self.assertEqual(ev[-3:], [(0x54, 2), (0x10, 2), (0x11, 2)])
+
+    def test_open_url_wraps_browser_failure_as_backend_error(self):
+        saved = win.webbrowser.open
+        try:
+            def crash(*_a, **_k):
+                raise OSError("no browser")
+
+            win.webbrowser.open = crash
+            with self.assertRaises(core.BackendError):
+                self.backend.open_url("https://example.com")
+        finally:
+            win.webbrowser.open = saved
 
 
 if __name__ == "__main__":

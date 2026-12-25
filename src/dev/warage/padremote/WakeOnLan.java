@@ -36,6 +36,8 @@ public final class WakeOnLan {
   /**
    * Broadcast targets for the magic packet: always the limited broadcast, plus the /24 directed
    * broadcast derived from the PC's LAN IP hint ({@code 192.168.0.12 → 192.168.0.255}).
+   * v0.0.5: 224.0.0.0/3 (multicast / reserved) and octets with leading zeros are not turned
+   * into a directed broadcast.
    */
   public static List<String> broadcastTargets(String hostHint) {
     List<String> out = new ArrayList<>();
@@ -45,7 +47,8 @@ public final class WakeOnLan {
     if (p.length == 4 && isByte(p[0]) && isByte(p[1]) && isByte(p[2]) && isByte(p[3])) {
       int first = Integer.parseInt(p[0]);
       // v0.0.4: 0.0.0.0/8 and 127.0.0.0/8 hints have no usable /24 broadcast.
-      if (first == 0 || first == 127) return out;
+      // v0.0.5: 224.0.0.0/3 is multicast / reserved (no host there to wake).
+      if (first == 0 || first == 127 || first >= 224) return out;
       String directed = p[0] + "." + p[1] + "." + p[2] + ".255";
       if (!out.contains(directed)) out.add(directed);
     }
@@ -66,6 +69,14 @@ public final class WakeOnLan {
   }
 
   /**
+   * One datagram send, injectable so the delivery loop is testable without a real UDP socket
+   * (v0.0.5).
+   */
+  public interface PacketSender {
+    void send(byte[] packet, InetAddress address, int port) throws Exception;
+  }
+
+  /**
    * Sends the magic packet ({@link #SEND_REPEATS} datagrams per target so one lost UDP
    * broadcast on Wi-Fi does not fail the wake) and returns a reason code: {@link #SEND_OK},
    * {@link #SEND_BAD_MAC} or {@link #SEND_SOCKET_FAILED}. Never throws.
@@ -73,27 +84,52 @@ public final class WakeOnLan {
   public static int sendResult(String mac, String hostHint) {
     byte[] packet = PcProfiles.magicPacket(mac);
     if (packet == null) return SEND_BAD_MAC;
-    boolean sent = false;
     DatagramSocket socket = null;
     try {
       socket = new DatagramSocket();
       socket.setBroadcast(true);
-      for (String target : broadcastTargets(hostHint)) {
-        try {
-          InetAddress addr = InetAddress.getByName(target);
-          for (int i = 0; i < SEND_REPEATS; i++) {
-            DatagramPacket datagram = new DatagramPacket(packet, packet.length, addr, WOL_PORT);
-            socket.send(datagram);
-            sent = true;
-          }
-        } catch (Exception ignored) {
-        }
-      }
+      final DatagramSocket open = socket;
+      return sendWith(
+          packet,
+          hostHint,
+          new PacketSender() {
+            @Override
+            public void send(byte[] data, InetAddress address, int port) throws Exception {
+              open.send(new DatagramPacket(data, data.length, address, port));
+            }
+          });
     } catch (Exception ignored) {
+      return SEND_SOCKET_FAILED;
     } finally {
       if (socket != null) socket.close();
     }
-    return sent ? SEND_OK : SEND_SOCKET_FAILED;
+  }
+
+  /**
+   * Delivery loop shared by {@link #sendResult}: tries every target and every repeat even when
+   * one datagram fails (e.g. the limited broadcast is rejected by the network but the directed
+   * broadcast works, or the reverse). Returns SEND_OK when at least one datagram was sent.
+   */
+  static int sendWith(byte[] packet, String hostHint, PacketSender sender) {
+    if (packet == null || sender == null) return SEND_BAD_MAC;
+    int delivered = 0;
+    for (String target : broadcastTargets(hostHint)) {
+      InetAddress addr;
+      try {
+        addr = InetAddress.getByName(target);
+      } catch (Exception ignored) {
+        continue;
+      }
+      for (int i = 0; i < SEND_REPEATS; i++) {
+        try {
+          sender.send(packet, addr, WOL_PORT);
+          delivered++;
+        } catch (Exception ignored) {
+          // keep trying the remaining repeats / targets
+        }
+      }
+    }
+    return delivered > 0 ? SEND_OK : SEND_SOCKET_FAILED;
   }
 
   /**
@@ -109,6 +145,7 @@ public final class WakeOnLan {
 
   private static boolean isByte(String s) {
     if (s == null || s.isEmpty() || s.length() > 3) return false;
+    if (s.length() > 1 && s.charAt(0) == '0') return false; // no leading-zero (octal-looking) octet
     for (int i = 0; i < s.length(); i++) {
       char c = s.charAt(i);
       if (c < '0' || c > '9') return false;

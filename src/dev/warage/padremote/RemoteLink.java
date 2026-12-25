@@ -262,6 +262,9 @@ public final class RemoteLink {
         return null;
       }
     }
+    // v0.0.5: encoded / double-encoded control, backslash or format characters (``%0a``,
+    // ``%250a``, ``%5c``, ``%e2%80%8b``…) are refused. A legitimate ``%20`` space stays allowed.
+    if (hasEncodedUnsafe(s)) return null;
     String lower = s.toLowerCase(Locale.ROOT);
     String candidate;
     if (lower.startsWith("http://") || lower.startsWith("https://")) {
@@ -284,11 +287,42 @@ public final class RemoteLink {
       if (host == null || host.isEmpty()) return null;
       // No user-info (http://user@host) and no host that looks like a local executable.
       if (uri.getRawUserInfo() != null) return null;
-      if (uri.getPort() > 65535) return null;
+      if (host.indexOf('%') >= 0) return null; // percent-encoded / malformed host (v0.0.5)
+      int port = uri.getPort();
+      if (port == 0 || port > 65535) return null;
       return uri.toASCIIString();
     } catch (Exception e) {
       return null;
     }
+  }
+
+  /**
+   * True when one or more rounds of percent-decoding reveal a control character, backslash or
+   * invisible format character (v0.0.5). Decoding happens as UTF-8 so ``%e2%80%8b`` is caught as
+   * U+200B; a malformed escape is treated as unsafe. Spaces from ``%20`` are intentionally
+   * allowed — they are ordinary in URLs.
+   */
+  static boolean hasEncodedUnsafe(String s) {
+    if (s == null || s.indexOf('%') < 0) return false;
+    String current = s;
+    for (int round = 0; round < 4; round++) {
+      String decoded;
+      try {
+        decoded = java.net.URLDecoder.decode(current.replace("+", "%2B"), "UTF-8");
+      } catch (Exception e) {
+        return true;
+      }
+      for (int i = 0; i < decoded.length(); i++) {
+        char c = decoded.charAt(i);
+        if (c < 0x20 || c == 0x7f || c == '\\' || (c >= 0x80 && c <= 0x9f)
+            || Character.getType(c) == Character.FORMAT || c == '\u2028' || c == '\u2029') {
+          return true;
+        }
+      }
+      if (decoded.equals(current)) return false;
+      current = decoded;
+    }
+    return false;
   }
 
   /** True when text before the first ':' (or '://') looks like an explicit URL scheme. */

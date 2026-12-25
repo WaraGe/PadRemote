@@ -18,6 +18,8 @@ public final class ProfileStatus {
   public static final String OK = "ok";
   /** Maximum records kept (more PCs than profiles). */
   public static final int MAX = 24;
+  /** Stored strings longer than this are treated as corrupt and ignored (v0.0.5). */
+  public static final int MAX_STORED = 32768;
   /** Age buckets returned by {@link #ageKey(long, long)}; the values are Lang keys. */
   public static final String TIME_JUST = Lang.TIME_JUST;
   public static final String TIME_MIN = Lang.TIME_MIN;
@@ -113,7 +115,7 @@ public final class ProfileStatus {
 
   public static List<Entry> decode(String stored) {
     List<Entry> out = new ArrayList<>();
-    if (stored == null || stored.isEmpty()) return out;
+    if (stored == null || stored.isEmpty() || stored.length() > MAX_STORED) return out;
     for (String part : stored.split(String.valueOf(SEP), -1)) {
       if (out.size() >= MAX) break;
       String[] f = part.split("\t", -1);
@@ -125,7 +127,15 @@ public final class ProfileStatus {
         long lastOk = Long.parseLong(f[2].trim());
         long last = Long.parseLong(f[3].trim());
         if (!RemoteLink.isValidPort(port)) continue;
-        out.add(new Entry(host, port, lastOk, last, f[4]));
+        // v0.0.5: a duplicated endpoint would make find() and record() disagree; keep the first.
+        boolean dup = false;
+        for (Entry e : out) {
+          if (e.sameEndpoint(host, port)) {
+            dup = true;
+            break;
+          }
+        }
+        if (!dup) out.add(new Entry(host, port, lastOk, last, f[4]));
       } catch (NumberFormatException ignored) {
         // malformed record: skipped like PcProfiles.decode does
       }

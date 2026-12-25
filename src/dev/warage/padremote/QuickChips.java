@@ -18,12 +18,18 @@ import java.util.List;
  *
  * <p>Storage: one SharedPreferences string, chips separated by U+001F, each {@code kind \t
  * label \t value} with backslash escapes; {@link #decode(String)} re-validates every chip.
+ * v0.0.5: the U+001F separator is escaped inside fields (a label could otherwise split one
+ * record into two and corrupt every chip after it), {@link #MAX} applies per kind (8 URL chips
+ * and 8 shortcut chips = 16 total, matching the PWA), and an oversized stored string is
+ * ignored instead of being parsed.
  */
 public final class QuickChips {
-  /** Maximum chips kept per kind. */
+  /** Maximum chips kept per kind (URL chips and shortcut chips each get this cap). */
   public static final int MAX = 8;
   /** Maximum characters kept for a chip label. */
   public static final int MAX_LABEL = 24;
+  /** Stored strings longer than this are treated as corrupt and ignored. */
+  public static final int MAX_STORED = 65536;
   private static final char SEP = '\u001F';
 
   private QuickChips() {}
@@ -66,15 +72,19 @@ public final class QuickChips {
     return new Chip(l.isEmpty() ? action : l, action, false);
   }
 
-  /** Adds a chip (an existing chip with the same value is replaced), max {@link #MAX}. */
+  /** Adds a chip (an existing chip with the same value is replaced), max {@link #MAX} per kind. */
   public static List<Chip> add(List<Chip> current, Chip chip) {
     List<Chip> out = new ArrayList<>();
+    int sameKind = 0;
     if (current != null) {
       for (Chip c : current) {
-        if (c != null && (chip == null || !c.sameValue(chip))) out.add(c);
+        if (c == null) continue;
+        if (chip != null && c.sameValue(chip)) continue;
+        out.add(c);
+        if (chip != null && c.url == chip.url) sameKind++;
       }
     }
-    if (chip != null && out.size() < MAX) out.add(chip);
+    if (chip != null && sameKind < MAX) out.add(chip);
     return out;
   }
 
@@ -121,30 +131,42 @@ public final class QuickChips {
   public static String encode(List<Chip> list) {
     if (list == null || list.isEmpty()) return "";
     StringBuilder b = new StringBuilder();
-    int n = 0;
+    int urls = 0;
+    int keys = 0;
     for (Chip raw : list) {
-      if (raw == null || n >= MAX) continue;
+      if (raw == null) continue;
+      if (raw.url ? urls >= MAX : keys >= MAX) continue;
       Chip c = revalidate(raw);
       if (c == null) continue;
       if (b.length() > 0) b.append(SEP);
       b.append(c.url ? 'u' : 'k')
           .append('\t').append(escape(c.label))
           .append('\t').append(escape(c.value));
-      n++;
+      if (c.url) urls++;
+      else keys++;
     }
     return b.toString();
   }
 
   public static List<Chip> decode(String stored) {
     List<Chip> out = new ArrayList<>();
-    if (stored == null || stored.isEmpty()) return out;
+    if (stored == null || stored.isEmpty() || stored.length() > MAX_STORED) return out;
+    int urls = 0;
+    int keys = 0;
     for (String part : stored.split(String.valueOf(SEP), -1)) {
-      if (out.size() >= MAX) break;
+      if (urls >= MAX && keys >= MAX) break;
       String[] f = part.split("\t", -1);
       if (f.length != 3) continue;
       Chip c = null;
-      if ("u".equals(f[0])) c = urlChip(unescape(f[1]), unescape(f[2]));
-      else if ("k".equals(f[0])) c = keyChip(unescape(f[1]), unescape(f[2]));
+      if ("u".equals(f[0])) {
+        if (urls >= MAX) continue;
+        c = urlChip(unescape(f[1]), unescape(f[2]));
+        if (c != null) urls++;
+      } else if ("k".equals(f[0])) {
+        if (keys >= MAX) continue;
+        c = keyChip(unescape(f[1]), unescape(f[2]));
+        if (c != null) keys++;
+      }
       if (c != null) out.add(c);
     }
     return out;
@@ -156,7 +178,14 @@ public final class QuickChips {
 
   static String cleanLabel(String label) {
     if (label == null) return "";
-    String s = label.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim();
+    String s = label.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').replace(SEP, ' ').trim();
+    // Drop any other C0 control (e.g. from a pasted label); keeps the stored format unambiguous.
+    StringBuilder b = new StringBuilder(s.length());
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      b.append(c < 0x20 || c == 0x7F ? ' ' : c);
+    }
+    s = b.toString().trim();
     if (s.length() > MAX_LABEL) s = s.substring(0, MAX_LABEL);
     return s;
   }
@@ -176,11 +205,24 @@ public final class QuickChips {
   }
 
   private static String escape(String s) {
-    return s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n");
+    if (s == null) return "";
+    StringBuilder b = new StringBuilder(s.length() + 8);
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c == '\\') b.append("\\\\");
+      else if (c == '\t') b.append("\\t");
+      else if (c == '\n') b.append("\\n");
+      else if (c == '\r') b.append("\\r");
+      else if (c == SEP) b.append("\\u001f");
+      else if (c < 0x20 || c == 0x7F) b.append(' ');
+      else b.append(c);
+    }
+    return b.toString();
   }
 
   private static String unescape(String s) {
-    StringBuilder b = new StringBuilder();
+    if (s == null) return "";
+    StringBuilder b = new StringBuilder(s.length());
     for (int i = 0; i < s.length(); i++) {
       char c = s.charAt(i);
       if (c == '\\' && i + 1 < s.length()) {
@@ -195,9 +237,19 @@ public final class QuickChips {
           i++;
           continue;
         }
+        if (n == 'r') {
+          b.append('\r');
+          i++;
+          continue;
+        }
         if (n == '\\') {
           b.append('\\');
           i++;
+          continue;
+        }
+        if (n == 'u' && i + 5 < s.length() && s.regionMatches(true, i + 2, "001f", 0, 4)) {
+          b.append(SEP);
+          i += 5;
           continue;
         }
       }

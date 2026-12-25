@@ -6,7 +6,7 @@
   --bg: #F5F6F8;
   --text: #14202C;
   --text-2: #475565;
-  --muted: #66727F;
+  --muted: #626E7B;
   --primary: #1B5FA8;
   --on-primary: #FFFFFF;
   --primary-container: #DCE8F7;
@@ -29,7 +29,7 @@
   --dock-border: rgba(112, 138, 158, 0.45);
   --sheen: rgba(255, 255, 255, 0.55);
   --shadow: 0 10px 28px rgba(11, 37, 64, 0.14), 0 1px 2px rgba(11, 37, 64, 0.16);
-  --track: #8C9DB1;
+  --track: #788A9F;
   --thumb-ring: #FFFFFF;
   --dialog-bg: #FFFFFF;
   --dialog-border: rgba(112, 138, 158, 0.45);
@@ -55,7 +55,7 @@ html[data-theme="dark"] {
   --surface-high: #1C1C1C;
   --outline: #303030;
   --choice-fill: #1B222C;
-  --choice-stroke: #5A6A80;
+  --choice-stroke: #62738A;
   --card-rgb: 20, 22, 27;
   --dock-rgb: 16, 18, 22;
   --card-border: rgba(255, 255, 255, 0.16);
@@ -160,6 +160,7 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
 .summary { margin: 0 0 8px; color: var(--text-2); font-size: 15px; }
 .caption { margin: 8px 0 2px; color: var(--muted); font-size: 13px; }
 .footer { text-align: center; color: var(--muted); font-size: 13px; margin: 14px 0 26px; }
+.summary, .caption, .toggle-sub, .chip-empty, .pad-hint, .modal p, .toast { overflow-wrap: anywhere; }
 
 .divider { height: 1px; background: var(--outline); margin: 16px 0 12px; border: 0; }
 
@@ -276,7 +277,9 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
   margin: 6px 0 4px;
   padding: 12px 14px;
   border-radius: 12px;
-  border: 1px solid transparent;
+  /* v0.0.5: a visible 1px border (choice-stroke ≥3:1 on both themes) so an input field is
+     recognisable without relying on the faint surface-high fill alone. */
+  border: 1px solid var(--choice-stroke);
   background: var(--surface-high);
   color: var(--text);
   /* v0.0.4: 16px keeps iOS Safari from zooming the page when a field is focused. */
@@ -533,8 +536,18 @@ html[data-theme="light"] .dock-indicator {
 
 @media (max-width: 360px) {
   .pages { padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
-  .card { padding: 16px 16px 18px; }
+  .card { padding: 14px 14px 16px; border-radius: 20px; }
+  .page-head h1 { font-size: 23px; }
   .btn { font-size: 14px; padding: 10px 10px; }
+  .btn.key { font-size: 12px; padding: 8px 2px; }
+  .keygrid { gap: 4px; }
+  .mod-row { gap: 4px; }
+  .badge { font-size: 14px; }
+  .chip-main { max-width: 150px; padding: 0 10px; }
+  .chip-add .btn { padding: 10px 8px; }
+  .dock { width: calc(100vw - 24px); }
+  .dock-tab { font-size: 10px; }
+  .trackpad { min-height: 240px; }
 }
 @media (min-width: 640px) {
   .pages { padding-left: 28px; padding-right: 28px; }

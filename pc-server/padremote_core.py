@@ -19,7 +19,7 @@ import time
 import unicodedata
 import urllib.parse
 
-VERSION = "0.0.4"
+VERSION = "0.0.5"
 DEFAULT_PORT = 8765
 TOKEN_HEADER = "X-PadRemote-Token"
 MAX_BODY_BYTES = 1024 * 1024
@@ -214,6 +214,30 @@ def is_valid_bind_host(host):
     )
 
 
+def normalize_client_address(address):
+    """Canonical client key for per-client limits (throttle, logs).
+
+    v0.0.5: IPv6 is parsed with :mod:`ipaddress`, so every textual form of the same peer maps
+    to one key: ``::ffff:127.0.0.1`` / ``::ffff:7f00:1`` / ``0:0:0:0:0:0:0:1`` / ``::1%lo`` all
+    become ``127.0.0.1`` or ``::1`` (uppercase, zone id and leading zeros normalised). Before,
+    a dual-stack listener reporting ``::ffff:7f00:1`` and an IPv4 listener reporting
+    ``127.0.0.1`` counted as two separate clients, so an attacker could double the attempt
+    budget (and bypass an active lockout) by reaching the server on the other address family.
+    """
+    host = str(address or "").strip()
+    if not host:
+        return ""
+    if "%" in host:
+        host = host.split("%", 1)[0]
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return host.lower()[:64]
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return str(ip)
+
+
 class AuthThrottle:
     """Per-client failed-auth rate limiter for ``/api/*`` (v0.0.4 brute-force defence).
 
@@ -221,8 +245,9 @@ class AuthThrottle:
     :meth:`window_s` lock that client out for :meth:`lockout_s` seconds (doubling on every
     further lockout up to :meth:`max_lockout_s`); the server then answers HTTP 429 with
     ``Retry-After`` and never even compares the token. A good token clears the client's state.
-    The tables are bounded to :meth:`max_entries` clients so a flood of fake addresses cannot
-    grow memory without limit.
+    The tables are bounded to :meth:`max_entries` distinct clients so a flood of fake addresses
+    cannot grow memory without limit (v0.0.5 counts distinct clients, not dictionary entries,
+    and keeps an expired lockout's escalation level across a full table).
     """
 
     def __init__(
@@ -244,6 +269,10 @@ class AuthThrottle:
         self._failures = {}
         self._locked = {}
 
+    def _size(self):
+        """Number of distinct clients currently tracked (failures and/or lockouts)."""
+        return len(set(self._failures) | set(self._locked))
+
     def check(self, client):
         """Seconds ``client`` must still wait (0.0 means the request may proceed)."""
         now = float(self._clock())
@@ -255,13 +284,18 @@ class AuthThrottle:
         """Records one failed auth for ``client``; returns the lockout seconds now in effect."""
         now = float(self._clock())
         with self._lock:
-            if client not in self._failures and len(self._failures) + len(self._locked) >= self.max_entries:
-                self._evict_locked(now)
+            locked = self._locked.get(client)
+            if locked is not None and locked[0] > now:
+                # Already locked (a concurrent request raced past check): keep the lockout.
+                return locked[0] - now
+            if client not in self._failures and client not in self._locked:
+                if self._size() >= self.max_entries:
+                    self._evict_locked(now, keep=client)
             times = [t for t in self._failures.get(client, ()) if now - t < self.window_s]
             times.append(now)
             if len(times) >= self.max_failures:
-                _until, level = self._locked.get(client, (0.0, 0))
-                level = level + 1
+                _until, prev_level = self._locked.get(client, (0.0, 0))
+                level = prev_level + 1
                 lockout = min(self.max_lockout_s, self.lockout_s * (2 ** (level - 1)))
                 self._locked[client] = (now + lockout, level)
                 self._failures.pop(client, None)
@@ -280,15 +314,29 @@ class AuthThrottle:
             self._failures.clear()
             self._locked.clear()
 
-    def _evict_locked(self, now):
-        """Drops expired lockouts first, then the least recently failed client."""
-        for key in [k for k, (until, _lvl) in self._locked.items() if until <= now]:
+    def _recency(self, client):
+        """Sort key for eviction: last failure time, or the lockout start for a locked client."""
+        times = self._failures.get(client)
+        if times:
+            return max(times)
+        until, _level = self._locked.get(client, (0.0, 0))
+        return until - self.max_lockout_s if until > 0.0 else 0.0
+
+    def _evict_locked(self, now, keep=None):
+        """Drops expired lockouts first, then the least recently failed client (never ``keep``).
+
+        v0.0.5: the client currently being recorded is never evicted, so a full table cannot
+        wipe its own expired lockout level (which would reset the lockout doubling). The table
+        is bounded by distinct clients (a client with both an expired lockout level and new
+        failures still counts once).
+        """
+        for key in [k for k, (until, _lvl) in self._locked.items() if until <= now and k != keep]:
             self._locked.pop(key, None)
-        while len(self._failures) + len(self._locked) >= self.max_entries:
-            candidates = list(self._failures) + [k for k in self._locked if k not in self._failures]
+        while self._size() >= self.max_entries:
+            candidates = [k for k in (set(self._failures) | set(self._locked)) if k != keep]
             if not candidates:
                 break
-            victim = min(candidates, key=lambda k: max(self._failures.get(k, [0.0]) or [0.001]))
+            victim = min(candidates, key=self._recency)
             self._failures.pop(victim, None)
             self._locked.pop(victim, None)
 
@@ -361,18 +409,70 @@ def _has_unsafe_url_char(text):
     return False
 
 
+def _decodes_to_control(url):
+    """True when one or more rounds of percent-decoding reveal a control char, format char
+    or backslash (v0.0.5).
+
+    Catches encoded and double/triple-encoded bypass sequences such as ``%0a``, ``%0d%0a``,
+    ``%09``, ``%00``, ``%5c``, ``%e2%80%8b`` and ``%250a`` / ``%25250a`` without rejecting a
+    legitimate ``%20`` space in a path or query. The loop stops when decoding no longer
+    changes the text (cap 4 rounds) so a long chain cannot spin.
+    """
+    current = url
+    for _ in range(4):
+        try:
+            decoded = urllib.parse.unquote(current, errors="replace")
+        except Exception:
+            return True
+        for ch in decoded:
+            code = ord(ch)
+            if code < 0x20 or code == 0x7F or 0x80 <= code <= 0x9F or ch == "\\":
+                return True
+            if unicodedata.category(ch) == "Cf":
+                return True
+        if decoded == current:
+            return False
+        current = decoded
+    return False
+
+
+def _valid_url_host(hostname):
+    """Hostname of a URL that is safe to hand to the browser/ShellExecute (v0.0.5).
+
+    Rejects percent-encoded hosts (``evil.com%0a.example``), any control/space/format char
+    and characters that never appear in an IP literal / DNS name / IDN label.
+    """
+    if not hostname or len(hostname) > 253:
+        return False
+    if "%" in hostname or "\\" in hostname:
+        return False
+    for ch in hostname:
+        code = ord(ch)
+        if code <= 0x20 or code == 0x7F:
+            return False
+        if unicodedata.category(ch)[0] in ("C", "Z"):
+            return False
+        if ch in "<>\"'`^{}|@/?#[]":
+            return False
+    return True
+
+
 def is_valid_open_url(url):
     """True only for an absolute http:// or https:// URL with a host and no spaces/controls.
 
     v0.0.3 hardening: rejects backslashes (``http://host\\@evil`` userinfo confusion), invisible
     Unicode format characters (zero-width / bidi), C1 controls, user-info, and a port outside
     1..65535 (``parsed.port`` raises ValueError for garbage or out-of-range ports).
+    v0.0.5: also refuses encoded / double-encoded control or backslash sequences anywhere in
+    the URL, percent-encoded or malformed hostnames, and non-ASCII port digits (``:８０``).
     """
     if not isinstance(url, str):
         return False
     if not url or len(url) > MAX_URL_CHARS or has_control_or_space(url):
         return False
     if _has_unsafe_url_char(url):
+        return False
+    if _decodes_to_control(url):
         return False
     try:
         parsed = urllib.parse.urlsplit(url)
@@ -385,8 +485,21 @@ def is_valid_open_url(url):
         return False
     if parsed.username is not None or parsed.password is not None:
         return False
-    if port is not None and not 1 <= port <= 65535:
+    if not _valid_url_host(parsed.hostname):
         return False
+    if port is not None:
+        if not 1 <= port <= 65535:
+            return False
+        # Reject non-ASCII digits in the port (int("８０") == 80 in Python, but a browser
+        # and ShellExecute will not agree on a full-width port).
+        hostport = parsed.netloc.rsplit("@", 1)[-1]
+        if hostport.startswith("["):
+            after = hostport.split("]", 1)[1] if "]" in hostport else ""
+            port_text = after[1:] if after.startswith(":") else ""
+        else:
+            port_text = hostport.rsplit(":", 1)[1] if ":" in hostport else ""
+        if port_text and not (port_text.isascii() and port_text.isdigit()):
+            return False
     return True
 
 

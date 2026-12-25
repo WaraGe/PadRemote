@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -88,6 +89,7 @@ public final class PadRemoteTest {
     releaseV002Invariants();
     releaseV003Invariants();
     releaseV004Invariants();
+    releaseV005Invariants();
     System.out.println("checks=" + checks + " failures=" + failures);
     if (failures > 0) System.exit(1);
   }
@@ -182,7 +184,7 @@ public final class PadRemoteTest {
 
     eq("X-PadRemote-Token", RemoteProtocol.TOKEN_HEADER, "token header name");
     eq(8765, RemoteProtocol.DEFAULT_PORT, "default port");
-    eq("0.0.4", RemoteProtocol.VERSION, "protocol version");
+    eq("0.0.5", RemoteProtocol.VERSION, "protocol version");
   }
 
   private static void jsonParsing() {
@@ -710,8 +712,8 @@ public final class PadRemoteTest {
       check(!manifest.contains(bad), "no forbidden permission " + bad);
     }
     check(manifest.contains("package=\"dev.warage.padremote\""), "package name");
-    check(manifest.contains("android:versionCode=\"4\""), "versionCode 4");
-    check(manifest.contains("android:versionName=\"0.0.4\""), "versionName 0.0.4");
+    check(manifest.contains("android:versionCode=\"5\""), "versionCode 5");
+    check(manifest.contains("android:versionName=\"0.0.5\""), "versionName 0.0.5");
     check(manifest.contains("android:minSdkVersion=\"28\""), "minSdk 28");
     check(manifest.contains("android:targetSdkVersion=\"35\""), "targetSdk 35");
     check(manifest.contains("android:usesCleartextTraffic=\"true\""), "cleartext allowed for LAN HTTP");
@@ -766,7 +768,7 @@ public final class PadRemoteTest {
     eq("WaraGe/PadRemote", AppUpdater.REPO, "updater repo");
     eq("https://api.github.com/repos/WaraGe/PadRemote/releases/latest", AppUpdater.API_LATEST, "api latest url");
     eq("https://github.com/WaraGe/PadRemote/releases/latest", AppUpdater.RELEASES_LATEST, "web latest url");
-    eq("PadRemote/0.0.4", AppUpdater.USER_AGENT, "user agent");
+    eq("PadRemote/0.0.5", AppUpdater.USER_AGENT, "user agent");
     eq("PadRemote-0.0.1.apk", AppUpdater.apkFileName("0.0.1"), "apk file name");
     eq("PadRemote-0.0.1.apk", AppUpdater.apkFileName("v0.0.1"), "apk file name strips v");
     eq("dev.warage.padremote.updates", AppUpdater.PROVIDER_AUTHORITY, "provider authority");
@@ -1012,11 +1014,11 @@ public final class PadRemoteTest {
         "touch-action: manipulation"}) {
       check(css.contains(s), "PWA style.css v0.0.2: " + s);
     }
-    check(read("pc-server/web/sw.js").contains("padremote-v0.0.4"), "service worker cache bumped");
+    check(read("pc-server/web/sw.js").contains("padremote-v0.0.5"), "service worker cache bumped");
 
     // PC server v0.0.2 Python invariants (also covered by the Python tests).
     String core = read("pc-server/padremote_core.py");
-    check(core.contains("VERSION = \"0.0.4\""), "core VERSION 0.0.4");
+    check(core.contains("VERSION = \"0.0.5\""), "core VERSION 0.0.5");
     for (String s : new String[] {"/api/mouse/zoom", "\"ctrl_shift_t\"", "\"alt_f4\"", "\"f11\"", "\"zoom\""}) {
       check(core.contains(s), "core v0.0.2: " + s);
     }
@@ -1035,8 +1037,12 @@ public final class PadRemoteTest {
     eq("AA:BB:CC:DD:EE:FF", PcProfiles.normalizeMac("aa:bb:cc:dd:ee:ff"), "mac lower colon → canonical");
     eq("AA:BB:CC:DD:EE:FF", PcProfiles.normalizeMac("AA-BB-CC-DD-EE-FF"), "mac dash form");
     eq("02:23:45:67:89:AB", PcProfiles.normalizeMac(" 02-23-45-67-89-ab "), "mac trims + dash lower");
+    // v0.0.5: bare 12 hex, Cisco dotted and space-separated notations are accepted too.
+    eq("AA:BB:CC:DD:EE:FF", PcProfiles.normalizeMac("AABBCCDDEEFF"), "mac bare 12 hex");
+    eq("AA:BB:CC:DD:EE:FF", PcProfiles.normalizeMac("aabb.ccdd.eeff"), "mac cisco dotted");
+    eq("AA:BB:CC:DD:EE:FF", PcProfiles.normalizeMac("AA BB CC DD EE FF"), "mac space separated");
     for (String bad : new String[] {
-      "", "  ", null, "AA:BB:CC:DD:EE", "AA:BB:CC:DD:EE:FF:00", "AABBCCDDEEFF", "AA:BB:CC:DD:EE-GG",
+      "", "  ", null, "AA:BB:CC:DD:EE", "AA:BB:CC:DD:EE:FF:00", "AABBCCDDEEF", "AA:BB:CC:DD:EE-GG",
       "AA:BB-CC:DD:EE:FF", "GG:BB:CC:DD:EE:FF", "AA:BB:CC:DD:EE:F", "00:00:00:00:00:00",
       "FF:FF:FF:FF:FF:FF", "AA:BB:CC:DD:EE:FF:EE", "AA.BB.CC.DD.EE.FF"
     }) {
@@ -1172,7 +1178,7 @@ public final class PadRemoteTest {
 
     // ---- Android sources: profiles, WOL, playback row, config-change safety, header comment
     String main = read("src/dev/warage/padremote/MainActivity.java");
-    check(main.contains("PadRemote v0.0.4"), "MainActivity header is v0.0.4");
+    check(main.contains("PadRemote v0.0.5"), "MainActivity header is v0.0.5");
     check(!main.contains("PadRemote v0.0.1"), "MainActivity header no longer says v0.0.1");
     for (String s : new String[] {
       "private void applyProfile(final PcProfiles.Profile p)", "private void saveCurrentProfile()",
@@ -1243,7 +1249,7 @@ public final class PadRemoteTest {
       check(html.contains(s), "PWA index.html v0.0.3: " + s);
     }
     String sw = read("pc-server/web/sw.js");
-    check(sw.contains("padremote-v0.0.4") && !sw.contains("padremote-v0.0.3"), "SW cache bumped to v0.0.4");
+    check(sw.contains("padremote-v0.0.5") && !sw.contains("padremote-v0.0.3"), "SW cache bumped to v0.0.5");
     check(sw.contains("Network-first"), "SW is network-first so a new server release is picked up");
     check(!sw.contains("caches.match(event.request).then((hit) => hit || fetch(event.request)"),
         "SW no longer serves cache-first");
@@ -1479,7 +1485,7 @@ public final class PadRemoteTest {
       check(css4.contains(s), "PWA style.css v0.0.4: " + s);
     }
     String sw4 = read("pc-server/web/sw.js");
-    check(sw4.contains("padremote-v0.0.4") && !sw4.contains("padremote-v0.0.3"), "SW cache bumped to v0.0.4");
+    check(sw4.contains("padremote-v0.0.5") && !sw4.contains("padremote-v0.0.3"), "SW cache bumped to v0.0.5");
 
     // ---- PC server v0.0.4 sources ----
     String core4 = read("pc-server/padremote_core.py");
@@ -1502,7 +1508,7 @@ public final class PadRemoteTest {
 
     // ---- Android sources: v0.0.4 wiring ----
     String main = read("src/dev/warage/padremote/MainActivity.java");
-    check(main.contains("PadRemote v0.0.4"), "MainActivity header is v0.0.4");
+    check(main.contains("PadRemote v0.0.5"), "MainActivity header is v0.0.5");
     for (String s : new String[] {"modifierLock", "KeyLock.toggle(", "RemoteProtocol.keyCombo(", "RemoteProtocol.releaseModifiers()",
         "QuickChips.keyChip(", "QuickChips.urlChip(", "ProfileStatus.record(", "WakeOnLan.sendResult(", "onWifi()",
         "recordProfileStatus(", "sweepModifiersAsync()", "keylock_caption", "chips_url_sec", "chips_key_sec",
@@ -1555,5 +1561,595 @@ public final class PadRemoteTest {
     check(Lang.f("keylock_active", "Ctrl+Shift").contains("Ctrl+Shift"), "keylock_active formats combo");
     check(Lang.f("profile_status_ok", "3분 전").contains("3분 전"), "profile_status_ok formats age");
     eq("8", Lang.t("ko", "chips_full_toast").replaceAll("[^0-9]", ""), "chips_full_toast mentions 8");
+  }
+
+  // ------------------------------------------------------------------ v0.0.5 regression guards
+
+  private static double wcagLum(String hex) {
+    String h = hex.replace("#", "");
+    if (h.length() == 8) h = h.substring(2); // AARRGGBB
+    double[] c = new double[3];
+    for (int i = 0; i < 3; i++) {
+      double v = Integer.parseInt(h.substring(i * 2, i * 2 + 2), 16) / 255.0;
+      c[i] = v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    }
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+
+  private static double wcag(String a, String b) {
+    double la = wcagLum(a), lb = wcagLum(b);
+    if (la < lb) {
+      double t = la;
+      la = lb;
+      lb = t;
+    }
+    return (la + 0.05) / (lb + 0.05);
+  }
+
+  private static String xmlColor(String xml, String name) {
+    Matcher m = Pattern.compile("<color name=\"" + name + "\">#([0-9A-Fa-f]{6,8})</color>").matcher(xml);
+    return m.find() ? "#" + m.group(1) : "";
+  }
+
+  private static String cssVar(String css, String themeSelector, String var) {
+    int start = css.indexOf(themeSelector);
+    if (start < 0) return "";
+    int end = css.indexOf("}", start);
+    String block = css.substring(start, end < 0 ? css.length() : end);
+    Matcher m = Pattern.compile("\\" + var + ":\\s*(#[0-9A-Fa-f]{6})").matcher(block);
+    return m.find() ? m.group(1) : "";
+  }
+
+  private static void releaseV005Invariants() throws Exception {
+    // ---- QuickChips: per-kind cap (8 + 8) and U+001F separator escaping ----
+    List<QuickChips.Chip> mixed = new ArrayList<>();
+    for (int i = 0; i < QuickChips.MAX + 3; i++) {
+      mixed = QuickChips.add(mixed, QuickChips.urlChip("url" + i, "https://example.com/u" + i));
+    }
+    String[] keyActions5 = {"ctrl_c", "ctrl_v", "ctrl_a", "ctrl_z", "ctrl_s", "enter", "esc", "backspace", "tab", "delete"};
+    for (int i = 0; i < QuickChips.MAX + 3; i++) {
+      mixed = QuickChips.add(mixed, QuickChips.keyChip("key" + i, keyActions5[i % keyActions5.length]));
+    }
+    eq(QuickChips.MAX, QuickChips.urls(mixed).size(), "v0.0.5 chips: url kind capped at 8");
+    eq(QuickChips.MAX, QuickChips.keys(mixed).size(), "v0.0.5 chips: key kind capped at 8 even with 8 url chips");
+    eq(2 * QuickChips.MAX, mixed.size(), "v0.0.5 chips: 8 url + 8 key = 16 total");
+    List<QuickChips.Chip> mixedBack = QuickChips.decode(QuickChips.encode(mixed));
+    eq(2 * QuickChips.MAX, mixedBack.size(), "v0.0.5 chips: 16 chips survive encode/decode");
+    eq(QuickChips.MAX, QuickChips.urls(mixedBack).size(), "v0.0.5 chips: 8 url after decode");
+    eq(QuickChips.MAX, QuickChips.keys(mixedBack).size(), "v0.0.5 chips: 8 key after decode");
+    QuickChips.Chip sepLabel = QuickChips.urlChip("a\u001Fb", "https://example.com/sep");
+    check(sepLabel != null && sepLabel.label.indexOf('\u001F') < 0 && sepLabel.label.equals("a b"),
+        "v0.0.5 chips: U+001F in a label is replaced");
+    QuickChips.Chip sepKey = QuickChips.keyChip("ctrl\u001F구분", "ctrl_c");
+    check(sepKey != null && sepKey.label.indexOf('\u001F') < 0, "v0.0.5 chips: separator stripped from key chip label");
+    List<QuickChips.Chip> sepBack = QuickChips.decode(QuickChips.encode(mixed));
+    eq(2 * QuickChips.MAX, sepBack.size(), "v0.0.5 chips: roundtrip after separator label");
+    // Hand-crafted corrupt record with a raw U+001F inside a field splits into junk parts that are skipped.
+    check(QuickChips.decode("u\tx\u001Fy\thttps://example.com/raw").isEmpty(),
+        "v0.0.5 chips: raw separator injection corrupts only its record and is skipped");
+    List<QuickChips.Chip> escapedSep = QuickChips.decode("u\tx\\u001fy\thttps://example.com/esc\u001Fk\t저장\tctrl_s");
+    eq(2, escapedSep.size(), "v0.0.5 chips: \\u001f escape decodes and next record survives");
+    check(escapedSep.get(0).label.indexOf('\u001F') < 0, "v0.0.5 chips: escaped separator cleaned from label");
+    eq("https://example.com/esc", escapedSep.get(0).value, "v0.0.5 chips: url after escaped separator label");
+    // Decode caps each kind independently: 10 urls + 1 key → 8 urls + 1 key.
+    StringBuilder many = new StringBuilder();
+    for (int i = 0; i < 10; i++) {
+      if (many.length() > 0) many.append('\u001F');
+      many.append("u\tu").append(i).append("\thttps://example.com/m").append(i);
+    }
+    many.append('\u001F').append("k\tk\tctrl_c");
+    List<QuickChips.Chip> cappedDecode = QuickChips.decode(many.toString());
+    eq(QuickChips.MAX, QuickChips.urls(cappedDecode).size(), "v0.0.5 chips: decode caps urls at 8");
+    eq(1, QuickChips.keys(cappedDecode).size(), "v0.0.5 chips: decode still reads key chips after 10 urls");
+    check(QuickChips.decode(rep("a", QuickChips.MAX_STORED + 1)).isEmpty(), "v0.0.5 chips: oversized stored string ignored");
+    check(QuickChips.decode("u\tbad\thttps://example.com/x\tjunk").isEmpty(), "v0.0.5 chips: 4-field record rejected");
+
+    // ---- KeyLock: case-insensitive toggle + trimmed key ----
+    eq("ctrl", KeyLock.toggle("", "CTRL"), "v0.0.5 keylock: uppercase modifier accepted");
+    eq("ctrl+shift", KeyLock.toggle("ctrl", " Shift "), "v0.0.5 keylock: padded modifier accepted");
+    eq("ctrl+shift+alt", KeyLock.toggle("ctrl+shift+alt+win", "WIN"), "v0.0.5 keylock: uppercase removes");
+    eq("combo:ctrl+t", KeyLock.actionFor("ctrl", " T "), "v0.0.5 keylock: padded base key trimmed");
+    eq("combo:ctrl+shift+alt+win+pagedown", KeyLock.actionFor("win+alt+shift+ctrl", "pagedown"),
+        "v0.0.5 keylock: all four modifiers + pagedown");
+    check(KeyLock.actionFor("ctrl+shift+alt+win", "pagedown").length() <= KeyLock.MAX_ACTION,
+        "v0.0.5 keylock: longest combo within server MAX_ACTION");
+    eq("ctrl+shift", KeyLock.normalize("notamod+ctrl+ctrl+++shift"), "v0.0.5 keylock: junk tokens dropped");
+
+    // ---- ProfileStatus: decode dedupe / corruption guards ----
+    long now = 5_000_000_000L;
+    String dupStatus = "192.168.0.12\t8765\t" + (now - 1000) + "\t" + (now - 1000) + "\tok"
+        + "\u001F192.168.0.12\t8765\t" + (now - 2000) + "\t" + (now - 2000) + "\ttimeout"
+        + "\u001Fbad host\t8765\t1\t1\tok"
+        + "\u001F10.0.0.9\t0\t1\t1\tok"
+        + "\u001F10.0.0.10\t8765\tnotanumber\t1\tok"
+        + "\u001F10.0.0.11\t8765\t-5\t-9\ttoo_many";
+    List<ProfileStatus.Entry> stDup = ProfileStatus.decode(dupStatus);
+    eq(2, stDup.size(), "v0.0.5 status: duplicate endpoint and corrupt lines dropped");
+    eq("ok", stDup.get(0).tag, "v0.0.5 status: first duplicate kept");
+    check(stDup.get(1).lastOkMs == 0L && stDup.get(1).lastMs == 0L, "v0.0.5 status: negative times clamp to 0");
+    check(ProfileStatus.decode(rep("a", ProfileStatus.MAX_STORED + 1)).isEmpty(),
+        "v0.0.5 status: oversized stored string ignored");
+    List<ProfileStatus.Entry> manySt = new ArrayList<>();
+    for (int i = 0; i < ProfileStatus.MAX + 6; i++) {
+      manySt = ProfileStatus.record(manySt, "10.1.0." + (i + 1), 9000, true, null, now + i);
+    }
+    eq(ProfileStatus.MAX, manySt.size(), "v0.0.5 status: MAX records kept");
+    check(ProfileStatus.find(manySt, "10.1.0." + (ProfileStatus.MAX + 6), 9000) != null,
+        "v0.0.5 status: newest record kept when capped");
+    check(ProfileStatus.find(manySt, "10.1.0.1", 9000) == null, "v0.0.5 status: oldest dropped when capped");
+
+    // ---- PcProfiles: MAC notations ----
+    eq("AA:BB:CC:DD:EE:FF", PcProfiles.normalizeMac("aabbccddeeff"), "v0.0.5 mac: bare 12 hex lowercase");
+    eq("AA:BB:CC:DD:EE:FF", PcProfiles.normalizeMac("aabb.ccdd.eeff"), "v0.0.5 mac: cisco dotted");
+    eq("AA:BB:CC:DD:EE:FF", PcProfiles.normalizeMac("AA BB CC DD EE FF"), "v0.0.5 mac: space separated");
+    eq("AA:BB:CC:DD:EE:FF", PcProfiles.normalizeMac("aa\tbb\tcc\tdd\tee\tff"), "v0.0.5 mac: tab separated");
+    eq("02:23:45:67:89:AB", PcProfiles.normalizeMac("0223.4567.89ab"), "v0.0.5 mac: locally administered dotted");
+    for (String badMac : new String[] {
+        "AABBCCDDEEF", "AABBCCDDEEFF00", "aabb.ccdd.ee", "aabb.ccdd.eeff.0011", "AA:BB:CC:DD:EE-FF",
+        "AA BB CC:DD EE FF", "AA BB CC DD EE", "AA BB CC DD EE F", "aabbccddeefg", "00:00:00:00:00:00",
+        "ffffffffffff", "01005e000001", "33:33:00:00:00:01", "0xAA:BB:CC:DD:EE:FF", "AA:BB:CC:DD:EE:\u001fFF",
+        "\uff21\uff21:\uff22\uff22:\uff23\uff23:\uff24\uff24:\uff25\uff25:\uff26\uff26", rep("a", 40), "AA:\u001fBB:CC:DD:EE:FF"}) {
+      check(PcProfiles.normalizeMac(badMac) == null, "v0.0.5 mac rejected: " + badMac.replace("\u001f", "<US>"));
+    }
+    eq("AA:BB:CC:DD:EE:FF", new PcProfiles.Profile("p", "", "192.168.0.5", 8765, "", "aabbccddeeff").mac,
+        "v0.0.5 profile stores canonical MAC from bare hex");
+    eq("AA:BB:CC:DD:EE:FF", new PcProfiles.Profile("p", "", "192.168.0.5", 8765, "", "aabb.ccdd.eeff").mac,
+        "v0.0.5 profile stores canonical MAC from dotted");
+
+    // ---- WakeOnLan: targets + delivery loop (injectable sender) ----
+    eq(1, WakeOnLan.broadcastTargets("224.0.0.1").size(), "v0.0.5 wol: multicast hint no directed broadcast");
+    eq(1, WakeOnLan.broadcastTargets("239.1.2.3").size(), "v0.0.5 wol: 239.x hint no directed broadcast");
+    eq(1, WakeOnLan.broadcastTargets("192.168.001.5").size(), "v0.0.5 wol: leading-zero octet ignored");
+    eq(Arrays.asList("255.255.255.255", "192.168.0.255"), WakeOnLan.broadcastTargets("192.168.0.12"),
+        "v0.0.5 wol: normal /24 target kept");
+    final byte[] wolPacket = PcProfiles.magicPacket("02:23:45:67:89:AB");
+    final List<String> attempts = new ArrayList<>();
+    int okDeliver = WakeOnLan.sendWith(wolPacket, "192.168.0.12", (p, addr, port) -> {
+      attempts.add(addr.getHostAddress() + ":" + port);
+    });
+    eq(WakeOnLan.SEND_OK, okDeliver, "v0.0.5 wol: delivery succeeds");
+    eq(2 * WakeOnLan.SEND_REPEATS, attempts.size(), "v0.0.5 wol: every target repeated SEND_REPEATS times");
+    check(attempts.contains("255.255.255.255:9") && attempts.contains("192.168.0.255:9"),
+        "v0.0.5 wol: limited + directed broadcast both used on port 9");
+    final int[] tried = {0};
+    int partial = WakeOnLan.sendWith(wolPacket, "192.168.0.12", (p, addr, port) -> {
+      tried[0]++;
+      if ("255.255.255.255".equals(addr.getHostAddress())) throw new IOException("broadcast blocked");
+    });
+    eq(WakeOnLan.SEND_OK, partial, "v0.0.5 wol: failed limited broadcast still tries directed broadcast");
+    eq(2 * WakeOnLan.SEND_REPEATS, tried[0], "v0.0.5 wol: failure on one target does not skip repeats/targets");
+    int none = WakeOnLan.sendWith(wolPacket, "192.168.0.12", (p, addr, port) -> {
+      throw new IOException("no route");
+    });
+    eq(WakeOnLan.SEND_SOCKET_FAILED, none, "v0.0.5 wol: all datagrams failing → SEND_SOCKET_FAILED");
+    eq(WakeOnLan.SEND_BAD_MAC, WakeOnLan.sendWith(null, "192.168.0.12", (p, addr, port) -> {}),
+        "v0.0.5 wol: null packet refused");
+    eq(WakeOnLan.SEND_BAD_MAC, WakeOnLan.sendResult("not-a-mac", "192.168.0.12"), "v0.0.5 wol: bad MAC");
+
+    // ---- RemoteLink: encoded URL bypass sequences ----
+    String[] badUrls = {
+        "http://example.com/%0a", "http://example.com/%0d%0a", "http://example.com/%09",
+        "http://example.com/%00", "http://example.com/%5c", "http://example.com/%250a",
+        "http://example.com/%25250a", "http://example.com/%e2%80%8b", "http://evil.com%0a.example.com/",
+        "http://exa%20mple.com/", "http://example.com:80:80/", "http://example.com:99999/",
+        "http://exa\tmple.com/", "http://example.com/a\nb", "https://example.com/\u3000x",
+        "http://example.com/%", "http://example.com/100%"
+    };
+    for (String badUrl : badUrls) {
+      check(RemoteLink.normalizeOpenUrl(badUrl) == null, "v0.0.5 url rejected: " + badUrl.replace("\n", "<LF>").replace("\t", "<TAB>"));
+    }
+    check(RemoteLink.normalizeOpenUrl("http://example.com:0/") == null, "v0.0.5 url: port 0 rejected");
+    eq("https://example.com/a%20b?q=hello%20world",
+        RemoteLink.normalizeOpenUrl("https://example.com/a%20b?q=hello%20world"), "v0.0.5 url: %20 stays allowed");
+    eq("https://example.com/%2520", RemoteLink.normalizeOpenUrl("https://example.com/%2520"),
+        "v0.0.5 url: double-encoded space stays literal");
+    eq("http://[::1]:8765/?token=abc", RemoteLink.normalizeOpenUrl("http://[::1]:8765/?token=abc"),
+        "v0.0.5 url: IPv6 literal allowed");
+    check(RemoteLink.hasEncodedUnsafe("a%250d%250ab"), "v0.0.5 url: double-encoded CRLF detected");
+    check(!RemoteLink.hasEncodedUnsafe("a%20b"), "v0.0.5 url: encoded space not flagged");
+    check(QuickChips.urlChip("x", "http://example.com/%250a") == null, "v0.0.5 url chip rejects encoded bypass");
+    check(QuickChips.urlChip("x", "https://example.com/a%20b") != null, "v0.0.5 url chip keeps %20 url");
+
+    // ---- AppUpdater: release page tag extraction, EOCD validation, version ----
+    eq("v0.0.5", AppUpdater.tagFromReleasePage(
+        "<link rel=\"canonical\" href=\"https://github.com/WaraGe/PadRemote/releases/tag/v0.0.5\"><title>x</title>"),
+        "v0.0.5 updater: tag from quoted HTML body");
+    eq("v0.0.5", AppUpdater.tagFromReleasePage(
+        "<a href=\"/releases/tag/\">tags</a> <a href=\"/WaraGe/PadRemote/releases/tag/v0.0.5?x=1\">rel</a>"),
+        "v0.0.5 updater: skips empty tag link, reads the real one");
+    check(AppUpdater.tagFromReleasePage("<html>no tag here</html>") == null, "v0.0.5 updater: no tag → null");
+    check(AppUpdater.tagFromReleasePage(null) == null, "v0.0.5 updater: null body → null");
+    eq("v0.0.5", AppUpdater.tagFromReleaseLocation("/WaraGe/PadRemote/releases/tag/v0.0.5"),
+        "v0.0.5 updater: relative Location still parsed");
+
+    // 403 API + 200 HTML fallback (no redirect; page carries the tag in quotes).
+    HttpServer srv2 = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    srv2.createContext("/api", ex -> respond(ex, 403, "{\"message\":\"rate limit\"}"));
+    srv2.createContext("/web", ex -> respond(ex, 200,
+        "<html><link href=\"https://github.com/WaraGe/PadRemote/releases/tag/v0.0.5\"></html>"));
+    srv2.createContext("/notag", ex -> respond(ex, 200, "<html>nothing</html>"));
+    srv2.start();
+    try {
+      String base = "http://127.0.0.1:" + srv2.getAddress().getPort();
+      AppUpdater.CheckResult r200 = AppUpdater.fetchLatestFromUrls(base + "/api/latest", base + "/web/latest");
+      check(r200.ok && "0.0.5".equals(r200.release.version), "v0.0.5 updater: 403 → 200 HTML fallback reads quoted tag");
+      AppUpdater.CheckResult rNoTag = AppUpdater.fetchLatestFromUrls(base + "/api/latest", base + "/notag");
+      check(!rNoTag.ok && rNoTag.error != null && !rNoTag.error.isEmpty(), "v0.0.5 updater: 200 page without tag → error");
+    } finally {
+      srv2.stop(0);
+    }
+
+    byte[] eocdBase = new byte[30];
+    eocdBase[0] = 'P'; eocdBase[1] = 'K'; eocdBase[2] = 3; eocdBase[3] = 4;
+    eocdBase[8] = 'P'; eocdBase[9] = 'K'; eocdBase[10] = 5; eocdBase[11] = 6;
+    AppUpdater.Asset unsized5 = new AppUpdater.Asset("PadRemote-0.0.5.apk", "https://github.com/x/y", 0L, null);
+    check(AppUpdater.apkProblem(unsized5, eocdBase) == null, "v0.0.5 apkProblem: minimal empty zip accepted");
+    byte[] badDisk = eocdBase.clone();
+    badDisk[12] = 1; // disk number != 0
+    eq("truncated", AppUpdater.apkProblem(unsized5, badDisk), "v0.0.5 apkProblem: nonzero disk number rejected");
+    byte[] badComment = eocdBase.clone();
+    badComment[28] = (byte) 0xFF; // comment length far past EOF
+    badComment[29] = (byte) 0xFF;
+    eq("truncated", AppUpdater.apkProblem(unsized5, badComment), "v0.0.5 apkProblem: comment past EOF rejected");
+    byte[] badCd = eocdBase.clone();
+    badCd[20] = 100; // cd size 100 > eocd position 8
+    eq("truncated", AppUpdater.apkProblem(unsized5, badCd), "v0.0.5 apkProblem: central directory past EOF rejected");
+    byte[] badEntries = eocdBase.clone();
+    badEntries[16] = 1; // entries on disk != total
+    eq("truncated", AppUpdater.apkProblem(unsized5, badEntries), "v0.0.5 apkProblem: entry count mismatch rejected");
+    byte[] fakeSig = new byte[60];
+    fakeSig[0] = 'P'; fakeSig[1] = 'K'; fakeSig[2] = 3; fakeSig[3] = 4;
+    System.arraycopy("PK\u0005\u0006".getBytes(StandardCharsets.ISO_8859_1), 0, fakeSig, 20, 4);
+    eq("truncated", AppUpdater.apkProblem(unsized5, fakeSig), "v0.0.5 apkProblem: signature bytes without valid EOCD rejected");
+    byte[] realApk = Files.readAllBytes(new File("PadRemote-0.0.4.apk").toPath());
+    check(AppUpdater.apkProblem(unsized5, realApk) == null, "v0.0.5 apkProblem: real PadRemote APK passes EOCD validation");
+    byte[] cutReal = Arrays.copyOf(realApk, realApk.length - 300);
+    eq("truncated", AppUpdater.apkProblem(unsized5, cutReal), "v0.0.5 apkProblem: truncated real APK rejected");
+
+    // ---- RemoteBackup: export excludes tokens by default; parse/merge validate ----
+    PcProfiles.Profile homeP = new PcProfiles.Profile("pc1", "집 PC", "192.168.0.12", 8765,
+        "0123456789abcdef0123456789abcdef", "aabbccddeeff");
+    PcProfiles.Profile shopP = new PcProfiles.Profile("pc2", "매장 \"PC\"\\1", "10.0.0.7", 9000, "", "");
+    RemoteBackup.Backup bk = new RemoteBackup.Backup();
+    bk.profiles.add(homeP);
+    bk.profiles.add(shopP);
+    bk.urlChips.add(QuickChips.urlChip("유튜브", "youtube.com"));
+    bk.keyChips.add(QuickChips.keyChip("저장", "ctrl_s"));
+    bk.cursorSens = 160;
+    bk.scrollSens = 80;
+    bk.tapClick = false;
+    bk.naturalScroll = false;
+    bk.haptics = false;
+    bk.includeTokens = false;
+    String noTokJson = RemoteBackup.exportJson(bk);
+    check(noTokJson.contains("\"app\": \"PadRemote\""), "v0.0.5 backup: app marker written");
+    check(noTokJson.contains("\"version\": 1"), "v0.0.5 backup: format version written");
+    check(!noTokJson.contains("0123456789abcdef0123456789abcdef"), "v0.0.5 backup: token excluded by default");
+    check(noTokJson.contains("\"token\": \"\""), "v0.0.5 backup: token field empty by default");
+    RemoteBackup.Backup parsedNoTok = RemoteBackup.parse(noTokJson);
+    check(parsedNoTok != null, "v0.0.5 backup: token-free JSON parses");
+    eq(2, parsedNoTok.profiles.size(), "v0.0.5 backup: profiles roundtrip");
+    eq("", parsedNoTok.profiles.get(0).token, "v0.0.5 backup: empty token roundtrip");
+    eq("매장 \"PC\"\\1", parsedNoTok.profiles.get(1).label, "v0.0.5 backup: quotes/backslash label roundtrip");
+    eq("AA:BB:CC:DD:EE:FF", parsedNoTok.profiles.get(0).mac, "v0.0.5 backup: MAC canonical roundtrip");
+    eq(1, parsedNoTok.urlChips.size(), "v0.0.5 backup: url chips roundtrip");
+    eq("https://youtube.com", parsedNoTok.urlChips.get(0).value, "v0.0.5 backup: url chip normalized");
+    eq(1, parsedNoTok.keyChips.size(), "v0.0.5 backup: key chips roundtrip");
+    eq("ctrl_s", parsedNoTok.keyChips.get(0).value, "v0.0.5 backup: key chip value");
+    eq(160, parsedNoTok.cursorSens, "v0.0.5 backup: cursorSens roundtrip");
+    eq(80, parsedNoTok.scrollSens, "v0.0.5 backup: scrollSens roundtrip");
+    check(!parsedNoTok.tapClick && !parsedNoTok.naturalScroll && !parsedNoTok.haptics,
+        "v0.0.5 backup: boolean settings roundtrip");
+    check(!parsedNoTok.includeTokens, "v0.0.5 backup: includeTokens flag false");
+
+    bk.includeTokens = true;
+    String tokJson = RemoteBackup.exportJson(bk);
+    check(tokJson.contains("0123456789abcdef0123456789abcdef"), "v0.0.5 backup: opt-in token written");
+    RemoteBackup.Backup parsedTok = RemoteBackup.parse(tokJson);
+    check(parsedTok != null && "0123456789abcdef0123456789abcdef".equals(parsedTok.profiles.get(0).token),
+        "v0.0.5 backup: opt-in token roundtrip");
+
+    // parse rejects wrong app / newer version / malformed / too large / too deep.
+    check(RemoteBackup.parse(null) == null && RemoteBackup.parse("") == null, "v0.0.5 backup: empty rejected");
+    check(RemoteBackup.parse("not json") == null, "v0.0.5 backup: non-JSON rejected");
+    check(RemoteBackup.parse("{\"app\":\"Other\",\"version\":1}") == null, "v0.0.5 backup: wrong app rejected");
+    check(RemoteBackup.parse("{\"app\":\"PadRemote\",\"version\":2}") == null, "v0.0.5 backup: newer version rejected");
+    check(RemoteBackup.parse("{\"app\":\"PadRemote\",\"version\":0}") == null, "v0.0.5 backup: version 0 rejected");
+    check(RemoteBackup.parse("{\"app\":\"PadRemote\",\"version\":\"1\"}") == null, "v0.0.5 backup: string version rejected");
+    check(RemoteBackup.parse("{\"app\":\"PadRemote\"}") == null, "v0.0.5 backup: missing version rejected");
+    check(RemoteBackup.parse("{\"app\":\"PadRemote\",\"version\":1") == null, "v0.0.5 backup: truncated JSON rejected");
+    check(RemoteBackup.parse("{\"app\":\"PadRemote\",\"version\":1,\"x\":" + rep("[", 40) + rep("]", 40) + "}") == null,
+        "v0.0.5 backup: excessive nesting rejected");
+    StringBuilder over = new StringBuilder(RemoteBackup.MAX_BYTES + 10);
+    over.append("{\"app\":\"PadRemote\",\"version\":1,\"pad\":\"");
+    while (over.length() < RemoteBackup.MAX_BYTES + 5) over.append('a');
+    check(RemoteBackup.parse(over.toString()) == null, "v0.0.5 backup: over-size input rejected");
+    check(RemoteBackup.parse("\uFEFF" + noTokJson) != null, "v0.0.5 backup: UTF-8 BOM accepted");
+
+    // parse sanitizes hostile entries: bad hosts/ports/url schemes/actions/chips and settings.
+    String hostile = "{\"app\":\"PadRemote\",\"version\":1,\"profiles\":["
+        + "{\"id\":\"p1\",\"label\":\"ok\",\"host\":\"192.168.0.20\",\"port\":8765,\"token\":\"bad token!\"},"
+        + "{\"id\":\"p2\",\"label\":\"bad host\",\"host\":\"bad host!\",\"port\":8765},"
+        + "{\"id\":\"p3\",\"label\":\"port zero\",\"host\":\"192.168.0.21\",\"port\":0},"
+        + "{\"id\":\"p4\",\"label\":\"port text\",\"host\":\"192.168.0.22\",\"port\":\"x\"},"
+        + "{\"id\":\"p5\",\"label\":\"mac\",\"host\":\"192.168.0.23\",\"port\":8765,\"mac\":\"01005e000001\"}"
+        + "],\"urlChips\":[{\"label\":\"bad\",\"url\":\"file:///C:/Windows/calc.exe\"},"
+        + "{\"label\":\"good\",\"url\":\"example.com\"},{\"label\":\"enc\",\"url\":\"http://example.com/%250a\"}],"
+        + "\"keyChips\":[{\"label\":\"bad\",\"action\":\"format_disk\"},{\"label\":\"ok\",\"action\":\"ctrl_c\"},"
+        + "{\"label\":\"combo\",\"action\":\"combo:ctrl+a\"}],"
+        + "\"settings\":{\"cursorSens\":9999,\"scrollSens\":1,\"tapClick\":\"yes\",\"naturalScroll\":false,\"haptics\":0}}";
+    RemoteBackup.Backup hb = RemoteBackup.parse(hostile);
+    check(hb != null, "v0.0.5 backup: hostile-but-valid JSON parses");
+    eq(2, hb.profiles.size(), "v0.0.5 backup: invalid host/port profiles skipped");
+    eq("", hb.profiles.get(0).token, "v0.0.5 backup: invalid token cleared");
+    eq("", hb.profiles.get(1).mac, "v0.0.5 backup: multicast MAC cleared");
+    eq(1, hb.urlChips.size(), "v0.0.5 backup: file:// and encoded-bypass URL chips skipped");
+    eq("https://example.com", hb.urlChips.get(0).value, "v0.0.5 backup: bare domain chip normalized");
+    eq(1, hb.keyChips.size(), "v0.0.5 backup: unknown action and raw combo skipped");
+    eq("ctrl_c", hb.keyChips.get(0).value, "v0.0.5 backup: valid key chip kept");
+    eq(TrackpadMath.SENS_MAX, hb.cursorSens, "v0.0.5 backup: cursorSens clamped to max");
+    eq(TrackpadMath.SENS_MIN, hb.scrollSens, "v0.0.5 backup: scrollSens clamped to min");
+    check(hb.tapClick && !hb.naturalScroll && hb.haptics, "v0.0.5 backup: non-bool settings fall back to defaults");
+
+    // parse caps arrays at their limits.
+    StringBuilder big = new StringBuilder("{\"app\":\"PadRemote\",\"version\":1,\"profiles\":[");
+    for (int i = 0; i < 20; i++) {
+      if (i > 0) big.append(',');
+      big.append("{\"id\":\"p").append(i).append("\",\"host\":\"10.0.0.").append(i + 1).append("\",\"port\":8765}");
+    }
+    big.append("],\"urlChips\":[");
+    for (int i = 0; i < 12; i++) {
+      if (i > 0) big.append(',');
+      big.append("{\"label\":\"u").append(i).append("\",\"url\":\"https://example.com/").append(i).append("\"}");
+    }
+    big.append("],\"keyChips\":[");
+    for (int i = 0; i < 12; i++) {
+      if (i > 0) big.append(',');
+      big.append("{\"label\":\"k\",\"action\":\"ctrl_c\"}");
+    }
+    big.append("]}");
+    RemoteBackup.Backup cappedBk = RemoteBackup.parse(big.toString());
+    check(cappedBk != null, "v0.0.5 backup: large valid JSON parses");
+    eq(PcProfiles.MAX_PROFILES, cappedBk.profiles.size(), "v0.0.5 backup: profiles capped at 12 on import");
+    eq(QuickChips.MAX, cappedBk.urlChips.size(), "v0.0.5 backup: url chips capped at 8 on import");
+    eq(1, cappedBk.keyChips.size(), "v0.0.5 backup: duplicate key chips deduplicated on import");
+
+    // mergeProfiles keeps existing tokens for empty imported tokens and caps at MAX_PROFILES.
+    List<PcProfiles.Profile> existing = new ArrayList<>();
+    existing.add(homeP);
+    List<PcProfiles.Profile> imported = new ArrayList<>();
+    imported.add(new PcProfiles.Profile("other-id", "집 PC 새 이름", "192.168.0.12", 8765, "", "aabbccddeeff"));
+    imported.add(new PcProfiles.Profile("pc9", "노트북", "192.168.0.30", 8765, "tok-laptop-123456", ""));
+    List<PcProfiles.Profile> merged = RemoteBackup.mergeProfiles(existing, imported);
+    eq(2, merged.size(), "v0.0.5 backup merge: existing + new profile");
+    PcProfiles.Profile mHome = PcProfiles.findByEndpoint(merged, "192.168.0.12", 8765);
+    check(mHome != null && mHome.id.equals("pc1") && mHome.label.equals("집 PC 새 이름"),
+        "v0.0.5 backup merge: same endpoint keeps id, updates label");
+    eq("0123456789abcdef0123456789abcdef", mHome.token, "v0.0.5 backup merge: empty imported token keeps existing token");
+    eq("tok-laptop-123456", PcProfiles.findByEndpoint(merged, "192.168.0.30", 8765).token,
+        "v0.0.5 backup merge: new profile token imported");
+    List<PcProfiles.Profile> full = new ArrayList<>();
+    for (int i = 0; i < PcProfiles.MAX_PROFILES; i++) {
+      full.add(new PcProfiles.Profile("f" + i, "PC " + i, "10.9.0." + (i + 1), 8765, "tok", ""));
+    }
+    List<PcProfiles.Profile> extra = new ArrayList<>();
+    extra.add(new PcProfiles.Profile("x1", "넘침", "10.9.9.9", 8765, "", ""));
+    eq(PcProfiles.MAX_PROFILES, RemoteBackup.mergeProfiles(full, extra).size(),
+        "v0.0.5 backup merge: capped at 12 profiles");
+    check(RemoteBackup.mergeProfiles(full, extra).get(0).token.equals("tok"),
+        "v0.0.5 backup merge: token preserved when capped");
+
+    // mergeChips: same value replaces label, cap per kind, other kind untouched.
+    List<QuickChips.Chip> curChips = new ArrayList<>();
+    for (int i = 0; i < QuickChips.MAX; i++) {
+      curChips = QuickChips.add(curChips, QuickChips.urlChip("u" + i, "https://example.com/" + i));
+    }
+    List<QuickChips.Chip> impUrls = new ArrayList<>();
+    impUrls.add(QuickChips.urlChip("새 이름", "https://example.com/0"));
+    impUrls.add(QuickChips.urlChip("9th", "https://example.com/new"));
+    List<QuickChips.Chip> mergedUrls = RemoteBackup.mergeChips(curChips, impUrls, true);
+    eq(QuickChips.MAX, mergedUrls.size(), "v0.0.5 backup merge: url chips stay capped at 8");
+    check(QuickChips.contains(mergedUrls, QuickChips.urlChip("새 이름", "https://example.com/0")),
+        "v0.0.5 backup merge: existing url chip label updated");
+    check(!QuickChips.contains(mergedUrls, QuickChips.urlChip("9th", "https://example.com/new")),
+        "v0.0.5 backup merge: 9th url chip not added when full");
+    List<QuickChips.Chip> mergedKeys = RemoteBackup.mergeChips(curChips,
+        Arrays.asList(QuickChips.keyChip("복사", "ctrl_c")), false);
+    eq(QuickChips.MAX + 1, mergedKeys.size(), "v0.0.5 backup merge: key chip added alongside 8 url chips");
+    eq(QuickChips.MAX, QuickChips.urls(mergedKeys).size(), "v0.0.5 backup merge: url chips preserved when adding key chip");
+    check(RemoteBackup.fileName(0L).matches("PadRemote-backup-\\d{8}-\\d{4}\\.json"),
+        "v0.0.5 backup: file name pattern");
+    RemoteBackup.Backup emptyBk = new RemoteBackup.Backup();
+    check(RemoteBackup.parse(RemoteBackup.exportJson(emptyBk)) != null, "v0.0.5 backup: empty backup roundtrip");
+
+    // ---- Lang: placeholder parity in all six languages + no duplicate keys ----
+    int dupCount = 0;
+    Pattern rowDef = Pattern.compile("(?m)^\\s+row\\(\"");
+    Matcher rm = rowDef.matcher(read("src/dev/warage/padremote/Lang.java"));
+    int rowDefs = 0;
+    while (rm.find()) rowDefs++;
+    eq(Lang.keyCount(), rowDefs, "v0.0.5 lang: no duplicate row definitions (" + rowDefs + " rows)");
+    Pattern ph = Pattern.compile("\\{(\\d+)\\}");
+    int phBad = 0;
+    for (String key : Lang.keys()) {
+      Set<String> base = null;
+      int maxIdx = 0;
+      for (String lang : Lang.SUPPORTED) {
+        String v = Lang.t(lang, key);
+        Set<String> set = new HashSet<>();
+        Matcher pm = ph.matcher(v == null ? "" : v);
+        while (pm.find()) {
+          set.add(pm.group(1));
+          maxIdx = Math.max(maxIdx, Integer.parseInt(pm.group(1)));
+        }
+        if (base == null) base = set;
+        else if (!base.equals(set)) {
+          phBad++;
+          System.out.println("  placeholder mismatch: " + key + " [" + lang + "] " + set + " vs " + base);
+        }
+      }
+      if (maxIdx > 0) {
+        Object[] args = new Object[maxIdx];
+        for (int i = 0; i < maxIdx; i++) args[i] = "X" + (i + 1);
+        String filled = Lang.format(Lang.t("ko", key), args);
+        if (ph.matcher(filled).find()) {
+          phBad++;
+          System.out.println("  unfilled placeholder: " + key + " → " + filled);
+        }
+      }
+    }
+    eq(0, phBad, "v0.0.5 lang: placeholder sets identical across 6 languages and fillable");
+    String[] keys5 = {
+        "backup_sec", "backup_caption", "backup_tokens_title", "backup_tokens_sub", "backup_export_btn",
+        "backup_import_btn", "backup_exported_toast", "backup_imported_toast", "backup_invalid_toast",
+        "backup_read_failed_toast", "backup_write_failed_toast", "backup_no_file_picker_toast"
+    };
+    for (String key : keys5) {
+      check(Lang.keys().contains(key), "v0.0.5 lang key exists: " + key);
+      for (String lang : Lang.SUPPORTED) {
+        String v = Lang.t(lang, key);
+        check(v != null && !v.trim().isEmpty() && !v.equals(key), "v0.0.5 lang " + key + " [" + lang + "]");
+      }
+    }
+    check(Lang.f("backup_imported_toast", "2", "3").contains("2") && Lang.f("backup_imported_toast", "2", "3").contains("3"),
+        "v0.0.5 lang: backup_imported_toast formats both counts");
+
+    // ---- WCAG contrast: Android colors.xml (light / night) ----
+    String lightXml = read("res/values/colors.xml");
+    String nightXml = read("res/values-night/colors.xml");
+    String[][] lightTextPairs = {
+        {"op_text", "op_surface_high"}, {"op_text_secondary", "op_surface"}, {"op_text_muted", "op_surface_high"},
+        {"op_text_muted", "op_background"}, {"op_primary", "op_background"}, {"op_on_primary", "op_primary"},
+        {"op_on_primary_container", "op_primary_container"}, {"op_success", "op_success_container"},
+        {"op_danger", "op_danger_container"}, {"op_warning", "op_warning_container"},
+        {"op_text", "op_choice_fill"}
+    };
+    for (String[] pair : lightTextPairs) {
+      double ratio = wcag(xmlColor(lightXml, pair[0]), xmlColor(lightXml, pair[1]));
+      check(ratio >= 4.5, "v0.0.5 light contrast " + pair[0] + "/" + pair[1] + " = " + String.format(Locale.ROOT, "%.2f", ratio) + " (≥4.5)");
+    }
+    String[][] lightNonText = {
+        {"op_choice_stroke", "op_choice_fill"}, {"op_choice_stroke", "op_background"}, {"op_choice_stroke", "op_surface_high"},
+        {"op_slider_track", "op_surface_high"}, {"op_slider_track", "op_background"}
+    };
+    for (String[] pair : lightNonText) {
+      double ratio = wcag(xmlColor(lightXml, pair[0]), xmlColor(lightXml, pair[1]));
+      check(ratio >= 3.0, "v0.0.5 light non-text contrast " + pair[0] + "/" + pair[1] + " = " + String.format(Locale.ROOT, "%.2f", ratio) + " (≥3)");
+    }
+    String[][] nightTextPairs = {
+        {"op_text", "op_surface_high"}, {"op_text_secondary", "op_surface"}, {"op_text_muted", "op_surface_high"},
+        {"op_text_muted", "op_background"}, {"op_primary", "op_background"}, {"op_on_primary", "op_primary"},
+        {"op_on_primary_container", "op_primary_container"}, {"op_success", "op_success_container"},
+        {"op_danger", "op_danger_container"}, {"op_warning", "op_warning_container"}, {"op_text", "op_choice_fill"}
+    };
+    for (String[] pair : nightTextPairs) {
+      double ratio = wcag(xmlColor(nightXml, pair[0]), xmlColor(nightXml, pair[1]));
+      check(ratio >= 4.5, "v0.0.5 night contrast " + pair[0] + "/" + pair[1] + " = " + String.format(Locale.ROOT, "%.2f", ratio) + " (≥4.5)");
+    }
+    String[][] nightNonText = {
+        {"op_choice_stroke", "op_choice_fill"}, {"op_choice_stroke", "op_background"}, {"op_choice_stroke", "op_surface_high"},
+        {"op_slider_track", "op_surface"}, {"op_slider_track", "op_background"}
+    };
+    for (String[] pair : nightNonText) {
+      double ratio = wcag(xmlColor(nightXml, pair[0]), xmlColor(nightXml, pair[1]));
+      check(ratio >= 3.0, "v0.0.5 night non-text contrast " + pair[0] + "/" + pair[1] + " = " + String.format(Locale.ROOT, "%.2f", ratio) + " (≥3)");
+    }
+
+    // ---- WCAG contrast: PWA style.css (light root + dark theme) ----
+    String css5 = read("pc-server/web/style.css");
+    String lBg = cssVar(css5, ":root {", "--bg");
+    String lCard = "#FFFFFF"; // rgba(255,255,255,.8) over #F5F6F8 ≈ white (worst case already checked below)
+    String lMuted = cssVar(css5, ":root {", "--muted");
+    String lTrack = cssVar(css5, ":root {", "--track");
+    String lStroke = cssVar(css5, ":root {", "--choice-stroke");
+    String lShigh = cssVar(css5, ":root {", "--surface-high");
+    String lText = cssVar(css5, ":root {", "--text");
+    String lText2 = cssVar(css5, ":root {", "--text-2");
+    String lPrimary = cssVar(css5, ":root {", "--primary");
+    String lOnPrimary = cssVar(css5, ":root {", "--on-primary");
+    String lPcont = cssVar(css5, ":root {", "--primary-container");
+    String lOnPcont = cssVar(css5, ":root {", "--on-primary-container");
+    String lSucc = cssVar(css5, ":root {", "--success");
+    String lScont = cssVar(css5, ":root {", "--success-container");
+    String lDanger = cssVar(css5, ":root {", "--danger");
+    String lDcont = cssVar(css5, ":root {", "--danger-container");
+    check(wcag(lText, lBg) >= 4.5 && wcag(lText2, lBg) >= 4.5 && wcag(lMuted, lBg) >= 4.5 && wcag(lMuted, lShigh) >= 4.5,
+        "v0.0.5 PWA light text contrast ≥4.5 (text/text-2/muted on bg & surface-high)");
+    check(wcag(lPrimary, lBg) >= 4.5 && wcag(lOnPrimary, lPrimary) >= 4.5 && wcag(lOnPcont, lPcont) >= 4.5
+        && wcag(lSucc, lScont) >= 4.5 && wcag(lDanger, lDcont) >= 4.5 && wcag(lText, "#FFFFFF") >= 4.5
+        && wcag(lMuted, lCard) >= 4.5, "v0.0.5 PWA light semantic/label contrast ≥4.5");
+    check(wcag(lTrack, lBg) >= 3.0 && wcag(lTrack, lCard) >= 3.0 && wcag(lStroke, lBg) >= 3.0
+        && wcag(lStroke, lShigh) >= 3.0, "v0.0.5 PWA light non-text (track/border) contrast ≥3");
+    String dSel = "html[data-theme=\"dark\"] {";
+    String dBg = cssVar(css5, dSel, "--bg");
+    String dCard = "#121418";
+    String dMuted = cssVar(css5, dSel, "--muted");
+    String dTrack = cssVar(css5, dSel, "--track");
+    String dStroke = cssVar(css5, dSel, "--choice-stroke");
+    String dShigh = cssVar(css5, dSel, "--surface-high");
+    String dText = cssVar(css5, dSel, "--text");
+    String dText2 = cssVar(css5, dSel, "--text-2");
+    String dPrimary = cssVar(css5, dSel, "--primary");
+    String dOnPrimary = cssVar(css5, dSel, "--on-primary");
+    String dPcont = cssVar(css5, dSel, "--primary-container");
+    String dOnPcont = cssVar(css5, dSel, "--on-primary-container");
+    String dSucc = cssVar(css5, dSel, "--success");
+    String dScont = cssVar(css5, dSel, "--success-container");
+    String dDanger = cssVar(css5, dSel, "--danger");
+    String dDcont = cssVar(css5, dSel, "--danger-container");
+    check(wcag(dText, dBg) >= 4.5 && wcag(dText2, dBg) >= 4.5 && wcag(dMuted, dBg) >= 4.5 && wcag(dMuted, dShigh) >= 4.5,
+        "v0.0.5 PWA dark text contrast ≥4.5 (text/text-2/muted on bg & surface-high)");
+    check(wcag(dPrimary, dBg) >= 4.5 && wcag(dOnPrimary, dPrimary) >= 4.5 && wcag(dOnPcont, dPcont) >= 4.5
+        && wcag(dSucc, dScont) >= 4.5 && wcag(dDanger, dDcont) >= 4.5 && wcag(dMuted, dCard) >= 4.5,
+        "v0.0.5 PWA dark semantic/label contrast ≥4.5");
+    check(wcag(dTrack, dBg) >= 3.0 && wcag(dTrack, dCard) >= 3.0 && wcag(dStroke, dBg) >= 3.0
+        && wcag(dStroke, dShigh) >= 3.0, "v0.0.5 PWA dark non-text (track/border) contrast ≥3");
+    check(css5.contains("border: 1px solid var(--choice-stroke)"), "v0.0.5 PWA input border visible");
+    check(css5.contains("@media (max-width: 360px)") && css5.contains(".chip-main { max-width: 150px;")
+        && css5.contains(".dock { width: calc(100vw - 24px); }"), "v0.0.5 PWA 360px narrow rules present");
+
+    // ---- Android + PWA + server sources: v0.0.5 wiring ----
+    String main5 = read("src/dev/warage/padremote/MainActivity.java");
+    for (String needle : new String[] {
+        "PadRemote v0.0.5", "RemoteBackup.exportJson(", "RemoteBackup.parse(", "RemoteBackup.mergeProfiles(",
+        "RemoteBackup.mergeChips(", "private void startBackupExport()", "private void startBackupImport()",
+        "protected void onActivityResult(", "Intent.ACTION_CREATE_DOCUMENT", "Intent.ACTION_OPEN_DOCUMENT",
+        "backupIncludeTokens", "REQ_BACKUP_EXPORT", "REQ_BACKUP_IMPORT", "backup_export_btn", "backup_import_btn",
+        "backup_tokens_title", "private RemoteBackup.Backup currentBackup()", "private void applyBackup(String json)",
+        "fieldBg.setStroke(", "op_choice_stroke"}) {
+      check(main5.contains(needle), "v0.0.5 MainActivity: " + needle);
+    }
+    check(read("src/dev/warage/padremote/RemotePrefs.java").contains("KEY_CHIPS"),
+        "v0.0.5 RemotePrefs unchanged keys present");
+    String js5 = read("pc-server/web/app.js");
+    for (String needle : new String[] {
+        "backupExport", "backupImport", "backupFile", "backupTokens", "buildBackupJson", "applyBackupObject",
+        "syncSettingsUI", "hasEncodedUnsafe", "decodeURIComponent", "BACKUP_APP", "BACKUP_MAX_BYTES"}) {
+      check(js5.contains(needle), "v0.0.5 PWA app.js: " + needle);
+    }
+    String html5 = read("pc-server/web/index.html");
+    for (String needle : new String[] {
+        "id=\"backupTokens\"", "id=\"backupExport\"", "id=\"backupImport\"", "id=\"backupFile\""}) {
+      check(html5.contains(needle), "v0.0.5 PWA index.html: " + needle);
+    }
+    String sw5 = read("pc-server/web/sw.js");
+    check(sw5.contains("padremote-v0.0.5") && !sw5.contains("padremote-v0.0.4"), "v0.0.5 SW cache bumped");
+    String core5 = read("pc-server/padremote_core.py");
+    for (String needle : new String[] {
+        "VERSION = \"0.0.5\"", "def normalize_client_address", "def _decodes_to_control", "def _valid_url_host",
+        "::ffff:127.0.0.1", "def _size(self)", "keep=client"}) {
+      check(core5.contains(needle), "v0.0.5 padremote_core.py: " + needle);
+    }
+    String server5 = read("pc-server/padremote_server.py");
+    for (String needle : new String[] {
+        "core.normalize_client_address", "get_all(\"Content-Length\")", "isascii() and raw.isdigit()",
+        "Windows Firewall", "First-run check (v0.0.5)", "127.0.0.1:%d/setup", "body.encode(\"utf-8\", \"replace\")"}) {
+      check(server5.contains(needle), "v0.0.5 padremote_server.py: " + needle);
+    }
+    String win5 = read("pc-server/padremote_win.py");
+    for (String needle : new String[] {
+        "release_modifiers failed", "error %d", "encode(\"utf-16-le\", \"replace\")", "could not open the default browser"}) {
+      check(win5.contains(needle), "v0.0.5 padremote_win.py: " + needle);
+    }
   }
 }

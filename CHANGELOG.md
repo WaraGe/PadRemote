@@ -1,6 +1,28 @@
 # PadRemote CHANGELOG
 
-PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.4`부터 기록합니다.
+PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.5`부터 기록합니다.
+
+## 변경점 (v0.0.5) — JSON 백업·복원 · 보안 재감사 · WCAG 대비 · 360dp 다듬기
+
+**PC 프로필·빠른 URL 칩·단축키 칩·트랙패드 설정을 JSON 파일로 백업/복원(토큰은 선택 포함, 기본 제외)하고, PC 서버·Android·PWA의 보안·버그를 다시 감사·수정한 릴리스.**
+
+### 1) 새 기능
+- **JSON 백업 · 복원** — 연결 · 설정 → PC 연결 카드에 `백업 내보내기` / `백업 불러오기` + `백업에 토큰 포함` 스위치(기본 꺼짐). 파일 하나에 PC 프로필(최대 12: 라벨·호스트·포트·MAC, 토큰은 선택 시에만), 빠른 URL 칩(8), 단축키 칩(8), 트랙패드 설정(커서/스크롤 감도·탭 클릭·자연 스크롤·햅틱)을 담습니다. 순수 Java `RemoteBackup`(내보내기·파싱·병합·파일명): 토큰 미포함 시 `"token": ""`로 쓰고 가져올 때 같은 호스트:포트/id의 기존 토큰을 유지. 가져온 값은 `PcProfiles`·`QuickChips`·`RemoteLink`·`TrackpadMath`로 재검증(잘못된 URL 스킴·액션·호스트·멀티캐스트 MAC·토큰 문자는 건너뛰기/비우기, 감도 20~300 클램프), 입력 256 KiB·중첩 16단계 상한, `app`/`version` 불일치·상위 버전 거부. Android는 SAF(`ACTION_CREATE_DOCUMENT`/`ACTION_OPEN_DOCUMENT`, 새 권한 없음), PWA는 Blob 다운로드/파일 선택이며 같은 JSON 형식으로 서로 호환.
+- **PC 서버 콘솔 첫 실행 안내** — 배너에 First-run check(Windows Firewall · Private 네트워크 / TCP 8765, `http://127.0.0.1:<port>/setup`, 같은 Wi‑Fi·게스트 격리 주의, Android 페어링 URL·iPhone 홈 화면 추가 단계) 추가.
+
+### 2) PC 서버 보안 감사 (`pc-server/`)
+- **`AuthThrottle` IPv6 정규화·스푸핑 차단**: `normalize_client_address`가 `ipaddress`로 `::ffff:127.0.0.1`/`::ffff:7f00:1`/`0:0:0:0:0:0:0:1`/`::1%lo`/대문자 표기를 같은 키로 모읍니다(주소 계열을 바꿔 시도 한도 2배·잠금 우회하던 문제). 표 크기는 중복 없는 클라이언트 수로 세고, 지금 처리 중인 클라이언트는 축출하지 않아 만원일 때도 잠금 배증 단계가 유지됩니다. 동시 실패 호출은 남은 잠금 시간을 그대로 반환.
+- **중복·비정상 `Content-Length` 400**: 헤더 2개 이상(같은 값 포함) 또는 ASCII 숫자가 아닌 값(`+5`, `1_1`, 전각/아랍어 숫자)을 거부하고 연결을 닫습니다.
+- **`/api/openurl` 우회 차단**: `%0a`·`%0d%0a`·`%09`·`%00`·`%5c`와 이중/삼중 인코딩(`%250a`, `%25250a`), `%` 호스트, 전각 포트, 포트 0을 거부. 정상 `%20` 경로와 IPv6 리터럴은 허용. Android `RemoteLink`·PWA `normalizeOpenUrl`에도 동일 규칙.
+- **`/api/clipboard` 크기·타입**: 비문자열 `text` 400 `bad_text`, 200,000자 초과 400 `too_long`, 1 MiB 초과 본문 413/400. 응답 UTF‑8 인코딩은 고립 서로게이트 안전 처리.
+- **Win32 복구**: `release_modifiers`가 한 키 실패에도 네 수정 키 모두 시도+1회 재시도 후 `BackendError`; `SendInput` 실패 메시지에 Win32 오류 코드; 입력 텍스트 고립 서로게이트 `?` 치환; `webbrowser.open` 예외를 `BackendError`로 감싸 500 `backend_error`로 응답.
+- `VERSION 0.0.5`. `/api/*` 경로·Origin/Host/토큰 경계 변화 없음.
+
+### 3) Android · PWA
+- `QuickChips`: 종류별 8개 상한(URL 8 + 단축키 8 = 16, 이전 합계 8 잘림 수정), U+001F 구분자 이스케이프·라벨 정제, 64 KiB 손상 저장 무시. `ProfileStatus`: 중복 엔드포인트 제거·음수 시각 클램프·32 KiB 상한·최신 24개 유지. `KeyLock`: 대소문자/공백 정규화. `PcProfiles`: MAC 표기 확장(콜론·하이픈·Cisco 점·12자리·공백/탭), 혼합 구분자·전각·멀티캐스트 거부. `WakeOnLan`: 주입 가능한 `PacketSender`로 실패 타깃 무시 루프, 224.0.0.0/3·선행 0 옥텟 지향 브로드캐스트 제외. `AppUpdater`: 인용 HTML 200 폴백 태그 추출 수정, ZIP EOCD 필드별 검증(디스크·엔트리 수·주석 끝·CD 범위), 다운로드 전 크기 상한 검사. `RemoteProtocol.VERSION 0.0.5` · `USER_AGENT PadRemote/0.0.5` · manifest `versionCode 5`/`versionName 0.0.5`.
+- **WCAG AA 대비**: 라이트 `op_text_muted #626E7B`, `op_slider_track #788A9F`; 다크 `op_choice_stroke #62738A`; 입력칸 1dp `op_choice_stroke` 테두리. PWA CSS도 같은 값과 `.field` 테두리, 360px 이하 여백·격자·칩·도크·글꼴 축소와 `overflow-wrap: anywhere`.
+- **PWA v0.0.5**: `sw.js` 캐시 `padremote-v0.0.5`, 연결 · 설정에 백업 스위치·내보내기·불러오기 UI, `buildBackupJson`/`applyBackupObject`/`syncSettingsUI`, `hasEncodedUnsafe` URL 정규화 강화.
+- **JVM 2,061체크**(+351) · **Python 93테스트**(+14).
 
 ## 변경점 (v0.0.4) — 수정 키 잠금 · 단축키/URL 칩 · 프로필 상태 · 인증 브루트포스 방어
 

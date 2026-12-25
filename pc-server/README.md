@@ -8,7 +8,13 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.0.4.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.0.5.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+
+## First run (v0.0.5)
+
+1. If Windows Defender Firewall asks, allow Python on **Private** networks (home Wi-Fi). If the phone cannot connect, allow **TCP 8765** (or your `--port`) for Private networks.
+2. The console banner (v0.0.5) prints the Pairing URL, Host / Port / Token, a QR code, the local setup page link (`http://127.0.0.1:8765/setup`) and a short checklist: same Wi-Fi, guest Wi-Fi isolation, Android Pairing-URL paste / iPhone Safari → Share → Add to Home Screen.
+3. The setup page is also where the QR, token and URL are shown again on the PC itself.
 
 ## Pairing token
 
@@ -26,7 +32,19 @@ A random 32-character token is created once per Windows user and stored in
 - Request bodies are capped at 1 MiB (413); a negative/garbage `Content-Length` is 400 `bad_request`, malformed UTF-8 and deeply nested JSON are 400 `invalid_json`.
 - **Auth brute-force guard (v0.0.4)**: every wrong pairing token counts per client address. 10 failures inside 60 s lock that client out for 30 s (doubling on each further lockout up to 5 min); the server then answers **HTTP 429** `too_many_attempts` with `Retry-After` before comparing any token. A good token clears the client's record, and the tables are bounded so fake source addresses cannot grow memory.
 - **Request framing (v0.0.4)**: a `Transfer-Encoding: chunked` body has no `Content-Length`, so it is refused with 400 `bad_request` and the connection is closed (previously the chunk data was read as the *next* request — a keep-alive desync). Idle keep-alive connections time out after 30 s instead of holding a worker thread, and console log lines strip control characters from the request path.
+- **Auth throttle hardening (v0.0.5)**: the per-client key is normalised through `ipaddress` (`::ffff:127.0.0.1`, `::ffff:7f00:1`, `0:0:0:0:0:0:0:1`, `::1%lo` and the plain IPv4/IPv6 forms all map to one key), so switching address family cannot double the attempt budget or bypass a lockout. The table is capped by distinct clients (not dictionary entries) and an expired lockout's doubling level survives a full table.
+- **Body framing (v0.0.5)**: duplicate or malformed `Content-Length` headers are refused with 400 `bad_request` and the connection is closed — more than one header, `+5`, `1_1`, full-width/Arabic-Indic digits and other non-ASCII-digit values are rejected (only one all-ASCII-digits value is accepted).
+- **URL hardening (v0.0.5)**: `/api/openurl` also refuses percent-encoded and multi-encoded control characters / backslashes (`%0a`, `%0d%0a`, `%09`, `%00`, `%5c`, `%250a`, `%25250a`, `%e2%80%8b`), percent-encoded or malformed hostnames (`evil.com%0a.example`, `exa%20mple.com`) and non-ASCII port digits (`:８０`). Encoded spaces (`%20`) in a path/query and IPv6 literals still open. The Android client and PWA apply the same rule.
+- **Clipboard / text bounds (v0.0.5)**: `POST /api/clipboard` `op:set` with a non-string `text` (number, list, object, bool, null) is 400 `bad_text`; text over 200,000 characters is 400 `too_long`; a body over 1 MiB is 413/400 and never reaches the backend.
+- **Win32 recovery (v0.0.5)**: `release_modifiers` attempts (and retries once) all four Shift/Ctrl/Alt/Win key-ups even if one `SendInput` fails, then raises `BackendError`; `SendInput` short counts include the Win32 error code; lone surrogates in typed text are replaced with `?` instead of sending invalid UTF-16; a `webbrowser.open` exception becomes `BackendError` (500 `backend_error`) instead of a bare traceback.
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
+
+## v0.0.5 additions
+
+- **Console first-run banner**: shows the Pairing URL, Host / Port / Token, QR code, the Windows Firewall / TCP 8765 note, the local `http://127.0.0.1:<port>/setup` page link and the same-Wi-Fi checklist.
+- **PWA v0.0.5** (`web/`): service worker cache `padremote-v0.0.5`; **JSON backup** in 연결 · 설정 → PC 연결 (백업 내보내기 / 백업 불러오기, `백업에 토큰 포함` off by default; same JSON shape as the Android app); encoded/double-encoded URL sequences refused in `normalizeOpenUrl`; WCAG AA contrast fixes (`--muted #626E7B`, `--track #788A9F`, dark `--choice-stroke #62738A`, visible 1px input border) and 360px narrow-screen rules.
+- **Server version**: `0.0.5` (`GET /api/status` → `version: "0.0.5"`). No API endpoint changed; all v0.0.4 endpoints and the Origin / Host / token / `AuthThrottle` boundaries are unchanged.
+- **Clients**: Android `RemoteBackup` (pure Java) JSON export/import via the system file picker (no new permission; tokens excluded by default); `QuickChips` per-kind 8-chip cap and U+001F separator escaping; `ProfileStatus` decode de-duplication; MAC notation support (colon, hyphen, Cisco dotted, bare 12 hex, space-separated); Wake-on-LAN delivery loop tolerant of single-target failure; `AppUpdater` quoted-HTML 200 fallback tag parsing and stricter ZIP EOCD validation; Android XML and PWA CSS contrast fixes.
 
 ## v0.0.4 additions
 

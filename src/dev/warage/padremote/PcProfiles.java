@@ -20,6 +20,8 @@ public final class PcProfiles {
   public static final int MAX_PROFILES = 12;
   /** Maximum characters kept for a profile label. */
   public static final int MAX_LABEL = 40;
+  /** Stored strings longer than this are treated as corrupt and ignored (v0.0.5). */
+  public static final int MAX_STORED = 65536;
   /** Magic packet size: 6 × 0xFF + 16 × MAC. */
   public static final int MAGIC_PACKET_BYTES = 102;
   /** MAC repetitions inside a magic packet. */
@@ -60,26 +62,65 @@ public final class PcProfiles {
   // ---------------------------------------------------------------- MAC + magic packet
 
   /**
-   * Validates a MAC address written as {@code AA:BB:CC:DD:EE:FF} or {@code AA-BB-CC-DD-EE-FF}
-   * (lowercase accepted) and returns the canonical uppercase colon form, or null when invalid.
-   * All-zero and broadcast addresses can never be woken and are rejected.
+   * Validates a MAC address and returns the canonical uppercase colon form, or null when invalid.
+   *
+   * <p>v0.0.5: accepts every notation Windows tools print — {@code AA:BB:CC:DD:EE:FF},
+   * {@code AA-BB-CC-DD-EE-FF} (colon or hyphen), Cisco dotted {@code aabb.ccdd.eeff}, bare 12 hex
+   * digits {@code aabbccddeeff}, and space-separated groups {@code AA BB CC DD EE FF} (any case).
+   * Mixed separators, wrong group sizes and anything else are refused. All-zero, broadcast and
+   * multicast addresses (IEEE 802 group bit, LSB of the first octet) can never be woken and are
+   * rejected.
    */
   public static String normalizeMac(String raw) {
     if (raw == null) return null;
     String s = raw.trim();
-    if (s.isEmpty()) return null;
-    char sep;
-    if (s.indexOf(':') >= 0 && s.indexOf('-') < 0) sep = ':';
-    else if (s.indexOf('-') >= 0 && s.indexOf(':') < 0) sep = '-';
-    else return null;
-    String[] parts = s.split(sep == ':' ? ":" : "-", -1);
-    if (parts.length != 6) return null;
+    if (s.isEmpty() || s.length() > 32) return null;
+    boolean colon = s.indexOf(':') >= 0;
+    boolean dash = s.indexOf('-') >= 0;
+    boolean dot = s.indexOf('.') >= 0;
+    boolean space = false;
+    for (int i = 0; i < s.length(); i++) {
+      if (Character.isWhitespace(s.charAt(i))) space = true;
+    }
+    int kinds = (colon ? 1 : 0) + (dash ? 1 : 0) + (dot ? 1 : 0) + (space ? 1 : 0);
+    if (kinds > 1) return null;
+    StringBuilder hex = new StringBuilder(12);
+    if (kinds == 0) {
+      if (s.length() != 12) return null;
+      hex.append(s);
+    } else if (colon || dash) {
+      String[] parts = s.split(colon ? ":" : "-", -1);
+      if (parts.length != 6) return null;
+      for (String p : parts) {
+        if (p.length() != 2) return null;
+        hex.append(p);
+      }
+    } else if (dot) {
+      // Cisco style: aabb.ccdd.eeff (3 groups of 4 hex digits).
+      String[] parts = s.split("\\.", -1);
+      if (parts.length != 3) return null;
+      for (String p : parts) {
+        if (p.length() != 4) return null;
+        hex.append(p);
+      }
+    } else {
+      // Space / tab separated groups: AA BB CC DD EE FF.
+      String[] parts = s.split("\\s+");
+      if (parts.length != 6) return null;
+      for (String p : parts) {
+        if (p.length() != 2) return null;
+        hex.append(p);
+      }
+    }
+    if (hex.length() != 12) return null;
+    for (int i = 0; i < 12; i++) {
+      if (!isHex(hex.charAt(i))) return null;
+    }
+    String upper = hex.toString().toUpperCase(Locale.ROOT);
     StringBuilder out = new StringBuilder(17);
     for (int i = 0; i < 6; i++) {
-      String p = parts[i];
-      if (p.length() != 2 || !isHex(p.charAt(0)) || !isHex(p.charAt(1))) return null;
       if (i > 0) out.append(':');
-      out.append(p.toUpperCase(Locale.ROOT));
+      out.append(upper, i * 2, i * 2 + 2);
     }
     String canonical = out.toString();
     if ("00:00:00:00:00:00".equals(canonical) || "FF:FF:FF:FF:FF:FF".equals(canonical)) return null;
@@ -247,7 +288,7 @@ public final class PcProfiles {
   /** Decodes the stored string; malformed lines are skipped, duplicate ids keep the first. */
   public static List<Profile> decode(String raw) {
     List<Profile> out = new ArrayList<>();
-    if (raw == null || raw.isEmpty()) return out;
+    if (raw == null || raw.isEmpty() || raw.length() > MAX_STORED) return out;
     for (String line : raw.split("\n", -1)) {
       if (line.isEmpty() || out.size() >= MAX_PROFILES) continue;
       String[] f = line.split("\t", -1);

@@ -725,6 +725,9 @@
     // No whitespace, control characters, or invisible format characters (zero-width, bidi).
     if (/[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/.test(s)) return null;
     if (s.indexOf("\\") >= 0) return null; // browsers disagree on backslash hosts: reject outright
+    // v0.0.5: encoded / double-encoded control, backslash or format characters (%0a, %250a, %5c,
+    // %e2%80%8b…) are refused; a legitimate %20 space stays allowed.
+    if (hasEncodedUnsafe(s)) return null;
     var lower = s.toLowerCase(), candidate;
     if (lower.indexOf("http://") === 0 || lower.indexOf("https://") === 0) {
       candidate = s;
@@ -738,9 +741,23 @@
     try {
       var u = new URL(candidate);
       if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname || u.username || u.password) return null;
-      if (u.port && !/^\d{1,5}$/.test(u.port)) return null;
+      if (u.hostname.indexOf("%") >= 0) return null; // percent-encoded / malformed host
+      if (u.port && (!/^\d{1,5}$/.test(u.port) || Number(u.port) < 1 || Number(u.port) > 65535)) return null;
       return u.href;
     } catch (e) { return null; }
+  }
+
+  function hasEncodedUnsafe(s) {
+    if (s.indexOf("%") < 0) return false;
+    var cur = s;
+    for (var round = 0; round < 4; round++) {
+      var dec;
+      try { dec = decodeURIComponent(cur); } catch (e) { return true; }
+      if (/[\u0000-\u001f\u007f-\u009f\u00ad\\\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/.test(dec)) return true;
+      if (dec === cur) return false;
+      cur = dec;
+    }
+    return false;
   }
 
   function hasSchemeColon(text) {
@@ -1243,6 +1260,155 @@
       else toast("복사하지 못했어요.");
     });
   });
+
+  // ------------------------------------------------------------------ JSON backup (v0.0.5)
+
+  // Same document shape as the Android RemoteBackup (app / version / profiles / urlChips /
+  // keyChips / settings). Pairing tokens are left out unless the user ticks "백업에 토큰 포함".
+  var BACKUP_APP = "PadRemote";
+  var BACKUP_VERSION = 1;
+  var BACKUP_MAX_BYTES = 262144;
+
+  function backupFileName() {
+    var d = new Date();
+    function p2(n) { return (n < 10 ? "0" : "") + n; }
+    return "PadRemote-backup-" + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + "-" + p2(d.getHours()) + p2(d.getMinutes()) + ".json";
+  }
+
+  function buildBackupJson(includeTokens) {
+    var profile = {
+      id: "current",
+      label: (conn.pcName || "").slice(0, 40),
+      host: conn.host || "",
+      port: conn.port || 8765,
+      token: includeTokens ? (conn.token || "") : "",
+      mac: ""
+    };
+    return {
+      app: BACKUP_APP,
+      version: BACKUP_VERSION,
+      exportedAt: Date.now(),
+      includeTokens: !!includeTokens,
+      profiles: profile.host ? [profile] : [],
+      urlChips: urlChips.map(function (c) { return { label: c.label, url: c.url }; }),
+      keyChips: keyChips.map(function (c) { return { label: c.label, action: c.action }; }),
+      settings: {
+        cursorSens: settings.cursorSens,
+        scrollSens: settings.scrollSens,
+        tapClick: !!settings.tapClick,
+        naturalScroll: !!settings.naturalScroll,
+        haptics: !!settings.haptics
+      }
+    };
+  }
+
+  function clampSensValue(v, def) {
+    var n = Number(v);
+    if (!isFinite(n)) return def;
+    n = Math.round(n / 5) * 5;
+    return Math.max(20, Math.min(300, n));
+  }
+
+  function syncSettingsUI() {
+    [
+      ["cursorSens", "cursorSens2", "cursorSensVal", "cursorSensVal2", "cursorSens"],
+      ["scrollSens", "scrollSens2", "scrollSensVal", "scrollSensVal2", "scrollSens"]
+    ].forEach(function (p) {
+      var r1 = $(p[0]), r2 = $(p[1]);
+      if (!r1 || !r2) return;
+      r1.value = settings[p[4]]; r2.value = settings[p[4]];
+      $(p[2]).textContent = settings[p[4]] + "%";
+      $(p[3]).textContent = settings[p[4]] + "%";
+      updateRangeFill(r1); updateRangeFill(r2);
+    });
+    if ($("setTapClick")) $("setTapClick").checked = !!settings.tapClick;
+    if ($("setNaturalScroll")) $("setNaturalScroll").checked = !!settings.naturalScroll;
+    if ($("setHaptics")) $("setHaptics").checked = !!settings.haptics;
+  }
+
+  /** Applies a parsed backup object; returns the number of restored chips, or null when invalid. */
+  function applyBackupObject(obj) {
+    if (!obj || typeof obj !== "object" || obj.app !== BACKUP_APP) return null;
+    if (typeof obj.version !== "number" || obj.version < 1 || obj.version > BACKUP_VERSION) return null;
+    urlChips = cleanUrlChips(Array.isArray(obj.urlChips) ? obj.urlChips : []);
+    keyChips = cleanKeyChips(Array.isArray(obj.keyChips) ? obj.keyChips : []);
+    saveUrlChips();
+    saveKeyChips();
+    var s = (obj.settings && typeof obj.settings === "object") ? obj.settings : {};
+    if (typeof s.cursorSens === "number") settings.cursorSens = clampSensValue(s.cursorSens, settings.cursorSens);
+    if (typeof s.scrollSens === "number") settings.scrollSens = clampSensValue(s.scrollSens, settings.scrollSens);
+    if (typeof s.tapClick === "boolean") settings.tapClick = s.tapClick;
+    if (typeof s.naturalScroll === "boolean") settings.naturalScroll = s.naturalScroll;
+    if (typeof s.haptics === "boolean") settings.haptics = s.haptics;
+    saveSettings();
+    syncSettingsUI();
+    // Connection: first profile. An empty token keeps the current token when the host matches.
+    var list = Array.isArray(obj.profiles) ? obj.profiles : [];
+    for (var i = 0; i < list.length; i++) {
+      var prof = list[i];
+      if (!prof || typeof prof !== "object" || typeof prof.host !== "string") continue;
+      var host = prof.host.trim().slice(0, 253);
+      if (!/^[A-Za-z0-9._:\[\]-]{1,253}$/.test(host)) continue;
+      var port = Number(prof.port);
+      if (!(port >= 1 && port <= 65535)) port = 8765;
+      var tok = (typeof prof.token === "string" ? prof.token.trim() : "");
+      if (tok && (tok.length > 256 || /[^\x21-\x7e]/.test(tok))) tok = "";
+      if (!tok && conn.host === host) tok = conn.token || "";
+      conn.host = host; conn.port = port; conn.token = tok;
+      conn.connected = !!tok;
+      conn.error = "";
+      saveConn();
+      fillConnInputs();
+      renderConnUI();
+      if (configured()) { conn.connected = true; startPing(); }
+      break;
+    }
+    renderUrlChips();
+    renderKeyChips();
+    return urlChips.length + keyChips.length;
+  }
+
+  if ($("backupExport")) {
+    $("backupExport").addEventListener("click", function () {
+      var include = !!($("backupTokens") && $("backupTokens").checked);
+      var text = JSON.stringify(buildBackupJson(include), null, 2) + "\n";
+      try {
+        var blob = new Blob([text], { type: "application/json" });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = backupFileName();
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () {
+          try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch (e) {}
+        }, 500);
+        toast("백업을 저장했어요: " + a.download, 3200);
+      } catch (e) {
+        toast("백업을 저장하지 못했어요.");
+      }
+    });
+  }
+  if ($("backupImport") && $("backupFile")) {
+    $("backupImport").addEventListener("click", function () { $("backupFile").click(); });
+    $("backupFile").addEventListener("change", function (e) {
+      var input = e.target;
+      var file = input.files && input.files[0];
+      if (!file) return;
+      if (file.size > BACKUP_MAX_BYTES) { toast("백업 파일을 읽을 수 없어요. PadRemote 백업 JSON인지 확인하세요.", 3200); input.value = ""; return; }
+      var reader = new FileReader();
+      reader.onload = function () {
+        input.value = "";
+        var obj = null;
+        try { obj = JSON.parse(String(reader.result || "")); } catch (err) { obj = null; }
+        var chips = applyBackupObject(obj);
+        if (chips === null) { toast("백업 파일을 읽을 수 없어요. PadRemote 백업 JSON인지 확인하세요.", 3200); return; }
+        toast("백업을 불러왔어요 — PC " + (conn.host ? 1 : 0) + "개 · 칩 " + chips + "개", 3200);
+      };
+      reader.onerror = function () { input.value = ""; toast("백업 파일을 열지 못했어요."); };
+      reader.readAsText(file, "utf-8");
+    });
+  }
 
   /** Copies text on the phone: async Clipboard API on HTTPS, textarea fallback on plain HTTP. */
   function copyTextCompat(text) {

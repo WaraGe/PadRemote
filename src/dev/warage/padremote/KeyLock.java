@@ -76,13 +76,15 @@ public final class KeyLock {
   /** Adds or removes one modifier (a tap toggles it) and returns the new canonical string. */
   public static String toggle(String active, String mod) {
     String canon = normalize(active);
-    if (!isModifier(mod)) return canon;
+    // v0.0.5: accept any case / padding for the modifier token ("SHIFT", " ctrl ").
+    String m = mod == null ? "" : mod.trim().toLowerCase(Locale.ROOT);
+    if (!isModifier(m)) return canon;
     List<String> list = new ArrayList<>();
     if (!canon.isEmpty()) {
       for (String p : canon.split("\\+")) list.add(p);
     }
-    if (list.contains(mod)) list.remove(mod);
-    else list.add(mod);
+    if (list.contains(m)) list.remove(m);
+    else if (list.size() < ORDER.length) list.add(m);
     StringBuilder raw = new StringBuilder();
     for (String p : list) {
       if (raw.length() > 0) raw.append('+');
@@ -110,7 +112,7 @@ public final class KeyLock {
   /** The combo action for armed modifiers + base key ("combo:ctrl+shift+t"), or null. */
   public static String actionFor(String active, String baseKey) {
     String canon = normalize(active);
-    String key = baseKey == null ? "" : baseKey.toLowerCase(Locale.ROOT);
+    String key = baseKey == null ? "" : baseKey.trim().toLowerCase(Locale.ROOT);
     if (canon.isEmpty() || !isBaseKey(key)) return null;
     String action = "combo:" + canon + "+" + key;
     return action.length() <= MAX_ACTION ? action : null;
