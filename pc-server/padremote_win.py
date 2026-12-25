@@ -20,6 +20,7 @@ import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 import webbrowser
 
@@ -317,6 +318,13 @@ class WindowsBackend(UnsupportedBackend):
         self._frac_x = 0.0
         self._frac_y = 0.0
         self._volume = 50
+        # v0.0.6: the HTTP server is threaded, so a combo: key sequence and a concurrent
+        # release_modifiers() (or another combo / click / zoom hold) used to interleave their
+        # SendInput calls: release_modifiers could lift Ctrl while a combo still had it held,
+        # and the combo's release loop could lift a key another request just pressed. One
+        # re-entrant lock serializes every multi-event input sequence (and the fractional
+        # move / volume state) across request threads.
+        self._input_lock = threading.RLock()
         try:
             self.name = os.environ.get("COMPUTERNAME") or socket.gethostname() or "PC"
         except Exception:
@@ -441,15 +449,16 @@ class WindowsBackend(UnsupportedBackend):
         modifiers held down. BackendError is raised after all four have been tried.
         """
         failed = []
-        for name in MODIFIER_NAMES:
-            vk = VK[name]
-            try:
-                self._vk(vk, True)
-            except BackendError:
+        with self._input_lock:
+            for name in MODIFIER_NAMES:
+                vk = VK[name]
                 try:
                     self._vk(vk, True)
                 except BackendError:
-                    failed.append(name)
+                    try:
+                        self._vk(vk, True)
+                    except BackendError:
+                        failed.append(name)
         if failed:
             raise BackendError("release_modifiers failed: " + ",".join(failed))
 
@@ -458,38 +467,42 @@ class WindowsBackend(UnsupportedBackend):
     def move(self, dx, dy):
         # Relative MOUSE_MOVE through SendInput is in raw mouse counts: it is independent of the
         # display DPI setting and works on negative multi-monitor coordinates without clamping.
-        self._frac_x += float(dx)
-        self._frac_y += float(dy)
-        ix = int(round(self._frac_x))
-        iy = int(round(self._frac_y))
-        if ix == 0 and iy == 0:
-            return
-        self._frac_x -= ix
-        self._frac_y -= iy
-        self._mouse(MOUSE_MOVE, ix, iy)
+        with self._input_lock:
+            self._frac_x += float(dx)
+            self._frac_y += float(dy)
+            ix = int(round(self._frac_x))
+            iy = int(round(self._frac_y))
+            if ix == 0 and iy == 0:
+                return
+            self._frac_x -= ix
+            self._frac_y -= iy
+            self._mouse(MOUSE_MOVE, ix, iy)
 
     def click(self, button, count):
         down = MOUSE_LEFT_DOWN if button == "left" else MOUSE_RIGHT_DOWN
         up = MOUSE_LEFT_UP if button == "left" else MOUSE_RIGHT_UP
-        for _ in range(count):
-            self._mouse(down)
-            time.sleep(0.01)
-            self._mouse(up)
-            time.sleep(0.06)
+        with self._input_lock:
+            for _ in range(count):
+                self._mouse(down)
+                time.sleep(0.01)
+                self._mouse(up)
+                time.sleep(0.06)
 
     def button(self, button, state):
-        if button == "left":
-            self._mouse(MOUSE_LEFT_DOWN if state == "down" else MOUSE_LEFT_UP)
-        else:
-            self._mouse(MOUSE_RIGHT_DOWN if state == "down" else MOUSE_RIGHT_UP)
+        with self._input_lock:
+            if button == "left":
+                self._mouse(MOUSE_LEFT_DOWN if state == "down" else MOUSE_LEFT_UP)
+            else:
+                self._mouse(MOUSE_RIGHT_DOWN if state == "down" else MOUSE_RIGHT_UP)
 
     def scroll(self, dx, dy):
         wheel = int(round(dy))
-        if wheel:
-            self._mouse(MOUSE_WHEEL, 0, 0, wheel)
         horiz = int(round(dx))
-        if horiz:
-            self._mouse(MOUSE_HWHEEL, 0, 0, horiz)
+        with self._input_lock:
+            if wheel:
+                self._mouse(MOUSE_WHEEL, 0, 0, wheel)
+            if horiz:
+                self._mouse(MOUSE_HWHEEL, 0, 0, horiz)
 
     def zoom(self, delta):
         """Pinch zoom: hold Ctrl, turn the wheel ``delta`` notches (positive = zoom in)."""
@@ -498,53 +511,56 @@ class WindowsBackend(UnsupportedBackend):
             return
         steps = max(-MAX_ZOOM_STEPS, min(MAX_ZOOM_STEPS, steps))
         # Ctrl is always released, even when the wheel call raises (v0.0.4: retried + swallowed).
-        self._hold(VK["control"], lambda: self._mouse(MOUSE_WHEEL, 0, 0, WHEEL_DELTA * steps))
+        with self._input_lock:
+            self._hold(VK["control"], lambda: self._mouse(MOUSE_WHEEL, 0, 0, WHEEL_DELTA * steps))
 
     # ---- keyboard -----------------------------------------------------------
 
     def key(self, action):
-        if action == "release_modifiers":
-            self.release_modifiers()
-            return
-        names = None
-        if isinstance(action, str) and action.startswith("combo:"):
-            # v0.0.4 modifier combos: "combo:ctrl+shift+t" → ["control", "shift", "t"].
-            names = parse_combo_action(action)
+        with self._input_lock:
+            if action == "release_modifiers":
+                self.release_modifiers()
+                return
+            names = None
+            if isinstance(action, str) and action.startswith("combo:"):
+                # v0.0.4 modifier combos: "combo:ctrl+shift+t" → ["control", "shift", "t"].
+                names = parse_combo_action(action)
+                if not names:
+                    raise BackendError("unknown key action")
+            if names is None:
+                names = KEY_ACTIONS.get(action)
             if not names:
                 raise BackendError("unknown key action")
-        if names is None:
-            names = KEY_ACTIONS.get(action)
-        if not names:
-            raise BackendError("unknown key action")
-        if len(names) == 1:
-            self._press(VK[names[0]])
-        else:
-            self._combo(names)
+            if len(names) == 1:
+                self._press(VK[names[0]])
+            else:
+                self._combo(names)
 
     def type_text(self, text):
         # Unicode SendInput: each UTF-16 code unit is sent as KEYEVENTF_UNICODE down/up (a surrogate
         # pair is two consecutive units, which Windows composes into one emoji), batched into
         # SendInput calls of at most MAX_INPUTS_PER_SEND events. Newlines become VK_RETURN; tabs
         # become VK_TAB; CR of a CRLF pair is dropped.
-        pending = []
+        with self._input_lock:
+            pending = []
 
-        def flush():
-            if pending:
-                self._send(pending)
-                del pending[:]
+            def flush():
+                if pending:
+                    self._send(pending)
+                    del pending[:]
 
-        for unit in utf16_units(text):
-            if unit == 0x0D:
-                continue
-            if unit == 0x0A or unit == 0x09:
-                flush()
-                self._press(VK["enter"] if unit == 0x0A else VK["tab"])
-                continue
-            pending.append(self._key_input(0, unit, KEYEVENTF_UNICODE))
-            pending.append(self._key_input(0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
-            if len(pending) >= MAX_INPUTS_PER_SEND:
-                flush()
-        flush()
+            for unit in utf16_units(text):
+                if unit == 0x0D:
+                    continue
+                if unit == 0x0A or unit == 0x09:
+                    flush()
+                    self._press(VK["enter"] if unit == 0x0A else VK["tab"])
+                    continue
+                pending.append(self._key_input(0, unit, KEYEVENTF_UNICODE))
+                pending.append(self._key_input(0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
+                if len(pending) >= MAX_INPUTS_PER_SEND:
+                    flush()
+            flush()
 
     # ---- media / volume -----------------------------------------------------
 
@@ -552,21 +568,23 @@ class WindowsBackend(UnsupportedBackend):
         vk = VK.get(action)
         if not vk:
             raise BackendError("unknown media action")
-        self._press(vk)
+        with self._input_lock:
+            self._press(vk)
 
     def volume(self, value):
         v = max(0, min(100, int(value)))
-        diff = v - self._volume
-        if diff != 0:
-            presses = int(round(abs(diff) / 2.0))
-            if presses < 1:
-                presses = 1
-            vk = VK["vol_up"] if diff > 0 else VK["vol_down"]
-            for _ in range(min(presses, 50)):
-                # _tap guarantees the volume key-up even when the next SendInput fails.
-                self._tap(vk)
-                time.sleep(0.01)
-        self._volume = v
+        with self._input_lock:
+            diff = v - self._volume
+            if diff != 0:
+                presses = int(round(abs(diff) / 2.0))
+                if presses < 1:
+                    presses = 1
+                vk = VK["vol_up"] if diff > 0 else VK["vol_down"]
+                for _ in range(min(presses, 50)):
+                    # _tap guarantees the volume key-up even when the next SendInput fails.
+                    self._tap(vk)
+                    time.sleep(0.01)
+            self._volume = v
 
     # ---- clipboard ----------------------------------------------------------
 

@@ -69,6 +69,35 @@ CONNECTION_TIMEOUT_S = 30
 MAX_LOGGED_PATH = 160
 
 
+def console_write(text):
+    """Writes ``text`` to stdout without ever raising UnicodeEncodeError (v0.0.6).
+
+    The first-run banner and QR contain an em dash, an arrow and Korean words. On a console
+    whose encoding cannot represent them (an English Windows cp1252 console with redirected
+    stdout, a POSIX pipe with ASCII) plain print() raised UnicodeEncodeError right after the
+    socket was bound and the server exited. Unencodable characters are replaced instead.
+    """
+    stream = sys.stdout
+    try:
+        stream.write(text)
+    except UnicodeEncodeError:
+        enc = getattr(stream, "encoding", None) or "utf-8"
+        try:
+            stream.write(text.encode(enc, "replace").decode(enc, "replace"))
+        except Exception:
+            stream.write(text.encode("ascii", "replace").decode("ascii"))
+    except Exception:
+        pass
+
+
+def console_print(text=""):
+    console_write(str(text) + "\n")
+    try:
+        sys.stdout.flush()
+    except Exception:
+        pass
+
+
 def sanitize_log_path(path):
     """Path as it may appear in the console log: control characters (ESC, CR, NUL…) removed.
 
@@ -139,7 +168,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             path = sanitize_log_path(urllib.parse.urlsplit(self.path).path)
             cmd = sanitize_log_path(getattr(self, "command", None) or "-")
-            sys.stdout.write("%s %s %s\n" % (time.strftime("%H:%M:%S"), cmd, path))
+            console_write("%s %s %s\n" % (time.strftime("%H:%M:%S"), cmd, path))
             sys.stdout.flush()
         except Exception:
             pass
@@ -150,6 +179,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     # ---- helpers ------------------------------------------------------------
 
     def _send(self, code, body=b"", content_type="application/json; charset=utf-8", extra=None, head=False):
+        # v0.0.6: RFC 9110 — a HEAD response carries the same headers (including Content-Length)
+        # but never a body. Every HEAD path (static, /setup, /api/*, 404/403/429...) goes through
+        # here, so forcing the flag from self.command covers all of them.
+        if not head and getattr(self, "command", None) == "HEAD":
+            head = True
         if isinstance(body, str):
             try:
                 body = body.encode("utf-8")
@@ -179,8 +213,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
-    def _json(self, code, obj):
-        self._send(code, json.dumps(obj, ensure_ascii=False))
+    def _json(self, code, obj, head=False):
+        self._send(code, json.dumps(obj, ensure_ascii=False), head=head)
 
     def _is_loopback(self):
         # v0.0.3: ipaddress-based (handles ::1, 0:0:0:0:0:0:0:1, ::ffff:127.0.0.1, ::ffff:7f00:1,
@@ -214,8 +248,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         else:
             if not (raw.isascii() and raw.isdigit()):
                 return b"", 400
+            # v0.0.6: compare magnitude by digit count before int(). A 31+ digit Content-Length
+            # (or a 4,300+ digit one that Python's int() refuses outright) is a payload over
+            # MAX_BODY_BYTES and must answer 413 payload_too_large, not 400 bad_request.
+            digits = raw.lstrip("0") or "0"
+            limit = str(core.MAX_BODY_BYTES)
+            if len(digits) > len(limit) or (len(digits) == len(limit) and digits > limit):
+                return b"", 413
             try:
-                length = int(raw, 10)
+                length = int(digits, 10)
             except ValueError:
                 return b"", 400
         if length < 0:
@@ -385,15 +426,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self._send(405, json.dumps({"ok": False, "error": "method_not_allowed"}))
 
-    def _api_respond(self, method, path, body=None):
-        """Guards, throttles and dispatches one /api/* request (v0.0.4 adds the 429 gate)."""
+    def _api_respond(self, method, path, body=None, head=False):
+        """Guards, throttles and dispatches one /api/* request (v0.0.4 adds the 429 gate;
+
+        v0.0.6 reserves the attempt slot atomically with AuthThrottle.begin()/finish() so a burst
+        of concurrent wrong-token requests cannot all pass the gate before the lockout lands).
+        """
         denied = self._api_guard()
         if denied is not None:
-            self._json(denied[0], {"ok": False, "error": denied[1]})
+            self._json(denied[0], {"ok": False, "error": denied[1]}, head=head)
             return
         throttle = self.server.auth_throttle
         who = client_key(self.client_address[0] if self.client_address else "")
-        retry = throttle.check(who)
+        retry = throttle.begin(who)
         if retry > 0:
             # Brute-force gate: neither the token nor any backend action is reached while a
             # client is locked out after repeated wrong tokens.
@@ -401,14 +446,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 429,
                 json.dumps({"ok": False, "error": "too_many_attempts"}),
                 extra={"Retry-After": str(max(1, int(retry + 0.999)))},
+                head=head,
             )
             return
-        code, obj = core.dispatch(self.server.backend, method, path, self.headers, body, self.server.token)
-        if code == 401:
-            throttle.failure(who)
-        else:
-            throttle.success(who)
-        self._json(code, obj)
+        try:
+            code, obj = core.dispatch(
+                self.server.backend, method, path, self.headers, body, self.server.token
+            )
+        except Exception:
+            # An unexpected error is neither a wrong token nor a success: free the slot only.
+            throttle.cancel(who)
+            raise
+        throttle.finish(who, code == 401)
+        self._json(code, obj, head=head)
 
     def _handle(self, method):
         path, _query = self._split()
@@ -416,7 +466,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if method == "GET" or head:
             if path == "/setup" or path == "/setup.html":
                 if not self._is_loopback():
-                    self._send(403, "loopback only", "text/plain; charset=utf-8")
+                    self._send(403, "loopback only", "text/plain; charset=utf-8", head=head)
                     return
                 self._send(200, self._setup_html(), "text/html; charset=utf-8", head=head)
                 return
@@ -424,7 +474,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._serve_static("setup.css", head=head)
                 return
             if path.startswith("/api/"):
-                self._api_respond("GET", path)
+                self._api_respond("GET", path, head=head)
                 return
             self._serve_static(path, head=head)
             return
@@ -464,7 +514,7 @@ def print_banner(ip, port, token, backend, show_qr=True):
         "  Host / Port / Token:",
         "    %s  /  %d  /  %s" % (ip, port, token),
         "",
-        "  First-run check (v0.0.5):",
+        "  First-run check (v0.0.6):",
         "    1. If Windows Firewall asks, allow Python on Private networks (home Wi-Fi).",
         "       If the phone cannot connect, allow TCP %d in Windows Defender Firewall for Private." % port,
         "    2. This PC's setup page: http://127.0.0.1:%d/setup  (QR, token and this URL again)" % port,
@@ -473,15 +523,14 @@ def print_banner(ip, port, token, backend, show_qr=True):
         "       or open the Pairing URL in Safari, then 공유 → 홈 화면에 추가.",
         "",
     ]
-    print("\n".join(lines))
+    console_print("\n".join(lines))
     if show_qr:
         try:
-            print("  Scan to pair (iPhone camera / QR scanner):\n")
-            print(qr.qr_console(url, border=2))
+            console_print("  Scan to pair (iPhone camera / QR scanner):\n")
+            console_print(qr.qr_console(url, border=2))
         except Exception:
             pass
-    print("\n  Keep this window open while using PadRemote. Press Ctrl+C to stop.\n")
-    sys.stdout.flush()
+    console_print("\n  Keep this window open while using PadRemote. Press Ctrl+C to stop.\n")
 
 
 def make_server(host, port, token, backend=None, web_dir=WEB_DIR):

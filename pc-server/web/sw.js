@@ -6,8 +6,9 @@
  * (cache-first could keep serving the old app.js until every client happened to clear it), while
  * v0.0.4: cache bumped for the modifier-lock / quick-chip PWA build (network-first stays).
  * v0.0.5: cache bumped for the JSON backup / WCAG contrast PWA build (network-first stays).
+ * v0.0.6: cache bumped for the server compatibility notice / restore summary PWA build.
  * The cache name is bumped every release and the old one is deleted on activate. */
-const CACHE = "padremote-v0.0.5";
+const CACHE = "padremote-v0.0.6";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

@@ -19,7 +19,11 @@ import time
 import unicodedata
 import urllib.parse
 
-VERSION = "0.0.5"
+VERSION = "0.0.6"
+# v0.0.6: wire API level reported by GET /api/ping and GET /api/status. An older PC server
+# (0.0.5 and earlier) answers /api/ping with 405 and has no serverVersion/capabilities fields,
+# so the Android app and the PWA can tell the user to update the PC server.
+API_VERSION = 1
 DEFAULT_PORT = 8765
 TOKEN_HEADER = "X-PadRemote-Token"
 MAX_BODY_BYTES = 1024 * 1024
@@ -45,6 +49,14 @@ FEATURES = [
     "mouse", "keyboard", "media", "volume", "clipboard", "openurl", "power", "zoom",
     "shortcuts", "combos", "release_modifiers",
 ]
+# v0.0.6 capability flags for GET /api/ping (and /api/status). The Android client requires
+# "ping" + serverVersion >= 0.0.6; a 0.0.5 server has neither.
+CAPABILITIES = [
+    "ping", "server_version", "status", "mouse", "keyboard", "media", "volume", "clipboard",
+    "openurl", "power", "zoom", "shortcuts", "combos", "release_modifiers", "backup_v1",
+]
+# A capability that an older Android/PWA client can require before offering a feature.
+REQUIRED_CAPABILITY_PING = "ping"
 MAX_ZOOM_STEPS = 10
 
 # ---- v0.0.4 modifier combos (Remote Mouse "Shortcut Bar" benchmark) -------------------------
@@ -268,10 +280,23 @@ class AuthThrottle:
         self._lock = threading.Lock()
         self._failures = {}
         self._locked = {}
+        # v0.0.6: requests that passed begin() and are still being dispatched. They count against
+        # max_failures so a burst of concurrent wrong-token requests cannot all pass check()
+        # before the first failure is recorded (the old check()+failure() pair was two separate
+        # lock acquisitions).
+        self._inflight = {}
 
     def _size(self):
-        """Number of distinct clients currently tracked (failures and/or lockouts)."""
-        return len(set(self._failures) | set(self._locked))
+        """Number of distinct clients currently tracked (failures, lockouts and in-flight)."""
+        return len(set(self._failures) | set(self._locked) | set(self._inflight))
+
+    def _lockout_for_level(self, level):
+        """Lockout seconds for an escalation level (capped; no huge exponent for old levels)."""
+        if level <= 0:
+            return 0.0
+        if level - 1 >= 32:
+            return self.max_lockout_s
+        return min(self.max_lockout_s, self.lockout_s * (2 ** (level - 1)))
 
     def check(self, client):
         """Seconds ``client`` must still wait (0.0 means the request may proceed)."""
@@ -280,65 +305,159 @@ class AuthThrottle:
             until, _level = self._locked.get(client, (0.0, 0))
             return until - now if until > now else 0.0
 
+    def begin(self, client):
+        """Atomically gates one request attempt (v0.0.6).
+
+        Returns 0.0 when the request may be dispatched (one in-flight slot is reserved for
+        ``client``) or the seconds the client must wait. Unlike a separate ``check()`` and
+        ``failure()`` call, the slot is reserved under the same lock and counts against
+        :attr:`max_failures`, so N concurrent wrong-token requests are limited to
+        ``max_failures`` attempts instead of all passing the gate before the first failure lands.
+        The caller must call :meth:`finish` with the outcome of the dispatch.
+        """
+        now = float(self._clock())
+        with self._lock:
+            until, _level = self._locked.get(client, (0.0, 0))
+            if until > now:
+                return until - now
+            times = [t for t in self._failures.get(client, ()) if now - t < self.window_s]
+            if times:
+                self._failures[client] = times
+            elif client in self._failures:
+                self._failures.pop(client, None)
+            inflight = self._inflight.get(client)
+            n = int(inflight[0]) if inflight else 0
+            if len(times) + n >= self.max_failures:
+                # No slot left: recent failures plus requests already in flight fill the budget.
+                return max(0.001, self.lockout_s if times else 1.0)
+            if (
+                client not in self._failures
+                and client not in self._locked
+                and inflight is None
+                and self._size() >= self.max_entries
+            ):
+                self._evict_locked(now, keep=client)
+            if inflight is None:
+                self._inflight[client] = [1, now]
+            else:
+                inflight[0] = n + 1
+            return 0.0
+
+    def finish(self, client, failed):
+        """Completes the attempt reserved by :meth:`begin` (v0.0.6).
+
+        Releases the in-flight slot and records the outcome in the same lock acquisition: a
+        failed attempt counts toward the lockout; a successful one clears the client's state.
+        """
+        now = float(self._clock())
+        with self._lock:
+            self._release_slot(client)
+            if failed:
+                return self._failure_locked(client, now)
+            self._success_locked(client)
+            return 0.0
+
+    def cancel(self, client):
+        """Releases the slot reserved by :meth:`begin` without recording a success or failure."""
+        with self._lock:
+            self._release_slot(client)
+
+    def _release_slot(self, client):
+        slot = self._inflight.get(client)
+        if slot is None:
+            return
+        if slot[0] <= 1:
+            self._inflight.pop(client, None)
+        else:
+            slot[0] -= 1
+
+    def _success_locked(self, client):
+        self._failures.pop(client, None)
+        self._locked.pop(client, None)
+
+    def _failure_locked(self, client, now):
+        locked = self._locked.get(client)
+        if locked is not None and locked[0] > now:
+            # Already locked (a concurrent request raced past the gate): keep the lockout.
+            return locked[0] - now
+        if client not in self._failures and client not in self._locked and client not in self._inflight:
+            if self._size() >= self.max_entries:
+                self._evict_locked(now, keep=client)
+        times = [t for t in self._failures.get(client, ()) if now - t < self.window_s]
+        times.append(now)
+        if len(times) >= self.max_failures:
+            _until, prev_level = self._locked.get(client, (0.0, 0))
+            level = prev_level + 1
+            lockout = self._lockout_for_level(level)
+            self._locked[client] = (now + lockout, level)
+            self._failures.pop(client, None)
+            return lockout
+        self._failures[client] = times
+        return 0.0
+
     def failure(self, client):
         """Records one failed auth for ``client``; returns the lockout seconds now in effect."""
         now = float(self._clock())
         with self._lock:
-            locked = self._locked.get(client)
-            if locked is not None and locked[0] > now:
-                # Already locked (a concurrent request raced past check): keep the lockout.
-                return locked[0] - now
-            if client not in self._failures and client not in self._locked:
-                if self._size() >= self.max_entries:
-                    self._evict_locked(now, keep=client)
-            times = [t for t in self._failures.get(client, ()) if now - t < self.window_s]
-            times.append(now)
-            if len(times) >= self.max_failures:
-                _until, prev_level = self._locked.get(client, (0.0, 0))
-                level = prev_level + 1
-                lockout = min(self.max_lockout_s, self.lockout_s * (2 ** (level - 1)))
-                self._locked[client] = (now + lockout, level)
-                self._failures.pop(client, None)
-                return lockout
-            self._failures[client] = times
-            return 0.0
+            return self._failure_locked(client, now)
 
     def success(self, client):
         """A good token: forget the client's failures and lockout level."""
         with self._lock:
-            self._failures.pop(client, None)
-            self._locked.pop(client, None)
+            self._success_locked(client)
 
     def reset(self):
         with self._lock:
             self._failures.clear()
             self._locked.clear()
+            self._inflight.clear()
 
     def _recency(self, client):
-        """Sort key for eviction: last failure time, or the lockout start for a locked client."""
+        """Sort key for eviction: last failure time, lockout start, or in-flight start."""
         times = self._failures.get(client)
         if times:
             return max(times)
-        until, _level = self._locked.get(client, (0.0, 0))
-        return until - self.max_lockout_s if until > 0.0 else 0.0
+        locked = self._locked.get(client)
+        if locked is not None and locked[0] > 0.0:
+            until, level = locked
+            return until - self._lockout_for_level(level)
+        slot = self._inflight.get(client)
+        if slot is not None:
+            return slot[1]
+        return 0.0
 
     def _evict_locked(self, now, keep=None):
-        """Drops expired lockouts first, then the least recently failed client (never ``keep``).
+        """Drops expired lockouts and stale failure windows first, then the least recently
+        active client (never ``keep``).
 
         v0.0.5: the client currently being recorded is never evicted, so a full table cannot
         wipe its own expired lockout level (which would reset the lockout doubling). The table
         is bounded by distinct clients (a client with both an expired lockout level and new
-        failures still counts once).
+        failures still counts once). v0.0.6: expired failure timestamps are pruned before any
+        live client is evicted and an active lockout's recency uses its real lockout start
+        (was ``until - max_lockout_s``, which made a freshly locked client look older than a
+        stale failure entry and let it be evicted first).
         """
         for key in [k for k, (until, _lvl) in self._locked.items() if until <= now and k != keep]:
             self._locked.pop(key, None)
+        for key in [k for k in self._failures if k != keep]:
+            times = [t for t in self._failures.get(key, ()) if now - t < self.window_s]
+            if times:
+                self._failures[key] = times
+            else:
+                self._failures.pop(key, None)
         while self._size() >= self.max_entries:
-            candidates = [k for k in (set(self._failures) | set(self._locked)) if k != keep]
+            candidates = [
+                k
+                for k in (set(self._failures) | set(self._locked) | set(self._inflight))
+                if k != keep
+            ]
             if not candidates:
                 break
             victim = min(candidates, key=self._recency)
             self._failures.pop(victim, None)
             self._locked.pop(victim, None)
+            self._inflight.pop(victim, None)
 
 
 def load_or_create_token(config_path):
@@ -566,7 +685,28 @@ def dispatch(backend, method, path, headers, body, token, query=None):
             "ok": True,
             "name": getattr(backend, "name", "PC"),
             "version": VERSION,
+            "serverVersion": VERSION,
+            "apiVersion": API_VERSION,
+            "capabilities": list(CAPABILITIES),
             "platform": getattr(backend, "platform_name", "unknown"),
+            "features": list(FEATURES),
+        }
+
+    if route == "/api/ping":
+        # v0.0.6 compatibility probe: GET, token-protected like every other /api/* route.
+        # Reports the server version and capability flags so a newer Android app / PWA can tell
+        # the user when the PC server is an older release (0.0.5 answers 405 here).
+        if method != "GET":
+            return _error(405, "method_not_allowed")
+        return 200, {
+            "ok": True,
+            "pong": True,
+            "name": getattr(backend, "name", "PC"),
+            "platform": getattr(backend, "platform_name", "unknown"),
+            "version": VERSION,
+            "serverVersion": VERSION,
+            "apiVersion": API_VERSION,
+            "capabilities": list(CAPABILITIES),
             "features": list(FEATURES),
         }
 
@@ -716,11 +856,15 @@ def parse_json_body(body):
         if len(body) > MAX_BODY_BYTES:
             return None
         try:
+            # v0.0.6: accept UTF-8 with or without a charset label in Content-Type (the PWA
+            # sends plain "application/json") and tolerate a leading UTF-8 BOM as well.
             body = body.decode("utf-8")
         except UnicodeDecodeError:
             return None
     if not isinstance(body, str):
         return None
+    if body.startswith("\ufeff"):
+        body = body[1:]
     try:
         return json.loads(body)
     except (ValueError, RecursionError):

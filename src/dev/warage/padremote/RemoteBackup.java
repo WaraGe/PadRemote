@@ -54,6 +54,68 @@ public final class RemoteBackup {
     public boolean haptics = true;
     /** False by default: the pairing token is never written unless the user explicitly opts in. */
     public boolean includeTokens = false;
+    /** v0.0.6: entries skipped while parsing (invalid / duplicate / over the cap). */
+    public RestoreSummary parseSummary = new RestoreSummary();
+  }
+
+  /**
+   * v0.0.6: what a backup restore actually did, for the result card. Counts every imported entry
+   * as added, updated or skipped, and gives the skip reasons separately (invalid/duplicate
+   * entries vs. entries dropped because a limit — 12 PCs, 8 URL chips, 8 shortcut chips — was
+   * reached). {@code skippedInvalid + skippedDuplicate + skippedCap} always equals
+   * {@code profilesSkipped + urlChipsSkipped + keyChipsSkipped}.
+   */
+  public static final class RestoreSummary {
+    public int profilesAdded;
+    public int profilesUpdated;
+    public int profilesSkipped;
+    public int urlChipsAdded;
+    public int urlChipsUpdated;
+    public int urlChipsSkipped;
+    public int keyChipsAdded;
+    public int keyChipsUpdated;
+    public int keyChipsSkipped;
+    /** Skipped because the value was malformed (bad host/port/url/action, wrong JSON type). */
+    public int skippedInvalid;
+    /** Skipped because the same chip value was already present (or repeated in the file). */
+    public int skippedDuplicate;
+    /** Skipped because the profile / chip limit was already full. */
+    public int skippedCap;
+    /** True when the five trackpad settings were applied from the backup. */
+    public boolean settingsApplied;
+
+    public int added() {
+      return profilesAdded + urlChipsAdded + keyChipsAdded;
+    }
+
+    public int updated() {
+      return profilesUpdated + urlChipsUpdated + keyChipsUpdated;
+    }
+
+    public int skipped() {
+      return profilesSkipped + urlChipsSkipped + keyChipsSkipped;
+    }
+
+    public boolean changed() {
+      return added() + updated() > 0;
+    }
+
+    public void add(RestoreSummary other) {
+      if (other == null) return;
+      profilesAdded += other.profilesAdded;
+      profilesUpdated += other.profilesUpdated;
+      profilesSkipped += other.profilesSkipped;
+      urlChipsAdded += other.urlChipsAdded;
+      urlChipsUpdated += other.urlChipsUpdated;
+      urlChipsSkipped += other.urlChipsSkipped;
+      keyChipsAdded += other.keyChipsAdded;
+      keyChipsUpdated += other.keyChipsUpdated;
+      keyChipsSkipped += other.keyChipsSkipped;
+      skippedInvalid += other.skippedInvalid;
+      skippedDuplicate += other.skippedDuplicate;
+      skippedCap += other.skippedCap;
+      settingsApplied = settingsApplied || other.settingsApplied;
+    }
   }
 
   /** Suggested file name ("PadRemote-backup-20261226-0452.json"). */
@@ -167,19 +229,36 @@ public final class RemoteBackup {
     Backup b = new Backup();
     b.includeTokens = boolOf(map.get("includeTokens"), false);
 
+    RestoreSummary parsed = b.parseSummary;
     Object profiles = map.get("profiles");
     if (profiles instanceof List) {
       List<?> arr = (List<?>) profiles;
       for (Object item : arr) {
-        if (b.profiles.size() >= PcProfiles.MAX_PROFILES) break;
-        if (!(item instanceof Map)) continue;
+        if (b.profiles.size() >= PcProfiles.MAX_PROFILES) {
+          parsed.profilesSkipped++;
+          parsed.skippedCap++;
+          continue;
+        }
+        if (!(item instanceof Map)) {
+          parsed.profilesSkipped++;
+          parsed.skippedInvalid++;
+          continue;
+        }
         Map<?, ?> pm = (Map<?, ?>) item;
         String host = RemoteLink.cleanHost(strOf(pm.get("host"), ""));
-        if (!RemoteLink.isValidHost(host)) continue;
+        if (!RemoteLink.isValidHost(host)) {
+          parsed.profilesSkipped++;
+          parsed.skippedInvalid++;
+          continue;
+        }
         // v0.0.5: a profile with a missing / non-numeric / out-of-range port is corrupt and
         // skipped instead of being silently pointed at the default port.
         int port = intOf(pm.get("port"), -1);
-        if (!RemoteLink.isValidPort(port)) continue;
+        if (!RemoteLink.isValidPort(port)) {
+          parsed.profilesSkipped++;
+          parsed.skippedInvalid++;
+          continue;
+        }
         String token = strOf(pm.get("token"), "").trim();
         if (!token.isEmpty() && !RemoteLink.isValidToken(token)) token = "";
         String id = strOf(pm.get("id"), "").replaceAll("[^A-Za-z0-9_-]", "");
@@ -195,22 +274,58 @@ public final class RemoteBackup {
     Object urlChips = map.get("urlChips");
     if (urlChips instanceof List) {
       for (Object item : (List<?>) urlChips) {
-        if (b.urlChips.size() >= QuickChips.MAX) break;
-        if (!(item instanceof Map)) continue;
+        if (b.urlChips.size() >= QuickChips.MAX) {
+          parsed.urlChipsSkipped++;
+          parsed.skippedCap++;
+          continue;
+        }
+        if (!(item instanceof Map)) {
+          parsed.urlChipsSkipped++;
+          parsed.skippedInvalid++;
+          continue;
+        }
         Map<?, ?> cm = (Map<?, ?>) item;
         QuickChips.Chip c = QuickChips.urlChip(strOf(cm.get("label"), ""), strOf(cm.get("url"), ""));
-        if (c != null && !QuickChips.contains(b.urlChips, c)) b.urlChips.add(c);
+        if (c == null) {
+          parsed.urlChipsSkipped++;
+          parsed.skippedInvalid++;
+          continue;
+        }
+        if (QuickChips.contains(b.urlChips, c)) {
+          parsed.urlChipsSkipped++;
+          parsed.skippedDuplicate++;
+          continue;
+        }
+        b.urlChips.add(c);
       }
     }
     Object keyChips = map.get("keyChips");
     if (keyChips instanceof List) {
       for (Object item : (List<?>) keyChips) {
-        if (b.keyChips.size() >= QuickChips.MAX) break;
-        if (!(item instanceof Map)) continue;
+        if (b.keyChips.size() >= QuickChips.MAX) {
+          parsed.keyChipsSkipped++;
+          parsed.skippedCap++;
+          continue;
+        }
+        if (!(item instanceof Map)) {
+          parsed.keyChipsSkipped++;
+          parsed.skippedInvalid++;
+          continue;
+        }
         Map<?, ?> cm = (Map<?, ?>) item;
         QuickChips.Chip c =
             QuickChips.keyChip(strOf(cm.get("label"), ""), strOf(cm.get("action"), ""));
-        if (c != null && !QuickChips.contains(b.keyChips, c)) b.keyChips.add(c);
+        if (c == null) {
+          parsed.keyChipsSkipped++;
+          parsed.skippedInvalid++;
+          continue;
+        }
+        if (QuickChips.contains(b.keyChips, c)) {
+          parsed.keyChipsSkipped++;
+          parsed.skippedDuplicate++;
+          continue;
+        }
+        b.keyChips.add(c);
       }
     }
 
@@ -250,6 +365,17 @@ public final class RemoteBackup {
    */
   public static List<PcProfiles.Profile> mergeProfiles(
       List<PcProfiles.Profile> existing, List<PcProfiles.Profile> imported) {
+    return mergeProfiles(existing, imported, null);
+  }
+
+  /**
+   * Same as {@link #mergeProfiles(List, List)} and, when {@code summary} is not null, records
+   * each imported profile as added / updated / skipped (with the reason) for the result card.
+   */
+  public static List<PcProfiles.Profile> mergeProfiles(
+      List<PcProfiles.Profile> existing,
+      List<PcProfiles.Profile> imported,
+      RestoreSummary summary) {
     List<PcProfiles.Profile> out = new ArrayList<>();
     if (existing != null) {
       for (PcProfiles.Profile p : existing) if (p != null) out.add(p);
@@ -280,14 +406,48 @@ public final class RemoteBackup {
       }
       PcProfiles.Profile candidate =
           new PcProfiles.Profile(id, p.label, p.host, p.port, token, p.mac);
+      boolean knownEndpoint = PcProfiles.findByEndpoint(out, candidate.host, candidate.port) != null;
+      boolean knownId = findProfileById(out, candidate.id) != null;
+      int before = out.size();
       out = PcProfiles.upsert(out, candidate);
+      if (summary != null) {
+        if (out.size() > before) {
+          summary.profilesAdded++;
+        } else if (knownEndpoint || knownId) {
+          summary.profilesUpdated++;
+        } else {
+          summary.profilesSkipped++;
+          summary.skippedCap++;
+        }
+      }
     }
     return out;
+  }
+
+  private static PcProfiles.Profile findProfileById(List<PcProfiles.Profile> list, String id) {
+    if (list == null || id == null) return null;
+    for (PcProfiles.Profile q : list) {
+      if (q != null && q.id.equals(id)) return q;
+    }
+    return null;
   }
 
   /** Merges imported chips of one kind into the existing list (same value replaces, cap MAX). */
   public static List<QuickChips.Chip> mergeChips(
       List<QuickChips.Chip> existing, List<QuickChips.Chip> imported, boolean wantUrl) {
+    return mergeChips(existing, imported, wantUrl, null);
+  }
+
+  /**
+   * Same as {@link #mergeChips(List, List, boolean)} and, when {@code summary} is not null,
+   * records each imported chip as added / updated / skipped (duplicate within the file was
+   * already counted at parse time; here a full list is {@code skippedCap}).
+   */
+  public static List<QuickChips.Chip> mergeChips(
+      List<QuickChips.Chip> existing,
+      List<QuickChips.Chip> imported,
+      boolean wantUrl,
+      RestoreSummary summary) {
     List<QuickChips.Chip> out = new ArrayList<>();
     if (existing != null) {
       for (QuickChips.Chip c : existing) if (c != null) out.add(c);
@@ -295,7 +455,21 @@ public final class RemoteBackup {
     if (imported == null) return out;
     for (QuickChips.Chip c : imported) {
       if (c == null || c.url != wantUrl) continue;
+      boolean existed = QuickChips.contains(out, c);
+      int before = out.size();
       out = QuickChips.add(out, c);
+      if (summary == null) continue;
+      if (existed) {
+        if (wantUrl) summary.urlChipsUpdated++;
+        else summary.keyChipsUpdated++;
+      } else if (out.size() > before) {
+        if (wantUrl) summary.urlChipsAdded++;
+        else summary.keyChipsAdded++;
+      } else {
+        if (wantUrl) summary.urlChipsSkipped++;
+        else summary.keyChipsSkipped++;
+        summary.skippedCap++;
+      }
     }
     return out;
   }

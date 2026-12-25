@@ -8,12 +8,12 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.0.5.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.0.6.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
-## First run (v0.0.5)
+## First run (v0.0.6)
 
 1. If Windows Defender Firewall asks, allow Python on **Private** networks (home Wi-Fi). If the phone cannot connect, allow **TCP 8765** (or your `--port`) for Private networks.
-2. The console banner (v0.0.5) prints the Pairing URL, Host / Port / Token, a QR code, the local setup page link (`http://127.0.0.1:8765/setup`) and a short checklist: same Wi-Fi, guest Wi-Fi isolation, Android Pairing-URL paste / iPhone Safari → Share → Add to Home Screen.
+2. The console banner (v0.0.6) prints the Pairing URL, Host / Port / Token, a QR code, the local setup page link (`http://127.0.0.1:8765/setup`) and a short checklist: same Wi-Fi, guest Wi-Fi isolation, Android Pairing-URL paste / iPhone Safari → Share → Add to Home Screen.
 3. The setup page is also where the QR, token and URL are shown again on the PC itself.
 
 ## Pairing token
@@ -37,7 +37,23 @@ A random 32-character token is created once per Windows user and stored in
 - **URL hardening (v0.0.5)**: `/api/openurl` also refuses percent-encoded and multi-encoded control characters / backslashes (`%0a`, `%0d%0a`, `%09`, `%00`, `%5c`, `%250a`, `%25250a`, `%e2%80%8b`), percent-encoded or malformed hostnames (`evil.com%0a.example`, `exa%20mple.com`) and non-ASCII port digits (`:８０`). Encoded spaces (`%20`) in a path/query and IPv6 literals still open. The Android client and PWA apply the same rule.
 - **Clipboard / text bounds (v0.0.5)**: `POST /api/clipboard` `op:set` with a non-string `text` (number, list, object, bool, null) is 400 `bad_text`; text over 200,000 characters is 400 `too_long`; a body over 1 MiB is 413/400 and never reaches the backend.
 - **Win32 recovery (v0.0.5)**: `release_modifiers` attempts (and retries once) all four Shift/Ctrl/Alt/Win key-ups even if one `SendInput` fails, then raises `BackendError`; `SendInput` short counts include the Win32 error code; lone surrogates in typed text are replaced with `?` instead of sending invalid UTF-16; a `webbrowser.open` exception becomes `BackendError` (500 `backend_error`) instead of a bare traceback.
+- **Compatibility probe `GET /api/ping` (v0.0.6)**: token-protected like every other `/api/*` route, it returns `{ok, pong, name, platform, version, serverVersion, apiVersion, capabilities, features}` so the Android app and PWA can tell when the PC server is an older release (`serverVersion` < 0.0.6; a 0.0.5 server answers 405 here). `GET /api/status` also reports `serverVersion`, `apiVersion` and `capabilities`.
+- **HEAD / framing / encoding (v0.0.6)**: `HEAD` responses carry the GET headers (`Content-Length`, `Content-Type`) but never a body; a 31+ digit `Content-Length` (including a 4,300+ digit value that Python's `int()` refuses) is answered 413 `payload_too_large` and the connection is closed; UTF-8 request bodies with a charset-less `Content-Type` (or no Content-Type) and a leading UTF-8 BOM are accepted. Console output falls back to replacement characters on a console that cannot encode an em dash or Korean text instead of crashing the server at startup.
+- **Throttle concurrency & expiry (v0.0.6)**: `AuthThrottle.begin()/finish()/cancel()` reserve an attempt slot atomically with the lockout check, so a burst of concurrent wrong-token requests is limited to `max_failures` token comparisons (the rest get 429 `too_many_attempts`). Eviction prunes expired lockouts and expired failure windows before dropping a live lockout, and a freshly locked client's recency is its real lockout start.
+- **Win32 input serialization (v0.0.6)**: `WindowsBackend._input_lock` (re-entrant lock) serializes combos, `release_modifiers`, key taps, typing, clicks/buttons/scrolls, zoom, volume and the fractional mouse accumulator across request threads, so a concurrent `release_modifiers` can no longer lift a modifier in the middle of a `combo:` sequence.
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
+
+## v0.0.6 additions
+
+- **`GET /api/ping`** — token-protected compatibility probe returning `serverVersion` (0.0.6), `apiVersion` (1), `capabilities` (`ping`, `server_version`, `status`, `mouse`, `keyboard`, `media`, `volume`, `clipboard`, `openurl`, `power`, `zoom`, `shortcuts`, `combos`, `release_modifiers`, `backup_v1`), `features`, `pong`. `GET /api/status` also reports `serverVersion`, `apiVersion` and `capabilities`. A 0.0.5 server answers `/api/ping` with 405, which the Android app and PWA treat as an outdated server and show an update notice for.
+- **HEAD without body** — every HEAD response (static, `/setup`, `/api/*`, 404/403/429) keeps the GET headers (`Content-Length`, `Content-Type`) but never writes a body, so keep-alive stays in sync.
+- **Long Content-Length 413** — a 31+ digit (including 4,300+ digit) `Content-Length` is answered 413 `payload_too_large` + connection close before any `int()` conversion.
+- **UTF-8 without charset / BOM** — a UTF-8 JSON body with `Content-Type: application/json` (no charset) or no Content-Type, and a leading UTF-8 BOM, are accepted; responses are `application/json; charset=utf-8`.
+- **Console encoding safety** — the first-run banner and QR are written with `console_write`, replacing characters the console cannot encode instead of crashing on a cp1252/ASCII console.
+- **Win32 serialization & throttle concurrency** — see the Security notes above (`_input_lock`, `AuthThrottle.begin()/finish()/cancel()`, expired-entry pruning, real lockout-start recency).
+- **PWA v0.0.6** (`web/`): service worker cache `padremote-v0.0.6`; `#serverCompat` notice, restore summary (`#backupResult`), `release_modifiers` shortcut chip, dark `--track #61728A`, 360px wrapping rules for the new cards.
+- **Server version**: `0.0.6` (`GET /api/status` → `version: "0.0.6"`). Existing endpoints and the Origin / Host / token / `AuthThrottle` boundaries are unchanged; `/api/ping` sits behind the same guard, throttle and constant-time token check.
+- **Clients**: Android `RemoteBackup.RestoreSummary` restore result card, `RemoteProtocol.ping()`/`serverCompatibility`, `MainActivity` worker/dialog/SAF state fixes, `AppUpdater` `readHtmlTag` incremental scan + prerelease/draft rejection + strict 64-char `parseSha256File`, dark slider track contrast.
 
 ## v0.0.5 additions
 

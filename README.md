@@ -4,10 +4,10 @@
 
 **Wi‑Fi 하나로 PC를 트랙패드·리모컨·클립보드/링크 전송으로 다루는 세트** — Windows PC 동반 서버(Python 표준 라이브러리만), PC가 직접 서빙하는 iPhone 웹 앱(PWA), 그리고 PadFont·PadCTS와 같은 리퀴드 글래스 프레임의 Android 태블릿 앱.
 
-- 최신 버전: **v0.0.5** (`versionCode 5`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.5.apk`, `PadRemote-0.0.5.apk.sha256`, `PadRemote-pc-server.zip`
+- 최신 버전: **v0.0.6** (`versionCode 6`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.6.apk`, `PadRemote-0.0.6.apk.sha256`, `PadRemote-pc-server.zip`
 - 서명 지문 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- v0.0.5 변경점: JSON 백업·복원(PC 프로필·단축키/URL 칩·트랙패드 설정, 토큰 기본 제외) · 보안 재감사(인증 스로틀 IPv6 정규화·중복 Content-Length 거부·URL 이중 인코딩 차단·Win32 수정 키 해제 복구) · WCAG 대비 보정 · 360dp 좁은 화면 다듬기 — [CHANGELOG.md](CHANGELOG.md)
+- v0.0.6 변경점: PC 서버 호환 안내(GET /api/ping의 serverVersion·capabilities, 구버전 서버 카드 경고) · 백업 복원 결과 요약 카드(추가·갱신·건너뜀 수·사유) · 감사 수정(HEAD 무본문, 31자리+ Content-Length 413, charset 없는 UTF-8 본문, Win32 combo/release_modifiers 직렬화, AuthThrottle 동시성/만료) · AppUpdater 512KB 초과 HTML 태그 증분 스캔·prerelease/draft 거부·SHA-256 64자 엄격 검증 · 다크 슬라이더 트랙 대비 — [CHANGELOG.md](CHANGELOG.md)
 - 라이선스: GPL-3.0-only
 
 ## 구성
@@ -16,7 +16,7 @@
 |---|---|---|
 | Windows PC 서버 | `pc-server/` | Python 3.9+ 표준 라이브러리만 사용(서드파티 패키지 0). Win32 `ctypes`로 실제 마우스 이동/클릭/스크롤, 키보드, 볼륨·미디어 키, 클립보드 읽기/쓰기, URL 열기, 화면 잠금/끄기/절전/재시작/종료. 콘솔과 설정 페이지에 QR 코드·LAN IP 표시. `start-windows.bat` / `setup-windows.ps1` 원클릭 실행. |
 | iPhone 웹 앱 (PWA) | `pc-server/web/` | PC 서버가 그대로 서빙. `manifest.webmanifest`, 홈 화면 추가(iOS), 트랙패드·미디어·전송·설정 3탭, 순수 뉴트럴 라이트/다크. |
-| Android 태블릿 앱 | `src/` → `PadRemote-0.0.5.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
+| Android 태블릿 앱 | `src/` → `PadRemote-0.0.6.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
 
 ## 기능 (3개 탭, 섹션 분리)
 
@@ -43,6 +43,7 @@
 - **Wake-on-LAN (선택)**: MAC 주소(`AA:BB:CC:DD:EE:FF` / `AA-BB-CC-DD-EE-FF`) 입력 후 **PC 깨우기 (WOL)** — 순수 Java UDP 매직 패킷(102바이트, UDP 9), 새 권한 없음
 - **Wake-on-LAN 안내 개선 (v0.0.4)**: 타깃마다 매직 패킷을 3번 보내고, 결과에 따라 원인별 안내(같은 Wi‑Fi 아님 / 소켓 실패 / 패킷은 보냄 — BIOS WOL·유선 랜·빠른 시작 확인)를 보여 줘요
 - **JSON 백업 · 복원 (v0.0.5)**: PC 연결 카드에서 `백업 내보내기` / `백업 불러오기` — 저장된 PC 프로필(최대 12)·빠른 URL 칩·단축키 칩·트랙패드 설정(커서/스크롤 감도·탭 클릭·자연 스크롤·햅틱)을 JSON 파일 하나로 저장·복원해요. `백업에 토큰 포함`은 기본 꺼짐(페어링 토큰을 파일에 쓰지 않음)이고, 토큰 없이 불러오면 같은 PC의 기존 토큰은 유지됩니다. Android는 시스템 파일 선택 화면(저장소 권한 추가 없음), PWA는 파일 다운로드/선택으로 동작하며 서로 호환돼요.
+- **복원 결과 요약 · PC 서버 호환 안내 (v0.0.6)**: 백업을 불러오면 PC 프로필·URL 칩·단축키 칩의 추가/갱신/건너뜀 수와 건너뜀 사유(잘못된 항목·중복·상한 초과)를 카드에 보여 줘요. PC 연결 시 `GET /api/ping`의 버전·기능 플래그를 확인해 PC 서버가 v0.0.6 미만이면 업데이트 안내를 표시해요.
 - **트랙패드 동작**: 커서·스크롤 감도(20~300%), 탭 클릭, 자연 스크롤, 햅틱 피드백
 - **화면 · 테마**: 자동 / 라이트 / 다크
 - **리퀴드 글래스**: 하단 바(`dock_glass_pct`)·카드(`card_glass_pct`) 0~100% 슬라이더 2개 분리, 100% 완전 투명, **모든 확인 창은 항상 불투명(`DIALOG_PERCENT=0`)**
@@ -61,7 +62,7 @@
 Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 화면에 추가**.
 
 ### 3) Android (OPD2515 등)
-`PadRemote-0.0.5.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
+`PadRemote-0.0.6.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
 
 ## 보안
 
@@ -71,6 +72,7 @@ Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 �
 - **CSRF·Origin·DNS 리바인딩 가드**: `/api/*`는 다른 오리진의 `Origin`(403 `forbidden_origin`), `Sec-Fetch-Site: cross-site`, LAN이 아닌 공용 도메인 `Host`(403 `forbidden_host`)를 거부하고 `Access-Control-Allow-Origin`을 절대 보내지 않으며 `OPTIONS`는 405입니다.
 - **인증 브루트포스 방어 (v0.0.4)**: 같은 기기에서 토큰을 60초에 10번 틀리면 30초(반복 시 최대 5분) 동안 429 `too_many_attempts` + `Retry-After`로 차단하고, 성공하면 기록을 지워요. 청크 본문(`Transfer-Encoding`)은 400으로 거부하고 연결을 닫으며, 유휴 keep-alive 연결은 30초에 정리해요.
 - **보안 재감사 (v0.0.5)**: 클라이언트 주소를 IPv6 정규화(`::ffff:127.0.0.1`·`::ffff:7f00:1`·`0:0:0:0:0:0:0:1` → 같은 키)해 주소 계열을 바꿔 시도 한도를 우회하지 못하게 했고, 스로틀 표는 중복 없는 클라이언트 수 기준으로 상한을 지키며 만원일 때도 잠금 배증 단계가 유지돼요. 중복·비숫자 `Content-Length`(부호·밑줄·비ASCII 숫자 포함)는 400으로 거부하고, `/api/openurl`은 `%0a`·`%250a` 같은 인코딩/이중 인코딩 제어문자·백슬래시·퍼센트 호스트·전각 포트를 거부하며, `/api/clipboard`의 비문자열 텍스트는 400 `bad_text`입니다. Win32 `release_modifiers`는 한 키 해제가 실패해도 네 수정 키를 모두 시도(재시도)하고, `SendInput` 실패에는 Win32 오류 코드를 포함해요.
+- **호환성·프레이밍 감사 (v0.0.6)**: `GET /api/ping`(토큰 필요)이 `serverVersion`·`apiVersion`·`capabilities`를 돌려주고 `/api/status`에도 같은 필드를 추가했어요. `HEAD` 요청은 헤더만 보내고 본문을 보내지 않으며, 31자리 이상(4,300자리 초과 포함) `Content-Length`는 413 `payload_too_large`로 즉시 거부해요. `Content-Type`에 charset이 없는 UTF-8 본문과 UTF-8 BOM도 받아들이고, Win32 입력 시퀀스(콤보·`release_modifiers`·클릭·타이핑·볼륨)는 스레드 간 직렬화되며, `AuthThrottle`은 동시 요청에서도 시도 한도를 지키고 만료된 실패 기록을 먼저 정리해 활성 잠금을 축출하지 않아요. 비UTF-8 콘솔에서도 배너가 깨지지 않아요.
 - PC에서 URL 열기는 **`http://`·`https://`만 허용** — `file://`, `cmd://`, `javascript:`, `data:` 등은 앱과 서버 양쪽에서 거부합니다. 백슬래시(`http://host\@evil`), 제로폭·양방향 같은 유니코드 포맷 문자, C1 제어문자, 포트 범위 밖도 거부합니다.
 - 재시작·종료는 API에서도 JSON 불리언 `"confirm": true`(`"true"`, `1` 불가)가 없으면 400으로 거부하고, 앱/PWA는 항상 불투명 확인 창을 먼저 띄웁니다.
 - Android 권한은 정확히 4개: `INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`. 루팅·훅·포그라운드 서비스 없음.
@@ -80,6 +82,7 @@ Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 �
 | 메서드 · 경로 | 본문 | 설명 |
 |---|---|---|
 | `GET /api/status` | – | PC 이름·버전·플랫폼 |
+| `GET /api/ping` | – | v0.0.6: `serverVersion`·`apiVersion`·`capabilities`·`pong` (구버전 서버는 405) |
 | `POST /api/mouse/move` | `{"dx":12.5,"dy":-3}` | 상대 커서 이동(px) |
 | `POST /api/mouse/click` | `{"button":"left\|right","count":1}` | 클릭 |
 | `POST /api/mouse/button` | `{"button":"left","state":"down\|up"}` | 버튼 누름/뗌(드래그 잠금) |
@@ -98,7 +101,7 @@ Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 �
 # Android (JDK 17 + Android SDK 35 build-tools 35.0.0, Gradle 없음)
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# 테스트 (JVM 2,061체크 + Python 93테스트)
+# 테스트 (JVM 2,374체크 + Python 112테스트)
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # PC 서버 단독 실행 (개발용, 비 Windows에서는 입력 제어가 501로 응답)
@@ -107,8 +110,8 @@ python3 pc-server/padremote_server.py --port 8765 --no-browser
 
 ## 검증 상태 (정직한 기록)
 
-- **자동 테스트 통과**: JVM 2,061체크(프로토콜 직렬화·URL 화이트리스트·감도/제스처 수식·뉴트럴 배경/불투명 다이얼로그 불변식·아이콘 5종 일관성·`AppUpdater` 403→302 폴백·SHA-256·6개 언어 키, v0.0.3 `PcProfiles` MAC 검증·매직 패킷 102바이트·직렬화/마이그레이션·`WakeOnLan.broadcastTargets`·`onConfigurationChanged` 제스처 취소/포커스 복원·새 31키 × 6언어·PWA 백오프/SW/재생 줄) · Python 93테스트(401/200·상수 시간 토큰·URL 스킴·클립보드 모의·명령 디스패치·PWA 정적 자산·매니페스트·순수 뉴트럴 CSS·QR 인코더, v0.0.2 핀치 줌·단축키·Win32 `INPUT` 40바이트 마샬링, v0.0.3 Origin·Sec-Fetch-Site·Host 가드 403·CORS 헤더 부재·루프백 주소 형식·음수 Content-Length 400·깊은 중첩 JSON 400·`confirm` 엄격 불리언·URL 강화·M/Space/방향키 매핑, v0.0.5 IPv6 스로틀 정규화·표 만원 배증·중복 Content-Length 400·이중 인코딩 URL 400·`RemoteBackup` 토큰 기본 제외/손상 상한/병합·`QuickChips` 구분자 이스케이프·MAC 4표기·WOL 실패 무시·WCAG 대비·6개 언어 플레이스홀더).
-- **실기기 미검증**: 실제 Windows PC에서의 마우스/키보드/클립보드 주입, 실제 공유기·WOL 지원 PC에서의 Wake-on-LAN 매직 패킷 수신(패킷·대상 주소만 JVM 테스트로 검증), 실제 iPhone Safari PWA 터치 제스처·백오프 핑·네트워크 우선 SW, 물리 OPD2515에서의 프로필 전환·MAC 입력·포커스 복원·재생 조작, v0.0.5 Android SAF 백업 파일 선택/저장·PWA 파일 다운로드/불러오기·360px 좁은 화면·실기기 색 대비. 이 빌드 환경에는 Windows·iPhone·실기기가 없습니다.
+- **자동 테스트 통과**: JVM 2,374체크(프로토콜 직렬화·URL 화이트리스트·감도/제스처 수식·뉴트럴 배경/불투명 다이얼로그 불변식·아이콘 5종 일관성·`AppUpdater` 403→302 폴백·SHA-256·6개 언어 키, v0.0.3 `PcProfiles` MAC 검증·매직 패킷 102바이트·직렬화/마이그레이션·`WakeOnLan.broadcastTargets`·`onConfigurationChanged` 제스처 취소/포커스 복원·새 31키 × 6언어·PWA 백오프/SW/재생 줄) · Python 112테스트(401/200·상수 시간 토큰·URL 스킴·클립보드 모의·명령 디스패치·PWA 정적 자산·매니페스트·순수 뉴트럴 CSS·QR 인코더, v0.0.2 핀치 줌·단축키·Win32 `INPUT` 40바이트 마샬링, v0.0.3 Origin·Sec-Fetch-Site·Host 가드 403·CORS 헤더 부재·루프백 주소 형식·음수 Content-Length 400·깊은 중첩 JSON 400·`confirm` 엄격 불리언·URL 강화·M/Space/방향키 매핑, v0.0.5 IPv6 스로틀 정규화·표 만원 배증·중복 Content-Length 400·이중 인코딩 URL 400·`RemoteBackup` 토큰 기본 제외/손상 상한/병합·`QuickChips` 구분자 이스케이프·MAC 4표기·WOL 실패 무시·WCAG 대비·6개 언어 플레이스홀더). v0.0.6: 호환 안내·복원 요약·HEAD 무본문·31자리 Content-Length 413·UTF-8 본문·Win32 입력 직렬화·스로틀 동시성/만료·`readHtmlTag` 512KB 초과 200 HTML·`parseSha256File` 64자·prerelease/draft 거부·PWA 백업 왕복(quickjs)·WCAG 대비.
+- **실기기 미검증**: 실제 Windows PC에서의 마우스/키보드/클립보드 주입, 실제 공유기·WOL 지원 PC에서의 Wake-on-LAN 매직 패킷 수신(패킷·대상 주소만 JVM 테스트로 검증), 실제 iPhone Safari PWA 터치 제스처·백오프 핑·네트워크 우선 SW, 물리 OPD2515에서의 프로필 전환·MAC 입력·포커스 복원·재생 조작, v0.0.5 Android SAF 백업 파일 선택/저장·PWA 파일 다운로드/불러오기·360px 좁은 화면·실기기 색 대비. 이 빌드 환경에는 Windows·iPhone·실기기가 없습니다. v0.0.6: 실제 구버전(0.0.5) PC 서버와의 호환 안내 표시, 실제 Windows PC에서의 동시 입력 직렬화·비UTF-8 콘솔, 물리 기기의 SAF 회전 상태 보존·복원 결과 카드·다이얼로그 중복 방지.
 
 ## 크레딧 · 라이선스
 

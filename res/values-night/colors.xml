@@ -27,6 +27,8 @@
   <!-- v0.0.5: WCAG AA non-text contrast — unselected choice border ≥3:1 on op_choice_fill (#1B222C)
        and on the dark background (was #5A6A80 2.90:1 on the fill). -->
   <color name="op_choice_stroke">#FF62738A</color>
-  <color name="op_slider_track">#FF55657A</color>
+  <!-- v0.0.6: WCAG non-text contrast — slider track ≥3:1 on op_surface_high (#1C1C1C) too
+       (was #55657A 2.86:1 on the high surface; #61728A is 3.48:1 there and 3.88:1 on #101010). -->
+  <color name="op_slider_track">#FF61728A</color>
   <color name="op_slider_thumb_ring">#FF101419</color>
 </resources>

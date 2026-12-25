@@ -52,11 +52,12 @@ import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.0.5 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.0.6 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -137,6 +138,13 @@ public final class MainActivity extends Activity {
   private boolean backupIncludeTokens;
   private String pendingBackupJson;
   private String pendingBackupName;
+  // v0.0.6: restore result card, PC server compatibility notice and the single tracked dialog.
+  private String backupNotice;
+  private boolean backupNoticeError;
+  private boolean backupNoticeWarning;
+  private String serverCompatState = "";
+  private String serverCompatVersion = "";
+  private Dialog activeDialog;
   private TrackpadView padView;
   private String lastBadgeText = "";
   private TextView badgePillView;
@@ -238,6 +246,15 @@ public final class MainActivity extends Activity {
       updateNotice = state.getString("updateNotice");
       updateNoticeError = state.getBoolean("updateNoticeError", false);
       backupIncludeTokens = state.getBoolean("backupIncludeTokens", false);
+      // v0.0.6: SAF picker state survives a recreate while the system document screen is open,
+      // and the result card / compatibility notice survive rotation & process death.
+      pendingBackupJson = state.getString("pendingBackupJson");
+      pendingBackupName = state.getString("pendingBackupName");
+      backupNotice = state.getString("backupNotice");
+      backupNoticeError = state.getBoolean("backupNoticeError", false);
+      backupNoticeWarning = state.getBoolean("backupNoticeWarning", false);
+      serverCompatState = state.getString("serverCompatState", "");
+      serverCompatVersion = state.getString("serverCompatVersion", "");
     }
     iconChoice = LauncherIcons.selected(this);
     LauncherIcons.sync(this);
@@ -273,6 +290,13 @@ public final class MainActivity extends Activity {
     out.putString("updateNotice", updateNotice);
     out.putBoolean("updateNoticeError", updateNoticeError);
     out.putBoolean("backupIncludeTokens", backupIncludeTokens);
+    if (pendingBackupJson != null) out.putString("pendingBackupJson", pendingBackupJson);
+    if (pendingBackupName != null) out.putString("pendingBackupName", pendingBackupName);
+    if (backupNotice != null) out.putString("backupNotice", backupNotice);
+    out.putBoolean("backupNoticeError", backupNoticeError);
+    out.putBoolean("backupNoticeWarning", backupNoticeWarning);
+    out.putString("serverCompatState", serverCompatState == null ? "" : serverCompatState);
+    out.putString("serverCompatVersion", serverCompatVersion == null ? "" : serverCompatVersion);
   }
 
   @Override
@@ -351,6 +375,7 @@ public final class MainActivity extends Activity {
   @Override
   protected void onDestroy() {
     super.onDestroy();
+    dismissActiveDialog();
     main.removeCallbacksAndMessages(null);
     // Never leave the PC's left button held down by an active drag lock.
     if (dragLock) {
@@ -600,10 +625,10 @@ public final class MainActivity extends Activity {
     if (req == null) return;
     if (!ready()) return;
     final RemoteClient client = currentClient();
-    worker.execute(
+    runInWorker(
         () -> {
           final RemoteProtocol.Reply r = client.execute(req);
-          main.post(
+          deliver(
               () -> {
                 if (!alive()) return;
                 boolean changed = applyConnectionState(r);
@@ -669,18 +694,19 @@ public final class MainActivity extends Activity {
     final boolean wasConnected = connected;
     pinging = true;
     try {
-      worker.execute(
+      runInWorker(
           () -> {
             long t0 = System.nanoTime();
             final RemoteProtocol.Reply r = client.status();
             final int ms = (int) Math.max(0L, Math.round((System.nanoTime() - t0) / 1_000_000.0));
-            main.post(
+            deliver(
                 () -> {
                   pinging = false;
                   if (!alive()) return;
                   boolean changed = applyConnectionState(r);
                   if (r.ok()) {
                     rttMs = ms;
+                    if (applyServerCompat(r, null)) changed = true;
                     if (hadConnection && !wasConnected) toast(Lang.t("conn_reconnected_toast"));
                     hadConnection = true;
                   } else {
@@ -702,6 +728,34 @@ public final class MainActivity extends Activity {
     long delay =
         "unauthorized".equals(lastErrorTag) ? PING_RETRY_UNAUTHORIZED_MS : PING_INTERVAL_MS;
     main.postDelayed(pingTask, delay);
+  }
+
+  /**
+   * Records the PC server version and compatibility verdict from a status / ping reply
+   * (v0.0.6). Returns true when the notice state changed so the caller re-renders the card.
+   */
+  private boolean applyServerCompat(RemoteProtocol.Reply status, RemoteProtocol.Reply ping) {
+    RemoteProtocol.Reply source = ping != null && ping.ok() ? ping : status;
+    if (source == null) return false;
+    Map<String, Object> json = source.json();
+    String sv = RemoteProtocol.serverVersion(json);
+    String compat = RemoteProtocol.serverCompatibility(json);
+    boolean changed = false;
+    if (!sv.isEmpty() && !sv.equals(serverCompatVersion)) {
+      serverCompatVersion = sv;
+      changed = true;
+    }
+    if (!compat.equals(serverCompatState)) {
+      serverCompatState = compat;
+      changed = true;
+    }
+    return changed;
+  }
+
+  /** True when a reachable PC server is older than RemoteProtocol.MIN_SERVER_COMPAT. */
+  private boolean serverOutdated() {
+    return RemoteProtocol.COMPAT_OUTDATED.equals(serverCompatState)
+        || RemoteProtocol.COMPAT_UNKNOWN.equals(serverCompatState);
   }
 
   /**
@@ -746,17 +800,21 @@ public final class MainActivity extends Activity {
     RemotePrefs.saveConnection(this, new RemoteLink.Target(hostText, RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT), tokenText));
     RemotePrefs.saveMac(this, macText);
     final RemoteClient client = currentClient();
-    worker.execute(
+    runInWorker(
         () -> {
           long t0 = System.nanoTime();
           final RemoteProtocol.Reply r = client.status();
           final int ms = (int) Math.max(0L, Math.round((System.nanoTime() - t0) / 1_000_000.0));
-          main.post(
+          // v0.0.6: after a successful status, probe GET /api/ping for serverVersion/capabilities
+          // (a 0.0.5 server answers 405; compat then falls back to status's "version" field).
+          final RemoteProtocol.Reply ping = r.ok() ? client.ping() : null;
+          deliver(
               () -> {
                 if (!alive()) return;
                 boolean changed = applyConnectionState(r);
                 rttMs = r.ok() ? ms : -1;
                 if (r.ok()) {
+                  applyServerCompat(r, ping);
                   RemoteProtocol.Reply okReply = r;
                   String name = RemoteProtocol.str(okReply.json(), "name");
                   String ver = RemoteProtocol.str(okReply.json(), "version");
@@ -792,7 +850,7 @@ public final class MainActivity extends Activity {
       final RemoteClient c = currentClient();
       if (c.isConfigured()) {
         final RemoteProtocol.Request up = RemoteProtocol.button("left", false);
-        worker.execute(() -> c.execute(up));
+        runInWorker(() -> c.execute(up));
       }
       dragLock = false;
     }
@@ -802,6 +860,8 @@ public final class MainActivity extends Activity {
     hadConnection = false;
     userPausedConnection = true;
     modifierLock = "";
+    serverCompatState = "";
+    serverCompatVersion = "";
     main.removeCallbacks(pingTask);
     RemotePrefs.setConnected(this, false);
     toast(Lang.t("conn_disconnected_toast"));
@@ -868,10 +928,10 @@ public final class MainActivity extends Activity {
       return;
     }
     final RemoteProtocol.Request req = RemoteProtocol.move(dx, dy);
-    worker.execute(
+    runInWorker(
         () -> {
           final RemoteProtocol.Reply r = client.execute(req);
-          main.post(
+          deliver(
               () -> {
                 if (!alive()) return;
                 boolean changed = applyConnectionState(r);
@@ -931,10 +991,10 @@ public final class MainActivity extends Activity {
       return;
     }
     final RemoteProtocol.Request req = RemoteProtocol.scroll(dx, dy);
-    worker.execute(
+    runInWorker(
         () -> {
           final RemoteProtocol.Reply r = client.execute(req);
-          main.post(
+          deliver(
               () -> {
                 if (!alive()) return;
                 boolean changed = applyConnectionState(r);
@@ -994,10 +1054,10 @@ public final class MainActivity extends Activity {
     if (client.isConfigured()) {
       final RemoteProtocol.Request req = RemoteProtocol.button("left", on);
       if (connected) {
-        worker.execute(
+        runInWorker(
             () -> {
               final RemoteProtocol.Reply r = client.execute(req);
-              main.post(
+              deliver(
                   () -> {
                     if (!alive()) return;
                     boolean changed = applyConnectionState(r);
@@ -1059,6 +1119,76 @@ public final class MainActivity extends Activity {
 
   private boolean alive() {
     return !isFinishing() && !isDestroyed();
+  }
+
+  /**
+   * Posts a worker result to the main thread only while the activity is still alive, so a task
+   * that finishes after onDestroy() (a slow HTTP timeout, a document picker result) cannot queue
+   * a callback that keeps a destroyed activity reachable.
+   */
+  private void deliver(Runnable action) {
+    if (action == null || !alive()) return;
+    main.post(action);
+  }
+
+  /** Submits a task to the single worker lane; a submission after onDestroy() is ignored. */
+  private boolean runInWorker(Runnable task) {
+    if (task == null || !alive()) return false;
+    try {
+      worker.execute(task);
+      return true;
+    } catch (RuntimeException rejected) {
+      return false; // executor already shut down
+    }
+  }
+
+  /**
+   * Runs SAF backup file I/O on its own daemon thread. onDestroy() shuts the shared worker down
+   * with shutdownNow(), which used to interrupt an export/import write when the screen was
+   * recreated right after the system file picker returned; this thread finishes the file work.
+   */
+  private void runBackupIo(Runnable task) {
+    if (task == null) return;
+    Thread io = new Thread(task, "padremote-backup-io");
+    io.setDaemon(true);
+    io.start();
+  }
+
+  /**
+   * Shows a dialog and dismisses any dialog this screen already has open, so rapid taps (or an
+   * automatic update prompt + a manual check) can never stack two dialogs. The tracked dialog is
+   * dismissed in onDestroy() so its window does not leak the activity.
+   */
+  private void showTrackedDialog(Dialog dialog) {
+    if (dialog == null || !alive()) return;
+    Dialog previous = activeDialog;
+    activeDialog = dialog;
+    dialog.setOnDismissListener(
+        d -> {
+          if (activeDialog == dialog) activeDialog = null;
+        });
+    if (previous != null && previous != dialog) {
+      try {
+        previous.dismiss();
+      } catch (RuntimeException ignored) {
+      }
+    }
+    try {
+      dialog.show();
+    } catch (RuntimeException ignored) {
+      if (activeDialog == dialog) activeDialog = null;
+    }
+  }
+
+  private void dismissActiveDialog() {
+    Dialog d = activeDialog;
+    activeDialog = null;
+    if (d != null) {
+      try {
+        d.dismiss();
+      } catch (RuntimeException ignored) {
+      }
+    }
   }
 
   private void render() {
@@ -1186,7 +1316,7 @@ public final class MainActivity extends Activity {
       final RemoteClient c = currentClient();
       if (c.isConfigured()) {
         final RemoteProtocol.Request up = RemoteProtocol.button("left", false);
-        worker.execute(() -> c.execute(up));
+        runInWorker(() -> c.execute(up));
       }
       dragLock = false;
     }
@@ -2471,6 +2601,18 @@ public final class MainActivity extends Activity {
     card.addView(statusRow, srp);
     // v0.0.4: "마지막 성공: 3분 전" for the host:port currently in the fields.
     connLastView = Views.caption(card, connLastText());
+    if (serverOutdated()) {
+      Views.callout(
+          card,
+          Views.Tone.WARNING,
+          Lang.t("server_outdated_title"),
+          Lang.f(
+              "server_outdated_body",
+              serverCompatVersion == null || serverCompatVersion.isEmpty()
+                  ? "?"
+                  : serverCompatVersion,
+              RemoteProtocol.MIN_SERVER_COMPAT));
+    }
 
     LinearLayout mainRow = Views.actions(card);
     Views.primaryButton(mainRow, Lang.t("conn_connect"), this::connectFromInputs);
@@ -2493,6 +2635,13 @@ public final class MainActivity extends Activity {
     LinearLayout backupRow = Views.actions(card);
     Views.button(backupRow, Lang.t("backup_export_btn"), this::startBackupExport);
     Views.button(backupRow, Lang.t("backup_import_btn"), this::startBackupImport);
+    if (backupNotice != null && !backupNotice.isEmpty()) {
+      Views.callout(
+          card,
+          backupNoticeError || backupNoticeWarning ? Views.Tone.WARNING : Views.Tone.SUCCESS,
+          Lang.t(backupNoticeError ? "backup_result_error_title" : "backup_result_title"),
+          backupNotice);
+    }
 
     RemoteLink.Target parsed = RemoteLink.parsePairingLink(hostText);
     if (parsed.hasHost() && !RemoteLink.isLanHost(parsed.host)) {
@@ -2558,8 +2707,13 @@ public final class MainActivity extends Activity {
       final String name = pendingBackupName;
       pendingBackupJson = null;
       pendingBackupName = null;
-      if (uri == null || json == null) return;
-      worker.execute(
+      if (uri == null) return;
+      if (json == null) {
+        // The activity was recreated without its saved state while the picker was open.
+        toast(Lang.t("backup_lost_toast"));
+        return;
+      }
+      runBackupIo(
           () -> {
             boolean ok = false;
             try (OutputStream out = getContentResolver().openOutputStream(uri)) {
@@ -2572,7 +2726,7 @@ public final class MainActivity extends Activity {
               ok = false;
             }
             final boolean written = ok;
-            main.post(
+            deliver(
                 () -> {
                   if (!alive()) return;
                   toast(
@@ -2584,7 +2738,7 @@ public final class MainActivity extends Activity {
       return;
     }
     if (requestCode == REQ_BACKUP_IMPORT && uri != null) {
-      worker.execute(
+      runBackupIo(
           () -> {
             String text = null;
             try (InputStream in = getContentResolver().openInputStream(uri)) {
@@ -2608,7 +2762,7 @@ public final class MainActivity extends Activity {
               text = null;
             }
             final String body = text;
-            main.post(
+            deliver(
                 () -> {
                   if (!alive()) return;
                   if (body == null) {
@@ -2621,17 +2775,27 @@ public final class MainActivity extends Activity {
     }
   }
 
-  /** Validates a backup JSON and merges its profiles / chips / settings into the local prefs. */
+  /**
+   * Validates a backup JSON and merges its profiles / chips / settings into the local prefs.
+   * v0.0.6: fills a RestoreSummary (added / updated / skipped per item, skip reasons) and shows
+   * it as the result callout card under the backup buttons.
+   */
   private void applyBackup(String json) {
     RemoteBackup.Backup backup = RemoteBackup.parse(json);
     if (backup == null) {
-      toast(Lang.t("backup_invalid_toast"));
+      backupNoticeError = true;
+      backupNoticeWarning = false;
+      backupNotice = Lang.t("backup_invalid_toast");
+      toast(backupNotice);
+      render();
       return;
     }
-    profiles = RemoteBackup.mergeProfiles(profiles, backup.profiles);
+    RemoteBackup.RestoreSummary sum = new RemoteBackup.RestoreSummary();
+    sum.add(backup.parseSummary);
+    profiles = RemoteBackup.mergeProfiles(profiles, backup.profiles, sum);
     RemotePrefs.saveProfiles(this, profiles);
-    chips = RemoteBackup.mergeChips(chips, backup.urlChips, true);
-    chips = RemoteBackup.mergeChips(chips, backup.keyChips, false);
+    chips = RemoteBackup.mergeChips(chips, backup.urlChips, true, sum);
+    chips = RemoteBackup.mergeChips(chips, backup.keyChips, false, sum);
     RemotePrefs.saveChips(this, chips);
     RemotePrefs.setCursorSens(this, backup.cursorSens);
     RemotePrefs.setScrollSens(this, backup.scrollSens);
@@ -2639,12 +2803,42 @@ public final class MainActivity extends Activity {
     RemotePrefs.setBool(this, RemotePrefs.KEY_NATURAL_SCROLL, backup.naturalScroll);
     RemotePrefs.setBool(this, RemotePrefs.KEY_HAPTICS, backup.haptics);
     if (padView != null) padView.setTapClick(backup.tapClick);
+    sum.settingsApplied = true;
+    backupNoticeError = false;
+    backupNoticeWarning = sum.skipped() > 0;
+    backupNotice = backupSummaryText(sum);
     toast(
         Lang.f(
             "backup_imported_toast",
             String.valueOf(profiles.size()),
             String.valueOf(chips.size())));
     render();
+  }
+
+  /** Localized multi-line restore summary for the result card (v0.0.6). */
+  private String backupSummaryText(RemoteBackup.RestoreSummary s) {
+    StringBuilder b = new StringBuilder();
+    b.append(
+        Lang.f(
+            "backup_result_profiles",
+            s.profilesAdded,
+            s.profilesUpdated,
+            s.profilesSkipped));
+    b.append('\n')
+        .append(Lang.f("backup_result_urls", s.urlChipsAdded, s.urlChipsUpdated, s.urlChipsSkipped));
+    b.append('\n')
+        .append(Lang.f("backup_result_keys", s.keyChipsAdded, s.keyChipsUpdated, s.keyChipsSkipped));
+    if (s.skipped() > 0) {
+      b.append('\n')
+          .append(
+              Lang.f(
+                  "backup_result_skipped",
+                  s.skippedInvalid,
+                  s.skippedDuplicate,
+                  s.skippedCap));
+    }
+    if (s.settingsApplied) b.append('\n').append(Lang.t("backup_result_settings"));
+    return b.toString();
   }
 
   // ---------------------------------------------------------------- v0.0.3 PC profiles + WOL
@@ -2746,6 +2940,7 @@ public final class MainActivity extends Activity {
       String okLabel,
       String suggestion,
       final NameDone done) {
+    if (!alive()) return;
     final Dialog dialog = new Dialog(this);
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
     LinearLayout box = new LinearLayout(this);
@@ -2795,7 +2990,7 @@ public final class MainActivity extends Activity {
               getResources().getDisplayMetrics().widthPixels - Views.dp(this, 32));
       w.setLayout(Math.max(1, width), WindowManager.LayoutParams.WRAP_CONTENT);
     }
-    dialog.show();
+    showTrackedDialog(dialog);
   }
 
   private void confirmDeleteProfile(final PcProfiles.Profile p) {
@@ -2848,11 +3043,11 @@ public final class MainActivity extends Activity {
     final String hint = RemoteLink.cleanHost(hostText);
     final boolean wifi = onWifi();
     try {
-      worker.execute(
+      runInWorker(
           () -> {
             final int result = WakeOnLan.sendResult(mac, hint);
             final String guideKey = WakeOnLan.guidanceKey(result, wifi);
-            main.post(
+            deliver(
                 () -> {
                   if (!alive()) return;
                   final boolean ok = result == WakeOnLan.SEND_OK;
@@ -3385,6 +3580,7 @@ public final class MainActivity extends Activity {
       final Runnable onPositive,
       final Runnable onNegative,
       final boolean alwaysColumn) {
+    if (!alive()) return;
     final Dialog dialog = new Dialog(this);
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
     LinearLayout box = new LinearLayout(this);
@@ -3436,7 +3632,7 @@ public final class MainActivity extends Activity {
               getResources().getDisplayMetrics().widthPixels - Views.dp(this, 32));
       w.setLayout(Math.max(1, width), WindowManager.LayoutParams.WRAP_CONTENT);
     }
-    dialog.show();
+    showTrackedDialog(dialog);
   }
 
   private void handleAdoptedCheckResult(

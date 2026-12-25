@@ -15,7 +15,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -45,13 +44,19 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.0.5";
+  public static final String USER_AGENT = "PadRemote/0.0.6";
   /** Connect/read timeout for the release check. */
   public static final int TIMEOUT_MS = 8000;
   /** Download timeout for the APK (bytes can be slower than the JSON check). */
   public static final int DOWNLOAD_TIMEOUT_MS = 20000;
   /** Maximum APK size accepted from the update asset (sanity cap). */
   public static final int MAX_APK_BYTES = 20 * 1024 * 1024;
+  /**
+   * v0.0.6: cap for the 200-response HTML release page scan ({@link #readHtmlTag}). The tag is
+   * read incrementally and the scan stops at the first complete tag, so a real release page
+   * larger than the old 512 KB whole-body buffer is still handled.
+   */
+  public static final int MAX_HTML_BYTES = 2 * 1024 * 1024;
   /** Automatic check interval: once a day after a successful check. */
   public static final long CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L;
   /** After a failed check (offline / 403), try again quietly this much sooner than a full day. */
@@ -65,8 +70,6 @@ public final class AppUpdater {
   /** Authority of the app-private ContentProvider that serves only cache/updates/*.apk. */
   public static final String PROVIDER_AUTHORITY = "dev.warage.padremote.updates";
   public static final String APK_MIME = "application/vnd.android.package-archive";
-
-  private static final Pattern SHA256_HEX = Pattern.compile("\\b[0-9a-fA-F]{64}\\b");
 
   // ---------------------------------------------------------------- data
 
@@ -670,10 +673,46 @@ public final class AppUpdater {
       if (isSha256Hex(d)) return d.toLowerCase(Locale.ROOT);
     }
     if (shaFileText != null) {
-      Matcher m = SHA256_HEX.matcher(shaFileText);
-      if (m.find()) return m.group().toLowerCase(Locale.ROOT);
+      String fromFile = parseSha256File(shaFileText);
+      if (fromFile != null) return fromFile;
     }
     return null;
+  }
+
+  /**
+   * v0.0.6: extracts a SHA-256 hex digest from a {@code .sha256} file body (or a digest value),
+   * lower-cased. The hex run must be <b>exactly 64 characters</b> and stand alone: a 65+ hex run
+   * (for example a SHA-512 digest) or a 64-hex substring inside a longer alphanumeric token is
+   * refused instead of being truncated to 64 characters and accepted as a SHA-256 value.
+   */
+  public static String parseSha256File(String content) {
+    if (content == null) return null;
+    String t = content.trim();
+    int start = -1;
+    int run = 0;
+    for (int i = 0; i <= t.length(); i++) {
+      char ch = i < t.length() ? t.charAt(i) : '\0';
+      boolean hex =
+          (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+      if (hex) {
+        if (run == 0) start = i;
+        run++;
+      } else {
+        if (run == 64) {
+          boolean leftOk = start == 0 || !isAsciiAlphaNumeric(t.charAt(start - 1));
+          boolean rightOk = i >= t.length() || !isAsciiAlphaNumeric(ch);
+          if (leftOk && rightOk) return t.substring(start, start + 64).toLowerCase(Locale.ROOT);
+        }
+        run = 0;
+      }
+    }
+    return null;
+  }
+
+  private static boolean isAsciiAlphaNumeric(char ch) {
+    return (ch >= '0' && ch <= '9')
+        || (ch >= 'a' && ch <= 'z')
+        || (ch >= 'A' && ch <= 'Z');
   }
 
   /**
@@ -684,11 +723,7 @@ public final class AppUpdater {
    */
   public static String reconcileSha(String apiDigestHex, String shaFileText) {
     String fromApi = isSha256Hex(apiDigestHex) ? apiDigestHex.toLowerCase(Locale.ROOT) : null;
-    String fromFile = null;
-    if (shaFileText != null) {
-      Matcher m = SHA256_HEX.matcher(shaFileText);
-      if (m.find()) fromFile = m.group().toLowerCase(Locale.ROOT);
-    }
+    String fromFile = parseSha256File(shaFileText);
     if (fromApi != null && fromFile != null) {
       return fromApi.equals(fromFile) ? fromApi : null;
     }
@@ -752,6 +787,110 @@ public final class AppUpdater {
       }
       from = start;
     }
+  }
+
+  private static final byte[] RELEASE_TAG_MARKER = "/releases/tag/".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+
+  /**
+   * v0.0.6: reads a 200-response HTML body in chunks and returns the first complete release tag
+   * found, so a large release page does not have to be buffered completely. The scan is
+   * byte-level and incremental (the marker and tag characters are ASCII, which never occur
+   * inside a multi-byte UTF-8 sequence). A tag whose character run reaches the end of the data
+   * read so far is not accepted yet — it may continue in the next chunk — so a read boundary
+   * inside {@code /releases/tag/v0.0.6} cannot return a truncated tag such as {@code v0.0}.
+   * Throws when the body exceeds {@code cap} without containing a tag.
+   */
+  static String readHtmlTag(InputStream in, int cap) throws IOException {
+    byte[] data = new byte[16 * 1024];
+    int len = 0;
+    byte[] buf = new byte[16 * 1024];
+    int total = 0;
+    int[] resume = new int[] {0};
+    while (true) {
+      int n = in.read(buf);
+      if (n < 0) return scanHtmlTagBytes(data, len, resume, true);
+      if (n == 0) continue;
+      total += n;
+      if (total > cap) throw new IOException("response too large");
+      if (len + n > data.length) {
+        int size = data.length;
+        while (size < len + n) size = Math.min(size * 2, cap);
+        if (size < len + n) size = len + n;
+        data = java.util.Arrays.copyOf(data, size);
+      }
+      System.arraycopy(buf, 0, data, len, n);
+      len += n;
+      String tag = scanHtmlTagBytes(data, len, resume, false);
+      if (tag != null) return tag;
+    }
+  }
+
+  /** Scans buffered bytes for a complete {@code /releases/tag/<tag>} candidate (v0.0.6). */
+  private static String scanHtmlTagBytes(byte[] data, int len, int[] resume, boolean eof) {
+    final int markerLen = RELEASE_TAG_MARKER.length;
+    int from = resume[0];
+    while (true) {
+      int at = indexOfMarker(data, len, from);
+      if (at < 0) {
+        resume[0] = Math.max(from, len - (markerLen - 1));
+        return null;
+      }
+      int start = at + markerLen;
+      int p = start;
+      while (p < len && isTagByte(data[p])) p++;
+      if (p == len && !eof) {
+        resume[0] = at;
+        return null;
+      }
+      if (p > start) {
+        boolean delimiter = p == len || isTagDelimiter(data[p]);
+        if (delimiter) {
+          String tag = new String(data, start, p - start, java.nio.charset.StandardCharsets.US_ASCII);
+          if (tagFromReleaseLocation("https://github.com/x/releases/tag/" + tag) != null) return tag;
+        }
+      }
+      from = start;
+    }
+  }
+
+  private static int indexOfMarker(byte[] data, int len, int from) {
+    int m = RELEASE_TAG_MARKER.length;
+    int last = len - m;
+    for (int i = Math.max(0, from); i <= last; i++) {
+      int k = 0;
+      while (k < m && data[i + k] == RELEASE_TAG_MARKER[k]) k++;
+      if (k == m) return i;
+    }
+    return -1;
+  }
+
+  private static boolean isTagByte(byte b) {
+    int c = b & 0xff;
+    return (c >= 'a' && c <= 'z')
+        || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || c == '.'
+        || c == '_'
+        || c == '-'
+        || c == '+';
+  }
+
+  private static boolean isTagDelimiter(byte b) {
+    int c = b & 0xff;
+    return c == '"'
+        || c == '\''
+        || c == '<'
+        || c == '>'
+        || c == ')'
+        || c == '?'
+        || c == '#'
+        || c == '/'
+        || c == '&'
+        || c == ' '
+        || c == '\t'
+        || c == '\n'
+        || c == '\r'
+        || c == '\f';
   }
 
   /**
@@ -1013,6 +1152,11 @@ public final class AppUpdater {
       String body = readText(conn.getInputStream());
       ReleaseInfo info = parseReleaseJson(body);
       if (info == null || info.version.isEmpty()) return CheckResult.error("invalid release JSON");
+      // v0.0.6: /releases/latest never returns a draft/prerelease normally; if a proxy or a
+      // mis-tagged release does, refuse it and let the web-tag fallback decide instead of
+      // offering an unstable build as the update.
+      if (info.draft) return CheckResult.error("draft release");
+      if (info.prerelease) return CheckResult.error("prerelease release");
       return CheckResult.ok(info);
     } catch (Exception e) {
       String msg = e.getMessage();
@@ -1043,9 +1187,17 @@ public final class AppUpdater {
         return tag;
       }
       if (code == HttpURLConnection.HTTP_OK) {
-        // Some networks/proxies already resolve the redirect: look for /releases/tag/<tag> in the body.
-        String body = readText(c.getInputStream());
-        String t = tagFromReleasePage(body);
+        // Some networks/proxies already resolve the redirect: look for /releases/tag/<tag> in the
+        // body. v0.0.6: scan incrementally with readHtmlTag so a 200 HTML release page larger
+        // than 512 KB still yields the tag (the canonical link sits in <head>), without buffering
+        // the whole page first.
+        InputStream in = c.getInputStream();
+        String t;
+        try {
+          t = readHtmlTag(in, MAX_HTML_BYTES);
+        } finally {
+          in.close();
+        }
         if (t != null) return t;
         throw new IOException("latest release tag not found in page");
       }

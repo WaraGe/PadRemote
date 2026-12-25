@@ -62,7 +62,7 @@ html[data-theme="dark"] {
   --dock-border: rgba(255, 255, 255, 0.24);
   --sheen: rgba(255, 255, 255, 0.14);
   --shadow: 0 12px 30px rgba(0, 0, 0, 0.52), 0 1px 2px rgba(0, 0, 0, 0.6);
-  --track: #55657A;
+  --track: #61728A;
   --thumb-ring: #101419;
   --dialog-bg: #171A20;
   --dialog-border: rgba(255, 255, 255, 0.24);
@@ -159,6 +159,28 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
 .card h2 { margin: 0 0 4px; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 .summary { margin: 0 0 8px; color: var(--text-2); font-size: 15px; }
 .caption { margin: 8px 0 2px; color: var(--muted); font-size: 13px; }
+/* v0.0.6: PC server compatibility notice + backup restore result note (text 4.5:1 on their fills). */
+.compat-note {
+  margin: 8px 0 2px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--warning-container);
+  color: var(--warning);
+  border: 1px solid var(--warning);
+  font-size: 13px;
+  line-height: 1.38;
+}
+.backup-result {
+  margin: 8px 0 2px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--surface-high);
+  color: var(--text-2);
+  border: 1px solid var(--choice-stroke);
+  font-size: 13px;
+  line-height: 1.38;
+  white-space: pre-line;
+}
 .footer { text-align: center; color: var(--muted); font-size: 13px; margin: 14px 0 26px; }
 .summary, .caption, .toggle-sub, .chip-empty, .pad-hint, .modal p, .toast { overflow-wrap: anywhere; }
 
@@ -548,6 +570,14 @@ html[data-theme="light"] .dock-indicator {
   .dock { width: calc(100vw - 24px); }
   .dock-tab { font-size: 10px; }
   .trackpad { min-height: 240px; }
+  /* v0.0.6: 360px — let the new notice cards, slider headers and chip-add rows wrap instead of
+     pushing the card wider than the viewport. */
+  .compat-note, .backup-result { padding: 7px 8px; font-size: 12.5px; }
+  .slider-head { flex-wrap: wrap; }
+  .chip-add { flex-wrap: wrap; }
+  .chip-add .btn { flex: 1 1 auto; }
+  .toast { max-width: calc(100vw - 24px); font-size: 13px; }
+  .status-row { flex-wrap: wrap; gap: 6px; }
 }
 @media (min-width: 640px) {
   .pages { padding-left: 28px; padding-right: 28px; }

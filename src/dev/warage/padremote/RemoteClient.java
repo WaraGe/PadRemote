@@ -90,6 +90,11 @@ public final class RemoteClient {
     return execute(RemoteProtocol.status());
   }
 
+  /** GET /api/ping — v0.0.6 version / capability probe (a 0.0.5 server answers 405). */
+  public RemoteProtocol.Reply ping() {
+    return execute(RemoteProtocol.ping());
+  }
+
   private static String formatHost(String host) {
     String h = host.trim();
     if (h.indexOf(':') >= 0 && !h.startsWith("[")) return "[" + h + "]"; // raw IPv6

@@ -1,6 +1,36 @@
 # PadRemote CHANGELOG
 
-PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.5`부터 기록합니다.
+PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.6`부터 기록합니다.
+
+## 변경점 (v0.0.6) — PC 서버 호환 안내 · 복원 결과 요약 · 호환성/동시성 심층 감사
+
+**PC 서버 `GET /api/ping`의 버전·기능 플래그로 구버전 서버를 안내하고, 백업 복원 결과(추가·갱신·건너뜀 수와 사유)를 카드로 보여 주며, Android·PC 서버·Win32·PWA를 다시 감사·수정한 릴리스.**
+
+### 1) 새 기능
+- **PC 서버 호환 안내 (`GET /api/ping`)**: PC 서버에 토큰 보호된 `GET /api/ping`을 추가해 `serverVersion`·`apiVersion`·`capabilities`·`pong`을 돌려줍니다(`/api/status`에도 `serverVersion`·`apiVersion`·`capabilities` 추가). Android 앱은 연결·연결 테스트 때 `/api/ping`을 한 번 확인하고, 상태 응답의 버전으로도 호환을 판정해 PC 서버가 v0.0.6 미만이면 PC 연결 카드에 경고 콜아웃(서버 버전 + 업데이트 안내)을 띄워요. PWA도 `/api/status`·`/api/ping` 응답으로 같은 안내를 연결 카드에 표시합니다. 0.0.5 서버는 `/api/ping`에 405로 답하므로 그것도 구버전으로 판정합니다.
+- **백업 복원 결과 요약 카드**: `RemoteBackup.RestoreSummary`가 가져온 PC 프로필·URL 칩·단축키 칩을 **추가/갱신/건너뜀**으로 세고, 건너뜀 사유를 **잘못된 항목·중복·상한 초과**로 나눠 기록합니다(파싱 중 건너뛴 항목과 병합 중 건너뛴 항목 모두 포함, 사유 합 = 건너뜀 합 불변식). Android `applyBackup`은 복원 후 백업 버튼 아래 콜아웃 카드로 요약을 보여 주고(건너뜀이 있으면 경고 톤), PWA는 `#backupResult` 캡션과 토스트에 같은 요약을 표시합니다.
+
+### 2) 심층 감사 · 수정 (재현 + 회귀 테스트 추가)
+- **Android `MainActivity` 메모리 누수 · 스레드 안전성**:
+  - 워커 결과는 `deliver(Runnable)`로만 main 핸들러에 전달해 `isFinishing()`/`isDestroyed()`인 활동에 콜백이 큐잉되지 않게 했고, 워커 제출은 `runInWorker(Runnable)`로 감싸 `onDestroy()` 이후 제출(`RejectedExecutionException`)을 무시합니다. 직접 호출하던 `main.post`/`worker.execute`는 각각 헬퍼 안 1곳뿐(테스트로 고정).
+  - **SAF 파일 선택 중 상태 보존**: `pendingBackupJson`/`pendingBackupName`을 `onSaveInstanceState`에 저장하고 `onCreate`에서 복원해, 시스템 문서 화면이 열린 사이 활동이 재생성·프로세스 재시작돼도 내보내기가 이어집니다. 보존된 JSON이 없으면 `backup_lost_toast`로 알립니다. 파일 읽기·쓰기는 `runBackupIo` 데몬 스레드에서 수행해 `onDestroy()`의 `shutdownNow()`가 저장 도중 작업을 끊지 않습니다.
+  - **다이얼로그 중복 방지·누수 방지**: `activeDialog`로 다이얼로그를 추적하는 `showTrackedDialog(Dialog)`가 이전 다이얼로그를 먼저 닫고(빠른 연속 탭·자동 업데이트 + 수동 확인), `onDestroy()`에서 `dismissActiveDialog()`로 닫습니다. `showGlassDialog`/`showNameDialog`는 `alive()`를 먼저 확인합니다.
+  - 복원 결과 카드·호환 안내 상태(`backupNotice*`, `serverCompat*`)도 `onSaveInstanceState`에 보존합니다.
+- **PC 서버 (`pc-server/`)**:
+  - **`HEAD` 요청 무본문**: `_send`가 `self.command == "HEAD"`이면 항상 본문을 생략합니다(정적 파일, `/setup`, `/api/*`, 404/403/429 모두). 이전에는 HEAD `/api/status`·404가 본문을 보내 keep-alive 연결을 망가뜨렸습니다. 헤더(`Content-Length`·`Content-Type`)는 GET과 동일합니다.
+  - **31자리+ `Content-Length` → 413**: `int()` 변환 전에 자릿수로 크기를 비교해 31자리·4,300자리 초과(파이썬 int 변환 한도)도 400이 아닌 413 `payload_too_large` + 연결 종료로 답합니다.
+  - **charset 없는 UTF-8 · BOM**: `Content-Type: application/json`(charset 없음)이나 헤더 없이 보낸 UTF-8 본문, UTF-8 BOM이 앞에 붙은 JSON 본문을 정상 처리합니다. 비UTF-8 콘솔(cp1252/ASCII)에서 배너(em dash·화살표·한글) 출력이 `UnicodeEncodeError`로 서버를 죽이던 문제를 `console_write`(인코딩 불가 문자 대체)로 수정했습니다.
+  - **Win32 `combo:`/`release_modifiers` 경합**: 스레드별 요청이 동시에 들어오면 콤보의 키 누름/뗌 사이에 `release_modifiers`가 끼어들어 수정 키가 먼저 풀리거나 다른 요청의 키를 뗄 수 있던 경합을 `WindowsBackend._input_lock`(RLock)으로 직렬화했습니다. 키·콤보·`release_modifiers`·텍스트 입력·클릭/버튼/스크롤·줌·볼륨·마우스 분수 누적이 모두 같은 잠금을 씁니다.
+  - **`AuthThrottle` 동시성·만료**: `begin(client)`/`finish(client, failed)`/`cancel(client)`로 잠금 확인과 시도 슬롯 예약을 한 잠금 안에서 원자적으로 처리해, 동시에 들어온 잘못된 토큰 요청이 모두 게이트를 통과하던 경합을 막았습니다(동시 25개 중 10개만 토큰 비교에 도달, 회귀 테스트 고정). `_evict_locked`는 만료된 잠금과 **만료된 실패 기록**을 먼저 정리하고, 활성 잠금의 최근성은 실제 잠금 시작 시각으로 계산해(이전 `until - max_lockout_s`) 방금 잠긴 클라이언트가 오래된 실패 기록보다 먼저 축출되지 않습니다. 레벨 폭주 시 지수 계산도 상한 처리.
+- **`AppUpdater`**:
+  - **512KB 초과 200 HTML 릴리스 페이지 태그 폴백**: `readHtmlTag(InputStream, cap)`가 응답을 16KB 청크로 읽으며 첫 완성 태그에서 멈춥니다. 청크 경계에 걸친 `/releases/tag/v0.0.6`도 잘린 태그로 반환하지 않으며, 512KB를 넘는 페이지(캡 2MB)에서도 canonical 링크의 태그를 찾습니다.
+  - **`prerelease:true`·`draft:true` 거부**: API 응답이 사전 릴리스·초안이면 `error("prerelease release")`/`error("draft release")`로 거부하고 웹 태그 폴백으로 넘어갑니다.
+  - **`parseSha256File` 64자 엄격 검증**: 정확히 64자 hex 런이 독립 토큰일 때만 채택합니다. 65자 이상(SHA-512 등), 64자 hex가 더 긴 영숫자 토큰 안에 있는 경우, `sha512:` API digest는 거부해 64자로 잘라 쓰던 문제를 막았습니다. `expectedSha`·`reconcileSha`가 이 파서를 사용합니다.
+- **PWA**: `sw.js` 캐시 `padremote-v0.0.6`, 백업 JSON 왕복(Android `RemoteBackup` 내보내기 ↔ PWA 가져오기/내보내기)을 quickjs 샌드박스로 실제 `app.js`를 실행해 검증(필드 형태·토큰 기본 제외·`release_modifiers` 칩·중복/상한 사유), 360px 이하에서 새 안내 카드·슬라이더 헤더·칩 추가 줄·토스트가 넘치지 않게 `flex-wrap`/여백 보강.
+- **WCAG 대비**: 다크 슬라이더 트랙 `#55657A`가 `op_surface_high`/`#1C1C1C`에서 2.86:1로 비텍스트 3:1 미달 → Android·PWA 다크 모두 `#61728A`(3.48:1, `#0E1014` 3.88:1). 라이트/다크 텍스트 4.5:1 쌍·호환 안내 색 쌍을 Python·JVM 테스트로 재검증.
+- **README 6개 언어**: v0.0.6 버전·파일명·변경점·호환 안내·`/api/ping` 표·감사 항목·테스트 수치(2,374 / 112) 갱신, 한국어 기본 + 6개 언어 전환 링크 유지.
+- `VERSION 0.0.6`(서버·`RemoteProtocol`), `USER_AGENT PadRemote/0.0.6`, manifest `versionCode 6`/`versionName 0.0.6`. `/api/*` Origin/Host/토큰 경계는 그대로이며 `/api/ping`도 동일한 가드·스로틀·토큰 검사를 통과해야 합니다.
+- **JVM 2,374체크**(+313) · **Python 112테스트**(+19, quickjs PWA 왕복·대비 검사 포함).
 
 ## 변경점 (v0.0.5) — JSON 백업·복원 · 보안 재감사 · WCAG 대비 · 360dp 다듬기
 

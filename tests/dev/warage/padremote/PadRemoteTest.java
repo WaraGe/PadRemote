@@ -90,6 +90,7 @@ public final class PadRemoteTest {
     releaseV003Invariants();
     releaseV004Invariants();
     releaseV005Invariants();
+    releaseV006Invariants();
     System.out.println("checks=" + checks + " failures=" + failures);
     if (failures > 0) System.exit(1);
   }
@@ -184,7 +185,7 @@ public final class PadRemoteTest {
 
     eq("X-PadRemote-Token", RemoteProtocol.TOKEN_HEADER, "token header name");
     eq(8765, RemoteProtocol.DEFAULT_PORT, "default port");
-    eq("0.0.5", RemoteProtocol.VERSION, "protocol version");
+    eq("0.0.6", RemoteProtocol.VERSION, "protocol version");
   }
 
   private static void jsonParsing() {
@@ -712,8 +713,8 @@ public final class PadRemoteTest {
       check(!manifest.contains(bad), "no forbidden permission " + bad);
     }
     check(manifest.contains("package=\"dev.warage.padremote\""), "package name");
-    check(manifest.contains("android:versionCode=\"5\""), "versionCode 5");
-    check(manifest.contains("android:versionName=\"0.0.5\""), "versionName 0.0.5");
+    check(manifest.contains("android:versionCode=\"6\""), "versionCode 6");
+    check(manifest.contains("android:versionName=\"0.0.6\""), "versionName 0.0.6");
     check(manifest.contains("android:minSdkVersion=\"28\""), "minSdk 28");
     check(manifest.contains("android:targetSdkVersion=\"35\""), "targetSdk 35");
     check(manifest.contains("android:usesCleartextTraffic=\"true\""), "cleartext allowed for LAN HTTP");
@@ -768,7 +769,7 @@ public final class PadRemoteTest {
     eq("WaraGe/PadRemote", AppUpdater.REPO, "updater repo");
     eq("https://api.github.com/repos/WaraGe/PadRemote/releases/latest", AppUpdater.API_LATEST, "api latest url");
     eq("https://github.com/WaraGe/PadRemote/releases/latest", AppUpdater.RELEASES_LATEST, "web latest url");
-    eq("PadRemote/0.0.5", AppUpdater.USER_AGENT, "user agent");
+    eq("PadRemote/0.0.6", AppUpdater.USER_AGENT, "user agent");
     eq("PadRemote-0.0.1.apk", AppUpdater.apkFileName("0.0.1"), "apk file name");
     eq("PadRemote-0.0.1.apk", AppUpdater.apkFileName("v0.0.1"), "apk file name strips v");
     eq("dev.warage.padremote.updates", AppUpdater.PROVIDER_AUTHORITY, "provider authority");
@@ -1014,11 +1015,11 @@ public final class PadRemoteTest {
         "touch-action: manipulation"}) {
       check(css.contains(s), "PWA style.css v0.0.2: " + s);
     }
-    check(read("pc-server/web/sw.js").contains("padremote-v0.0.5"), "service worker cache bumped");
+    check(read("pc-server/web/sw.js").contains("padremote-v0.0.6"), "service worker cache bumped");
 
     // PC server v0.0.2 Python invariants (also covered by the Python tests).
     String core = read("pc-server/padremote_core.py");
-    check(core.contains("VERSION = \"0.0.5\""), "core VERSION 0.0.5");
+    check(core.contains("VERSION = \"0.0.6\""), "core VERSION 0.0.6");
     for (String s : new String[] {"/api/mouse/zoom", "\"ctrl_shift_t\"", "\"alt_f4\"", "\"f11\"", "\"zoom\""}) {
       check(core.contains(s), "core v0.0.2: " + s);
     }
@@ -1178,7 +1179,7 @@ public final class PadRemoteTest {
 
     // ---- Android sources: profiles, WOL, playback row, config-change safety, header comment
     String main = read("src/dev/warage/padremote/MainActivity.java");
-    check(main.contains("PadRemote v0.0.5"), "MainActivity header is v0.0.5");
+    check(main.contains("PadRemote v0.0.6"), "MainActivity header is v0.0.6");
     check(!main.contains("PadRemote v0.0.1"), "MainActivity header no longer says v0.0.1");
     for (String s : new String[] {
       "private void applyProfile(final PcProfiles.Profile p)", "private void saveCurrentProfile()",
@@ -1249,7 +1250,7 @@ public final class PadRemoteTest {
       check(html.contains(s), "PWA index.html v0.0.3: " + s);
     }
     String sw = read("pc-server/web/sw.js");
-    check(sw.contains("padremote-v0.0.5") && !sw.contains("padremote-v0.0.3"), "SW cache bumped to v0.0.5");
+    check(sw.contains("padremote-v0.0.6") && !sw.contains("padremote-v0.0.3"), "SW cache bumped to v0.0.6");
     check(sw.contains("Network-first"), "SW is network-first so a new server release is picked up");
     check(!sw.contains("caches.match(event.request).then((hit) => hit || fetch(event.request)"),
         "SW no longer serves cache-first");
@@ -1485,7 +1486,7 @@ public final class PadRemoteTest {
       check(css4.contains(s), "PWA style.css v0.0.4: " + s);
     }
     String sw4 = read("pc-server/web/sw.js");
-    check(sw4.contains("padremote-v0.0.5") && !sw4.contains("padremote-v0.0.3"), "SW cache bumped to v0.0.5");
+    check(sw4.contains("padremote-v0.0.6") && !sw4.contains("padremote-v0.0.3"), "SW cache bumped to v0.0.6");
 
     // ---- PC server v0.0.4 sources ----
     String core4 = read("pc-server/padremote_core.py");
@@ -1508,7 +1509,7 @@ public final class PadRemoteTest {
 
     // ---- Android sources: v0.0.4 wiring ----
     String main = read("src/dev/warage/padremote/MainActivity.java");
-    check(main.contains("PadRemote v0.0.5"), "MainActivity header is v0.0.5");
+    check(main.contains("PadRemote v0.0.6"), "MainActivity header is v0.0.6");
     for (String s : new String[] {"modifierLock", "KeyLock.toggle(", "RemoteProtocol.keyCombo(", "RemoteProtocol.releaseModifiers()",
         "QuickChips.keyChip(", "QuickChips.urlChip(", "ProfileStatus.record(", "WakeOnLan.sendResult(", "onWifi()",
         "recordProfileStatus(", "sweepModifiersAsync()", "keylock_caption", "chips_url_sec", "chips_key_sec",
@@ -2111,7 +2112,7 @@ public final class PadRemoteTest {
     // ---- Android + PWA + server sources: v0.0.5 wiring ----
     String main5 = read("src/dev/warage/padremote/MainActivity.java");
     for (String needle : new String[] {
-        "PadRemote v0.0.5", "RemoteBackup.exportJson(", "RemoteBackup.parse(", "RemoteBackup.mergeProfiles(",
+        "PadRemote v0.0.6", "RemoteBackup.exportJson(", "RemoteBackup.parse(", "RemoteBackup.mergeProfiles(",
         "RemoteBackup.mergeChips(", "private void startBackupExport()", "private void startBackupImport()",
         "protected void onActivityResult(", "Intent.ACTION_CREATE_DOCUMENT", "Intent.ACTION_OPEN_DOCUMENT",
         "backupIncludeTokens", "REQ_BACKUP_EXPORT", "REQ_BACKUP_IMPORT", "backup_export_btn", "backup_import_btn",
@@ -2133,17 +2134,17 @@ public final class PadRemoteTest {
       check(html5.contains(needle), "v0.0.5 PWA index.html: " + needle);
     }
     String sw5 = read("pc-server/web/sw.js");
-    check(sw5.contains("padremote-v0.0.5") && !sw5.contains("padremote-v0.0.4"), "v0.0.5 SW cache bumped");
+    check(sw5.contains("padremote-v0.0.6") && !sw5.contains("padremote-v0.0.5"), "v0.0.5 wiring: SW cache on current version");
     String core5 = read("pc-server/padremote_core.py");
     for (String needle : new String[] {
-        "VERSION = \"0.0.5\"", "def normalize_client_address", "def _decodes_to_control", "def _valid_url_host",
+        "VERSION = \"0.0.6\"", "def normalize_client_address", "def _decodes_to_control", "def _valid_url_host",
         "::ffff:127.0.0.1", "def _size(self)", "keep=client"}) {
       check(core5.contains(needle), "v0.0.5 padremote_core.py: " + needle);
     }
     String server5 = read("pc-server/padremote_server.py");
     for (String needle : new String[] {
         "core.normalize_client_address", "get_all(\"Content-Length\")", "isascii() and raw.isdigit()",
-        "Windows Firewall", "First-run check (v0.0.5)", "127.0.0.1:%d/setup", "body.encode(\"utf-8\", \"replace\")"}) {
+        "Windows Firewall", "First-run check (v0.0.6)", "127.0.0.1:%d/setup", "body.encode(\"utf-8\", \"replace\")"}) {
       check(server5.contains(needle), "v0.0.5 padremote_server.py: " + needle);
     }
     String win5 = read("pc-server/padremote_win.py");
@@ -2151,5 +2152,363 @@ public final class PadRemoteTest {
         "release_modifiers failed", "error %d", "encode(\"utf-16-le\", \"replace\")", "could not open the default browser"}) {
       check(win5.contains(needle), "v0.0.5 padremote_win.py: " + needle);
     }
+  }
+
+  // ------------------------------------------------------------------ v0.0.6 regression guards
+
+  private static Set<String> phSet(String v) {
+    Set<String> set = new HashSet<>();
+    Matcher pm = Pattern.compile("\\{(\\d+)\\}").matcher(v == null ? "" : v);
+    while (pm.find()) set.add(pm.group(1));
+    return set;
+  }
+
+  private static java.io.InputStream stringStream(String text) {
+    return new java.io.ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));
+  }
+
+  private static void releaseV006Invariants() throws Exception {
+    // ---- GET /api/ping request + server compatibility verdicts ----
+    RemoteProtocol.Request ping = RemoteProtocol.ping();
+    eq("GET", ping.method, "v0.0.6 ping: GET");
+    eq("/api/ping", ping.path, "v0.0.6 ping: path");
+    check(ping.body == null, "v0.0.6 ping: no body");
+    eq("0.0.6", RemoteProtocol.MIN_SERVER_COMPAT, "v0.0.6 ping: min server version");
+    eq(RemoteProtocol.COMPAT_OK,
+        RemoteProtocol.serverCompatibility(RemoteProtocol.parseObject(
+            "{\"ok\":true,\"version\":\"0.0.6\",\"serverVersion\":\"0.0.6\",\"apiVersion\":1,\"capabilities\":[\"ping\",\"combos\"]}")),
+        "v0.0.6 ping: new server is ok");
+    eq(RemoteProtocol.COMPAT_OUTDATED,
+        RemoteProtocol.serverCompatibility(RemoteProtocol.parseObject("{\"ok\":true,\"name\":\"PC\",\"version\":\"0.0.5\"}")),
+        "v0.0.6 ping: 0.0.5 status is outdated");
+    eq(RemoteProtocol.COMPAT_OUTDATED,
+        RemoteProtocol.serverCompatibility(RemoteProtocol.parseObject("{\"version\":\"0.0.4\"}")),
+        "v0.0.6 ping: 0.0.4 is outdated");
+    eq(RemoteProtocol.COMPAT_OK,
+        RemoteProtocol.serverCompatibility(RemoteProtocol.parseObject("{\"version\":\"0.1.0\"}")),
+        "v0.0.6 ping: newer server is ok");
+    eq(RemoteProtocol.COMPAT_UNKNOWN,
+        RemoteProtocol.serverCompatibility(RemoteProtocol.parseObject("{\"ok\":true}")),
+        "v0.0.6 ping: no version → unknown");
+    eq(RemoteProtocol.COMPAT_UNKNOWN, RemoteProtocol.serverCompatibility(RemoteProtocol.parseObject("")),
+        "v0.0.6 ping: empty reply → unknown");
+    eq("0.0.5", RemoteProtocol.serverVersion(RemoteProtocol.parseObject("{\"version\":\"0.0.5\"}")),
+        "v0.0.6 ping: falls back to version field");
+    eq("0.0.6", RemoteProtocol.serverVersion(RemoteProtocol.parseObject("{\"version\":\"0.0.5\",\"serverVersion\":\"0.0.6\"}")),
+        "v0.0.6 ping: serverVersion wins over version");
+    check(RemoteProtocol.supportsCapability(RemoteProtocol.parseObject("{\"capabilities\":[\"ping\",\"combos\"]}"), "ping"),
+        "v0.0.6 ping: capability present");
+    check(!RemoteProtocol.supportsCapability(RemoteProtocol.parseObject("{\"capabilities\":[\"mouse\"]}"), "ping"),
+        "v0.0.6 ping: capability missing");
+    check(!RemoteProtocol.supportsCapability(RemoteProtocol.parseObject("{}"), "ping"),
+        "v0.0.6 ping: old server has no capabilities list");
+
+    // ---- AppUpdater: readHtmlTag (large 200 page, chunk boundary), parseSha256File, draft/prerelease ----
+    StringBuilder pad = new StringBuilder(601_000);
+    for (int i = 0; i < 600_000; i++) pad.append('x');
+    String bigPage = pad + "<link rel=\"canonical\" href=\"https://github.com/WaraGe/PadRemote/releases/tag/v0.0.6\">" + pad;
+    eq("v0.0.6", AppUpdater.readHtmlTag(stringStream(bigPage), AppUpdater.MAX_HTML_BYTES),
+        "v0.0.6 updater: readHtmlTag finds the tag on a >512KB 200 HTML page");
+    check(AppUpdater.MAX_HTML_BYTES > 512 * 1024, "v0.0.6 updater: HTML scan cap exceeds the old 512KB body");
+    // Marker and tag crossing the 16KB read boundary are not returned truncated.
+    String boundary1 = rep("a", 16380) + "/releases/tag/v0.0.6\"><title>x</title>";
+    eq("v0.0.6", AppUpdater.readHtmlTag(stringStream(boundary1), AppUpdater.MAX_HTML_BYTES),
+        "v0.0.6 updater: tag across a 16KB chunk boundary");
+    String boundary2 = rep("a", 16370) + "/releases/tag/v0.0.6\"";
+    eq("v0.0.6", AppUpdater.readHtmlTag(stringStream(boundary2), AppUpdater.MAX_HTML_BYTES),
+        "v0.0.6 updater: marker ends at the chunk boundary, tag continues in the next chunk");
+    String partialMarker = rep("a", 16380) + "/releases/tag/";
+    check(AppUpdater.readHtmlTag(stringStream(partialMarker), AppUpdater.MAX_HTML_BYTES) == null,
+        "v0.0.6 updater: marker without a tag → null");
+    eq("v0.0.6", AppUpdater.readHtmlTag(stringStream(rep("a", 16370) + "/releases/tag/v0.0.6<"), AppUpdater.MAX_HTML_BYTES),
+        "v0.0.6 updater: tag terminated by '<' delimiter");
+    boolean threw = false;
+    try {
+      AppUpdater.readHtmlTag(stringStream(rep("b", AppUpdater.MAX_HTML_BYTES + 10)), AppUpdater.MAX_HTML_BYTES);
+    } catch (IOException expected) {
+      threw = true;
+    }
+    check(threw, "v0.0.6 updater: readHtmlTag refuses a body over the cap");
+
+    String sha = AppUpdater.sha256Hex("padremote-0.0.6".getBytes(StandardCharsets.UTF_8));
+    eq(64, AppUpdater.parseSha256File(sha + "  PadRemote-0.0.6.apk\n").length(), "v0.0.6 updater: parseSha256File sha256sum line");
+    eq(sha, AppUpdater.parseSha256File(sha + "  PadRemote-0.0.6.apk\n"), "v0.0.6 updater: parseSha256File lower-cased digest");
+    eq(sha, AppUpdater.parseSha256File("SHA256 (PadRemote-0.0.6.apk) = " + sha.toUpperCase()),
+        "v0.0.6 updater: parseSha256File uppercase digest with parens");
+    eq(sha, AppUpdater.parseSha256File("sha256:" + sha), "v0.0.6 updater: parseSha256File algorithm prefix");
+    check(AppUpdater.parseSha256File(sha + "0") == null, "v0.0.6 updater: 65-hex run rejected");
+    check(AppUpdater.parseSha256File(rep("a", 128)) == null, "v0.0.6 updater: SHA-512 128-hex run rejected");
+    check(AppUpdater.parseSha256File("zz" + sha) == null, "v0.0.6 updater: 64-hex inside a longer token rejected");
+    check(AppUpdater.parseSha256File("not a hash") == null, "v0.0.6 updater: garbage rejected");
+    check(AppUpdater.parseSha256File(null) == null && AppUpdater.parseSha256File("") == null,
+        "v0.0.6 updater: null/empty rejected");
+    AppUpdater.Asset noDigest = new AppUpdater.Asset("PadRemote-0.0.6.apk", "https://github.com/x/y", 0L, null);
+    eq(sha, AppUpdater.expectedSha(noDigest, sha + "  file\n"), "v0.0.6 updater: expectedSha parses .sha256 strictly");
+    check(AppUpdater.expectedSha(noDigest, rep("a", 128)) == null, "v0.0.6 updater: expectedSha refuses a SHA-512 file");
+    check(AppUpdater.reconcileSha(null, rep("b", 128)) == null, "v0.0.6 updater: reconcileSha refuses 128-hex file digest");
+    eq(sha, AppUpdater.reconcileSha(sha, rep("b", 128)), "v0.0.6 updater: API digest still used when file digest invalid");
+    AppUpdater.Asset sha512Digest = new AppUpdater.Asset("PadRemote-0.0.6.apk", "https://github.com/x/y", 0L, "sha512:" + rep("c", 128));
+    check(AppUpdater.expectedSha(sha512Digest, null) == null, "v0.0.6 updater: non-sha256 API digest is not truncated to 64 hex");
+
+    HttpServer srv6 = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    srv6.createContext("/api/pre", ex -> respond(ex, 200,
+        "{\"tag_name\":\"v9.9.9\",\"name\":\"pre\",\"body\":\"\",\"prerelease\":true,\"draft\":false,\"assets\":[]}"));
+    srv6.createContext("/api/draft", ex -> respond(ex, 200,
+        "{\"tag_name\":\"v9.9.9\",\"name\":\"draft\",\"body\":\"\",\"prerelease\":false,\"draft\":true,\"assets\":[]}"));
+    srv6.createContext("/web/redir", ex -> {
+      ex.getResponseHeaders().set("Location", "https://github.com/WaraGe/PadRemote/releases/tag/v0.0.6");
+      ex.sendResponseHeaders(302, -1);
+      ex.close();
+    });
+    srv6.createContext("/web/big", ex -> respond(ex, 200, bigPage));
+    srv6.start();
+    try {
+      String base = "http://127.0.0.1:" + srv6.getAddress().getPort();
+      AppUpdater.CheckResult pre = AppUpdater.fetchLatestFromUrls(base + "/api/pre", base + "/web/redir");
+      check(pre.ok && "0.0.6".equals(pre.release.version),
+          "v0.0.6 updater: prerelease:true rejected → web tag fallback");
+      AppUpdater.CheckResult draft = AppUpdater.fetchLatestFromUrls(base + "/api/draft", base + "/web/redir");
+      check(draft.ok && "0.0.6".equals(draft.release.version),
+          "v0.0.6 updater: draft:true rejected → web tag fallback");
+      AppUpdater.CheckResult big = AppUpdater.fetchLatestFromUrls(base + "/api/missing", base + "/web/big");
+      check(big.ok && "0.0.6".equals(big.release.version),
+          "v0.0.6 updater: 403/404 API + >512KB 200 HTML page reads the tag");
+    } finally {
+      srv6.stop(0);
+    }
+
+    // ---- RemoteBackup: restore summary (added / updated / skipped + reasons) ----
+    String hostile6 = "{\"app\":\"PadRemote\",\"version\":1,\"profiles\":["
+        + "{\"id\":\"p1\",\"host\":\"192.168.0.20\",\"port\":8765,\"token\":\"bad token!\"},"
+        + "{\"id\":\"p2\",\"host\":\"bad host!\",\"port\":8765},"
+        + "{\"id\":\"p3\",\"host\":\"192.168.0.21\",\"port\":0}],"
+        + "\"urlChips\":[{\"label\":\"bad\",\"url\":\"file:///x\"},{\"label\":\"ok\",\"url\":\"example.com\"},"
+        + "{\"label\":\"dup\",\"url\":\"https://example.com\"}],"
+        + "\"keyChips\":[{\"label\":\"ok\",\"action\":\"ctrl_c\"},{\"label\":\"bad\",\"action\":\"format_disk\"},"
+        + "{\"label\":\"dup\",\"action\":\"ctrl_c\"}]}";
+    RemoteBackup.Backup hb6 = RemoteBackup.parse(hostile6);
+    check(hb6 != null, "v0.0.6 backup summary: hostile-but-valid JSON parses");
+    eq(1, hb6.profiles.size(), "v0.0.6 backup summary: only the valid profile kept");
+    eq(2, hb6.parseSummary.profilesSkipped, "v0.0.6 backup summary: 2 invalid profiles skipped");
+    eq(2, hb6.parseSummary.urlChipsSkipped, "v0.0.6 backup summary: invalid + duplicate url chips skipped");
+    eq(2, hb6.parseSummary.keyChipsSkipped, "v0.0.6 backup summary: invalid + duplicate key chips skipped");
+    eq(4, hb6.parseSummary.skippedInvalid, "v0.0.6 backup summary: invalid reason count");
+    eq(2, hb6.parseSummary.skippedDuplicate, "v0.0.6 backup summary: duplicate reason count");
+    eq(0, hb6.parseSummary.skippedCap, "v0.0.6 backup summary: no cap overflow yet");
+    eq(6, hb6.parseSummary.profilesSkipped + hb6.parseSummary.urlChipsSkipped + hb6.parseSummary.keyChipsSkipped,
+        "v0.0.6 backup summary: skipped total matches per-kind counts");
+    eq(6, hb6.parseSummary.skippedInvalid + hb6.parseSummary.skippedDuplicate + hb6.parseSummary.skippedCap,
+        "v0.0.6 backup summary: reason counts add up to skipped total");
+
+    StringBuilder over6 = new StringBuilder("{\"app\":\"PadRemote\",\"version\":1,\"profiles\":[");
+    for (int i = 0; i < 15; i++) {
+      if (i > 0) over6.append(',');
+      over6.append("{\"id\":\"p").append(i).append("\",\"host\":\"10.0.0.").append(i + 1).append("\",\"port\":8765}");
+    }
+    over6.append("],\"urlChips\":[");
+    for (int i = 0; i < 10; i++) {
+      if (i > 0) over6.append(',');
+      over6.append("{\"label\":\"u").append(i).append("\",\"url\":\"https://example.com/").append(i).append("\"}");
+    }
+    over6.append("],\"keyChips\":[");
+    for (int i = 0; i < 9; i++) {
+      if (i > 0) over6.append(',');
+      over6.append("{\"label\":\"k\",\"action\":\"ctrl_c\"}");
+    }
+    over6.append("]}");
+    RemoteBackup.Backup cap6 = RemoteBackup.parse(over6.toString());
+    check(cap6 != null, "v0.0.6 backup summary: over-limit JSON parses");
+    eq(3, cap6.parseSummary.profilesSkipped, "v0.0.6 backup summary: 15 profiles capped at 12 → 3 skipped");
+    eq(2, cap6.parseSummary.urlChipsSkipped, "v0.0.6 backup summary: 10 url chips capped at 8 → 2 skipped");
+    eq(8, cap6.parseSummary.keyChipsSkipped, "v0.0.6 backup summary: 9 identical key chips → 8 duplicates skipped");
+    eq(3 + 2, cap6.parseSummary.skippedCap, "v0.0.6 backup summary: profile/url cap overflow counted as cap reason");
+    eq(8, cap6.parseSummary.skippedDuplicate, "v0.0.6 backup summary: duplicate key chips counted as duplicate reason");
+    eq(0, cap6.parseSummary.skippedInvalid, "v0.0.6 backup summary: no invalid entries in the capped file");
+
+    // Merge counts: updated (same endpoint keeps id/token), added (new endpoint), skipped (cap full).
+    List<PcProfiles.Profile> existing6 = new ArrayList<>();
+    existing6.add(new PcProfiles.Profile("pc1", "집 PC", "192.168.0.12", 8765, "0123456789abcdef0123456789abcdef", ""));
+    List<PcProfiles.Profile> imported6 = new ArrayList<>();
+    imported6.add(new PcProfiles.Profile("other", "집 PC 새 이름", "192.168.0.12", 8765, "", ""));
+    imported6.add(new PcProfiles.Profile("pc9", "노트북", "192.168.0.30", 8765, "tok-laptop-123456", ""));
+    RemoteBackup.RestoreSummary ps = new RemoteBackup.RestoreSummary();
+    List<PcProfiles.Profile> merged6 = RemoteBackup.mergeProfiles(existing6, imported6, ps);
+    eq(2, merged6.size(), "v0.0.6 backup summary: existing + new profile merged");
+    eq(1, ps.profilesUpdated, "v0.0.6 backup summary: same-endpoint profile counted as updated");
+    eq(1, ps.profilesAdded, "v0.0.6 backup summary: new profile counted as added");
+    eq(0, ps.profilesSkipped, "v0.0.6 backup summary: nothing skipped");
+    eq(2, ps.added() + ps.updated() + ps.skipped(), "v0.0.6 backup summary: totals match imported entries");
+    List<PcProfiles.Profile> full6 = new ArrayList<>();
+    for (int i = 0; i < PcProfiles.MAX_PROFILES; i++) {
+      full6.add(new PcProfiles.Profile("f" + i, "PC " + i, "10.9.0." + (i + 1), 8765, "tok", ""));
+    }
+    List<PcProfiles.Profile> extra6 = new ArrayList<>();
+    extra6.add(new PcProfiles.Profile("x1", "넘침", "10.9.9.9", 8765, "", ""));
+    RemoteBackup.RestoreSummary fullSum = new RemoteBackup.RestoreSummary();
+    RemoteBackup.mergeProfiles(full6, extra6, fullSum);
+    eq(1, fullSum.profilesSkipped, "v0.0.6 backup summary: cap-full profile is skipped");
+    eq(1, fullSum.skippedCap, "v0.0.6 backup summary: cap-full profile reason is cap");
+
+    List<QuickChips.Chip> curChips6 = new ArrayList<>();
+    for (int i = 0; i < QuickChips.MAX; i++) {
+      curChips6 = QuickChips.add(curChips6, QuickChips.urlChip("u" + i, "https://example.com/" + i));
+    }
+    List<QuickChips.Chip> impChips6 = new ArrayList<>();
+    impChips6.add(QuickChips.urlChip("새 이름", "https://example.com/0")); // exists → updated
+    impChips6.add(QuickChips.urlChip("9th", "https://example.com/new")); // full → skippedCap
+    RemoteBackup.RestoreSummary cs = new RemoteBackup.RestoreSummary();
+    RemoteBackup.mergeChips(curChips6, impChips6, true, cs);
+    eq(0, cs.urlChipsAdded, "v0.0.6 backup summary: full chip list adds nothing");
+    eq(1, cs.urlChipsUpdated, "v0.0.6 backup summary: same URL replaces label → updated");
+    eq(1, cs.urlChipsSkipped, "v0.0.6 backup summary: chip over the cap is skipped");
+    eq(1, cs.skippedCap, "v0.0.6 backup summary: chip cap reason");
+    eq(cs.skipped(), cs.skippedInvalid + cs.skippedDuplicate + cs.skippedCap,
+        "v0.0.6 backup summary: chip skipped reasons add up");
+    // A new chip on a non-full list is counted as added.
+    List<QuickChips.Chip> fewChips6 = new ArrayList<>();
+    fewChips6.add(QuickChips.urlChip("기존", "https://example.com/old"));
+    RemoteBackup.RestoreSummary cs2 = new RemoteBackup.RestoreSummary();
+    RemoteBackup.mergeChips(fewChips6, impChips6, true, cs2);
+    eq(2, cs2.urlChipsAdded, "v0.0.6 backup summary: new chips on a non-full list → added");
+    eq(0, cs2.urlChipsUpdated, "v0.0.6 backup summary: no existing chip → nothing updated");
+    eq(0, cs2.urlChipsSkipped, "v0.0.6 backup summary: nothing skipped on a non-full list");
+    check(!cs2.settingsApplied, "v0.0.6 backup summary: settingsApplied is set by the caller");
+
+    // ---- MainActivity: worker guards, SAF state, dialog tracking, compat notice, restore card ----
+    String main6 = read("src/dev/warage/padremote/MainActivity.java");
+    for (String needle : new String[] {
+        "private void deliver(Runnable action)", "private boolean runInWorker(Runnable task)",
+        "private void runBackupIo(Runnable task)", "private void showTrackedDialog(Dialog dialog)",
+        "private void dismissActiveDialog()", "private Dialog activeDialog",
+        "if (action == null || !alive()) return;", "worker.execute(task);", "main.post(action);",
+        "if (!alive()) return;", "dismissActiveDialog();"}) {
+      check(main6.contains(needle), "v0.0.6 MainActivity: " + needle);
+    }
+    check(count(main6, "main.post(") == 1, "v0.0.6 MainActivity: main.post only inside deliver()");
+    check(count(main6, "worker.execute(") == 1, "v0.0.6 MainActivity: worker.execute only inside runInWorker()");
+    check(main6.contains("out.putString(\"pendingBackupJson\", pendingBackupJson)"),
+        "v0.0.6 MainActivity: pending backup JSON saved for rotation/process death");
+    check(main6.contains("state.getString(\"pendingBackupJson\")"),
+        "v0.0.6 MainActivity: pending backup JSON restored in onCreate");
+    check(count(main6, "showTrackedDialog(dialog);") == 2,
+        "v0.0.6 MainActivity: both dialog builders route through showTrackedDialog");
+    check(main6.contains("backup_lost_toast"), "v0.0.6 MainActivity: lost SAF payload reported");
+    check(main6.contains("RemoteProtocol.ping()") || main6.contains("client.ping()"),
+        "v0.0.6 MainActivity: GET /api/ping probed on connect");
+    for (String needle : new String[] {"applyServerCompat(", "serverOutdated()", "serverCompatState",
+        "serverCompatVersion", "server_outdated_title", "server_outdated_body", "backupSummaryText(",
+        "RestoreSummary", "backup_result_profiles", "backup_result_skipped", "backupNotice"}) {
+      check(main6.contains(needle), "v0.0.6 MainActivity feature: " + needle);
+    }
+    check(main6.contains("if (!alive()) return;\n    final Dialog dialog = new Dialog(this);")
+        || count(main6, "if (!alive()) return;") >= 4, "v0.0.6 MainActivity: dialog builders check alive()");
+
+    // ---- v0.0.6 language keys (6 languages, placeholder consistency) ----
+    String[] keys6 = {
+        "backup_result_title", "backup_result_error_title", "backup_result_profiles", "backup_result_urls",
+        "backup_result_keys", "backup_result_skipped", "backup_result_settings", "backup_lost_toast",
+        "server_outdated_title", "server_outdated_body"
+    };
+    for (String key : keys6) {
+      check(Lang.keys().contains(key), "v0.0.6 lang key exists: " + key);
+      String ko = Lang.t("ko", key);
+      check(ko != null && !ko.trim().isEmpty() && !ko.equals(key), "v0.0.6 lang ko: " + key);
+      int ph = phSet(ko).size();
+      for (String lang : Lang.SUPPORTED) {
+        String v = Lang.t(lang, key);
+        check(v != null && !v.trim().isEmpty() && !v.equals(key), "v0.0.6 lang " + key + " [" + lang + "]");
+        if (phSet(v).size() != ph || !phSet(v).equals(phSet(ko))) {
+          check(false, "v0.0.6 lang placeholders match: " + key + " [" + lang + "]");
+        } else {
+          check(true, "v0.0.6 lang placeholders match: " + key + " [" + lang + "]");
+        }
+      }
+    }
+    check(Lang.f("backup_result_profiles", 1, 2, 3).contains("1") && Lang.f("backup_result_profiles", 1, 2, 3).contains("3"),
+        "v0.0.6 lang: restore summary formats all three counts");
+    check(Lang.f("server_outdated_body", "0.0.5", "0.0.6").contains("0.0.5")
+        && Lang.f("server_outdated_body", "0.0.5", "0.0.6").contains("0.0.6"),
+        "v0.0.6 lang: outdated server body formats both versions");
+
+    // ---- Android + PWA dark slider track contrast (WCAG non-text 3:1 on every surface) ----
+    String night6 = read("res/values-night/colors.xml");
+    String css6 = read("pc-server/web/style.css");
+    String dSel6 = "html[data-theme=\"dark\"] {";
+    check(wcag(xmlColor(night6, "op_slider_track"), xmlColor(night6, "op_surface_high")) >= 3.0,
+        "v0.0.6 Android night slider track ≥3:1 on op_surface_high");
+    check(wcag(xmlColor(night6, "op_slider_track"), xmlColor(night6, "op_surface")) >= 3.0,
+        "v0.0.6 Android night slider track ≥3:1 on op_surface");
+    check(xmlColor(night6, "op_slider_track").toUpperCase(Locale.ROOT).endsWith("61728A"),
+        "v0.0.6 Android night slider track is #61728A");
+    check(wcag(cssVar(css6, dSel6, "--track"), cssVar(css6, dSel6, "--surface-high")) >= 3.0,
+        "v0.0.6 PWA dark slider track ≥3:1 on surface-high");
+    check(cssVar(css6, dSel6, "--track").equalsIgnoreCase("#61728A"), "v0.0.6 PWA dark track is #61728A");
+    check(!css6.contains("#55657A"), "v0.0.6 PWA no old dark track color left");
+    String noteBg = cssVar(css6, ":root {", "--warning-container");
+    String noteFg = cssVar(css6, ":root {", "--warning");
+    check(wcag(noteFg, noteBg) >= 4.5, "v0.0.6 PWA compat notice text contrast ≥4.5");
+    String dNoteBg = cssVar(css6, dSel6, "--warning-container");
+    String dNoteFg = cssVar(css6, dSel6, "--warning");
+    check(wcag(dNoteFg, dNoteBg) >= 4.5, "v0.0.6 PWA dark compat notice text contrast ≥4.5");
+
+    // ---- PWA / server / docs wiring ----
+    String js6 = read("pc-server/web/app.js");
+    for (String needle : new String[] {
+        "/api/ping", "MIN_SERVER_COMPAT", "compareServerVersions", "probeServerCompat", "noteServerVersion",
+        "renderServerCompat", "setServerCompat", "mergeImportedChips", "backupSummaryText", "backupResult",
+        "serverCompat", "\"release_modifiers\""}) {
+      check(js6.contains(needle), "v0.0.6 PWA app.js: " + needle);
+    }
+    String html6 = read("pc-server/web/index.html");
+    for (String needle : new String[] {"id=\"serverCompat\"", "id=\"backupResult\""}) {
+      check(html6.contains(needle), "v0.0.6 PWA index.html: " + needle);
+    }
+    String sw6 = read("pc-server/web/sw.js");
+    check(sw6.contains("padremote-v0.0.6") && !sw6.contains("padremote-v0.0.5"), "v0.0.6 SW cache bumped");
+    String css6b = read("pc-server/web/style.css");
+    for (String needle : new String[] {".compat-note", ".backup-result", "white-space: pre-line"}) {
+      check(css6b.contains(needle), "v0.0.6 PWA style.css: " + needle);
+    }
+    int media360 = css6b.indexOf("@media (max-width: 360px)");
+    check(media360 >= 0 && css6b.indexOf(".compat-note", media360) > media360
+        && css6b.indexOf(".backup-result", media360) > media360,
+        "v0.0.6 PWA 360px rules cover the new notice cards");
+    String core6 = read("pc-server/padremote_core.py");
+    for (String needle : new String[] {
+        "API_VERSION = 1", "CAPABILITIES = [", "REQUIRED_CAPABILITY_PING", "\"/api/ping\"", "\"serverVersion\": VERSION",
+        "def begin(self, client)", "def finish(self, client, failed)", "def cancel(self, client)", "self._inflight",
+        "_lockout_for_level", "body.startswith(\"\\ufeff\")"}) {
+      check(core6.contains(needle), "v0.0.6 padremote_core.py: " + needle);
+    }
+    String server6 = read("pc-server/padremote_server.py");
+    for (String needle : new String[] {
+        "def console_write(text)", "if not head and getattr(self, \"command\", None) == \"HEAD\":",
+        "digits = raw.lstrip(\"0\") or \"0\"", "throttle.begin(who)", "throttle.finish(who, code == 401)",
+        "throttle.cancel(who)"}) {
+      check(server6.contains(needle), "v0.0.6 padremote_server.py: " + needle);
+    }
+    String win6 = read("pc-server/padremote_win.py");
+    for (String needle : new String[] {"self._input_lock = threading.RLock()", "with self._input_lock:"}) {
+      check(win6.contains(needle), "v0.0.6 padremote_win.py: " + needle);
+    }
+    String manifest6 = read("AndroidManifest.xml");
+    check(manifest6.contains("android:versionCode=\"6\"") && manifest6.contains("android:versionName=\"0.0.6\""),
+        "v0.0.6 manifest version 0.0.6 / 6");
+
+    // ---- docs: CHANGELOG, release notes, 6 READMEs + language switch links ----
+    String changelog = read("CHANGELOG.md");
+    check(changelog.contains("v0.0.6") || changelog.contains("0.0.6"), "v0.0.6 CHANGELOG updated");
+    check(exists("docs/releases/v0.0.6.md"), "v0.0.6 release notes exist");
+    String notes6 = read("docs/releases/v0.0.6.md");
+    check(notes6.contains("0.0.6") && notes6.contains("/api/ping"), "v0.0.6 release notes mention ping");
+    String switchLine = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
+    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
+      String text = read(doc);
+      check(exists(doc) && !text.isEmpty(), "v0.0.6 README exists: " + doc);
+      check(text.contains(switchLine), "v0.0.6 README language switch links: " + doc);
+      check(text.contains("v0.0.6") && text.contains("PadRemote-0.0.6.apk"), "v0.0.6 README version/files: " + doc);
+    }
+    String pcReadme = read("pc-server/README.md");
+    check(pcReadme.contains("0.0.6") && pcReadme.contains("/api/ping"), "v0.0.6 pc-server README updated");
   }
 }

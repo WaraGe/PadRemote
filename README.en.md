@@ -4,10 +4,10 @@
 
 **A PC trackpad, remote control, clipboard/link share and Wake-on-LAN suite over one Wi‑Fi network** — a Windows PC companion server (Python standard library only), an iPhone web app (PWA) served straight from the PC, and an Android tablet app on the same Liquid Glass frame as PadFont and PadCTS.
 
-- Latest version: **v0.0.5** (`versionCode 5`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.5.apk`, `PadRemote-0.0.5.apk.sha256`, `PadRemote-pc-server.zip`
+- Latest version: **v0.0.6** (`versionCode 6`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.6.apk`, `PadRemote-0.0.6.apk.sha256`, `PadRemote-pc-server.zip`
 - Signer fingerprint (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- What's new in v0.0.5: JSON backup & restore (PC profiles, shortcut/URL chips, trackpad settings; tokens excluded by default) · security re-audit (IPv6-normalised auth throttle, duplicate Content-Length rejection, encoded/double-encoded URL bypasses blocked, Win32 modifier-release recovery) · WCAG contrast fixes · 360dp narrow-screen polish — [CHANGELOG.md](CHANGELOG.md)
+- What's new in v0.0.6: PC server compatibility notice (GET /api/ping serverVersion & capabilities; warning card for an older server) · backup restore summary card (added/updated/skipped counts and reasons) · audit fixes (HEAD without body, 31+ digit Content-Length 413, UTF-8 bodies without charset, Win32 combo/release_modifiers serialization, AuthThrottle concurrency/expiry) · AppUpdater incremental >512 KB HTML tag scan, prerelease/draft rejection, strict 64-char SHA-256 · dark slider track contrast — [CHANGELOG.md](CHANGELOG.md)
 - License: GPL-3.0-only
 
 ## Components
@@ -16,7 +16,7 @@
 |---|---|---|
 | Windows PC server | `pc-server/` | Python 3.9+ standard library only (zero third-party packages). Real mouse move/click/scroll, keyboard, volume & media keys, clipboard read/write, open URL, screen lock/off/sleep/restart/shutdown through Win32 `ctypes`. Shows the QR code and LAN IP in the console and setup page. One-click `start-windows.bat` / `setup-windows.ps1`. |
 | iPhone web app (PWA) | `pc-server/web/` | Served by the PC server itself. `manifest.webmanifest`, Add to Home Screen on iOS, three tabs (Trackpad · Media/Share · Connect/Settings), pure neutral light/dark. |
-| Android tablet app | `src/` → `PadRemote-0.0.5.apk` | PadFont/PadCTS v1.2.2+ Liquid Glass frame (3-tab floating dock, 5 launcher icons, in-app updater). |
+| Android tablet app | `src/` → `PadRemote-0.0.6.apk` | PadFont/PadCTS v1.2.2+ Liquid Glass frame (3-tab floating dock, 5 launcher icons, in-app updater). |
 
 ## Features (three tabs, cleanly separated sections)
 
@@ -42,6 +42,7 @@
 - **Wake-on-LAN (optional)**: enter the MAC (`AA:BB:CC:DD:EE:FF` / `AA-BB-CC-DD-EE-FF`) and tap **Wake PC (WOL)** — pure-Java UDP magic packet (102 bytes, UDP 9), no new permission
 - **Wake-on-LAN guidance (v0.0.4)**: sends the magic packet 3× per target and shows a cause-specific hint (not on Wi‑Fi / socket failed / packet sent — check BIOS WOL, wired LAN, Fast Startup)
 - **JSON backup · restore (v0.0.5)**: the PC connection card's `Export backup` / `Import backup` saves and restores saved PC profiles (up to 12), quick URL chips, shortcut chips and trackpad settings (cursor/scroll sensitivity, tap click, natural scroll, haptics) as one JSON file. `Include tokens in backup` is off by default (pairing tokens are never written); importing a token-free backup keeps the existing token for the same PC. Android uses the system file picker (no storage permission), the PWA downloads/selects a file, and the two formats are interchangeable.
+- **Restore summary · PC server compatibility notice (v0.0.6)**: after importing a backup the card shows how many PC profiles, URL chips and shortcut chips were added / updated / skipped with skip reasons (invalid, duplicate, limit reached). On connect the app reads the version and capability flags from `GET /api/ping` and warns when the PC server is older than v0.0.6.
 - **Trackpad behaviour**: cursor & scroll sensitivity (20–300%), tap click, natural scroll, haptic feedback
 - **Display · theme**: auto / light / dark
 - **Liquid Glass**: two separate 0–100% sliders for the bottom dock (`dock_glass_pct`) and cards (`card_glass_pct`), 100% is truly clear, **every dialog stays opaque (`DIALOG_PERCENT=0`)**
@@ -60,7 +61,7 @@
 Open the QR/URL (`http://<PC IP>:8765/?token=...`) in Safari → **Share → Add to Home Screen**.
 
 ### 3) Android (OPD2515 etc.)
-Install `PadRemote-0.0.5.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
+Install `PadRemote-0.0.6.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
 
 ## Security
 
@@ -70,6 +71,7 @@ Install `PadRemote-0.0.5.apk` → **Connect · Settings → PC connection**: pas
 - **CSRF / Origin / DNS-rebinding guard**: `/api/*` refuses a foreign `Origin` (403 `forbidden_origin`), `Sec-Fetch-Site: cross-site` and a public-domain `Host` (403 `forbidden_host`); `Access-Control-Allow-Origin` is never sent and `OPTIONS` is 405.
 - **Auth brute-force guard (v0.0.4)**: 10 wrong tokens in 60 s lock that device out for 30 s (doubling up to 5 min) with HTTP 429 `too_many_attempts` + `Retry-After`; a good token clears it. Chunked bodies (`Transfer-Encoding`) are refused with 400 and the connection closed, and idle keep-alive sockets time out after 30 s.
 - **Security re-audit (v0.0.5)**: client addresses are normalised as IPv6 (`::ffff:127.0.0.1`, `::ffff:7f00:1`, `0:0:0:0:0:0:0:1` → one key) so switching address family cannot double the attempt budget; the throttle table is capped by distinct clients and keeps its lockout escalation level when full. Duplicate/non-numeric `Content-Length` (sign, underscore, non-ASCII digits) is 400; `/api/openurl` rejects encoded / double-encoded control characters and backslashes (`%0a`, `%250a`, `%5c`), percent-encoded hosts and non-ASCII ports, and non-string clipboard text is 400 `bad_text`. Win32 `release_modifiers` still tries all four modifiers (one retry each) when a key-up fails, and `SendInput` failures report the Win32 error code.
+- **Compatibility & framing audit (v0.0.6)**: `GET /api/ping` (token required) returns `serverVersion`, `apiVersion` and `capabilities`, and `/api/status` carries the same fields. `HEAD` responses carry headers only (never a body), and a 31+ digit (including 4,300+ digit) `Content-Length` is refused immediately with 413 `payload_too_large`. UTF-8 bodies with a charset-less `Content-Type` (and a leading UTF-8 BOM) are accepted, Win32 input sequences (combo, `release_modifiers`, click, typing, volume) are serialized across threads, and `AuthThrottle` keeps the attempt limit under concurrent requests and prunes expired failures before evicting a live lockout. The console banner no longer crashes on a non-UTF-8 console.
 - "Open URL on PC" accepts **`http://` and `https://` only** — `file://`, `cmd://`, `javascript:`, `data:` and every other scheme are rejected by both the app and the server. Backslashes (`http://host\@evil`), invisible Unicode format characters, C1 controls and out-of-range ports are refused too.
 - Restart and shutdown are rejected with 400 unless the JSON boolean `"confirm": true` is sent (`"true"` and `1` do not count), and the app/PWA always shows an opaque confirmation dialog first.
 - Android permissions are exactly four: `INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`. No root, no hooks, no foreground service.
@@ -79,6 +81,7 @@ Install `PadRemote-0.0.5.apk` → **Connect · Settings → PC connection**: pas
 | Method · path | Body | Description |
 |---|---|---|
 | `GET /api/status` | – | PC name, version, platform |
+| `GET /api/ping` | – | v0.0.6: `serverVersion`, `apiVersion`, `capabilities`, `pong` (an older server answers 405) |
 | `POST /api/mouse/move` | `{"dx":12.5,"dy":-3}` | Relative cursor move (px) |
 | `POST /api/mouse/click` | `{"button":"left\|right","count":1}` | Click |
 | `POST /api/mouse/button` | `{"button":"left","state":"down\|up"}` | Button down/up (drag lock) |
@@ -97,7 +100,7 @@ Install `PadRemote-0.0.5.apk` → **Connect · Settings → PC connection**: pas
 # Android (JDK 17 + Android SDK 35 build-tools 35.0.0, no Gradle)
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# Tests (JVM 2,061 checks + Python 93 tests)
+# Tests (JVM 2,374 checks + Python 112 tests)
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # Run the PC server alone (development; input control answers 501 on non-Windows hosts)
@@ -106,8 +109,8 @@ python3 pc-server/padremote_server.py --port 8765 --no-browser
 
 ## Verification status (honest record)
 
-- **Automated tests pass**: JVM 2,061 checks (protocol serialization, URL whitelist, sensitivity/gesture math, neutral background / opaque dialog invariants, 5-icon consistency, `AppUpdater` 403→302 fallback, SHA-256, 6-language keys; v0.0.3 `PcProfiles` MAC validation, 102-byte magic packet, serialization/migration, `WakeOnLan.broadcastTargets`, `onConfigurationChanged` gesture cancel + focus restore, 31 new keys × 6 languages, PWA backoff/SW/playback row) · Python 93 tests (401/200, constant-time token, URL schemes, mocked clipboard, command dispatch, PWA static assets, manifest, pure neutral CSS, QR encoder, v0.0.2 pinch zoom / shortcuts / 40-byte Win32 `INPUT` marshalling, v0.0.3 Origin · Sec-Fetch-Site · Host guard 403, no CORS header, loopback address forms, negative Content-Length 400, deeply nested JSON 400, strict boolean `confirm`, URL hardening, M/Space/arrow key mapping; v0.0.5 IPv6 throttle normalisation, full-table lockout doubling, duplicate Content-Length 400, double-encoded URL 400, `RemoteBackup` token-excluded default/bounds/merge, `QuickChips` separator escaping, four MAC notations, WOL failure tolerance, WCAG contrast, 6-language placeholder parity).
-- **Not verified on hardware**: live mouse/keyboard/clipboard injection on a real Windows PC, Wake-on-LAN magic-packet reception on a real router / WOL-capable PC (only the packet bytes and broadcast targets are covered by JVM tests), real iPhone Safari PWA touch gestures / backoff ping / network-first SW, profile switching, MAC entry, focus restore and the playback row on a physical OPD2515, and v0.0.5 Android SAF backup file picking, PWA backup file download/import, the 360px narrow layout and on-device colour contrast. This build environment has no Windows PC, iPhone or device.
+- **Automated tests pass**: JVM 2,374 checks (protocol serialization, URL whitelist, sensitivity/gesture math, neutral background / opaque dialog invariants, 5-icon consistency, `AppUpdater` 403→302 fallback, SHA-256, 6-language keys; v0.0.3 `PcProfiles` MAC validation, 102-byte magic packet, serialization/migration, `WakeOnLan.broadcastTargets`, `onConfigurationChanged` gesture cancel + focus restore, 31 new keys × 6 languages, PWA backoff/SW/playback row) · Python 112 tests (401/200, constant-time token, URL schemes, mocked clipboard, command dispatch, PWA static assets, manifest, pure neutral CSS, QR encoder, v0.0.2 pinch zoom / shortcuts / 40-byte Win32 `INPUT` marshalling, v0.0.3 Origin · Sec-Fetch-Site · Host guard 403, no CORS header, loopback address forms, negative Content-Length 400, deeply nested JSON 400, strict boolean `confirm`, URL hardening, M/Space/arrow key mapping; v0.0.5 IPv6 throttle normalisation, full-table lockout doubling, duplicate Content-Length 400, double-encoded URL 400, `RemoteBackup` token-excluded default/bounds/merge, `QuickChips` separator escaping, four MAC notations, WOL failure tolerance, WCAG contrast, 6-language placeholder parity). v0.0.6: compatibility notice, restore summary, HEAD without body, 31+ digit Content-Length 413, UTF-8 bodies, Win32 input serialization, throttle concurrency/expiry, `readHtmlTag` >512 KB 200 HTML, strict 64-char `parseSha256File`, prerelease/draft rejection, PWA backup roundtrip (quickjs), WCAG contrast.
+- **Not verified on hardware**: live mouse/keyboard/clipboard injection on a real Windows PC, Wake-on-LAN magic-packet reception on a real router / WOL-capable PC (only the packet bytes and broadcast targets are covered by JVM tests), real iPhone Safari PWA touch gestures / backoff ping / network-first SW, profile switching, MAC entry, focus restore and the playback row on a physical OPD2515, and v0.0.5 Android SAF backup file picking, PWA backup file download/import, the 360px narrow layout and on-device colour contrast. This build environment has no Windows PC, iPhone or device. v0.0.6: the compatibility notice against a real 0.0.5 PC server, concurrent input serialization and a non-UTF-8 console on a real Windows PC, SAF rotation state, restore result card and dialog de-duplication on a physical device.
 
 ## Credits · License
 

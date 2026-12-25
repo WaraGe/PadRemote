@@ -27,7 +27,15 @@ public final class RemoteProtocol {
   /** Default PC server port. */
   public static final int DEFAULT_PORT = 8765;
   /** Current server/app protocol version. */
-  public static final String VERSION = "0.0.5";
+  public static final String VERSION = "0.0.6";
+  /** v0.0.6: oldest PC server release that answers GET /api/ping with serverVersion/capabilities. */
+  public static final String MIN_SERVER_COMPAT = "0.0.6";
+  /** Capability flag reported by GET /api/ping on a 0.0.6+ PC server. */
+  public static final String CAP_PING = "ping";
+  /** Compatibility verdicts returned by {@link #serverCompatibility(Map)}. */
+  public static final String COMPAT_OK = "ok";
+  public static final String COMPAT_OUTDATED = "outdated";
+  public static final String COMPAT_UNKNOWN = "unknown";
   /** Maximum characters accepted for a clipboard / typed text payload. */
   public static final int MAX_TEXT = 200000;
   /** Maximum zoom (Ctrl+wheel) notches the server accepts in one request. */
@@ -84,6 +92,15 @@ public final class RemoteProtocol {
 
   public static Request status() {
     return new Request("GET", "/api/status", null);
+  }
+
+  /**
+   * v0.0.6 compatibility probe: GET /api/ping. A 0.0.6+ PC server answers
+   * {@code {ok, pong, serverVersion, apiVersion, capabilities}}; a 0.0.5 server answers 405 and
+   * an older one 404, which the client reports as an outdated PC server.
+   */
+  public static Request ping() {
+    return new Request("GET", "/api/ping", null);
   }
 
   public static Request move(double dx, double dy) {
@@ -282,6 +299,45 @@ public final class RemoteProtocol {
     if (v instanceof Boolean) return (Boolean) v;
     if (v instanceof Number) return ((Number) v).doubleValue() != 0;
     return "true".equalsIgnoreCase(String.valueOf(v));
+  }
+
+  /** Server version reported by a /api/ping or /api/status reply ("serverVersion", else "version"). */
+  public static String serverVersion(Map<String, Object> json) {
+    if (json == null) return "";
+    String v = str(json, "serverVersion").trim();
+    if (v.isEmpty()) v = str(json, "version").trim();
+    return v;
+  }
+
+  /** String list field (e.g. "capabilities") of a reply; empty when missing or malformed. */
+  public static List<String> stringList(Map<String, Object> json, String key) {
+    List<String> out = new ArrayList<>();
+    if (json == null) return out;
+    Object raw = json.get(key);
+    if (!(raw instanceof List)) return out;
+    for (Object o : (List<?>) raw) {
+      if (o != null) out.add(String.valueOf(o));
+    }
+    return out;
+  }
+
+  /** True when the server reply advertises the capability (e.g. {@link #CAP_PING}). */
+  public static boolean supportsCapability(Map<String, Object> json, String capability) {
+    return capability != null && stringList(json, "capabilities").contains(capability);
+  }
+
+  /**
+   * Compatibility of the PC server described by a /api/ping or /api/status reply:
+   * {@link #COMPAT_OK} when it reports a version at or above {@link #MIN_SERVER_COMPAT},
+   * {@link #COMPAT_OUTDATED} for an older release (e.g. 0.0.5), or {@link #COMPAT_UNKNOWN}
+   * when no version was reported.
+   */
+  public static String serverCompatibility(Map<String, Object> json) {
+    if (json == null || json.isEmpty()) return COMPAT_UNKNOWN;
+    String version = serverVersion(json);
+    if (version.isEmpty()) return COMPAT_UNKNOWN;
+    if (AppUpdater.compareVersions(version, MIN_SERVER_COMPAT) < 0) return COMPAT_OUTDATED;
+    return COMPAT_OK;
   }
 
   /** Result of a parsed server reply. */

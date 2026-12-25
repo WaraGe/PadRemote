@@ -212,6 +212,7 @@
         <input class="field" id="tokenInput" type="text" placeholder="페어링 토큰" autocomplete="off" autocapitalize="off" spellcheck="false">
         <div class="status-row"><span>상태</span><span class="pill" id="connBadgePill"><span class="dot"></span><span>미확인</span></span></div>
         <p class="caption" id="connLast">아직 연결 기록이 없어요.</p>
+        <p class="caption compat-note" id="serverCompat" hidden></p>
         <div class="grid2">
           <button class="btn primary" id="connConnect" type="button">연결</button>
           <button class="btn" id="connDisconnect" type="button">해제</button>
@@ -232,6 +233,7 @@
           <button class="btn" id="backupImport" type="button">백업 불러오기</button>
         </div>
         <input type="file" id="backupFile" accept="application/json,.json,text/plain" hidden>
+        <p class="caption backup-result" id="backupResult" hidden></p>
         <p class="caption">신뢰하는 집 Wi‑Fi에서만 쓰세요. 공유기 포트 포워딩으로 인터넷에 열지 마세요.</p>
       </div>
 

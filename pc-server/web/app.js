@@ -34,7 +34,7 @@
   }
 
   var settings = Object.assign({}, DEFAULT_SETTINGS, loadJSON("settings", {}));
-  var conn = Object.assign({ host: "", port: 8765, token: "", connected: false, pcName: "", lastOkAt: 0, lastFailAt: 0, lastFailTag: "" }, loadJSON("conn", {}));
+  var conn = Object.assign({ host: "", port: 8765, token: "", connected: false, pcName: "", lastOkAt: 0, lastFailAt: 0, lastFailTag: "", serverVersion: "", serverCompat: "" }, loadJSON("conn", {}));
   var history = loadJSON("history", []);
   if (!Array.isArray(history)) history = [];
   var volume = typeof loadJSON("volume", 50) === "number" ? loadJSON("volume", 50) : 50;
@@ -45,8 +45,8 @@
   // (Unified Remote custom actions benchmark). One combo is one self-contained request, so no
   // key is ever left held on the PC; clearing the lock sends release_modifiers as a sweep.
   var COMBO_MODIFIERS = ["ctrl", "shift", "alt", "win"];
-  var KEY_ACTIONS = ["enter", "esc", "backspace", "delete", "tab", "space", "win", "alt_tab", "ctrl_c", "ctrl_v", "ctrl_a", "ctrl_z", "ctrl_s", "arrow_left", "arrow_up", "arrow_down", "arrow_right", "show_desktop", "copy", "paste", "f11", "ctrl_w", "ctrl_shift_t", "alt_f4", "m"];
-  var KEY_LABELS = { enter: "Enter", esc: "Esc", backspace: "Backspace", delete: "Delete", tab: "Tab", space: "Space", win: "Win", alt_tab: "Alt+Tab", ctrl_c: "Ctrl+C", ctrl_v: "Ctrl+V", ctrl_a: "Ctrl+A", ctrl_z: "Ctrl+Z", ctrl_s: "Ctrl+S", arrow_left: "←", arrow_up: "↑", arrow_down: "↓", arrow_right: "→", show_desktop: "바탕 화면 (Win+D)", copy: "복사 (Ctrl+C)", paste: "붙여넣기 (Ctrl+V)", f11: "F11 전체화면", ctrl_w: "Ctrl+W", ctrl_shift_t: "Ctrl+Shift+T", alt_f4: "Alt+F4", m: "M 음소거" };
+  var KEY_ACTIONS = ["enter", "esc", "backspace", "delete", "tab", "space", "win", "alt_tab", "ctrl_c", "ctrl_v", "ctrl_a", "ctrl_z", "ctrl_s", "arrow_left", "arrow_up", "arrow_down", "arrow_right", "show_desktop", "copy", "paste", "f11", "ctrl_w", "ctrl_shift_t", "alt_f4", "m", "release_modifiers"];
+  var KEY_LABELS = { enter: "Enter", esc: "Esc", backspace: "Backspace", delete: "Delete", tab: "Tab", space: "Space", win: "Win", alt_tab: "Alt+Tab", ctrl_c: "Ctrl+C", ctrl_v: "Ctrl+V", ctrl_a: "Ctrl+A", ctrl_z: "Ctrl+Z", ctrl_s: "Ctrl+S", arrow_left: "←", arrow_up: "↑", arrow_down: "↓", arrow_right: "→", show_desktop: "바탕 화면 (Win+D)", copy: "복사 (Ctrl+C)", paste: "붙여넣기 (Ctrl+V)", f11: "F11 전체화면", ctrl_w: "Ctrl+W", ctrl_shift_t: "Ctrl+Shift+T", alt_f4: "Alt+F4", m: "M 음소거", release_modifiers: "수정 키 모두 해제" };
   var BASE_KEY_BY_ACTION = { enter: "enter", esc: "esc", backspace: "backspace", delete: "delete", tab: "tab", space: "space", arrow_left: "left", arrow_right: "right", arrow_up: "up", arrow_down: "down", f11: "f11", m: "m" };
   var activeMods = [];
   var MAX_CHIPS = 8;
@@ -233,6 +233,70 @@
     $("padBadgeSub").textContent = sub || "눌러서 연결 설정 열기";
     $("padHint").textContent = state === "on" ? "손가락으로 움직이세요" : "먼저 연결 · 설정에서 PC를 연결하세요";
     renderConnLast();
+    renderServerCompat();
+  }
+
+  // ------------------------------------------------------------------ server compatibility (v0.0.6)
+  // GET /api/ping reports serverVersion / apiVersion / capabilities. A 0.0.5 PC server answers
+  // 405 and its /api/status only has "version" — both mean the PC server should be updated.
+
+  var MIN_SERVER_COMPAT = "0.0.6";
+
+  function compareServerVersions(a, b) {
+    var pa = String(a || "").replace(/^v/i, "").split("-")[0].split("+")[0].split(".");
+    var pb = String(b || "").replace(/^v/i, "").split("-")[0].split("+")[0].split(".");
+    for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
+      var na = parseInt(pa[i] || "0", 10) || 0;
+      var nb = parseInt(pb[i] || "0", 10) || 0;
+      if (na !== nb) return na < nb ? -1 : 1;
+    }
+    return 0;
+  }
+
+  function setServerCompat(version, state) {
+    var v = version || "";
+    var st = state || "";
+    var changed = conn.serverVersion !== v || conn.serverCompat !== st;
+    conn.serverVersion = v;
+    conn.serverCompat = st;
+    if (changed) saveConn();
+    renderServerCompat();
+  }
+
+  function renderServerCompat() {
+    var el = $("serverCompat");
+    if (!el) return;
+    var outdated = conn.serverCompat === "outdated" || conn.serverCompat === "unknown";
+    if (!outdated) { el.hidden = true; el.textContent = ""; return; }
+    el.textContent = "PC 서버가 v" + (conn.serverVersion || "?") + "이에요. 이 앱은 v" + MIN_SERVER_COMPAT +
+      " 이상 서버의 기능 플래그(GET /api/ping)를 사용해요. PC에서 새 padremote-pc-server.zip으로 서버를 업데이트하세요.";
+    el.hidden = false;
+  }
+
+  function noteServerVersion(data) {
+    if (!data || typeof data !== "object") return;
+    var sv = String(data.serverVersion || data.version || "").trim();
+    if (!sv) { if (!conn.serverCompat) setServerCompat("", "unknown"); return; }
+    setServerCompat(sv, compareServerVersions(sv, MIN_SERVER_COMPAT) < 0 ? "outdated" : "ok");
+  }
+
+  /** One GET /api/ping probe: 200 = new server with flags, 405/404 = older server (not an error). */
+  function probeServerCompat() {
+    if (!configured()) return;
+    try {
+      fetch("/api/ping", { headers: { "X-PadRemote-Token": conn.token }, cache: "no-store" })
+        .then(function (res) {
+          return res.json().catch(function () { return {}; }).then(function (d) { return { status: res.status, data: d }; });
+        })
+        .then(function (r) {
+          if (r.status === 200 && r.data && r.data.ok) {
+            noteServerVersion(r.data);
+          } else if (r.status === 405 || r.status === 404) {
+            setServerCompat(conn.serverVersion || "?", "outdated");
+          }
+        })
+        .catch(function () {});
+    } catch (e) {}
   }
 
   // v0.0.4: "last successful connection" time (per saved PC) shown in the connection card.
@@ -326,6 +390,7 @@
           return { ok: false, status: res.status, data: data };
         }
         setConnState(true, "", data.name || "");
+        if (path === "/api/status" || path === "/api/ping") noteServerVersion(data);
         // Any successful call proves the PC is awake: reset the backoff and keep the ping chain
         // alive (e.g. right after the user fixed the token and pressed Connect).
         pingDelay = PING_MS;
@@ -1209,7 +1274,9 @@
     rttMs = -1;
     api("/api/status").then(function (r) {
       if (r.ok) {
-        if (manual) toast("연결 테스트 성공: " + (conn.pcName || conn.host) + " (v" + ((r.data && r.data.version) || "?") + ")");
+        noteServerVersion(r.data);
+        probeServerCompat();
+        if (manual) toast("연결 테스트 성공: " + (conn.pcName || conn.host) + " (v" + ((r.data && (r.data.serverVersion || r.data.version)) || "?") + ")");
         return true;
       }
       return false;
@@ -1231,6 +1298,8 @@
     api("/api/status").then(function (r) {
       if (r.ok) {
         saveConn();
+        noteServerVersion(r.data);
+        probeServerCompat();
         toast("PC에 연결됐어요: " + (conn.pcName || conn.host));
         renderConnUI();
       }
@@ -1243,6 +1312,8 @@
     conn.connected = false;
     conn.error = "";
     conn.pcName = "";
+    conn.serverVersion = "";
+    conn.serverCompat = "";
     rttMs = -1;
     hadConnection = false;
     saveConn();
@@ -1326,12 +1397,72 @@
     if ($("setHaptics")) $("setHaptics").checked = !!settings.haptics;
   }
 
-  /** Applies a parsed backup object; returns the number of restored chips, or null when invalid. */
+  /**
+   * Validates/normalizes imported chips of one kind and counts added / updated / skipped.
+   * The PWA replaces its chip list with the backup's list (same as v0.0.5); the counts feed the
+   * restore result note under the backup buttons (v0.0.6).
+   */
+  function mergeImportedChips(kind, rawList, summary) {
+    var current = kind === "url" ? urlChips : keyChips;
+    var out = [];
+    var added = 0, updated = 0, skipped = 0;
+    if (!Array.isArray(rawList)) rawList = [];
+    for (var i = 0; i < rawList.length; i++) {
+      var c = rawList[i];
+      if (!c || typeof c !== "object") { summary.skippedInvalid++; skipped++; continue; }
+      var chip = null;
+      if (kind === "url") {
+        if (typeof c.url !== "string") { summary.skippedInvalid++; skipped++; continue; }
+        var u = normalizeOpenUrl(c.url);
+        if (!u) { summary.skippedInvalid++; skipped++; continue; }
+        var label = (typeof c.label === "string" ? c.label.trim().slice(0, 24) : "") || hostOf(u);
+        chip = { label: label, url: u };
+      } else {
+        if (typeof c.action !== "string" || KEY_ACTIONS.indexOf(c.action) < 0) { summary.skippedInvalid++; skipped++; continue; }
+        var kl = (typeof c.label === "string" ? c.label.trim().slice(0, 24) : "") || KEY_LABELS[c.action] || c.action;
+        chip = { label: kl, action: c.action };
+      }
+      var dup = false;
+      for (var j = 0; j < out.length; j++) {
+        var o = out[j];
+        if (kind === "url" ? o.url === chip.url : o.action === chip.action) { dup = true; break; }
+      }
+      if (dup) { summary.skippedDuplicate++; skipped++; continue; }
+      if (out.length >= MAX_CHIPS) { summary.skippedCap++; skipped++; continue; }
+      var existed = false;
+      for (var k = 0; k < current.length; k++) {
+        var cur = current[k];
+        if (kind === "url" ? cur.url === chip.url : cur.action === chip.action) { existed = true; break; }
+      }
+      if (existed) updated++; else added++;
+      out.push(chip);
+    }
+    return { list: out, added: added, updated: updated, skipped: skipped };
+  }
+
+  /**
+   * Applies a parsed backup object (same shape as the Android RemoteBackup export) and returns
+   * the restore summary, or null when the file is not a PadRemote backup (v0.0.6).
+   */
   function applyBackupObject(obj) {
     if (!obj || typeof obj !== "object" || obj.app !== BACKUP_APP) return null;
     if (typeof obj.version !== "number" || obj.version < 1 || obj.version > BACKUP_VERSION) return null;
-    urlChips = cleanUrlChips(Array.isArray(obj.urlChips) ? obj.urlChips : []);
-    keyChips = cleanKeyChips(Array.isArray(obj.keyChips) ? obj.keyChips : []);
+    var summary = {
+      profilesAdded: 0, profilesUpdated: 0, profilesSkipped: 0,
+      urlChipsAdded: 0, urlChipsUpdated: 0, urlChipsSkipped: 0,
+      keyChipsAdded: 0, keyChipsUpdated: 0, keyChipsSkipped: 0,
+      skippedInvalid: 0, skippedDuplicate: 0, skippedCap: 0, settingsApplied: false
+    };
+    var urls = mergeImportedChips("url", obj.urlChips, summary);
+    urlChips = urls.list;
+    summary.urlChipsAdded = urls.added;
+    summary.urlChipsUpdated = urls.updated;
+    summary.urlChipsSkipped = urls.skipped;
+    var keys = mergeImportedChips("key", obj.keyChips, summary);
+    keyChips = keys.list;
+    summary.keyChipsAdded = keys.added;
+    summary.keyChipsUpdated = keys.updated;
+    summary.keyChipsSkipped = keys.skipped;
     saveUrlChips();
     saveKeyChips();
     var s = (obj.settings && typeof obj.settings === "object") ? obj.settings : {};
@@ -1340,32 +1471,62 @@
     if (typeof s.tapClick === "boolean") settings.tapClick = s.tapClick;
     if (typeof s.naturalScroll === "boolean") settings.naturalScroll = s.naturalScroll;
     if (typeof s.haptics === "boolean") settings.haptics = s.haptics;
+    summary.settingsApplied = true;
     saveSettings();
     syncSettingsUI();
-    // Connection: first profile. An empty token keeps the current token when the host matches.
+    // Connection: the PWA keeps one PC connection, so the first valid profile is applied. An
+    // empty token keeps the current token when the host matches (token-free backup).
     var list = Array.isArray(obj.profiles) ? obj.profiles : [];
+    var applied = false;
     for (var i = 0; i < list.length; i++) {
       var prof = list[i];
-      if (!prof || typeof prof !== "object" || typeof prof.host !== "string") continue;
+      if (!prof || typeof prof !== "object" || typeof prof.host !== "string") {
+        summary.profilesSkipped++; summary.skippedInvalid++; continue;
+      }
       var host = prof.host.trim().slice(0, 253);
-      if (!/^[A-Za-z0-9._:\[\]-]{1,253}$/.test(host)) continue;
+      if (!/^[A-Za-z0-9._:\[\]-]{1,253}$/.test(host)) {
+        summary.profilesSkipped++; summary.skippedInvalid++; continue;
+      }
       var port = Number(prof.port);
-      if (!(port >= 1 && port <= 65535)) port = 8765;
+      if (!(port >= 1 && port <= 65535)) {
+        summary.profilesSkipped++; summary.skippedInvalid++; continue;
+      }
+      if (applied) {
+        summary.profilesSkipped++; summary.skippedCap++; continue;
+      }
       var tok = (typeof prof.token === "string" ? prof.token.trim() : "");
       if (tok && (tok.length > 256 || /[^\x21-\x7e]/.test(tok))) tok = "";
       if (!tok && conn.host === host) tok = conn.token || "";
+      var same = conn.host === host && conn.port === port && !!(conn.token || "");
       conn.host = host; conn.port = port; conn.token = tok;
       conn.connected = !!tok;
       conn.error = "";
+      conn.serverCompat = "";
+      conn.serverVersion = "";
       saveConn();
       fillConnInputs();
       renderConnUI();
       if (configured()) { conn.connected = true; startPing(); }
-      break;
+      if (same) summary.profilesUpdated++; else summary.profilesAdded++;
+      applied = true;
     }
     renderUrlChips();
     renderKeyChips();
-    return urlChips.length + keyChips.length;
+    renderServerCompat();
+    return summary;
+  }
+
+  function backupSummaryText(summary) {
+    var lines = [
+      "PC 프로필 — 추가 " + summary.profilesAdded + " · 갱신 " + summary.profilesUpdated + " · 건너뜀 " + summary.profilesSkipped,
+      "URL 칩 — 추가 " + summary.urlChipsAdded + " · 갱신 " + summary.urlChipsUpdated + " · 건너뜀 " + summary.urlChipsSkipped,
+      "단축키 칩 — 추가 " + summary.keyChipsAdded + " · 갱신 " + summary.keyChipsUpdated + " · 건너뜀 " + summary.keyChipsSkipped
+    ];
+    if (summary.profilesSkipped + summary.urlChipsSkipped + summary.keyChipsSkipped > 0) {
+      lines.push("건너뜀 사유 — 잘못된 항목 " + summary.skippedInvalid + " · 중복 " + summary.skippedDuplicate + " · 상한 초과 " + summary.skippedCap);
+    }
+    if (summary.settingsApplied) lines.push("트랙패드 설정 5개를 적용했어요.");
+    return lines.join("\n");
   }
 
   if ($("backupExport")) {
@@ -1401,9 +1562,14 @@
         input.value = "";
         var obj = null;
         try { obj = JSON.parse(String(reader.result || "")); } catch (err) { obj = null; }
-        var chips = applyBackupObject(obj);
-        if (chips === null) { toast("백업 파일을 읽을 수 없어요. PadRemote 백업 JSON인지 확인하세요.", 3200); return; }
-        toast("백업을 불러왔어요 — PC " + (conn.host ? 1 : 0) + "개 · 칩 " + chips + "개", 3200);
+        var summary = applyBackupObject(obj);
+        if (summary === null) { toast("백업 파일을 읽을 수 없어요. PadRemote 백업 JSON인지 확인하세요.", 3200); return; }
+        var resultEl = $("backupResult");
+        if (resultEl) { resultEl.textContent = backupSummaryText(summary); resultEl.hidden = false; }
+        var chips = summary.urlChipsAdded + summary.urlChipsUpdated + summary.keyChipsAdded + summary.keyChipsUpdated;
+        var skipped = summary.profilesSkipped + summary.urlChipsSkipped + summary.keyChipsSkipped;
+        toast("백업을 불러왔어요 — PC " + (summary.profilesAdded + summary.profilesUpdated) + "개 · 칩 " + chips + "개" +
+          (skipped > 0 ? " · 건너뜀 " + skipped + "개" : ""), 3200);
       };
       reader.onerror = function () { input.value = ""; toast("백업 파일을 열지 못했어요."); };
       reader.readAsText(file, "utf-8");
