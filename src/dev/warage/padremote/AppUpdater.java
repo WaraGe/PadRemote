@@ -1,0 +1,1040 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package dev.warage.padremote;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Pure-Java update core for PadRemote v1.2 (no Android imports, so the desktop JVM tests cover
+ * every decision the app makes: GitHub release JSON parsing, semver comparison, SHA-256
+ * verification and the daily check interval).
+ *
+ * <p>The app side ({@link UpdateCenter}) only adds Android glue: SharedPreferences, the download
+ * cache, the glass pop-up dialog and the install intent.
+ */
+public final class AppUpdater {
+  private AppUpdater() {}
+
+  /** GitHub repository the in-app updater checks. */
+  public static final String REPO = "WaraGe/PadRemote";
+  /** Latest published (non-prerelease) release API endpoint. */
+  public static final String API_LATEST = "https://api.github.com/repos/" + REPO + "/releases/latest";
+  /** Human-readable release page (also used for the manual link). */
+  public static final String RELEASES_LATEST = "https://github.com/" + REPO + "/releases/latest";
+  /**
+   * Release page of one tag. Used when the REST API is unavailable (v1.1.2): the
+   * {@code /releases/latest} redirect gives the tag, the download URLs follow the repository's
+   * {@code PadRemote-<version>.apk} naming rule.
+   */
+  public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
+  /** Tagged asset download base (fallback path). */
+  public static final String RELEASES_DOWNLOAD_BASE =
+      "https://github.com/" + REPO + "/releases/download/";
+  /** User-Agent sent with every update request. */
+  public static final String USER_AGENT = "PadRemote/0.0.1";
+  /** Connect/read timeout for the release check. */
+  public static final int TIMEOUT_MS = 8000;
+  /** Download timeout for the APK (bytes can be slower than the JSON check). */
+  public static final int DOWNLOAD_TIMEOUT_MS = 20000;
+  /** Maximum APK size accepted from the update asset (sanity cap). */
+  public static final int MAX_APK_BYTES = 20 * 1024 * 1024;
+  /** Automatic check interval: once a day after a successful check. */
+  public static final long CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L;
+  /** After a failed check (offline / 403), try again quietly this much sooner than a full day. */
+  public static final long FAILED_RETRY_MS = 15L * 60L * 1000L;
+  /** How long [나중에] (later) holds back the automatic prompt for the same version. */
+  public static final long SNOOZE_MS = 24L * 60L * 60L * 1000L;
+
+  public static final String APK_PREFIX = "PadRemote-";
+  public static final String APK_SUFFIX = ".apk";
+  public static final String SHA_SUFFIX = ".apk.sha256";
+  /** Authority of the app-private ContentProvider that serves only cache/updates/*.apk. */
+  public static final String PROVIDER_AUTHORITY = "dev.warage.padremote.updates";
+  public static final String APK_MIME = "application/vnd.android.package-archive";
+
+  private static final Pattern SHA256_HEX = Pattern.compile("\\b[0-9a-fA-F]{64}\\b");
+
+  // ---------------------------------------------------------------- data
+
+  /** One release asset from the GitHub API. */
+  public static final class Asset {
+    public final String name;
+    public final String url;
+    public final long size;
+    /** API "digest" field, e.g. "sha256:ab12…"; may be null on older GitHub responses. */
+    public final String digest;
+
+    public Asset(String name, String url, long size, String digest) {
+      this.name = name == null ? "" : name;
+      this.url = url == null ? "" : url;
+      this.size = size;
+      this.digest = digest;
+    }
+  }
+
+  /** Parsed subset of GitHub's /releases/latest response. */
+  public static final class ReleaseInfo {
+    public final String tag;
+    public final String version;
+    public final String name;
+    public final String body;
+    public final String htmlUrl;
+    public final List<Asset> assets;
+    public final boolean prerelease;
+    public final boolean draft;
+
+    public ReleaseInfo(
+        String tag,
+        String version,
+        String name,
+        String body,
+        String htmlUrl,
+        List<Asset> assets) {
+      this(tag, version, name, body, htmlUrl, assets, false, false);
+    }
+
+    public ReleaseInfo(
+        String tag,
+        String version,
+        String name,
+        String body,
+        String htmlUrl,
+        List<Asset> assets,
+        boolean prerelease,
+        boolean draft) {
+      this.tag = tag == null ? "" : tag;
+      this.version = version == null ? "" : version;
+      this.name = name == null ? "" : name;
+      this.body = body == null ? "" : body;
+      this.htmlUrl = htmlUrl == null ? "" : htmlUrl;
+      this.assets = assets == null ? Collections.<Asset>emptyList() : assets;
+      this.prerelease = prerelease;
+      this.draft = draft;
+    }
+
+    /** First line of the release notes, for compact status text. */
+    public String title() {
+      if (!name.isEmpty()) return name;
+      return version.isEmpty() ? tag : "v" + version;
+    }
+  }
+
+  /** Result of checking the latest release: either ok with a release, or an error message. */
+  public static final class CheckResult {
+    public final boolean ok;
+    public final ReleaseInfo release;
+    public final String error;
+
+    private CheckResult(boolean ok, ReleaseInfo release, String error) {
+      this.ok = ok;
+      this.release = release;
+      this.error = error;
+    }
+
+    public static CheckResult ok(ReleaseInfo release) {
+      return new CheckResult(true, release, null);
+    }
+
+    public static CheckResult error(String error) {
+      return new CheckResult(false, null, error == null ? "" : error);
+    }
+  }
+
+  // ---------------------------------------------------------------- versions
+
+  /** Strips a leading "v"/"V" and whitespace from a release tag ("v1.0.0" → "1.0.0"). */
+  public static String normalizeVersion(String tag) {
+    if (tag == null) return "";
+    String v = tag.trim();
+    if (v.startsWith("v") || v.startsWith("V")) v = v.substring(1);
+    return v.trim();
+  }
+
+  /** Builds the APK file name for a version ("1.0.0" → "PadRemote-1.0.0.apk"). */
+  public static String apkFileName(String version) {
+    return APK_PREFIX + normalizeVersion(version) + APK_SUFFIX;
+  }
+
+  /**
+   * Compares two dotted versions numerically: negative when {@code a < b}, zero when equal,
+   * positive when {@code a > b}. A pre-release suffix ("-beta.2" / "+build") sorts before the
+   * plain release of the same core version; missing numeric parts count as 0.
+   */
+  public static int compareVersions(String a, String b) {
+    String va = normalizeVersion(a);
+    String vb = normalizeVersion(b);
+    String coreA = core(va);
+    String coreB = core(vb);
+    String[] pa = coreA.isEmpty() ? new String[0] : coreA.split("\\.");
+    String[] pb = coreB.isEmpty() ? new String[0] : coreB.split("\\.");
+    int n = Math.max(pa.length, pb.length);
+    for (int i = 0; i < n; i++) {
+      int na = i < pa.length ? leadingInt(pa[i]) : 0;
+      int nb = i < pb.length ? leadingInt(pb[i]) : 0;
+      if (na != nb) return na < nb ? -1 : 1;
+    }
+    boolean preA = hasPrerelease(va);
+    boolean preB = hasPrerelease(vb);
+    if (preA != preB) return preA ? -1 : 1;
+    if (preA) return preSuffix(va).compareTo(preSuffix(vb));
+    return 0;
+  }
+
+  /** True when {@code latest} is strictly newer than {@code current}. */
+  public static boolean isNewer(String current, String latest) {
+    return compareVersions(latest, current) > 0;
+  }
+
+  private static String core(String v) {
+    int cut = v.length();
+    int dash = v.indexOf('-');
+    if (dash >= 0 && dash < cut) cut = dash;
+    int plus = v.indexOf('+');
+    if (plus >= 0 && plus < cut) cut = plus;
+    return v.substring(0, cut).trim();
+  }
+
+  private static boolean hasPrerelease(String v) {
+    int cut = v.indexOf('+');
+    String noBuild = cut >= 0 ? v.substring(0, cut) : v;
+    return noBuild.indexOf('-') >= 0;
+  }
+
+  private static String preSuffix(String v) {
+    int cut = v.indexOf('+');
+    String noBuild = cut >= 0 ? v.substring(0, cut) : v;
+    int dash = noBuild.indexOf('-');
+    return dash >= 0 ? noBuild.substring(dash + 1) : "";
+  }
+
+  private static int leadingInt(String part) {
+    int i = 0;
+    while (i < part.length() && Character.isDigit(part.charAt(i))) i++;
+    if (i == 0) return 0;
+    try {
+      return Integer.parseInt(part.substring(0, i));
+    } catch (NumberFormatException e) {
+      return 0;
+    }
+  }
+
+  /** True when the automatic daily check should run now. */
+  public static boolean shouldAutoCheck(long lastCheckMs, long nowMs) {
+    return shouldAutoCheck(lastCheckMs, true, nowMs);
+  }
+
+  /**
+   * True when the automatic check should run now: a full day after a successful check, but only
+   * {@link #FAILED_RETRY_MS} after a failed one (offline / 403) so one transient error no longer
+   * hides a new release for 24 hours.
+   */
+  public static boolean shouldAutoCheck(long lastCheckMs, boolean lastCheckOk, long nowMs) {
+    if (lastCheckMs <= 0L) return true;
+    if (nowMs < lastCheckMs) return true; // clock moved back: check rather than wait forever
+    return nowMs - lastCheckMs >= (lastCheckOk ? CHECK_INTERVAL_MS : FAILED_RETRY_MS);
+  }
+
+  /** True while [나중에] (later) holds back the automatic prompt for the same version. */
+  public static boolean snoozeActive(
+      String version, String snoozedVersion, long snoozedUntilMs, long nowMs) {
+    if (version == null || version.isEmpty() || snoozedVersion == null) return false;
+    if (!version.equals(snoozedVersion)) return false;
+    return snoozedUntilMs > 0L && nowMs < snoozedUntilMs && nowMs >= snoozedUntilMs - SNOOZE_MS;
+  }
+
+  /** Version inside a release APK file name ("PadRemote-1.1.1.apk" → "1.1.1"), or "". */
+  public static String versionFromApkName(String name) {
+    if (name == null) return "";
+    String n = name.trim();
+    if (!n.startsWith(APK_PREFIX) || !n.endsWith(APK_SUFFIX)) return "";
+    String v = n.substring(APK_PREFIX.length(), n.length() - APK_SUFFIX.length());
+    return v.trim();
+  }
+
+  /**
+   * True when a downloaded pending APK is still newer than the installed version. Once the user
+   * has installed it (same or older), the cached file is stale and the card must stop offering it.
+   */
+  public static boolean pendingStillUseful(String pendingFileName, String currentVersion) {
+    String pendingVersion = versionFromApkName(pendingFileName);
+    if (pendingVersion.isEmpty()) return false;
+    return isNewer(currentVersion, pendingVersion);
+  }
+
+  /** No pending APK was ever recorded (nothing to show, nothing to forget). */
+  public static final int PENDING_NONE = 0;
+  /** The recorded APK is a safe name, exists on disk and is still newer: offer it. */
+  public static final int PENDING_USE = 1;
+  /** A pending name is recorded but cannot be used (file gone, bad name, already installed): forget it. */
+  public static final int PENDING_CLEAR = 2;
+
+  /**
+   * Decides what UpdateCenter.pendingApk() should do with the recorded pending APK name (v1.1.6).
+   *
+   * <p>v1.1.5 cleared the {@code pending_apk}/{@code pending_sha} preferences only when the APK was
+   * stale (already installed). When the file was missing (the OS cleared {@code cache/updates},
+   * the user removed it) or the stored name was not a safe file name, the method returned "" but
+   * left both keys behind, so the stale name/SHA stayed in preferences forever. PENDING_CLEAR
+   * tells the caller to remove both keys in every one of those cases.
+   */
+  public static int pendingState(
+      String pendingFileName, boolean validName, boolean fileExists, String currentVersion) {
+    if (pendingFileName == null || pendingFileName.isEmpty()) return PENDING_NONE;
+    if (!validName || !fileExists) return PENDING_CLEAR;
+    if (!pendingStillUseful(pendingFileName, currentVersion)) return PENDING_CLEAR;
+    return PENDING_USE;
+  }
+
+  /**
+   * Compares the signing-certificate SHA-256 digests of the installed app and a downloaded APK
+   * (order-insensitive, case-insensitive). Android refuses to overwrite an app when the signer
+   * differs (INSTALL_FAILED_UPDATE_INCOMPATIBLE); the app checks first so it can say so plainly.
+   * This is the exact-set test; {@link #signerSetCoveredBy} additionally accepts a rotated APK
+   * whose signing lineage still names the installed signer.
+   */
+  public static boolean sameSignerSets(String[] installed, String[] apk) {
+    if (installed == null || apk == null || installed.length == 0 || apk.length == 0) return false;
+    List<String> a = normalizedDigests(installed);
+    List<String> b = normalizedDigests(apk);
+    if (a.isEmpty() || b.isEmpty() || a.size() != b.size()) return false;
+    Collections.sort(a);
+    Collections.sort(b);
+    return a.equals(b);
+  }
+
+  private static List<String> normalizedDigests(String[] digests) {
+    List<String> out = new ArrayList<>();
+    for (String d : digests) {
+      if (d == null) continue;
+      String t = d.trim().toLowerCase(Locale.ROOT);
+      if (isSha256Hex(t)) out.add(t);
+    }
+    return out;
+  }
+
+  /**
+   * True when every signer digest of the installed app is also in the APK's signer list
+   * (v1.1.3). For an ordinary re-sign the two sets are equal and {@link #sameSignerSets} already
+   * says so. With Android's APK Signature Scheme v3 key rotation, the new APK's
+   * {@code getSigningCertificateHistory()} lists its new key first and the previous key that
+   * signed the installed app after it — the installed set is then a strict subset, and Android
+   * accepts the update through the lineage proof. Demanding equality there raised a false
+   * "different signing key — uninstall first" warning. The archive's multiple-signer set never
+   * grows in practice; if it did, this check only says "same key family", never blocks.
+   */
+  public static boolean signerSetCoveredBy(String[] installed, String[] apk) {
+    if (installed == null || apk == null || installed.length == 0 || apk.length == 0) return false;
+    List<String> a = normalizedDigests(installed);
+    List<String> b = normalizedDigests(apk);
+    if (a.isEmpty() || b.isEmpty()) return false;
+    return b.containsAll(a);
+  }
+
+  // ---------------------------------------------------------------- JSON parsing
+
+  /** Parses GitHub's /releases/latest JSON. Returns null when the payload is not usable. */
+  public static ReleaseInfo parseReleaseJson(String json) {
+    if (json == null) return null;
+    Object root;
+    try {
+      root = new JsonParser(json).parseValue();
+    } catch (RuntimeException e) {
+      return null;
+    }
+    if (!(root instanceof Map)) return null;
+    Map<?, ?> map = (Map<?, ?>) root;
+    String tag = str(map.get("tag_name"));
+    if (tag.isEmpty()) return null;
+    String version = normalizeVersion(tag);
+    String name = str(map.get("name"));
+    String body = str(map.get("body"));
+    String htmlUrl = str(map.get("html_url"));
+    boolean prerelease = bool(map.get("prerelease"));
+    boolean draft = bool(map.get("draft"));
+    List<Asset> assets = new ArrayList<>();
+    Object rawAssets = map.get("assets");
+    if (rawAssets instanceof List) {
+      for (Object o : (List<?>) rawAssets) {
+        if (!(o instanceof Map)) continue;
+        Map<?, ?> m = (Map<?, ?>) o;
+        String assetName = str(m.get("name"));
+        if (assetName.isEmpty()) continue;
+        String url = str(m.get("browser_download_url"));
+        long size = num(m.get("size"));
+        String digest = str(m.get("digest"));
+        assets.add(new Asset(assetName, url, size, digest));
+      }
+    }
+    return new ReleaseInfo(
+        tag,
+        version,
+        name,
+        body,
+        htmlUrl,
+        Collections.unmodifiableList(assets),
+        prerelease,
+        draft);
+  }
+
+  private static boolean bool(Object o) {
+    if (o instanceof Boolean) return (Boolean) o;
+    return o != null && "true".equalsIgnoreCase(String.valueOf(o));
+  }
+
+  private static String str(Object o) {
+    return o == null ? "" : String.valueOf(o);
+  }
+
+  private static long num(Object o) {
+    if (o instanceof Number) return ((Number) o).longValue();
+    if (o instanceof String) {
+      try {
+        return Long.parseLong(((String) o).trim());
+      } catch (NumberFormatException ignored) {
+      }
+    }
+    return 0L;
+  }
+
+  /** Minimal recursive-descent JSON reader (objects → LinkedHashMap, arrays → ArrayList). */
+  private static final class JsonParser {
+    private final String s;
+    private int i;
+
+    JsonParser(String s) {
+      this.s = s;
+    }
+
+    Object parseValue() {
+      ws();
+      if (i >= s.length()) throw new IllegalArgumentException("empty JSON");
+      char c = s.charAt(i);
+      switch (c) {
+        case '{':
+          return object();
+        case '[':
+          return array();
+        case '"':
+          return string();
+        case 't':
+          expect("true");
+          return Boolean.TRUE;
+        case 'f':
+          expect("false");
+          return Boolean.FALSE;
+        case 'n':
+          expect("null");
+          return null;
+        default:
+          return number();
+      }
+    }
+
+    private void ws() {
+      while (i < s.length()) {
+        char c = s.charAt(i);
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == '\uFEFF') i++;
+        else break;
+      }
+    }
+
+    private void expect(String word) {
+      if (!s.startsWith(word, i)) throw new IllegalArgumentException("bad literal at " + i);
+      i += word.length();
+    }
+
+    private Map<String, Object> object() {
+      Map<String, Object> map = new LinkedHashMap<>();
+      i++; // {
+      ws();
+      if (i < s.length() && s.charAt(i) == '}') {
+        i++;
+        return map;
+      }
+      while (true) {
+        ws();
+        if (i >= s.length() || s.charAt(i) != '"')
+          throw new IllegalArgumentException("expected key at " + i);
+        String key = string();
+        ws();
+        if (i >= s.length() || s.charAt(i) != ':')
+          throw new IllegalArgumentException("expected : at " + i);
+        i++;
+        map.put(key, parseValue());
+        ws();
+        if (i >= s.length()) throw new IllegalArgumentException("unterminated object");
+        char c = s.charAt(i++);
+        if (c == '}') return map;
+        if (c != ',') throw new IllegalArgumentException("expected , or } at " + (i - 1));
+      }
+    }
+
+    private List<Object> array() {
+      List<Object> list = new ArrayList<>();
+      i++; // [
+      ws();
+      if (i < s.length() && s.charAt(i) == ']') {
+        i++;
+        return list;
+      }
+      while (true) {
+        list.add(parseValue());
+        ws();
+        if (i >= s.length()) throw new IllegalArgumentException("unterminated array");
+        char c = s.charAt(i++);
+        if (c == ']') return list;
+        if (c != ',') throw new IllegalArgumentException("expected , or ] at " + (i - 1));
+      }
+    }
+
+    private String string() {
+      StringBuilder sb = new StringBuilder();
+      i++; // opening quote
+      while (i < s.length()) {
+        char c = s.charAt(i++);
+        if (c == '"') return sb.toString();
+        if (c != '\\') {
+          sb.append(c);
+          continue;
+        }
+        if (i >= s.length()) throw new IllegalArgumentException("bad escape");
+        char e = s.charAt(i++);
+        switch (e) {
+          case '"':
+            sb.append('"');
+            break;
+          case '\\':
+            sb.append('\\');
+            break;
+          case '/':
+            sb.append('/');
+            break;
+          case 'b':
+            sb.append('\b');
+            break;
+          case 'f':
+            sb.append('\f');
+            break;
+          case 'n':
+            sb.append('\n');
+            break;
+          case 'r':
+            sb.append('\r');
+            break;
+          case 't':
+            sb.append('\t');
+            break;
+          case 'u':
+            if (i + 4 > s.length()) throw new IllegalArgumentException("bad \\u escape");
+            try {
+              sb.append((char) Integer.parseInt(s.substring(i, i + 4), 16));
+            } catch (NumberFormatException ex) {
+              throw new IllegalArgumentException("bad \\u escape");
+            }
+            i += 4;
+            break;
+          default:
+            throw new IllegalArgumentException("bad escape \\" + e);
+        }
+      }
+      throw new IllegalArgumentException("unterminated string");
+    }
+
+    private Object number() {
+      int start = i;
+      while (i < s.length()) {
+        char c = s.charAt(i);
+        if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E') i++;
+        else break;
+      }
+      if (start == i) throw new IllegalArgumentException("unexpected char at " + i);
+      String n = s.substring(start, i);
+      try {
+        if (n.indexOf('.') < 0 && n.indexOf('e') < 0 && n.indexOf('E') < 0) {
+          return Long.valueOf(Long.parseLong(n));
+        }
+        return Double.valueOf(Double.parseDouble(n));
+      } catch (NumberFormatException e) {
+        throw new IllegalArgumentException("bad number " + n);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- assets
+
+  /** Picks the PadRemote APK asset for a release, preferring the exact "PadRemote-<version>.apk". */
+  public static Asset pickApkAsset(ReleaseInfo release, String version) {
+    if (release == null) return null;
+    String expected = apkFileName(version == null || version.isEmpty() ? release.version : version);
+    Asset fallback = null;
+    for (Asset a : release.assets) {
+      if (a.name.equals(expected)) return a;
+      if (fallback == null
+          && a.name.startsWith(APK_PREFIX)
+          && a.name.endsWith(APK_SUFFIX)
+          && !a.url.isEmpty()) {
+        fallback = a;
+      }
+    }
+    return fallback != null && !fallback.url.isEmpty() ? fallback : null;
+  }
+
+  /** Picks the ".apk.sha256" companion asset, if the release includes one. */
+  public static Asset pickShaAsset(ReleaseInfo release, Asset apk) {
+    if (release == null || apk == null) return null;
+    String want = apk.name + ".sha256";
+    for (Asset a : release.assets) {
+      if (a.name.equals(want) || a.name.equals(apk.name.replace(APK_SUFFIX, SHA_SUFFIX))) {
+        return a;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Resolves the expected SHA-256 hex digest: the API {@code digest} field ("sha256:…") when
+   * present, otherwise the first 64-hex token from the downloaded {@code .sha256} file.
+   */
+  public static String expectedSha(Asset apk, String shaFileText) {
+    if (apk != null && apk.digest != null) {
+      String d = apk.digest.trim();
+      if (d.toLowerCase(Locale.ROOT).startsWith("sha256:")) d = d.substring(7).trim();
+      if (isSha256Hex(d)) return d.toLowerCase(Locale.ROOT);
+    }
+    if (shaFileText != null) {
+      Matcher m = SHA256_HEX.matcher(shaFileText);
+      if (m.find()) return m.group().toLowerCase(Locale.ROOT);
+    }
+    return null;
+  }
+
+  /**
+   * Reconciles the two independent SHA-256 sources: the API asset {@code digest} (64-hex, or
+   * null) and the text of the release's {@code .sha256} asset. Returns the digest to verify
+   * against, or null when neither source has a usable digest OR when both are present and
+   * disagree (a swapped asset must never pass). v1.1.2 pairs this with the 403 fallback.
+   */
+  public static String reconcileSha(String apiDigestHex, String shaFileText) {
+    String fromApi = isSha256Hex(apiDigestHex) ? apiDigestHex.toLowerCase(Locale.ROOT) : null;
+    String fromFile = null;
+    if (shaFileText != null) {
+      Matcher m = SHA256_HEX.matcher(shaFileText);
+      if (m.find()) fromFile = m.group().toLowerCase(Locale.ROOT);
+    }
+    if (fromApi != null && fromFile != null) {
+      return fromApi.equals(fromFile) ? fromApi : null;
+    }
+    return fromApi != null ? fromApi : fromFile;
+  }
+
+  /**
+   * Extracts the tag (e.g. "v1.1.2") from a github.com {@code /releases/tag/<tag>} location.
+   * Returns null when the location is not a release-tag URL. Query, fragment and extra path
+   * parts are ignored.
+   */
+  public static String tagFromReleaseLocation(String location) {
+    if (location == null) return null;
+    String l = location.trim();
+    int i = l.indexOf("/releases/tag/");
+    if (i < 0) return null;
+    String t = l.substring(i + "/releases/tag/".length());
+    int cut = t.length();
+    for (char stop : new char[] {'?', '#', '/'}) {
+      int k = t.indexOf(stop);
+      if (k >= 0 && k < cut) cut = k;
+    }
+    t = t.substring(0, cut).trim();
+    if (t.isEmpty()) return null;
+    for (int k = 0; k < t.length(); k++) {
+      char ch = t.charAt(k);
+      boolean ok =
+          (ch >= 'a' && ch <= 'z')
+              || (ch >= 'A' && ch <= 'Z')
+              || (ch >= '0' && ch <= '9')
+              || ch == '.'
+              || ch == '_'
+              || ch == '-'
+              || ch == '+';
+      if (!ok) return null;
+    }
+    return t;
+  }
+
+  /**
+   * Builds a {@link ReleaseInfo} from just a tag using the repository's asset naming rule:
+   * {@code .../releases/download/<tag>/PadRemote-<version>.apk} plus its {@code .sha256}. Release
+   * notes and the API digest are unavailable on this path (empty / null); the .sha256 asset is
+   * still downloaded and checked before installing.
+   */
+  public static ReleaseInfo fallbackRelease(String tag) {
+    if (tag == null || tag.trim().isEmpty()) return null;
+    String t = tag.trim();
+    String version = normalizeVersion(t);
+    if (version.isEmpty()) return null;
+    String apkName = apkFileName(version);
+    String base = RELEASES_DOWNLOAD_BASE + t + "/";
+    List<Asset> assets = new ArrayList<>();
+    assets.add(new Asset(apkName, base + apkName, 0L, null));
+    assets.add(new Asset(apkName + ".sha256", base + apkName + ".sha256", 0L, null));
+    return new ReleaseInfo(
+        t,
+        version,
+        "PadRemote " + t,
+        "",
+        RELEASES_TAG_BASE + t,
+        Collections.unmodifiableList(assets),
+        false,
+        false);
+  }
+
+  public static boolean isSha256Hex(String s) {
+    if (s == null || s.length() != 64) return false;
+    for (int i = 0; i < 64; i++) {
+      char c = s.charAt(i);
+      boolean hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+      if (!hex) return false;
+    }
+    return true;
+  }
+
+  /** Lowercase hex SHA-256 of the given bytes. */
+  public static String sha256Hex(byte[] data) {
+    try {
+      MessageDigest md = MessageDigest.getInstance("SHA-256");
+      byte[] digest = md.digest(data == null ? new byte[0] : data);
+      StringBuilder sb = new StringBuilder(digest.length * 2);
+      for (byte b : digest) {
+        sb.append(Character.forDigit((b >> 4) & 0xf, 16));
+        sb.append(Character.forDigit(b & 0xf, 16));
+      }
+      return sb.toString();
+    } catch (Exception e) {
+      return "";
+    }
+  }
+
+  /** True only when the data's SHA-256 matches a 64-hex expected digest. */
+  public static boolean verifySha256(byte[] data, String expectedHex) {
+    if (!isSha256Hex(expectedHex)) return false;
+    String actual = sha256Hex(data);
+    return actual.equalsIgnoreCase(expectedHex);
+  }
+
+  private static final Pattern SAFE_APK_NAME = Pattern.compile("PadRemote-[0-9A-Za-z._-]+\\.apk");
+
+  /** True for a plain "PadRemote-<version>.apk" file name with no path parts (same rule as UpdateProvider). */
+  public static boolean isSafeApkName(String name) {
+    return name != null && name.length() <= 96 && SAFE_APK_NAME.matcher(name).matches();
+  }
+
+  /**
+   * Writes SHA-256-verified update bytes into {@code dir} atomically (v1.1.4).
+   *
+   * <p>The bytes go to {@code <name>.part} first and are renamed over the destination only once
+   * the write and fsync finished, so the replacement is a single same-filesystem rename. Older
+   * {@code PadRemote-*.apk} files and stale {@code *.part} files are removed only <em>after</em> the
+   * new APK is in place: a failed write (storage full, I/O error) leaves the previously verified
+   * pending APK untouched and removes only the new partial file, instead of first deleting the
+   * old APK and then failing. UpdateCenter used to delete old downloads before writing, so a
+   * failed write lost the pending APK the install screen was about to use.
+   */
+  /** Opener of the {@code .part} file; the desktop tests inject a stream that fails unchecked. */
+  interface StreamOpener {
+    FileOutputStream open(File f) throws IOException;
+  }
+
+  public static File storeVerifiedApk(File dir, String fileName, byte[] bytes) throws IOException {
+    return storeVerifiedApk(
+        dir,
+        fileName,
+        bytes,
+        new StreamOpener() {
+          @Override
+          public FileOutputStream open(File f) throws IOException {
+            return new FileOutputStream(f);
+          }
+        });
+  }
+
+  static File storeVerifiedApk(File dir, String fileName, byte[] bytes, StreamOpener opener)
+      throws IOException {
+    if (dir == null || !isSafeApkName(fileName)) throw new IOException("unsafe update file name");
+    if (bytes == null || bytes.length == 0) throw new IOException("empty update");
+    if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cache dir");
+    File tmp = new File(dir, fileName + ".part");
+    File dest = new File(dir, fileName);
+    try {
+      try (FileOutputStream out = opener.open(tmp)) {
+        out.write(bytes);
+        out.getFD().sync();
+      }
+    } catch (IOException e) {
+      //noinspection ResultOfMethodCallIgnored
+      tmp.delete();
+      throw e;
+    } catch (RuntimeException | Error e) {
+      // v1.1.6: an unchecked failure while writing/syncing/closing (e.g. an OOM or a ROM storage
+      // wrapper throwing RuntimeException) also leaves no partial file behind.
+      //noinspection ResultOfMethodCallIgnored
+      tmp.delete();
+      throw e;
+    }
+    if (!tmp.renameTo(dest)) {
+      // rename(2) replaces dest atomically on Android; fall back only if the rename refused.
+      if (dest.exists() && !dest.delete()) {
+        //noinspection ResultOfMethodCallIgnored
+        tmp.delete();
+        throw new IOException("old file");
+      }
+      if (!tmp.renameTo(dest)) {
+        //noinspection ResultOfMethodCallIgnored
+        tmp.delete();
+        throw new IOException("rename failed");
+      }
+    }
+    File[] old = dir.listFiles();
+    if (old != null) {
+      for (File f : old) {
+        String n = f.getName();
+        if (n.equals(fileName)) continue;
+        boolean oldApk = n.startsWith(APK_PREFIX) && n.endsWith(APK_SUFFIX);
+        boolean stalePart = n.endsWith(".part");
+        if (oldApk || stalePart) {
+          //noinspection ResultOfMethodCallIgnored
+          f.delete();
+        }
+      }
+    }
+    return dest;
+  }
+
+  // ---------------------------------------------------------------- update provider projection
+
+  /** Column names of {@link android.provider.OpenableColumns} used by UpdateProvider.query(). */
+  public static final String COLUMN_DISPLAY_NAME = "_display_name";
+
+  public static final String COLUMN_SIZE = "_size";
+
+  /**
+   * Sanitizes the projection a ContentResolver caller passed to UpdateProvider.query()
+   * (v1.1.5). Unknown columns (for example {@code _data}) are kept so the caller sees the column
+   * with a null value, but a null or blank column name is dropped: MatrixCursor would otherwise
+   * be built with a null column name, which crashes callers that scan the cursor with
+   * columnName.equals(...) and can break the window bridge when the cursor crosses a process.
+   *
+   * <p>A null projection (all columns) or one with no usable name falls back to
+   * [_display_name, _size], the same two columns AndroidX FileProvider reports. The returned
+   * array is always a fresh copy.
+   */
+  public static String[] sanitizeProjection(String[] projection) {
+    String[] defaults = {COLUMN_DISPLAY_NAME, COLUMN_SIZE};
+    if (projection == null) return defaults;
+    String[] out = new String[projection.length];
+    int n = 0;
+    for (String col : projection) {
+      if (col == null || col.trim().isEmpty()) continue;
+      out[n++] = col;
+    }
+    if (n == 0) return defaults;
+    return n == out.length ? out : java.util.Arrays.copyOf(out, n);
+  }
+
+  // ---------------------------------------------------------------- release notes summary
+
+  /**
+   * Turns the markdown release body into a short plain-text summary for the update dialog:
+   * markdown markers are removed, blank lines collapsed, and the text cut at {@code maxChars}.
+   */
+  public static String summarizeBody(String body, int maxChars) {
+    if (body == null) return "";
+    StringBuilder sb = new StringBuilder();
+    String[] lines = body.replace("\r\n", "\n").replace('\r', '\n').split("\n");
+    for (String raw : lines) {
+      String line = raw.trim();
+      if (line.isEmpty()) continue;
+      while (line.startsWith("#")) line = line.substring(1).trim();
+      if (line.startsWith("- ") || line.startsWith("* ")) line = "• " + line.substring(2).trim();
+      line = line.replace("**", "").replace("`", "").replace("__", "");
+      if (line.isEmpty()) continue;
+      if (sb.length() > 0) sb.append('\n');
+      sb.append(line);
+      if (maxChars > 0 && sb.length() >= maxChars) break;
+    }
+    String out = sb.toString();
+    if (maxChars > 0 && out.length() > maxChars) {
+      out = out.substring(0, Math.max(0, maxChars - 1)).trim() + "…";
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- network
+
+  /**
+   * Fetches and parses the latest published GitHub release (8 s timeout). Never throws.
+   *
+   * <p>v1.1.2 — when the REST API fails (HTTP 403 rate-limit on a shared carrier IP, 5xx,
+   * timeout), falls back to the plain github.com {@code /releases/latest} redirect to read the
+   * tag and builds the download URLs from the {@code PadRemote-<version>.apk} naming rule (parity
+   * with PadFont v1.1.1).
+   */
+  public static CheckResult fetchLatest() {
+    return fetchLatestFromUrls(API_LATEST, RELEASES_LATEST);
+  }
+
+  /** Test seam for {@link #fetchLatest()}: the API URL and web redirect URL are injectable. */
+  static CheckResult fetchLatestFromUrls(final String apiUrl, final String webLatestUrl) {
+    CheckResult api = fetchLatestApi(apiUrl);
+    if (api.ok && api.release != null && !api.release.version.isEmpty()) return api;
+    String apiError = api.error == null || api.error.isEmpty() ? "API failed" : api.error;
+    try {
+      String tag = fetchLatestTag(webLatestUrl);
+      ReleaseInfo rel = fallbackRelease(tag);
+      if (rel == null) throw new IOException("bad release tag");
+      return CheckResult.ok(rel);
+    } catch (Exception e) {
+      String fallbackError = e.getMessage();
+      if (fallbackError == null || fallbackError.isEmpty()) {
+        fallbackError = e.getClass().getSimpleName();
+      }
+      return CheckResult.error(apiError + " / " + fallbackError);
+    }
+  }
+
+  private static CheckResult fetchLatestApi(String apiUrl) {
+    HttpURLConnection conn = null;
+    try {
+      URL url = new URL(apiUrl);
+      conn = (HttpURLConnection) url.openConnection();
+      conn.setConnectTimeout(TIMEOUT_MS);
+      conn.setReadTimeout(TIMEOUT_MS);
+      conn.setRequestMethod("GET");
+      conn.setRequestProperty("User-Agent", USER_AGENT);
+      conn.setRequestProperty("Accept", "application/vnd.github+json");
+      conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
+      conn.setInstanceFollowRedirects(true);
+      int code = conn.getResponseCode();
+      if (code != HttpURLConnection.HTTP_OK) {
+        return CheckResult.error("HTTP " + code);
+      }
+      String body = readText(conn.getInputStream());
+      ReleaseInfo info = parseReleaseJson(body);
+      if (info == null || info.version.isEmpty()) return CheckResult.error("invalid release JSON");
+      return CheckResult.ok(info);
+    } catch (Exception e) {
+      String msg = e.getMessage();
+      return CheckResult.error(msg == null ? e.getClass().getSimpleName() : msg);
+    } finally {
+      if (conn != null) conn.disconnect();
+    }
+  }
+
+  /**
+   * Reads the latest release tag from the {@code /releases/latest} redirect without following
+   * it. GitHub answers 302 with {@code Location: https://github.com/WaraGe/PadRemote/releases/tag/v1.1.2}.
+   */
+  static String fetchLatestTag(String webLatestUrl) throws IOException {
+    HttpURLConnection c = null;
+    try {
+      c = (HttpURLConnection) new URL(webLatestUrl).openConnection();
+      c.setConnectTimeout(TIMEOUT_MS);
+      c.setReadTimeout(TIMEOUT_MS);
+      c.setRequestMethod("GET");
+      c.setInstanceFollowRedirects(false);
+      c.setRequestProperty("User-Agent", USER_AGENT);
+      int code = c.getResponseCode();
+      String location = c.getHeaderField("Location");
+      if (location == null) location = c.getHeaderField("location");
+      String tag = tagFromReleaseLocation(location);
+      if (tag != null && (code == 301 || code == 302 || code == 303 || code == 307 || code == 308)) {
+        return tag;
+      }
+      if (code == HttpURLConnection.HTTP_OK) {
+        // Some networks/proxies already resolve the redirect: look for /releases/tag/<tag> in the body.
+        String body = readText(c.getInputStream());
+        int i = body.indexOf("/releases/tag/");
+        if (i >= 0) {
+          String t = tagFromReleaseLocation("https://github.com" + body.substring(i));
+          if (t != null) return t;
+        }
+        throw new IOException("latest release tag not found in page");
+      }
+      throw new IOException("redirect HTTP " + code);
+    } finally {
+      if (c != null) c.disconnect();
+    }
+  }
+
+  /** Downloads a URL into memory (redirects followed, timeout, size cap). Never throws. */
+  public static byte[] downloadBytes(String url) {
+    HttpURLConnection conn = null;
+    try {
+      String target = url;
+      for (int hop = 0; hop < 5; hop++) {
+        URL u = new URL(target);
+        conn = (HttpURLConnection) u.openConnection();
+        conn.setConnectTimeout(TIMEOUT_MS);
+        conn.setReadTimeout(DOWNLOAD_TIMEOUT_MS);
+        conn.setRequestMethod("GET");
+        conn.setRequestProperty("User-Agent", USER_AGENT);
+        conn.setInstanceFollowRedirects(false);
+        int code = conn.getResponseCode();
+        if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+          String loc = conn.getHeaderField("Location");
+          conn.disconnect();
+          conn = null;
+          if (loc == null || loc.isEmpty()) return null;
+          target = new URL(u, loc).toString();
+          continue;
+        }
+        if (code != HttpURLConnection.HTTP_OK) return null;
+        InputStream in = conn.getInputStream();
+        try {
+          ByteArrayOutputStream out = new ByteArrayOutputStream();
+          byte[] buf = new byte[16 * 1024];
+          int n;
+          while ((n = in.read(buf)) > 0) {
+            out.write(buf, 0, n);
+            if (out.size() > MAX_APK_BYTES) return null;
+          }
+          return out.toByteArray();
+        } finally {
+          in.close();
+        }
+      }
+      return null;
+    } catch (Exception e) {
+      return null;
+    } finally {
+      if (conn != null) conn.disconnect();
+    }
+  }
+
+  private static String readText(InputStream in) throws IOException {
+    try {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      byte[] buf = new byte[8 * 1024];
+      int n;
+      while ((n = in.read(buf)) > 0) {
+        out.write(buf, 0, n);
+        if (out.size() > 2 * 1024 * 1024) break;
+      }
+      return new String(out.toByteArray(), "UTF-8");
+    } finally {
+      in.close();
+    }
+  }
+}

@@ -1,0 +1,618 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package dev.warage.padremote;
+
+import android.content.ClipData;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import java.io.File;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Android glue for the in-app updater (v1.0.0): SharedPreferences state, the background check
+ * and download (delegated to the pure-Java {@link AppUpdater}), writing the verified APK into
+ * {@code cache/updates/}, and opening the system install screen through {@link UpdateProvider}.
+ *
+ * <p>Release checks ({@code CHECK_NET}) and downloads ({@code NET}) each run on their own single
+ * background thread (v1.1.7: separate queues, so a check never waits behind a download); every
+ * callback is posted back
+ * to the main thread.
+ */
+final class UpdateCenter {
+  private UpdateCenter() {}
+
+  static final String PREFS = "update";
+  static final String KEY_LAST_CHECK = "last_check_ms";
+  static final String KEY_LATEST_VERSION = "latest_version";
+  static final String KEY_LATEST_NAME = "latest_name";
+  static final String KEY_LATEST_BODY = "latest_body";
+  static final String KEY_LATEST_URL = "latest_html_url";
+  static final String KEY_AVAILABLE = "available";
+  static final String KEY_LAST_ERROR = "last_error";
+  /** Whether the last check succeeded: a failed check retries after FAILED_RETRY_MS, not a day. */
+  static final String KEY_LAST_OK = "last_ok";
+  /** [나중에] snoozes the automatic prompt for the same version for SNOOZE_MS (not forever). */
+  static final String KEY_SNOOZE_VERSION = "snooze_version";
+  static final String KEY_SNOOZE_UNTIL = "snooze_until_ms";
+  static final String KEY_PENDING_APK = "pending_apk";
+  static final String KEY_PENDING_SHA = "pending_sha";
+  /** True while the user is in the "Install unknown apps" settings screen for the pending APK. */
+  static final String KEY_WAIT_INSTALL = "waiting_install_permission";
+
+  /** Result of comparing the installed app's signer with a downloaded APK (v1.1.1). */
+  static final int SIGNER_UNKNOWN = 0;
+  static final int SIGNER_MATCH = 1;
+  static final int SIGNER_MISMATCH = 2;
+
+  private static final ExecutorService NET = Executors.newSingleThreadExecutor();
+  /**
+   * v1.1.7: release checks get their own single thread. Checks and downloads used to share
+   * {@link #NET}, so a release check submitted while a download was queued/running waited behind
+   * the whole APK transfer (and vice versa).
+   */
+  private static final ExecutorService CHECK_NET = Executors.newSingleThreadExecutor();
+  private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+  /**
+   * v1.1.5/v1.1.7: one download at a time can be in flight. A screen recreated while it runs (system
+   * recreation, "don't keep activities" in the background, low-memory recreate) takes the
+   * completion callback over with {@link #adoptDownload}, so the finished pending APK shows on
+   * the recreated screen right away instead of waiting for its next manual refresh. The slot
+   * stays adoptable until the result is delivered on the main thread (SingleFlight DELIVERING),
+   * so an adoption in the window between the end of the background work and that delivery is no
+   * longer lost to the destroyed activity's callback.
+   */
+  private static final SingleFlight<DownloadCallback> DOWNLOAD = new SingleFlight<>();
+  /**
+   * v1.1.6/v1.1.7: one release check at a time, with the same callback handover as the download. A
+   * screen recreated while a manual check ran used to lose the busy state, the guard and the
+   * result (dialog / error) because the result was posted to the destroyed activity's callback.
+   */
+  private static final Object CHECK_LOCK = new Object();
+
+  private static final SingleFlight<CheckCallback> CHECK = new SingleFlight<>();
+  /** True when the in-flight check came from a screen that showed the busy state (manual). */
+  private static boolean checkAdoptable;
+
+  interface CheckCallback {
+    /** Called on the main thread. {@code release} is null when the check failed. */
+    void onChecked(boolean ok, AppUpdater.ReleaseInfo release, boolean newer, String error);
+  }
+
+  interface DownloadCallback {
+    /** Called on the main thread; {@code ok} false means failure with a localized reason key. */
+    void onDownloaded(
+        boolean ok, String fileName, String sha256, String reasonKey, String detail);
+  }
+
+  /** True while a download+verify is running in this process (v1.1.5). */
+  static boolean isDownloadInFlight() {
+    return DOWNLOAD.isBusy();
+  }
+
+  /**
+   * A recreated screen takes over the completion callback of the in-flight download (v1.1.5).
+   * Returns false when no download is running, so the caller leaves its busy state alone.
+   */
+  static boolean adoptDownload(DownloadCallback cb) {
+    return DOWNLOAD.adopt(cb);
+  }
+
+  /** True while a manual release check is running in this process (v1.1.6). */
+  static boolean isCheckInFlight() {
+    synchronized (CHECK_LOCK) {
+      return CHECK.isBusy() && checkAdoptable;
+    }
+  }
+
+  /**
+   * A recreated screen takes over the completion callback of the in-flight manual check
+   * (v1.1.6). Returns false when no adoptable check is running, so the caller leaves its busy
+   * state alone. A quiet automatic check keeps its original callback (it showed no busy state).
+   */
+  static boolean adoptCheck(CheckCallback cb) {
+    synchronized (CHECK_LOCK) {
+      if (!CHECK.isBusy() || !checkAdoptable) return false;
+      return CHECK.adopt(cb);
+    }
+  }
+
+  private static SharedPreferences prefs(Context c) {
+    return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+  }
+
+  // ---------------------------------------------------------------- state
+
+  static long lastCheckedMs(Context c) {
+    return prefs(c).getLong(KEY_LAST_CHECK, 0L);
+  }
+
+  static String latestVersion(Context c) {
+    return prefs(c).getString(KEY_LATEST_VERSION, "");
+  }
+
+  static String latestName(Context c) {
+    return prefs(c).getString(KEY_LATEST_NAME, "");
+  }
+
+  static String latestBody(Context c) {
+    return prefs(c).getString(KEY_LATEST_BODY, "");
+  }
+
+  static String latestUrl(Context c) {
+    return prefs(c).getString(KEY_LATEST_URL, "");
+  }
+
+  /**
+   * True when the latest known release is still newer than the installed version. v1.1.2: once
+   * the update has been installed the stale flag is cleared here, instead of the card claiming
+   * "new version v1.1.2 available (current v1.1.2)" until the next daily check (up to 24h).
+   */
+  static boolean available(Context c) {
+    if (!prefs(c).getBoolean(KEY_AVAILABLE, false)) return false;
+    String latest = latestVersion(c);
+    if (latest.isEmpty()) return false;
+    if (!AppUpdater.isNewer(currentVersion(c), latest)) {
+      prefs(c).edit().putBoolean(KEY_AVAILABLE, false).apply();
+      return false;
+    }
+    return true;
+  }
+
+  /** True while the user went to the install-permission settings and the install continues on return. */
+  static boolean waitingInstallPermission(Context c) {
+    return prefs(c).getBoolean(KEY_WAIT_INSTALL, false);
+  }
+
+  /** Persisted so returning from Settings still continues the install after the activity was recreated. */
+  static void setWaitingInstallPermission(Context c, boolean waiting) {
+    prefs(c).edit().putBoolean(KEY_WAIT_INSTALL, waiting).apply();
+  }
+
+  static String lastError(Context c) {
+    return prefs(c).getString(KEY_LAST_ERROR, "");
+  }
+
+  static String snoozedVersion(Context c) {
+    return prefs(c).getString(KEY_SNOOZE_VERSION, "");
+  }
+
+  /** [나중에]: holds back the automatic prompt for this version for 24 hours. */
+  static void snoozeVersion(Context c, String version) {
+    prefs(c)
+        .edit()
+        .putString(KEY_SNOOZE_VERSION, version == null ? "" : version)
+        .putLong(KEY_SNOOZE_UNTIL, System.currentTimeMillis() + AppUpdater.SNOOZE_MS)
+        .apply();
+  }
+
+  static boolean isSnoozed(Context c, String version) {
+    return AppUpdater.snoozeActive(
+        version,
+        prefs(c).getString(KEY_SNOOZE_VERSION, ""),
+        prefs(c).getLong(KEY_SNOOZE_UNTIL, 0L),
+        System.currentTimeMillis());
+  }
+
+  static boolean shouldAutoCheck(Context c) {
+    return AppUpdater.shouldAutoCheck(
+        lastCheckedMs(c),
+        prefs(c).getBoolean(KEY_LAST_OK, true),
+        System.currentTimeMillis());
+  }
+
+  /** Whether the last recorded release check succeeded (defaults to true before any check). */
+  static boolean lastCheckOk(Context c) {
+    return prefs(c).getBoolean(KEY_LAST_OK, true);
+  }
+
+  /** v1.2: the "update popup on launch" toggle (stored under UpdatePopup.KEY_ENABLED, default ON). */
+  static boolean popupEnabled(Context c) {
+    // getAll() is type-safe: a stray non-string value can never throw ClassCastException here.
+    Object value = prefs(c).getAll().get(UpdatePopup.KEY_ENABLED);
+    return UpdatePopup.enabled(value == null ? null : String.valueOf(value));
+  }
+
+  static void setPopupEnabled(Context c, boolean enabled) {
+    prefs(c).edit().putString(UpdatePopup.KEY_ENABLED, UpdatePopup.store(enabled)).apply();
+  }
+
+  /** Installed app versionName, e.g. "1.0.0" (never null; "" when unreadable). */
+  static String currentVersion(Context c) {
+    try {
+      PackageManager pm = c.getPackageManager();
+      String v =
+          Build.VERSION.SDK_INT >= 33
+              ? pm.getPackageInfo(c.getPackageName(), PackageManager.PackageInfoFlags.of(0))
+                  .versionName
+              : pm.getPackageInfo(c.getPackageName(), 0).versionName;
+      return v == null ? "" : v.trim();
+    } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+      return "";
+    }
+  }
+
+  /** True when a verified APK is waiting in cache/updates to be installed. */
+  static String pendingApk(Context c) {
+    String name = prefs(c).getString(KEY_PENDING_APK, "");
+    boolean safe = UpdateProvider.isSafeName(name);
+    boolean exists = safe && new File(UpdateProvider.updatesDir(c), name).isFile();
+    // v1.1.6: a recorded name whose file is gone (cache cleared, file deleted) or that is not a
+    // safe name is forgotten together with its SHA key — not only the stale installed version.
+    int state = AppUpdater.pendingState(name, safe, exists, currentVersion(c));
+    if (state == AppUpdater.PENDING_CLEAR) {
+      prefs(c).edit().remove(KEY_PENDING_APK).remove(KEY_PENDING_SHA).apply();
+      return "";
+    }
+    return state == AppUpdater.PENDING_USE ? name : "";
+  }
+
+  static String pendingSha(Context c) {
+    if (pendingApk(c).isEmpty()) return "";
+    return prefs(c).getString(KEY_PENDING_SHA, "");
+  }
+
+  // ---------------------------------------------------------------- check
+
+  /**
+   * Checks GitHub's latest release on a background thread and posts {@link CheckCallback} to the
+   * main thread. A failed automatic check (offline / 403) is recorded quietly and returns ok=false.
+   *
+   * <p>v1.1.6: only one check runs at a time; a caller arriving while one is in flight takes over
+   * the completion callback (same handover as {@link #adoptDownload}), so a recreated screen gets
+   * the result instead of the destroyed one. Any unchecked failure is reported as a failed check
+   * and always clears the in-flight state.
+   */
+  static void check(final Context c, final CheckCallback cb) {
+    startCheck(c, cb, true);
+  }
+
+  /**
+   * Silent automatic check (daily launch check): shows no busy state, so a recreated screen does
+   * not adopt it (v1.1.6). Shares the one-check-at-a-time slot with {@link #check}.
+   */
+  static void checkQuiet(final Context c, final CheckCallback cb) {
+    startCheck(c, cb, false);
+  }
+
+  private static void startCheck(final Context c, final CheckCallback cb, boolean adoptable) {
+    final Context app = c.getApplicationContext();
+    synchronized (CHECK_LOCK) {
+      if (!CHECK.begin(cb)) {
+        // A check is already running: the newest caller takes the result over.
+        CHECK.adopt(cb);
+        checkAdoptable = adoptable;
+        return;
+      }
+      checkAdoptable = adoptable;
+    }
+    CHECK_NET.execute(
+        new Runnable() {
+          @Override
+          public void run() {
+            boolean ok = false;
+            AppUpdater.ReleaseInfo release = null;
+            boolean newer = false;
+            String error = null;
+            try {
+              final AppUpdater.CheckResult r = AppUpdater.fetchLatest();
+              final long now = System.currentTimeMillis();
+              if (!r.ok) {
+                error = r.error;
+                prefs(app)
+                    .edit()
+                    .putLong(KEY_LAST_CHECK, now)
+                    .putBoolean(KEY_LAST_OK, false)
+                    .putString(KEY_LAST_ERROR, r.error)
+                    .apply();
+              } else {
+                final String current = currentVersion(app);
+                newer = AppUpdater.isNewer(current, r.release.version);
+                ok = true;
+                release = r.release;
+                prefs(app)
+                    .edit()
+                    .putLong(KEY_LAST_CHECK, now)
+                    .putString(KEY_LATEST_VERSION, r.release.version)
+                    .putString(KEY_LATEST_NAME, r.release.name)
+                    .putString(KEY_LATEST_BODY, r.release.body)
+                    .putString(KEY_LATEST_URL, r.release.htmlUrl)
+                    .putBoolean(KEY_AVAILABLE, newer)
+                    .putBoolean(KEY_LAST_OK, true)
+                    .putString(KEY_LAST_ERROR, "")
+                    .apply();
+              }
+            } catch (Throwable t) {
+              error = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+            }
+            // v1.1.7: the flight stays adoptable (DELIVERING) until the main-thread take, so a
+            // screen recreated between the end of the fetch and this delivery still gets it.
+            CHECK.complete();
+            final boolean fOk = ok;
+            final AppUpdater.ReleaseInfo fRelease = release;
+            final boolean fNewer = newer;
+            final String fError = error;
+            MAIN.post(
+                new Runnable() {
+                  @Override
+                  public void run() {
+                    final CheckCallback target;
+                    synchronized (CHECK_LOCK) {
+                      target = CHECK.take();
+                      checkAdoptable = false;
+                    }
+                    if (target != null) target.onChecked(fOk, fRelease, fNewer, fError);
+                  }
+                });
+          }
+        });
+  }
+
+  // ---------------------------------------------------------------- download + verify
+
+  /**
+   * Downloads the release APK, resolves the expected SHA-256 (API digest or the .sha256 asset),
+   * verifies it, and writes the verified bytes to {@code cache/updates/PadRemote-<version>.apk}.
+   * Nothing is written before the SHA-256 matches.
+   */
+  static void downloadAndVerify(
+      final Context c, final AppUpdater.ReleaseInfo release, final String version, final DownloadCallback cb) {
+    final Context app = c.getApplicationContext();
+    // v1.1.5: record the in-flight download before the background work starts, so a screen
+    // recreated while it runs can adopt the completion callback (see adoptDownload).
+    // v1.1.7: one download at a time — a duplicate request hands its callback over instead of
+    // queuing a second transfer that would deliver its result to the wrong callback.
+    if (!DOWNLOAD.begin(cb)) {
+      DOWNLOAD.adopt(cb);
+      return;
+    }
+    NET.execute(
+        new Runnable() {
+          @Override
+          public void run() {
+            // v1.1.6: the whole task is wrapped so EVERY exit path — including an unchecked
+            // failure in asset selection, the SHA downloads or the store step — goes through
+            // deliver() once. Before, a Throwable outside the inner try never called back and
+            // left the download slot busy forever (a recreated screen showed "downloading…" and
+            // every button stayed disabled until the app was restarted).
+            boolean ok = false;
+            String outFile = null;
+            String sha = null;
+            String reasonKey = null;
+            String detail = null;
+            try {
+              final AppUpdater.Asset apk = AppUpdater.pickApkAsset(release, version);
+              if (apk == null || apk.url.isEmpty()) {
+                reasonKey = "update_download_failed";
+                detail = "APK asset not found";
+              } else {
+                final byte[] bytes = AppUpdater.downloadBytes(apk.url);
+                if (bytes == null || bytes.length == 0) {
+                  reasonKey = "update_download_failed";
+                  detail = "download failed";
+                } else {
+                  // v1.1.2: use both SHA-256 sources. The API digest and the release's .sha256
+                  // asset are independent; when both exist they must agree before anything is
+                  // installed (parity with PadFont v1.1.1). The fallback path has no API digest,
+                  // so the .sha256 asset is its only source.
+                  String apiDigest = AppUpdater.expectedSha(apk, null);
+                  String shaFileText = null;
+                  AppUpdater.Asset shaAsset = AppUpdater.pickShaAsset(release, apk);
+                  if (shaAsset != null && !shaAsset.url.isEmpty()) {
+                    byte[] shaBytes = AppUpdater.downloadBytes(shaAsset.url);
+                    if (shaBytes != null) {
+                      shaFileText =
+                          new String(shaBytes, java.nio.charset.Charset.forName("UTF-8"));
+                    }
+                  }
+                  String expected = AppUpdater.reconcileSha(apiDigest, shaFileText);
+                  if (expected == null) {
+                    reasonKey = "update_sha_failed";
+                    detail = "no usable SHA-256 (missing or sources disagree)";
+                  } else if (!AppUpdater.verifySha256(bytes, expected)) {
+                    reasonKey = "update_sha_failed";
+                    detail = "SHA-256 mismatch";
+                  } else {
+                    final String fileName =
+                        AppUpdater.apkFileName(version.isEmpty() ? release.version : version);
+                    // v1.1.4: atomic commit (tmp .part -> rename -> then drop older downloads).
+                    // A failed write keeps the previously verified pending APK that the install
+                    // screen may still be using, and leaves no partial file behind.
+                    AppUpdater.storeVerifiedApk(UpdateProvider.updatesDir(app), fileName, bytes);
+                    prefs(app)
+                        .edit()
+                        .putString(KEY_PENDING_APK, fileName)
+                        .putString(KEY_PENDING_SHA, expected)
+                        .apply();
+                    ok = true;
+                    outFile = fileName;
+                    sha = expected;
+                  }
+                }
+              }
+            } catch (Throwable t) {
+              ok = false;
+              outFile = null;
+              sha = null;
+              reasonKey = "update_download_failed";
+              detail = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+            }
+            deliver(cb, ok, outFile, sha, reasonKey, detail);
+          }
+        });
+  }
+
+  private static void deliver(
+      final DownloadCallback cb,
+      final boolean ok,
+      final String fileName,
+      final String sha,
+      final String reasonKey,
+      final String detail) {
+    // v1.1.7: the background work is done but the flight stays busy (DELIVERING) until the
+    // main-thread delivery runs, so a screen recreated in that window can still adopt it and
+    // the result reaches the current screen instead of the destroyed activity's callback.
+    DOWNLOAD.complete();
+    MAIN.post(
+        new Runnable() {
+          @Override
+          public void run() {
+            DownloadCallback target = DOWNLOAD.take();
+            if (target == null) target = cb;
+            if (target != null) target.onDownloaded(ok, fileName, sha, reasonKey, detail);
+          }
+        });
+  }
+
+  // ---------------------------------------------------------------- signer compatibility
+
+  /**
+   * Compares the signing certificates of the installed app with a downloaded update APK
+   * (v1.1.1). A different key means Android refuses the overwrite
+   * (INSTALL_FAILED_UPDATE_INCOMPATIBLE), e.g. when a re-signed build was installed; the screen
+   * then explains that the app must be uninstalled and installed fresh instead of failing in the
+   * system installer with a cryptic error.
+   */
+  static int signerState(Context c, String fileName) {
+    if (!UpdateProvider.isSafeName(fileName)) return SIGNER_UNKNOWN;
+    File f = new File(UpdateProvider.updatesDir(c), fileName);
+    if (!f.isFile()) return SIGNER_UNKNOWN;
+    String[] installed = installedSignerDigests(c);
+    String[] apk = archiveSignerDigests(c, f);
+    if (installed == null || apk == null) return SIGNER_UNKNOWN;
+    // v1.1.3: with signing-key rotation the APK's history (getSigningCertificateHistory) also
+    // lists the previous key that signed the installed app, so the installed set can be a strict
+    // subset of the archive's. Parity with PadFont's InstallCheck.signersCoverInstalled.
+    boolean compatible =
+        AppUpdater.sameSignerSets(installed, apk)
+            || AppUpdater.signerSetCoveredBy(installed, apk);
+    return compatible ? SIGNER_MATCH : SIGNER_MISMATCH;
+  }
+
+  private static String[] installedSignerDigests(Context c) {
+    try {
+      PackageManager pm = c.getPackageManager();
+      PackageInfo info =
+          Build.VERSION.SDK_INT >= 33
+              ? pm.getPackageInfo(
+                  c.getPackageName(),
+                  PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES))
+              : pm.getPackageInfo(c.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+      return signerDigests(info);
+    } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+      return null;
+    }
+  }
+
+  private static String[] archiveSignerDigests(Context c, File apk) {
+    try {
+      PackageManager pm = c.getPackageManager();
+      PackageInfo info =
+          Build.VERSION.SDK_INT >= 33
+              ? pm.getPackageArchiveInfo(
+                  apk.getAbsolutePath(),
+                  PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES))
+              : pm.getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
+      return signerDigests(info);
+    } catch (RuntimeException e) {
+      return null;
+    }
+  }
+
+  private static String[] signerDigests(PackageInfo info) {
+    if (info == null || info.signingInfo == null) return null;
+    // v1.1.2: a rotated signing key keeps its lineage in getSigningCertificateHistory(); a
+    // multi-signer APK has no single history and uses getApkContentsSigners(). Same rule as
+    // PadFont's InstallCheck, and since v1.1.3 both apps compare the history as a set the
+    // installed signers must be covered by (a rotation lineage keeps the previous key).
+    Signature[] signers =
+        info.signingInfo.hasMultipleSigners()
+            ? info.signingInfo.getApkContentsSigners()
+            : info.signingInfo.getSigningCertificateHistory();
+    if (signers == null || signers.length == 0) {
+      signers = info.signingInfo.getApkContentsSigners();
+    }
+    if (signers == null || signers.length == 0) return null;
+    String[] out = new String[signers.length];
+    for (int i = 0; i < signers.length; i++) {
+      out[i] = AppUpdater.sha256Hex(signers[i].toByteArray());
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- install
+
+  /** True when the user already allowed PadRemote to open APK install screens. */
+  static boolean canInstall(Context c) {
+    if (Build.VERSION.SDK_INT < 26) return true;
+    try {
+      return c.getPackageManager().canRequestPackageInstalls();
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  /** Opens Settings → Install unknown apps → PadRemote (falls back to app details). */
+  static boolean openInstallPermissionSettings(Context c) {
+    String pkg = c.getPackageName();
+    try {
+      Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
+      i.setData(Uri.parse("package:" + pkg));
+      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      c.startActivity(i);
+      return true;
+    } catch (RuntimeException e) {
+      try {
+        Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+        fallback.setData(Uri.parse("package:" + pkg));
+        fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        c.startActivity(fallback);
+        return true;
+      } catch (RuntimeException ignored) {
+        return false;
+      }
+    }
+  }
+
+  /**
+   * Opens the system APK install screen for the verified APK via ACTION_VIEW with a temporary
+   * read grant on the app-private ContentProvider Uri. Returns false when no handler exists.
+   */
+  static boolean launchInstall(Context c, String fileName) {
+    if (!UpdateProvider.isSafeName(fileName)) return false;
+    File f = new File(UpdateProvider.updatesDir(c), fileName);
+    if (!f.isFile()) return false;
+    try {
+      Uri uri = UpdateProvider.uriFor(fileName);
+      Intent i = new Intent(Intent.ACTION_VIEW);
+      i.setDataAndType(uri, AppUpdater.APK_MIME);
+      i.addFlags(
+          Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+      // v1.1.2: the same URI in ClipData keeps the read grant with OEM installers that copy the
+      // clip.
+      i.setClipData(ClipData.newRawUri("apk", uri));
+      // v1.1.6: start the install screen directly and catch ActivityNotFoundException. Since
+      // Android 11 (targetSdk 35 here) Intent.resolveActivity() is filtered by package
+      // visibility, so it can return null for the system installer even though startActivity()
+      // opens it fine (Android's own guidance: invoke the intent and handle the exception). The
+      // old resolveActivity gate could refuse a working install with "no installer".
+      c.startActivity(i);
+      // Keep the pending entry (and the verified file) so the Settings card can reopen the
+      // install screen if the user backs out of it.
+      return true;
+    } catch (android.content.ActivityNotFoundException e) {
+      return false;
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+}

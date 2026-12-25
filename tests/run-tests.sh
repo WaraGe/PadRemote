@@ -1,0 +1,42 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# Runs PadRemote's desktop tests: pure-Java core tests + Python PC server tests.
+set -eu
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+JAVAC=${JAVAC:-javac}
+JAVA=${JAVA:-java}
+PYTHON=${PYTHON:-python3}
+
+echo "== Compiling pure-Java core =="
+rm -rf build/test-classes
+mkdir -p build/test-classes
+"$JAVAC" -encoding UTF-8 --release 8 -d build/test-classes \
+  src/dev/warage/padremote/ThemeMode.java \
+  src/dev/warage/padremote/IconChoice.java \
+  src/dev/warage/padremote/GlassOpacity.java \
+  src/dev/warage/padremote/GlassSliderTrack.java \
+  src/dev/warage/padremote/NarrowLayout.java \
+  src/dev/warage/padremote/SingleFlight.java \
+  src/dev/warage/padremote/UpdatePopup.java \
+  src/dev/warage/padremote/Lang.java \
+  src/dev/warage/padremote/AppUpdater.java \
+  src/dev/warage/padremote/RemoteProtocol.java \
+  src/dev/warage/padremote/RemoteLink.java \
+  src/dev/warage/padremote/RemoteClient.java \
+  src/dev/warage/padremote/TrackpadMath.java \
+  src/dev/warage/padremote/ClipHistory.java \
+  tests/dev/warage/padremote/PadRemoteTest.java
+
+echo "== Running JVM unit tests =="
+"$JAVA" -cp build/test-classes dev.warage.padremote.PadRemoteTest
+
+echo "== Running Python PC server tests =="
+"$PYTHON" -m unittest discover -s tests/pc-server -p 'test_*.py'
+
+echo "== Checking Python sources compile =="
+"$PYTHON" -m py_compile pc-server/padremote_server.py pc-server/padremote_core.py pc-server/padremote_win.py pc-server/padremote_qr.py
+
+echo ""
+echo "ALL TESTS PASSED"

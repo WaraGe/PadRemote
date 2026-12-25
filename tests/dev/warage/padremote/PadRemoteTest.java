@@ -1,0 +1,902 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// PadRemote — desktop JVM tests for the pure-Java core (no Android runtime needed).
+package dev.warage.padremote;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Runs with: java -cp build/test-classes dev.warage.padremote.PadRemoteTest (from the repo root). */
+public final class PadRemoteTest {
+  private static int checks = 0;
+  private static int failures = 0;
+
+  private static void check(boolean ok, String name) {
+    checks++;
+    if (!ok) {
+      failures++;
+      System.out.println("FAIL: " + name);
+    }
+  }
+
+  private static void eq(Object expected, Object actual, String name) {
+    boolean ok = expected == null ? actual == null : expected.equals(actual);
+    if (!ok) {
+      System.out.println("  expected: " + expected + "\n  actual:   " + actual);
+    }
+    check(ok, name);
+  }
+
+  private static String read(String path) {
+    try {
+      return new String(Files.readAllBytes(new File(path).toPath()), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      return "";
+    }
+  }
+
+  private static String rep(String s, int n) {
+    StringBuilder b = new StringBuilder();
+    for (int i = 0; i < n; i++) b.append(s);
+    return b.toString();
+  }
+
+  private static byte[] readAll(java.io.InputStream in) throws IOException {
+    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+    byte[] buf = new byte[4096];
+    int n;
+    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+    return out.toByteArray();
+  }
+
+  private static boolean exists(String path) {
+    return new File(path).exists();
+  }
+
+  public static void main(String[] args) throws Exception {
+    protocolRequests();
+    jsonParsing();
+    remoteLink();
+    trackpadMath();
+    clipHistory();
+    remoteClientHttp();
+    glassOpacity();
+    neutralBackgroundInvariant();
+    themeMode();
+    iconConsistency();
+    languageCoverage();
+    manifestAndSources();
+    appUpdater();
+    singleFlightAndUpdatePopup();
+    glassSliderTrack();
+    narrowLayout();
+    System.out.println("checks=" + checks + " failures=" + failures);
+    if (failures > 0) System.exit(1);
+  }
+
+  // ------------------------------------------------------------------ protocol
+
+  private static void protocolRequests() {
+    RemoteProtocol.Request r = RemoteProtocol.status();
+    eq("GET", r.method, "status is GET");
+    eq("/api/status", r.path, "status path");
+    check(r.body == null, "status has no body");
+
+    r = RemoteProtocol.move(12.5, -3.0);
+    eq("POST", r.method, "move POST");
+    eq("/api/mouse/move", r.path, "move path");
+    eq("{\"dx\":12.5,\"dy\":-3}", r.body, "move body");
+
+    eq("{\"dx\":0,\"dy\":0}", RemoteProtocol.move(0, -0.0).body, "move zero body");
+    eq("{\"dx\":1.25,\"dy\":2.5}", RemoteProtocol.move(1.2504, 2.5).body, "move rounds to 2 decimals");
+
+    eq("{\"button\":\"left\",\"count\":1}", RemoteProtocol.click("left", 1).body, "left click");
+    eq("{\"button\":\"right\",\"count\":2}", RemoteProtocol.click("right", 2).body, "right double click");
+    eq("{\"button\":\"left\",\"count\":1}", RemoteProtocol.click("bogus", 0).body, "bogus button normalizes to left, count>=1");
+    eq("{\"button\":\"right\",\"count\":3}", RemoteProtocol.click("RIGHT", 99).body, "count capped at 3");
+
+    eq("{\"button\":\"left\",\"state\":\"down\"}", RemoteProtocol.button("left", true).body, "button down");
+    eq("{\"button\":\"left\",\"state\":\"up\"}", RemoteProtocol.button("left", false).body, "button up");
+
+    eq("/api/mouse/scroll", RemoteProtocol.scroll(0, 120).path, "scroll path");
+    eq("{\"dx\":0,\"dy\":120}", RemoteProtocol.scroll(0, 120).body, "scroll body");
+
+    for (String k : new String[] {"enter", "esc", "backspace", "win", "alt_tab", "ctrl_c", "ctrl_v", "arrow_up"}) {
+      RemoteProtocol.Request kr = RemoteProtocol.key(k);
+      check(kr != null && kr.path.equals("/api/key") && kr.body.contains("\"action\":\"" + k + "\""), "key " + k);
+    }
+    check(RemoteProtocol.key("format_disk") == null, "unknown key rejected client-side");
+    check(RemoteProtocol.key(null) == null, "null key rejected");
+
+    eq(
+        "{\"action\":\"type\",\"text\":\"hi \\\"there\\\"\\n\"}",
+        RemoteProtocol.typeText("hi \"there\"\n").body,
+        "type text escapes quotes and newlines");
+    check(RemoteProtocol.typeText(rep("x", 200001)).body.length() < 200100, "type text capped");
+    check(RemoteProtocol.typeText(null) == null, "null text rejected");
+
+    eq("{\"action\":\"play_pause\"}", RemoteProtocol.media("play_pause").body, "media play_pause");
+    check(RemoteProtocol.media("eject") == null, "unknown media rejected");
+    eq("{\"value\":55}", RemoteProtocol.volume(55).body, "volume body");
+    eq("{\"value\":100}", RemoteProtocol.volume(500).body, "volume clamped high");
+    eq("{\"value\":0}", RemoteProtocol.volume(-5).body, "volume clamped low");
+
+    eq("/api/clipboard", RemoteProtocol.clipboardSet("abc").path, "clipboard set path");
+    eq("{\"op\":\"set\",\"text\":\"abc\"}", RemoteProtocol.clipboardSet("abc").body, "clipboard set body");
+    eq("{\"op\":\"get\"}", RemoteProtocol.clipboardGet().body, "clipboard get body");
+
+    eq("/api/openurl", RemoteProtocol.openUrl("naver.com").path, "openurl path");
+    eq("{\"url\":\"https://naver.com\"}", RemoteProtocol.openUrl("naver.com").body, "openurl adds https");
+    check(RemoteProtocol.openUrl("file:///C:/Windows/calc.exe") == null, "openurl rejects file://");
+    check(RemoteProtocol.openUrl("javascript:alert(1)") == null, "openurl rejects javascript:");
+    check(RemoteProtocol.openUrl("cmd://calc") == null, "openurl rejects cmd://");
+
+    eq(
+        "{\"action\":\"shutdown\",\"confirm\":true}",
+        RemoteProtocol.power("shutdown", true).body,
+        "power shutdown confirm true");
+    eq(
+        "{\"action\":\"lock\",\"confirm\":false}",
+        RemoteProtocol.power("lock", false).body,
+        "power lock");
+    check(RemoteProtocol.power("format", true) == null, "unknown power rejected");
+    check(RemoteProtocol.requiresConfirmation("restart"), "restart requires confirm");
+    check(RemoteProtocol.requiresConfirmation("shutdown"), "shutdown requires confirm");
+    check(!RemoteProtocol.requiresConfirmation("lock"), "lock does not need confirm");
+    check(!RemoteProtocol.requiresConfirmation("screen_off"), "screen_off does not need confirm");
+    check(!RemoteProtocol.requiresConfirmation("sleep"), "sleep does not need confirm");
+
+    eq("X-PadRemote-Token", RemoteProtocol.TOKEN_HEADER, "token header name");
+    eq(8765, RemoteProtocol.DEFAULT_PORT, "default port");
+    eq("0.0.1", RemoteProtocol.VERSION, "protocol version");
+  }
+
+  private static void jsonParsing() {
+    Map<String, Object> m =
+        RemoteProtocol.parseObject("{\"ok\":true,\"name\":\"MY-PC\",\"version\":\"0.0.1\",\"n\":3}");
+    check(RemoteProtocol.bool(m, "ok"), "parse ok true");
+    eq("MY-PC", RemoteProtocol.str(m, "name"), "parse name");
+    eq("3.0", String.valueOf(m.get("n")), "parse number");
+    check(RemoteProtocol.bool(RemoteProtocol.parseObject("{\"ok\":1}"), "ok"), "ok numeric 1 is truthy");
+    check(!RemoteProtocol.bool(RemoteProtocol.parseObject("{\"ok\":false}"), "ok"), "ok false");
+
+    Map<String, Object> text = RemoteProtocol.parseObject("{\"ok\":true,\"text\":\"line1\\nline2 \\\"q\\\" \\u2713\"}");
+    eq("line1\nline2 \"q\" \u2713", RemoteProtocol.str(text, "text"), "parse escaped text");
+
+    check(RemoteProtocol.parseObject("not json").isEmpty(), "malformed json -> empty map");
+    check(RemoteProtocol.parseObject(null).isEmpty(), "null json -> empty map");
+    check(RemoteProtocol.parseObject("").isEmpty(), "empty json -> empty map");
+
+    RemoteProtocol.Reply ok = new RemoteProtocol.Reply(200, "{\"ok\":true,\"name\":\"PC\"}", null, false);
+    check(ok.ok(), "reply 200 ok");
+    RemoteProtocol.Reply denied = new RemoteProtocol.Reply(401, "{\"ok\":false,\"error\":\"unauthorized\"}", null, false);
+    check(!denied.ok(), "reply 401 not ok");
+    eq("unauthorized", denied.errorText(), "reply error field");
+    RemoteProtocol.Reply transport = new RemoteProtocol.Reply(0, "", "timeout", true);
+    check(!transport.ok(), "transport error not ok");
+    eq("timeout", transport.errorText(), "transport error text");
+    eq("HTTP 500", new RemoteProtocol.Reply(500, "", null, false).errorText(), "plain http error text");
+
+    // quote/escape round trip through the parser
+    String tricky = "a\"b\\c\nd\te\rf\u0001g 안녕";
+    String quoted = RemoteProtocol.quote(tricky);
+    Map<String, Object> back = RemoteProtocol.parseObject("{\"v\":" + quoted + "}");
+    eq(tricky, RemoteProtocol.str(back, "v"), "quote/parse round trip");
+  }
+
+  // ------------------------------------------------------------------ link / address rules
+
+  private static void remoteLink() {
+    RemoteLink.Target t =
+        RemoteLink.parsePairingLink("http://192.168.0.12:8765/?token=0123456789abcdef0123456789abcdef");
+    eq("192.168.0.12", t.host, "pairing url host");
+    eq(8765, t.port, "pairing url port");
+    eq("0123456789abcdef0123456789abcdef", t.token, "pairing url token");
+    eq("http://192.168.0.12:8765/?token=0123456789abcdef0123456789abcdef", t.pairingUrl(), "pairing url round trip");
+
+    t = RemoteLink.parsePairingLink("192.168.0.5");
+    eq("192.168.0.5", t.host, "bare host");
+    eq(8765, t.port, "bare host default port");
+    eq("", t.token, "bare host no token");
+
+    t = RemoteLink.parsePairingLink("10.0.0.7:9000");
+    eq("10.0.0.7", t.host, "host:port host");
+    eq(9000, t.port, "host:port port");
+
+    t = RemoteLink.parsePairingLink("http://my-pc.local:8765/?token=abc#frag");
+    eq("my-pc.local", t.host, ".local host");
+    eq("abc", t.token, "token before #frag");
+
+    t = RemoteLink.parsePairingLink("https://192.168.1.9/?token=tok&x=1");
+    eq("192.168.1.9", t.host, "https url host");
+    eq(8765, t.port, "url without port uses default");
+    eq("tok", t.token, "first token param");
+
+    t = RemoteLink.parsePairingLink("bad host!!");
+    check(!t.hasHost(), "invalid host rejected");
+    eq(8765, t.port, "invalid host default port");
+
+    eq("192.168.0.12", RemoteLink.cleanHost(" http://192.168.0.12:8765/x "), "cleanHost strips scheme/port/path");
+    eq(9000, RemoteLink.portInHostInput("10.0.0.7:9000"), "portInHostInput");
+    eq(-1, RemoteLink.portInHostInput("10.0.0.7"), "portInHostInput none");
+    eq(8765, RemoteLink.parsePort("", 8765), "parsePort empty -> fallback");
+    eq(8765, RemoteLink.parsePort("99999", 8765), "parsePort out of range -> fallback");
+    eq(1234, RemoteLink.parsePort(" 1234 ", 8765), "parsePort trims");
+
+    check(RemoteLink.isValidPort(1) && RemoteLink.isValidPort(65535), "port bounds");
+    check(!RemoteLink.isValidPort(0) && !RemoteLink.isValidPort(65536), "port out of bounds");
+    check(RemoteLink.isValidHost("192.168.0.2"), "valid ipv4 host");
+    check(RemoteLink.isValidHost("my-pc.local"), "valid hostname");
+    check(!RemoteLink.isValidHost("a b"), "host with space rejected");
+    check(!RemoteLink.isValidHost("a/b"), "host with slash rejected");
+    check(RemoteLink.isValidToken("abcDEF123-_"), "valid token charset");
+    check(!RemoteLink.isValidToken(""), "empty token rejected");
+    check(!RemoteLink.isValidToken("has space"), "token with space rejected");
+    check(!RemoteLink.isValidToken("한글"), "non-ascii token rejected");
+
+    check(RemoteLink.isLanHost("192.168.0.5"), "lan 192.168");
+    check(RemoteLink.isLanHost("10.1.2.3"), "lan 10/8");
+    check(RemoteLink.isLanHost("172.16.0.1") && RemoteLink.isLanHost("172.31.9.9"), "lan 172.16/12");
+    check(RemoteLink.isLanHost("localhost") && RemoteLink.isLanHost("pc.local"), "lan localhost/.local");
+    check(!RemoteLink.isLanHost("8.8.8.8"), "public ip not lan");
+    check(!RemoteLink.isLanHost("172.32.0.1"), "172.32 not lan");
+    check(!RemoteLink.isLanHost("example.com"), "public domain not lan");
+
+    // open-URL policy (client side mirror of the server whitelist)
+    eq("https://naver.com", RemoteLink.normalizeOpenUrl("naver.com"), "bare domain gets https");
+    eq("https://www.naver.com/a?b=1", RemoteLink.normalizeOpenUrl("www.naver.com/a?b=1"), "bare path domain");
+    eq("http://192.168.0.2:8080/x", RemoteLink.normalizeOpenUrl("http://192.168.0.2:8080/x"), "http url kept");
+    eq("https://example.com/", RemoteLink.normalizeOpenUrl("https://example.com/"), "https url kept");
+    eq("https://example.com", RemoteLink.normalizeOpenUrl("//example.com"), "protocol-relative becomes https");
+    String[] bad = {
+      "file:///C:/Windows/System32/calc.exe", "file:///etc/passwd", "cmd://calc", "javascript:alert(1)",
+      "data:text/html,<script>alert(1)</script>", "ftp://example.com/file", "smb://server/share",
+      "http://user:pass@example.com", "https://example.com/a b", "", "   ", "http://", "https://",
+      "https://exa mple.com", "mailto:a@b.com", "tel:1234", "bitcoin:abc"
+    };
+    for (String b : bad) {
+      check(RemoteLink.normalizeOpenUrl(b) == null, "open url rejected: " + b);
+    }
+    eq("py -3 padremote_server.py --port 8765", RemoteLink.serverCommand(8765), "server command");
+    eq("py -3 padremote_server.py --port 8765", RemoteLink.serverCommand(-1), "server command fallback port");
+  }
+
+  private static void trackpadMath() {
+    eq(100, TrackpadMath.clampSensitivity(100), "sens clamp 100");
+    eq(20, TrackpadMath.clampSensitivity(1), "sens clamp low");
+    eq(300, TrackpadMath.clampSensitivity(1000), "sens clamp high");
+    eq(1.5, TrackpadMath.cursorGain(100), "cursor gain 100%");
+    eq(0.3, TrackpadMath.cursorGain(20), "cursor gain 20%");
+    eq(4.5, TrackpadMath.cursorGain(300), "cursor gain 300%");
+
+    double[] mv = TrackpadMath.move(10, 0, 100);
+    check(mv[0] > 15.0 && mv[0] < 16.0 && mv[1] == 0, "move scales by gain (+mild boost)");
+    double[] slow = TrackpadMath.move(10, 0, 20);
+    check(slow[0] < mv[0], "lower sensitivity moves less");
+    double[] clamped = TrackpadMath.move(10000, -10000, 300);
+    eq(TrackpadMath.MAX_MOVE, clamped[0], "move clamped x");
+    eq(-TrackpadMath.MAX_MOVE, clamped[1], "move clamped y");
+
+    // Finger moves down (dy>0): natural scroll => content follows => wheel negative (scroll up).
+    double nat = TrackpadMath.scrollWheel(0, 100, 100, true);
+    double classic = TrackpadMath.scrollWheel(0, 100, 100, false);
+    check(nat > 0, "natural scroll: finger down -> content follows (positive wheel)");
+    check(classic < 0, "classic scroll: finger down -> negative wheel");
+    eq(-nat, classic, "classic is the inverse of natural");
+    eq(45.0, nat, "scroll factor 0.45 at 100%");
+    check(Math.abs(TrackpadMath.scrollWheel(0, 100, 200, true)) == 90.0, "scroll sens 200%");
+    check(TrackpadMath.scrollWheel(0, 100000, 300, true) == TrackpadMath.MAX_WHEEL, "wheel clamped");
+    check(TrackpadMath.scrollWheelX(10, 100, true) == 4.5, "horizontal wheel");
+
+    check(TrackpadMath.isTap(1, 5f, 120, 0f), "short still touch is a tap");
+    check(!TrackpadMath.isTap(1, 40f, 120, TrackpadMath.TAP_SLOP_DP), "travel beyond slop is not a tap");
+    check(!TrackpadMath.isTap(1, 5f, 500, TrackpadMath.TAP_SLOP_DP), "long press is not a tap");
+    check(!TrackpadMath.isTap(2, 1f, 100, TrackpadMath.TAP_SLOP_DP), "two-finger tap is not a left tap");
+    check(TrackpadMath.isTwoFingerTap(6f, 150, 0f), "two-finger tap");
+    check(!TrackpadMath.isTwoFingerTap(40f, 150, 0f), "two-finger drag is not a tap");
+    check(TrackpadMath.isDoubleTap(150, 10f), "double tap within window/slop");
+    check(!TrackpadMath.isDoubleTap(500, 10f), "double tap too late");
+    check(!TrackpadMath.isDoubleTap(100, 80f), "double tap too far");
+    check(!TrackpadMath.isDoubleTap(-1, 0), "no previous tap");
+
+    eq(0, TrackpadMath.volumePresses(50, 50), "volume no change");
+    eq(5, TrackpadMath.volumePresses(50, 60), "volume +10 is 5 presses");
+    eq(-5, TrackpadMath.volumePresses(50, 40), "volume -10 is -5 presses");
+    eq(1, TrackpadMath.volumePresses(50, 51), "tiny change still presses once");
+  }
+
+  private static void clipHistory() {
+    List<String> h = ClipHistory.add((String) null, "https://naver.com");
+    eq(1, h.size(), "history add first");
+    h = ClipHistory.add(h, "안녕\n여러 줄");
+    eq(2, h.size(), "history add second");
+    eq("안녕\n여러 줄", h.get(0), "newest first");
+    String enc = ClipHistory.encode(h);
+    List<String> back = ClipHistory.decode(enc);
+    eq(2, back.size(), "history encode/decode size");
+    eq("안녕\n여러 줄", back.get(0), "history keeps newline");
+    eq("https://naver.com", back.get(1), "history keeps link");
+    h = ClipHistory.add(h, "https://naver.com");
+    eq(2, h.size(), "duplicate moves to front, not added twice");
+    eq("https://naver.com", h.get(0), "duplicate is now first");
+    for (int i = 0; i < 30; i++) h = ClipHistory.add(h, "item" + i);
+    eq(ClipHistory.MAX, h.size(), "history capped");
+    eq("item29", h.get(0), "history newest at front after cap");
+    check(ClipHistory.decode(null).isEmpty() && ClipHistory.decode("").isEmpty(), "empty history decode");
+    check(ClipHistory.encode(new ArrayList<>()).isEmpty(), "empty history encode");
+    eq(400, ClipHistory.add((String) null, rep("x", 1000)).get(0).length(), "entry capped at 400");
+  }
+
+  // ------------------------------------------------------------------ RemoteClient against a local HTTP server
+
+  private static void remoteClientHttp() throws Exception {
+    final int[] seen = new int[3]; // requests, last content length, last auth flag
+    final String[] lastBody = new String[1];
+    final String[] lastToken = new String[1];
+    final String validToken = "0123456789abcdef0123456789abcdef";
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/",
+        new HttpHandler() {
+          @Override
+          public void handle(HttpExchange ex) throws IOException {
+            seen[0]++;
+            String tok = ex.getRequestHeaders().getFirst(RemoteProtocol.TOKEN_HEADER);
+            lastToken[0] = tok;
+            if (!validToken.equals(tok)) {
+              respond(ex, 401, "{\"ok\":false,\"error\":\"unauthorized\"}");
+              return;
+            }
+            if (ex.getRequestURI().getPath().equals("/api/status")) {
+              respond(ex, 200, "{\"ok\":true,\"name\":\"DESKTOP-TEST\",\"version\":\"0.0.1\",\"platform\":\"windows\"}");
+              return;
+            }
+            byte[] body = readAll(ex.getRequestBody());
+            lastBody[0] = new String(body, StandardCharsets.UTF_8);
+            seen[1] = body.length;
+            if (ex.getRequestURI().getPath().equals("/api/openurl")) {
+              respond(ex, 400, "{\"ok\":false,\"error\":\"invalid_url_scheme\"}");
+              return;
+            }
+            respond(ex, 200, "{\"ok\":true}");
+          }
+        });
+    server.start();
+    int port = server.getAddress().getPort();
+    try {
+      RemoteClient wrong = new RemoteClient("127.0.0.1", port, "wrong-token");
+      RemoteProtocol.Reply denied = wrong.status();
+      eq(401, denied.code, "401 for wrong token");
+      check(!denied.ok(), "wrong token not ok");
+      eq("unauthorized", denied.errorText(), "401 error text unauthorized");
+      eq("wrong-token", lastToken[0], "token travels in header");
+
+      RemoteClient client = new RemoteClient("127.0.0.1", port, validToken);
+      check(client.isConfigured(), "client configured");
+      RemoteProtocol.Reply st = client.status();
+      check(st.ok(), "status ok with token");
+      eq("DESKTOP-TEST", RemoteProtocol.str(st.json(), "name"), "status pc name");
+      eq("0.0.1", RemoteProtocol.str(st.json(), "version"), "status version");
+
+      RemoteProtocol.Reply mv = client.execute(RemoteProtocol.move(12.5, -3));
+      check(mv.ok(), "move ok");
+      eq("{\"dx\":12.5,\"dy\":-3}", lastBody[0], "move JSON reached server");
+      eq(validToken, lastToken[0], "token on post");
+      check(seen[0] >= 3, "server saw requests");
+
+      RemoteProtocol.Reply bad = client.execute(RemoteProtocol.openUrl("https://example.com"));
+      eq(400, bad.code, "400 propagated");
+      eq("invalid_url_scheme", bad.errorText(), "400 error text");
+
+      // nothing listening on this port → transport error, not an exception
+      RemoteClient dead = new RemoteClient("127.0.0.1", 1, validToken);
+      RemoteProtocol.Reply refused = dead.status();
+      check(refused.transportError && !refused.ok(), "closed port -> transport error");
+      check(refused.errorText() != null && !refused.errorText().isEmpty(), "transport error text present");
+
+      check(!new RemoteClient("", 8765, validToken).isConfigured(), "empty host not configured");
+      check(!new RemoteClient("127.0.0.1", 8765, "").isConfigured(), "empty token not configured");
+      check(new RemoteClient(RemoteLink.parsePairingLink("http://127.0.0.1:" + port + "/?token=" + validToken)).isConfigured(),
+          "constructed from parsed pairing link");
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  private static void respond(HttpExchange ex, int code, String json) throws IOException {
+    byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+    ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+    ex.sendResponseHeaders(code, bytes.length);
+    OutputStream out = ex.getResponseBody();
+    out.write(bytes);
+    out.close();
+  }
+
+  // ------------------------------------------------------------------ Liquid Glass / opaque dialog invariants
+
+  private static void glassOpacity() {
+    eq(0, GlassOpacity.DIALOG_PERCENT, "DIALOG_PERCENT is 0 (opaque)");
+    eq(0, GlassOpacity.dialogPercent(0), "dialog percent ignores card 0");
+    eq(0, GlassOpacity.dialogPercent(100), "dialog percent ignores card 100");
+    eq(0, GlassOpacity.dialogPercent(37), "dialog percent fixed");
+    for (int p = 0; p <= 100; p += 7) {
+      eq(255, GlassOpacity.fillAlpha(GlassOpacity.STYLE_DIALOG, p), "dialog fill alpha 255 at " + p);
+      check(Math.abs(GlassOpacity.highlightScale(GlassOpacity.STYLE_DIALOG, p) - GlassOpacity.DIALOG_GLOSS) < 1e-9,
+          "dialog gloss fixed at " + p);
+      check(!GlassOpacity.previewTargets(false, GlassOpacity.STYLE_DIALOG, false), "card slider never repaints dialog");
+      check(!GlassOpacity.previewTargets(true, GlassOpacity.STYLE_DIALOG, true), "dock slider never repaints dialog");
+    }
+    check(!GlassOpacity.followsSlider(GlassOpacity.STYLE_DIALOG), "dialog does not follow sliders");
+    check(GlassOpacity.followsSlider(GlassOpacity.STYLE_CARD), "card follows slider");
+    check(GlassOpacity.followsSlider(GlassOpacity.STYLE_CAPSULE), "capsule follows slider");
+
+    eq(255, GlassOpacity.fillAlpha(GlassOpacity.STYLE_CARD, 0), "card 0% fully opaque");
+    eq(0, GlassOpacity.fillAlpha(GlassOpacity.STYLE_CARD, 100), "card 100% truly clear");
+    eq(0, GlassOpacity.fillAlpha(GlassOpacity.STYLE_CAPSULE, 100), "dock 100% truly clear");
+    check(GlassOpacity.fillAlpha(GlassOpacity.STYLE_CARD, 20) < 255 && GlassOpacity.fillAlpha(GlassOpacity.STYLE_CARD, 20) > 180,
+        "card 20% mostly opaque");
+    eq(0.0, GlassOpacity.highlightScale(100), "100% no sheen");
+    eq(1.0, GlassOpacity.highlightScale(0), "0% full sheen");
+    eq(0.0f, GlassOpacity.backdropAlpha(100), "100% no backdrop blur");
+    eq(1.0f, GlassOpacity.backdropAlpha(0), "0% full blur");
+    check(GlassOpacity.indicatorFillScale(50) >= 0.75 && GlassOpacity.indicatorFillScale(500) >= 0.75,
+        "selected pill stays visible");
+
+    // two separate channels: dock key / card key, defaults 50 / 20
+    eq(GlassOpacity.DEFAULT_DOCK, GlassOpacity.dockFromStored(null, null, null), "dock default 50");
+    eq(GlassOpacity.DEFAULT_CARD, GlassOpacity.cardFromStored(null), "card default 20");
+    eq(50, GlassOpacity.DEFAULT_DOCK, "DEFAULT_DOCK 50");
+    eq(20, GlassOpacity.DEFAULT_CARD, "DEFAULT_CARD 20");
+    eq(87, GlassOpacity.dockFromStored("87", "100", "clear"), "dock key wins");
+    eq(100, GlassOpacity.dockFromStored(null, "100", "dense"), "legacy single slider migrates to dock");
+    eq(20, GlassOpacity.cardFromStored(null), "legacy slider never leaks into card");
+    eq(0, GlassOpacity.dockFromStored("-5", null, null), "dock clamped low");
+    eq(100, GlassOpacity.cardFromStored("199"), "card clamped high");
+    eq("45%", GlassOpacity.label(45), "label");
+    check(GlassOpacity.previewTargets(true, GlassOpacity.STYLE_CAPSULE, true), "dock slider repaints capsule");
+    check(!GlassOpacity.previewTargets(false, GlassOpacity.STYLE_CARD, true), "dock slider leaves card");
+    check(GlassOpacity.previewTargets(false, GlassOpacity.STYLE_CARD, false), "card slider repaints card");
+    check(!GlassOpacity.previewTargets(true, GlassOpacity.STYLE_CAPSULE, false), "card slider leaves capsule");
+  }
+
+  private static void neutralBackgroundInvariant() {
+    String ambient = read("src/dev/warage/padremote/AmbientBackground.java");
+    check(ambient.contains("LIGHT_TOP = 0xFFF7F8FA"), "light top neutral F7F8FA");
+    check(ambient.contains("LIGHT_BOTTOM = 0xFFF5F6F8"), "light bottom neutral F5F6F8");
+    check(ambient.contains("DARK_TOP = 0xFF101216"), "dark top neutral 101216");
+    check(ambient.contains("DARK_BOTTOM = 0xFF0C0E12"), "dark bottom neutral 0C0E12");
+    check(!ambient.contains("RadialGradient") && !ambient.contains("SweepGradient"), "no radial gradient / orbs in background");
+    check(!ambient.contains("RadialGradient") && !ambient.contains("SweepGradient"), "no ambient orb drawables");
+    // only the two vertical gradient endpoints: no hue-shifted third colour.
+    Pattern colors = Pattern.compile("0x[0-9A-Fa-f]{8}");
+    Matcher m = colors.matcher(ambient);
+    Set<String> found = new HashSet<>();
+    while (m.find()) found.add(m.group().toUpperCase().replace("0X", "0x"));
+    eq(new HashSet<>(Arrays.asList("0xFFF7F8FA", "0xFFF5F6F8", "0xFF101216", "0xFF0C0E12")), found,
+        "AmbientBackground uses only the four neutral colours");
+
+    String css = read("pc-server/web/style.css");
+    check(css.contains("--bg: #F5F6F8"), "PWA light background #F5F6F8");
+    check(css.contains("--bg: #0E1014"), "PWA dark background #0E1014");
+    check(!css.contains("radial-gradient"), "PWA has no radial gradient / orbs");
+    String pwaBg = css.substring(css.indexOf(".app {"), css.indexOf("}", css.indexOf(".app {")));
+    check(pwaBg.contains("background: var(--bg)"), "PWA app background is the solid neutral bg");
+    String modal = css.substring(css.indexOf(".modal {"), css.indexOf("}", css.indexOf(".modal {")));
+    check(!modal.contains("--card-alpha") && !modal.contains("--dock-alpha"), "PWA dialog ignores glass sliders");
+    check(modal.contains("opacity: 1"), "PWA dialog opaque");
+    check(modal.contains("background: var(--dialog-bg)"), "PWA dialog solid surface");
+
+    // Android + PWA dialogs both use the opaque dialog drawable / var, never the slider values.
+    String liquid = read("src/dev/warage/padremote/LiquidGlassDrawable.java");
+    check(liquid.contains("STYLE_DIALOG, density(c), GlassOpacity.DIALOG_PERCENT"),
+        "Android dialog drawable built with DIALOG_PERCENT");
+    String main = read("src/dev/warage/padremote/MainActivity.java");
+    check(main.contains("LiquidGlassDrawable.dialog(this)"), "MainActivity dialogs use the opaque dialog surface");
+  }
+
+  private static void themeMode() {
+    eq(ThemeMode.DARK, ThemeMode.normalize(null), "theme default dark");
+    eq(ThemeMode.LIGHT, ThemeMode.normalize("light"), "theme light");
+    eq(ThemeMode.SYSTEM, ThemeMode.normalize("system"), "theme system");
+    eq(ThemeMode.DARK, ThemeMode.normalize("weird"), "theme unknown -> dark");
+    check(ThemeMode.isDark(ThemeMode.DARK, 0), "dark mode is dark");
+    check(!ThemeMode.isDark(ThemeMode.LIGHT, ThemeMode.NIGHT_YES), "light mode stays light at night");
+    check(ThemeMode.isDark(ThemeMode.SYSTEM, ThemeMode.NIGHT_YES), "system follows night");
+    check(!ThemeMode.isDark(ThemeMode.SYSTEM, ThemeMode.NIGHT_NO), "system follows day");
+    eq(0, ThemeMode.overrideUiMode(ThemeMode.SYSTEM, ThemeMode.NIGHT_YES), "system leaves uiMode undefined");
+    check((ThemeMode.overrideUiMode(ThemeMode.DARK, ThemeMode.NIGHT_NO) & ThemeMode.NIGHT_MASK) == ThemeMode.NIGHT_YES,
+        "explicit dark overrides day");
+  }
+
+  // ------------------------------------------------------------------ icons
+
+  private static void iconConsistency() {
+    List<IconChoice.Option> options = IconChoice.options();
+    eq(5, options.size(), "five icon options");
+    List<String> ids = new ArrayList<>();
+    for (IconChoice.Option o : options) ids.add(o.id);
+    eq(Arrays.asList("classic", "dark", "light", "cursor", "media"), ids, "icon ids and order");
+    eq("classic", IconChoice.DEFAULT_ID, "default icon id");
+    eq("classic", IconChoice.normalize(null), "null id falls back to classic");
+    eq("classic", IconChoice.normalize("amber"), "legacy padcts id falls back to classic");
+    check(IconChoice.isValid("cursor") && !IconChoice.isValid("violet"), "validity");
+
+    String manifest = read("AndroidManifest.xml");
+    for (IconChoice.Option o : options) {
+      eq("dev.warage.padremote.Launcher" + cap(o.id), o.aliasClassName, "alias class for " + o.id);
+      check(manifest.contains("android:name=\".Launcher" + cap(o.id) + "\""), "manifest alias " + o.id);
+      check(manifest.contains("android:icon=\"@mipmap/ic_launcher_" + o.id + "\""), "manifest icon " + o.id);
+      check(manifest.contains("android:roundIcon=\"@mipmap/ic_launcher_" + o.id + "_round\""),
+          "manifest round icon " + o.id);
+      check(exists("res/mipmap-xxxhdpi/ic_launcher_" + o.id + ".png"), "legacy png " + o.id);
+      check(exists("res/mipmap-xxxhdpi/ic_launcher_" + o.id + "_round.png"), "round png " + o.id);
+      check(exists("res/mipmap-xxxhdpi/ic_launcher_" + o.id + "_foreground.png"), "foreground png " + o.id);
+      check(exists("res/mipmap-xxxhdpi/ic_launcher_" + o.id + "_monochrome.png"), "monochrome png " + o.id);
+      check(exists("res/mipmap-anydpi-v26/ic_launcher_" + o.id + ".xml"), "adaptive xml " + o.id);
+      check(exists("res/drawable-nodpi/ic_icon_preview_" + o.id + ".png"), "preview png " + o.id);
+      eq("ic_launcher_" + o.id + "_round", o.logoResName(), "in-app logo res " + o.id);
+      for (String lang : Lang.SUPPORTED) {
+        String label = Lang.t(lang, "icon_" + o.id);
+        check(label != null && !label.isEmpty() && !label.startsWith("icon_"), "icon label " + o.id + " in " + lang);
+      }
+    }
+    // exactly one enabled alias (classic) and four disabled
+    eq(1, count(manifest, "android:enabled=\"true\""), "exactly one alias enabled in manifest");
+    eq(4, count(manifest, "android:enabled=\"false\""), "four aliases disabled in manifest");
+    String classicBlock = manifest.substring(manifest.indexOf(".LauncherClassic"));
+    check(classicBlock.contains("android:enabled=\"true\""), "classic alias is the enabled one");
+
+    Map<String, Boolean> states = IconChoice.statesFor("media");
+    int enabled = 0;
+    for (Map.Entry<String, Boolean> e : states.entrySet()) if (e.getValue()) enabled++;
+    eq(1, enabled, "statesFor enables exactly one");
+    eq("dev.warage.padremote.LauncherMedia", IconChoice.enableOrder("media").get(0), "chosen alias enabled first");
+    eq(5, IconChoice.enableOrder("dark").size(), "enableOrder covers 5 aliases (chosen + 4)");
+    check(IconChoice.switchNotice("cursor").contains(Lang.t("icon_cursor")), "switch notice names the icon");
+
+    // In-app logo + preview mapping in MainActivity covers all five ids.
+    String main = read("src/dev/warage/padremote/MainActivity.java");
+    for (IconChoice.Option o : options) {
+      check(main.contains("R.mipmap.ic_launcher_" + o.id + "_round"), "MainActivity logo mapping " + o.id);
+      check(main.contains("R.drawable.ic_icon_preview_" + o.id), "MainActivity preview mapping " + o.id);
+    }
+  }
+
+  private static int count(String haystack, String needle) {
+    int n = 0, i = 0;
+    while ((i = haystack.indexOf(needle, i)) >= 0) {
+      n++;
+      i += needle.length();
+    }
+    return n;
+  }
+
+  private static String cap(String s) {
+    return s.substring(0, 1).toUpperCase() + s.substring(1);
+  }
+
+  // ------------------------------------------------------------------ language coverage
+
+  private static void languageCoverage() {
+    eq(Arrays.asList("ko", "en", "zh", "ja", "ru", "th"), Lang.SUPPORTED, "six languages");
+    int missing = 0;
+    for (String key : Lang.keys()) {
+      for (String lang : Lang.SUPPORTED) {
+        String v = Lang.t(lang, key);
+        if (v == null || v.trim().isEmpty() || v.equals(key)) {
+          missing++;
+          System.out.println("  missing translation: " + key + " [" + lang + "]");
+        }
+      }
+    }
+    eq(0, missing, "every key translated in all six languages");
+    check(Lang.keys().size() > 500, "translation table populated (" + Lang.keys().size() + " keys)");
+
+    // Keys referenced by the UI sources must exist in the table (catches typos and dangling keys).
+    String[] sources = {
+      "src/dev/warage/padremote/MainActivity.java",
+      "src/dev/warage/padremote/Views.java",
+      "src/dev/warage/padremote/UpdateCenter.java",
+      "src/dev/warage/padremote/IconChoice.java",
+      "src/dev/warage/padremote/LiquidGlassDrawable.java"
+    };
+    Pattern literal = Pattern.compile("Lang\\.[tf]\\(\\s*\"([a-z0-9_]+)\"\\s*[,)]");
+    Set<String> referenced = new HashSet<>();
+    for (String src : sources) {
+      Matcher m = literal.matcher(read(src));
+      while (m.find()) referenced.add(m.group(1));
+    }
+    int dangling = 0;
+    for (String key : referenced) {
+      if (!Lang.keys().contains(key)) {
+        dangling++;
+        System.out.println("  dangling key: " + key);
+      }
+    }
+    eq(0, dangling, "all literal Lang keys exist (" + referenced.size() + " referenced)");
+
+    String[] dynamic = {
+      "tab_pad", "tab_media", "tab_settings", "a11y_tab_selected", "a11y_tab_unselected",
+      "a11y_icon_selected", "a11y_icon_unselected", "a11y_lang_selected", "a11y_lang_unselected",
+      "a11y_expanded", "a11y_collapsed", "a11y_refresh",
+      "icon_classic", "icon_dark", "icon_light", "icon_cursor", "icon_media",
+      "icon_switch_notice", "icon_current_caption", "icon_launcher_delay",
+      "theme_dark", "theme_light", "theme_auto", "theme_auto_hint",
+      "theme_to_light", "theme_to_dark", "lang_auto"
+    };
+    for (String key : dynamic) {
+      check(Lang.keys().contains(key), "dynamic key exists: " + key);
+    }
+    check(Lang.t("ko", "tab_media").equals("미디어 · 전송"), "Korean tab label");
+    check(Lang.t("en", "tab_settings").equals("Connect · Settings"), "English tab label");
+    check(Lang.t("ja", "tab_pad").equals("トラックパッド"), "Japanese tab label");
+    check(Lang.t("zh", "tab_pad").equals("触控板"), "Chinese tab label");
+    check(Lang.t("ru", "tab_pad").equals("Трекпад"), "Russian tab label");
+    check(Lang.t("th", "tab_pad").equals("แทร็กแพด"), "Thai tab label");
+    check(!Lang.t("ko", "app_tagline").contains("PadCTS"), "tagline has no PadCTS leftovers");
+    check(Lang.t("ko", "icon_summary").contains("5"), "icon summary mentions five icons");
+    // App-specific strings follow the language actually requested.
+    eq("Connected", Lang.t("en", "conn_status_on"), "conn status en");
+    eq("연결됨", Lang.t("ko", "conn_status_on"), "conn status ko");
+    check(Lang.f("conn_connected_toast", "MY-PC").contains("MY-PC"), "conn connected format");
+    // Placeholders survive formatting.
+    check(Lang.t("ko", "conn_test_ok").contains("{1}") && Lang.t("ko", "conn_test_ok").contains("{2}"),
+        "conn_test_ok placeholders");
+  }
+
+  // ------------------------------------------------------------------ manifest / source invariants
+
+  private static void manifestAndSources() {
+    String manifest = read("AndroidManifest.xml");
+    String[] perms = {
+      "android.permission.INTERNET",
+      "android.permission.ACCESS_NETWORK_STATE",
+      "android.permission.VIBRATE",
+      "android.permission.REQUEST_INSTALL_PACKAGES"
+    };
+    eq(4, count(manifest, "<uses-permission"), "exactly four permissions");
+    for (String p : perms) check(manifest.contains("android:name=\"" + p + "\""), "permission " + p);
+    for (String bad : new String[] {"READ_LOGS", "WRITE_SECURE_SETTINGS", "ACCESS_FINE_LOCATION", "READ_EXTERNAL_STORAGE",
+        "FOREGROUND_SERVICE", "POST_NOTIFICATIONS", "BIND_ACCESSIBILITY_SERVICE", "SYSTEM_ALERT_WINDOW"}) {
+      check(!manifest.contains(bad), "no forbidden permission " + bad);
+    }
+    check(manifest.contains("package=\"dev.warage.padremote\""), "package name");
+    check(manifest.contains("android:versionCode=\"1\""), "versionCode 1");
+    check(manifest.contains("android:versionName=\"0.0.1\""), "versionName 0.0.1");
+    check(manifest.contains("android:minSdkVersion=\"28\""), "minSdk 28");
+    check(manifest.contains("android:targetSdkVersion=\"35\""), "targetSdk 35");
+    check(manifest.contains("android:usesCleartextTraffic=\"true\""), "cleartext allowed for LAN HTTP");
+    check(manifest.contains("android:authorities=\"dev.warage.padremote.updates\""), "update provider authority");
+    check(manifest.contains("android:name=\".UpdateProvider\""), "UpdateProvider declared");
+    check(manifest.contains("android:allowBackup=\"false\""), "allowBackup false");
+    check(!manifest.contains("android:name=\".WatcherService\""), "no watcher service carried over");
+
+    String main = read("src/dev/warage/padremote/MainActivity.java");
+    check(main.contains("TAB_PAD = \"pad\"") && main.contains("TAB_MEDIA = \"media\"") && main.contains("TAB_SETTINGS = \"settings\""),
+        "three tabs");
+    eq(3, main.split("TABS = \\{", 2)[1].split("\\}", 2)[0].split(",").length, "TABS has three entries");
+    check(main.contains("TrackpadView"), "MainActivity uses TrackpadView");
+    check(main.contains("RemoteProtocol.power(action, true)") || main.contains("RemoteProtocol.power(action, true)"),
+        "confirmed power sends confirm=true");
+    check(main.contains("confirmPower(\"restart\"") && main.contains("confirmPower(\"shutdown\""),
+        "restart/shutdown go through the confirmation dialog");
+    check(main.contains("Lang.t(\"pad_btn_left\")") && main.contains("Lang.t(\"pad_btn_scroll\")") && main.contains("Lang.t(\"pad_btn_right\")"),
+        "좌클릭/스크롤/우클릭 bar present");
+    for (String m : new String[] {"buildMediaCard", "buildVolumeCard", "buildClipboardCard", "buildKeyboardCard",
+        "buildPowerCard", "buildConnCard", "buildPadSettingsCard", "buildThemeCard", "buildGlassCard",
+        "buildLanguageCard", "buildIconCard", "buildUpdateCard"}) {
+      check(main.contains("void " + m + "("), "section builder " + m);
+    }
+    for (String s : new String[] {"padset_cursor_label", "padset_scroll_label", "padset_tap_title", "padset_natural_title",
+        "padset_haptics_title", "clip_send_btn", "clip_open_btn", "clip_get_btn", "conn_copy_cmd", "conn_test",
+        "power_restart", "power_shutdown"}) {
+      check(main.contains("\"" + s + "\""), "MainActivity references " + s);
+    }
+
+    String view = read("src/dev/warage/padremote/TrackpadView.java");
+    check(view.contains("requestDisallowInterceptTouchEvent"), "trackpad stops page scroll from stealing drags");
+    check(view.contains("isTwoFingerTap") && view.contains("isDoubleTap"), "trackpad uses gesture rules");
+    check(view.contains("ACTION_POINTER_DOWN") && view.contains("ACTION_POINTER_UP"), "multi-touch pointer handling");
+
+    String prefs = read("src/dev/warage/padremote/RemotePrefs.java");
+    for (String k : new String[] {"cursor_sens", "scroll_sens", "tap_click", "natural_scroll", "haptics", "history"}) {
+      check(prefs.contains("\"" + k + "\""), "prefs key " + k);
+    }
+
+    // No leftover PadCTS-specific classes / strings in the shipped sources.
+    String[] stale = {"Breeno", "WatcherService", "RootRunner", "TriggerActivity", "CtsTileService", "padcts"};
+    for (String s : stale) {
+      check(!main.contains(s), "MainActivity has no stale " + s);
+      check(!view.contains(s), "TrackpadView has no stale " + s);
+    }
+  }
+
+  // ------------------------------------------------------------------ updater
+
+  private static void appUpdater() throws Exception {
+    eq("WaraGe/PadRemote", AppUpdater.REPO, "updater repo");
+    eq("https://api.github.com/repos/WaraGe/PadRemote/releases/latest", AppUpdater.API_LATEST, "api latest url");
+    eq("https://github.com/WaraGe/PadRemote/releases/latest", AppUpdater.RELEASES_LATEST, "web latest url");
+    eq("PadRemote/0.0.1", AppUpdater.USER_AGENT, "user agent");
+    eq("PadRemote-0.0.1.apk", AppUpdater.apkFileName("0.0.1"), "apk file name");
+    eq("PadRemote-0.0.1.apk", AppUpdater.apkFileName("v0.0.1"), "apk file name strips v");
+    eq("dev.warage.padremote.updates", AppUpdater.PROVIDER_AUTHORITY, "provider authority");
+
+    check(AppUpdater.isNewer("0.0.1", "0.0.2"), "0.0.2 newer than 0.0.1");
+    check(!AppUpdater.isNewer("0.0.1", "0.0.1"), "same version not newer");
+    check(AppUpdater.isNewer("0.0.9", "0.0.10"), "numeric not lexical compare");
+    check(AppUpdater.isNewer("0.0.1", "0.1.0"), "0.1.0 newer");
+    check(!AppUpdater.isNewer("1.0.0", "0.9.9"), "older is not newer");
+
+    check(AppUpdater.isSafeApkName("PadRemote-0.0.2.apk"), "safe apk name");
+    check(!AppUpdater.isSafeApkName("../PadRemote-0.0.2.apk"), "path traversal apk name rejected");
+    check(!AppUpdater.isSafeApkName("Other-0.0.2.apk"), "foreign apk name rejected");
+
+    byte[] data = "padremote-test-apk-bytes".getBytes(StandardCharsets.UTF_8);
+    String sha = AppUpdater.sha256Hex(data);
+    eq(64, sha.length(), "sha256 hex length");
+    eq(sha, AppUpdater.sha256Hex(data), "sha256 deterministic");
+    check(AppUpdater.verifySha256(data, sha), "sha256 verifies");
+    check(AppUpdater.verifySha256(data, sha.toUpperCase()), "sha256 verifies uppercase");
+    check(!AppUpdater.verifySha256(data, sha.replace('0', '1')), "wrong sha rejected");
+    check(AppUpdater.isSha256Hex(sha) && !AppUpdater.isSha256Hex("abc"), "isSha256Hex");
+
+    String releaseJson =
+        "{"
+            + "\"tag_name\":\"v0.0.2\",\"name\":\"PadRemote v0.0.2\",\"body\":\"notes\",\"html_url\":\"https://github.com/WaraGe/PadRemote/releases/tag/v0.0.2\",\"prerelease\":false,"
+            + "\"assets\":["
+            + "{\"name\":\"PadRemote-0.0.2.apk\",\"browser_download_url\":\"https://github.com/WaraGe/PadRemote/releases/download/v0.0.2/PadRemote-0.0.2.apk\",\"size\":100,\"digest\":\"sha256:" + sha + "\"},"
+            + "{\"name\":\"PadRemote-0.0.2.apk.sha256\",\"browser_download_url\":\"https://github.com/WaraGe/PadRemote/releases/download/v0.0.2/PadRemote-0.0.2.apk.sha256\",\"size\":80}"
+            + "]}";
+    AppUpdater.ReleaseInfo rel = AppUpdater.parseReleaseJson(releaseJson);
+    check(rel != null, "release json parsed");
+    eq("0.0.2", rel.version, "release version");
+    eq("v0.0.2", rel.tag, "release tag");
+    AppUpdater.Asset apk = AppUpdater.pickApkAsset(rel, "0.0.2");
+    check(apk != null && apk.name.equals("PadRemote-0.0.2.apk"), "apk asset picked");
+    AppUpdater.Asset shaAsset = AppUpdater.pickShaAsset(rel, apk);
+    check(shaAsset != null && shaAsset.name.equals("PadRemote-0.0.2.apk.sha256"), "sha asset picked");
+    eq(sha, AppUpdater.expectedSha(apk, null), "api digest used");
+    eq(sha, AppUpdater.expectedSha(apk, sha + "  PadRemote-0.0.2.apk\n"), "sha file agrees");
+    check(AppUpdater.reconcileSha(sha, rep("f", 64)) == null, "mismatched sha file not accepted");
+    eq(sha, AppUpdater.reconcileSha(sha, sha + "  PadRemote-0.0.2.apk\n"), "matching sources reconcile");
+    eq(sha, AppUpdater.reconcileSha(null, sha), "sha file alone works");
+    eq("v0.0.2", AppUpdater.tagFromReleaseLocation("https://github.com/WaraGe/PadRemote/releases/tag/v0.0.2"), "tag from location");
+    check(AppUpdater.tagFromReleaseLocation("https://github.com/WaraGe/PadRemote/releases") == null, "not a tag location");
+    AppUpdater.ReleaseInfo fb = AppUpdater.fallbackRelease("v0.0.2");
+    check(fb != null && fb.version.equals("0.0.2"), "fallback release built from tag");
+    check(fb.assets.size() == 2 && fb.assets.get(0).url.endsWith("/v0.0.2/PadRemote-0.0.2.apk"), "fallback apk url");
+    check(fb.assets.get(1).url.endsWith("/PadRemote-0.0.2.apk.sha256"), "fallback sha url");
+    check(AppUpdater.summarizeBody("a\n\n\n\nb", 700).length() <= 700, "summarizeBody cap");
+
+    // 403 from the REST API → 302 Location fallback via the plain github.com URL (local server).
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/api", new HttpHandler() {
+      @Override public void handle(HttpExchange ex) throws IOException {
+        respond(ex, 403, "{\"message\":\"API rate limit exceeded\"}");
+      }
+    });
+    server.createContext("/web", new HttpHandler() {
+      @Override public void handle(HttpExchange ex) throws IOException {
+        ex.getResponseHeaders().set("Location", "https://github.com/WaraGe/PadRemote/releases/tag/v0.0.2");
+        ex.sendResponseHeaders(302, -1);
+        ex.close();
+      }
+    });
+    server.start();
+    int port = server.getAddress().getPort();
+    try {
+      String base = "http://127.0.0.1:" + port;
+      AppUpdater.CheckResult res = AppUpdater.fetchLatestFromUrls(base + "/api/latest", base + "/web/latest");
+      check(res.ok, "403 API falls back to 302 location");
+      eq("0.0.2", res.release.version, "fallback version from Location");
+      eq("v0.0.2", res.release.tag, "fallback tag");
+      AppUpdater.Asset a = AppUpdater.pickApkAsset(res.release, res.release.version);
+      check(a != null && a.url.equals("https://github.com/WaraGe/PadRemote/releases/download/v0.0.2/PadRemote-0.0.2.apk"),
+          "fallback apk download URL");
+
+      // Both fail → an error result, never an exception.
+      AppUpdater.CheckResult err = AppUpdater.fetchLatestFromUrls(base + "/api/latest", base + "/nope");
+      check(!err.ok && err.error != null && !err.error.isEmpty(), "API 403 + bad fallback -> error result");
+    } finally {
+      server.stop(0);
+    }
+
+    // storeVerifiedApk writes atomically and keeps the old APK when a write fails.
+    File dir = Files.createTempDirectory("padremote-update-test").toFile();
+    try {
+      File stored = AppUpdater.storeVerifiedApk(dir, "PadRemote-0.0.2.apk", data);
+      check(stored != null && stored.isFile() && stored.length() == data.length, "storeVerifiedApk writes");
+      boolean rejected = false;
+      try {
+        AppUpdater.storeVerifiedApk(dir, "../evil.apk", data);
+      } catch (IOException expected) {
+        rejected = true;
+      }
+      check(rejected, "storeVerifiedApk rejects unsafe name");
+      check(stored.isFile(), "old apk preserved after rejected write");
+      File again = AppUpdater.storeVerifiedApk(dir, "PadRemote-0.0.3.apk", data);
+      check(again != null && again.isFile(), "new version stored");
+      check(!stored.exists(), "older PadRemote-*.apk swept after a new verified one lands");
+    } finally {
+      for (File f : dir.listFiles()) f.delete();
+      dir.delete();
+    }
+
+    check(AppUpdater.pendingState("PadRemote-0.0.2.apk", true, true, "0.0.1") == AppUpdater.PENDING_USE,
+        "pending state use");
+    check(AppUpdater.pendingState("PadRemote-0.0.1.apk", true, true, "0.0.1") == AppUpdater.PENDING_CLEAR,
+        "pending state clear when not newer");
+    check(AppUpdater.pendingState("", true, true, "0.0.1") == AppUpdater.PENDING_NONE, "pending state none");
+    check(AppUpdater.pendingState("../x.apk", true, true, "0.0.1") == AppUpdater.PENDING_CLEAR, "pending unsafe name clear");
+
+    String[] same = {sha};
+    check(AppUpdater.sameSignerSets(same, new String[] {sha.toUpperCase()}), "same signer sets");
+    check(!AppUpdater.sameSignerSets(same, new String[] {rep("aa", 32)}), "different signer sets");
+    check(AppUpdater.signerSetCoveredBy(same, new String[] {sha, rep("bb", 32)}), "rotated signer covers installed");
+  }
+
+  private static void singleFlightAndUpdatePopup() {
+    SingleFlight<String> flight = new SingleFlight<>();
+    check(flight.begin("first"), "flight begin");
+    check(!flight.begin("second"), "flight single");
+    check(flight.adopt("adopted"), "flight adopt while running");
+    check(flight.complete(), "flight complete");
+    check(flight.isDelivering() && flight.isBusy(), "flight delivering");
+    check(flight.adopt("late"), "adopt in delivering window");
+    eq("late", flight.take(), "take returns latest callback");
+    check(!flight.isBusy(), "idle after take");
+    check(flight.take() == null, "second take null");
+    check(flight.begin("again"), "can begin again");
+
+    // Launch popup policy: ON + no recent check -> check; OFF -> never; cooldown holds; snooze holds.
+    long now = 10_000_000_000L;
+    check(UpdatePopup.shouldCheckOnLaunch(true, 0L, true, now), "launch check when never checked");
+    check(!UpdatePopup.shouldCheckOnLaunch(false, 0L, true, now), "launch check off");
+    check(!UpdatePopup.shouldCheckOnLaunch(true, now - 1000L, true, now), "launch cooldown holds");
+    check(UpdatePopup.shouldCheckOnLaunch(true, now - AppUpdater.FAILED_RETRY_MS - 1, false, now), "failed retry window");
+    check(UpdatePopup.shouldShowDialog(true, true, false), "show dialog newer not snoozed");
+    check(!UpdatePopup.shouldShowDialog(true, false, false), "no dialog when up to date");
+    check(!UpdatePopup.shouldShowDialog(false, true, false), "no dialog on failure");
+    check(!UpdatePopup.shouldShowDialog(true, true, true), "no dialog when snoozed");
+  }
+
+  private static void glassSliderTrack() {
+    eq(0f, GlassSliderTrack.thickness(0f, 8f), "zero bounds thickness");
+    eq(8f, GlassSliderTrack.thickness(26f, 8f), "8dp design thickness inside 26px bounds");
+    eq(6f, GlassSliderTrack.thickness(6f, 8f), "clamped to bounds");
+    eq(0f, GlassSliderTrack.top(0f, 6f, 8f), "clamped track has no offset");
+    eq(9f, GlassSliderTrack.top(0f, 26f, 8f), "vertically centred top");
+    eq(4f, GlassSliderTrack.radius(26f, 8f), "radius is half thickness");
+    eq(100f, GlassSliderTrack.fillRight(0f, 1000f, 1000, 26f, 8f), "fill right 10%");
+    eq(0f, GlassSliderTrack.fillRight(0f, 1000f, 0, 26f, 8f), "no fill at 0");
+    eq(8f, GlassSliderTrack.fillRight(0f, 1000f, 60, 26f, 8f), "minimum stub is one thickness");
+    eq(1000f, GlassSliderTrack.fillRight(0f, 1000f, 10000, 26f, 8f), "full fill");
+  }
+
+  private static void narrowLayout() {
+    eq(5, NarrowLayout.iconColumns(900), "wide icon 5 columns");
+    eq(3, NarrowLayout.iconColumns(360), "narrow icon 3 columns");
+    eq(3, NarrowLayout.iconColumns(600), "600dp icon 3 columns (needs 620)");
+    eq(5, NarrowLayout.iconColumns(620), "620dp icon 5 columns");
+    eq(3, NarrowLayout.languageColumns(600), "wide language 3 columns");
+    eq(2, NarrowLayout.languageColumns(360), "narrow language 2 columns");
+    check(NarrowLayout.stackCheckPill(360), "narrow stacks pill");
+    check(!NarrowLayout.stackCheckPill(700), "wide keeps pill inline");
+  }
+}

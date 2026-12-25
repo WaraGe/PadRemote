@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Dark default: only the platform parents differ from values/styles.xml. -->
+<resources>
+  <style name="AppTheme.Base" parent="android:Theme.Material.NoActionBar">
+    <item name="android:windowLightStatusBar">false</item>
+    <item name="android:windowLightNavigationBar">false</item>
+  </style>
+  <style name="AppTheme.DialogBase" parent="android:Theme.Material.Dialog.Alert"/>
+</resources>

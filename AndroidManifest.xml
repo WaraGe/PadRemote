@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.warage.padremote"
+    android:versionCode="1"
+    android:versionName="0.0.1">
+  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
+
+  <!-- Exactly four permissions: local Wi-Fi control of the PC server (INTERNET +
+       ACCESS_NETWORK_STATE), tap haptics (VIBRATE) and the in-app updater's system install screen
+       (REQUEST_INSTALL_PACKAGES). No location, no storage, no accessibility, no foreground service.
+       The PC connection is plain HTTP on the local Wi-Fi, hence usesCleartextTraffic="true". -->
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+  <uses-permission android:name="android.permission.VIBRATE"/>
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+
+  <application
+      android:label="@string/app_name"
+      android:icon="@mipmap/ic_launcher_classic"
+      android:roundIcon="@mipmap/ic_launcher_classic_round"
+      android:allowBackup="false"
+      android:supportsRtl="true"
+      android:usesCleartextTraffic="true"
+      android:theme="@style/AppTheme">
+    <activity
+        android:name=".MainActivity"
+        android:exported="true"
+        android:windowSoftInputMode="adjustResize"
+        android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale|density|locale|layoutDirection"/>
+    <!-- Five selectable launcher icons: the alias entries below are the only MAIN/LAUNCHER entries
+         (MainActivity has no launcher filter, so there is never a duplicate icon). The chosen alias
+         is enabled and the other four disabled at runtime with PackageManager.DONT_KILL_APP
+         (LauncherIcons / IconChoice); the in-app header logo follows the same choice. -->
+    <activity-alias
+        android:name=".LauncherClassic"
+        android:targetActivity=".MainActivity"
+        android:enabled="true"
+        android:exported="true"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher_classic"
+        android:roundIcon="@mipmap/ic_launcher_classic_round">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias
+        android:name=".LauncherDark"
+        android:targetActivity=".MainActivity"
+        android:enabled="false"
+        android:exported="true"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher_dark"
+        android:roundIcon="@mipmap/ic_launcher_dark_round">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias
+        android:name=".LauncherLight"
+        android:targetActivity=".MainActivity"
+        android:enabled="false"
+        android:exported="true"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher_light"
+        android:roundIcon="@mipmap/ic_launcher_light_round">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias
+        android:name=".LauncherCursor"
+        android:targetActivity=".MainActivity"
+        android:enabled="false"
+        android:exported="true"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher_cursor"
+        android:roundIcon="@mipmap/ic_launcher_cursor_round">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias
+        android:name=".LauncherMedia"
+        android:targetActivity=".MainActivity"
+        android:enabled="false"
+        android:exported="true"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher_media"
+        android:roundIcon="@mipmap/ic_launcher_media_round">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <!-- App-private, non-exported provider that serves only cache/updates/PadRemote-*.apk to the
+         system install screen via a temporary read grant. -->
+    <provider
+        android:name=".UpdateProvider"
+        android:authorities="dev.warage.padremote.updates"
+        android:exported="false"
+        android:grantUriPermissions="true"/>
+  </application>
+</manifest>

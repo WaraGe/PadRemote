@@ -1,0 +1,101 @@
+# PadRemote
+
+[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)
+
+**只靠一個 Wi‑Fi，把 PC 當作觸控板、遙控器與剪貼簿/連結傳送工具** — Windows PC 搭配伺服器（只用 Python 標準函式庫）、由 PC 直接提供的 iPhone 網頁應用程式（PWA），以及與 PadFont、PadCTS 同一套液態玻璃框架的 Android 平板應用程式。
+
+- 最新版本：**v0.0.1**（`versionCode 1`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.1.apk`、`PadRemote-0.0.1.apk.sha256`、`PadRemote-pc-server.zip`
+- 簽署憑證指紋（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，僅 v3）
+- 授權：GPL-3.0-only
+
+## 組成
+
+| 元件 | 位置 | 說明 |
+|---|---|---|
+| Windows PC 伺服器 | `pc-server/` | 僅使用 Python 3.9+ 標準函式庫（零第三方套件）。透過 Win32 `ctypes` 實際控制滑鼠移動/點擊/捲動、鍵盤、音量與媒體鍵、剪貼簿讀寫、開啟 URL、螢幕鎖定/關閉/睡眠/重新啟動/關機。在主控台與設定頁面顯示 QR 碼與區網 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一鍵啟動。 |
+| iPhone 網頁應用程式（PWA） | `pc-server/web/` | 直接由 PC 伺服器提供。含 `manifest.webmanifest`、iOS 加入主畫面、三個分頁（觸控板 · 媒體/傳送 · 連線/設定）、純中性淺色/深色。 |
+| Android 平板應用程式 | `src/` → `PadRemote-0.0.1.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
+
+## 功能（三個分頁，區塊分明）
+
+### 1. 觸控板
+- 大型觸控畫布：單指移動、輕點=左鍵、雙擊=連按兩下、雙指拖曳=捲動、雙指輕點=右鍵
+- 專用按鈕列：**左鍵 / 捲動（模式）/ 右鍵**
+- **拖曳鎖定**（保持左鍵按住）、連線狀態徽章、可收合的**靈敏度調整**
+
+### 2. 媒體 · 傳送
+- **媒體控制**：上一首 / 播放·暫停 / 下一首
+- **音量**：靜音 / − / + / 滑桿
+- **剪貼簿 · 連結傳送**：傳送文字/連結到 PC、在 PC 直接開啟 URL、取得 PC 剪貼簿、最近傳送項目
+- **鍵盤 · 快速鍵**：傳送文字，Enter / Esc / Backspace / Tab / Win / Alt+Tab / Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+Z / 方向鍵
+- **PC 電源**：螢幕鎖定 / 關閉螢幕 / 睡眠 / 重新啟動 / 關機 — 重新啟動與關機一律先顯示不透明確認對話框
+
+### 3. 連線 · 設定
+- **PC 連線**：IP · 連接埠 · 代碼（可整段貼上配對 URL）、連線 / 中斷 / 測試連線、複製 PC 伺服器啟動命令
+- **觸控板行為**：游標與捲動靈敏度（20–300%）、輕點點擊、自然捲動、觸覺回饋
+- **顯示 · 主題**：自動 / 淺色 / 深色
+- **液態玻璃**：底部列（`dock_glass_pct`）與卡片（`card_glass_pct`）兩個獨立的 0–100% 滑桿，100% 完全透明，**所有對話框一律不透明（`DIALOG_PERCENT=0`）**
+- **語言**：한국어 · English · 简体中文 · 日本語 · Русский · ไทย + 跟隨裝置語言
+- **5 種應用程式圖示**：經典遙控（預設）/ 單色深色 / 極簡白 / 游標指標 / 媒體控制 — 桌面圖示與應用程式內標誌同步切換
+- **應用程式更新**：檢查 GitHub `WaraGe/PadRemote`，啟動時彈窗 ON/OFF，SHA-256 驗證，403→302 退回機制
+
+## 快速開始
+
+### 1) Windows PC
+1. 解壓縮 `PadRemote-pc-server.zip`，執行 `start-windows.bat`（或 `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`）。
+2. 主控台顯示 **Pairing URL** 與 **QR 碼**，PC 瀏覽器開啟設定頁面（`/setup`）。
+3. 使用期間保持視窗開啟。（需要 Python 3.9+，不需安裝任何額外套件。）
+
+### 2) iPhone
+在 Safari 開啟 QR/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 加入主畫面**。
+
+### 3) Android（OPD2515 等）
+安裝 `PadRemote-0.0.1.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
+
+## 安全性
+
+- 所有 `/api/*` 都需要 **配對代碼**（每次安裝隨機產生一次，存於 `%APPDATA%\PadRemote\config.json`），以 `X-PadRemote-Token` 標頭傳送並用**定時比較**驗證。缺少或錯誤回傳 401。
+- 預設只綁定區網（`0.0.0.0:8765`）。**僅在可信任的家用 Wi‑Fi 使用**，切勿用路由器連接埠轉送開放到網際網路。
+- 顯示 QR 碼與代碼的 `/setup` 頁面**僅限本機（回送位址）存取**。
+- 「在 PC 開啟 URL」**只允許 `http://` 與 `https://`** — `file://`、`cmd://`、`javascript:`、`data:` 等都會被應用程式與伺服器雙方拒絕。
+- 重新啟動與關機在 API 層也必須帶 `"confirm": true`，否則回傳 400；應用程式/PWA 一律先顯示不透明確認對話框。
+- Android 權限恰好四個：`INTERNET`、`ACCESS_NETWORK_STATE`、`VIBRATE`、`REQUEST_INSTALL_PACKAGES`。無 root、無 hook、無前景服務。
+
+## PC 伺服器 API（皆需 `X-PadRemote-Token` 標頭）
+
+| 方法 · 路徑 | 內容 | 說明 |
+|---|---|---|
+| `GET /api/status` | – | PC 名稱、版本、平台 |
+| `POST /api/mouse/move` | `{"dx":12.5,"dy":-3}` | 相對移動游標（px） |
+| `POST /api/mouse/click` | `{"button":"left\|right","count":1}` | 點擊 |
+| `POST /api/mouse/button` | `{"button":"left","state":"down\|up"}` | 按下/放開（拖曳鎖定） |
+| `POST /api/mouse/scroll` | `{"dx":0,"dy":120}` | 滾輪捲動 |
+| `POST /api/key` | `{"action":"ctrl_c"}` 或 `{"action":"type","text":"..."}` | 白名單按鍵/快速鍵、輸入文字 |
+| `POST /api/media` | `{"action":"play_pause"}` | 媒體鍵 |
+| `POST /api/volume` | `{"value":40}` | 音量（逐步按鍵） |
+| `POST /api/clipboard` | `{"op":"set","text":"..."}` / `{"op":"get"}` | 讀寫 PC 剪貼簿 |
+| `POST /api/openurl` | `{"url":"https://..."}` | 以 PC 預設瀏覽器開啟（僅 http/https） |
+| `POST /api/power` | `{"action":"lock","confirm":false}` | 鎖定/關閉螢幕/睡眠（重新啟動、關機需 confirm=true） |
+
+## 從原始碼建置
+
+```bash
+# Android（JDK 17 + Android SDK 35 build-tools 35.0.0，不使用 Gradle）
+ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
+
+# 測試（JVM 626 項檢查 + Python 27 個測試）
+JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
+
+# 單獨執行 PC 伺服器（開發用；非 Windows 主機上輸入控制回傳 501）
+python3 pc-server/padremote_server.py --port 8765 --no-browser
+```
+
+## 驗證狀態（據實記錄）
+
+- **自動化測試通過**：JVM 626 項檢查（協定序列化、URL 白名單、靈敏度/手勢計算、中性背景/不透明對話框不變量、5 圖示一致性、`AppUpdater` 403→302 退回、SHA-256、6 語言鍵值）· Python 27 個測試（401/200、定時比較代碼、URL 協定、模擬剪貼簿、命令分派、PWA 靜態資源、manifest、純中性 CSS、QR 編碼器）。
+- **未在實機驗證**：真實 Windows PC 上的滑鼠/鍵盤/剪貼簿注入、真實 iPhone Safari PWA 觸控手勢、在實體 OPD2515 上執行應用程式。此建置環境沒有 Windows、iPhone 或實體裝置。（Windows `ctypes` 路徑僅做程式碼審查，未執行真實 Win32 呼叫。）
+
+## 致謝 · 授權
+
+- GPL-3.0-only。UI 設計系統經由 PadFont/PadCTS 改編自 [wolfdate25/ember](https://github.com/wolfdate25/ember)（GPL-3.0-only）——見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

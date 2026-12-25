@@ -1,0 +1,145 @@
+app_tagline¦PC 트랙패드 · 리모컨¦PC trackpad · remote¦PC 触控板 · 遥控器¦PC トラックパッド · リモコン¦Трекпад · пульт для ПК¦แทร็กแพด · รีโมท PC
+app_summary¦같은 Wi-Fi의 PC를 트랙패드, 미디어, 클립보드·링크 전송, 전원 제어로 다뤄요.¦Control your PC on the same Wi-Fi: trackpad, media, clipboard/link share and power.¦在同一 Wi‑Fi 下操控 PC：触控板、媒体、剪贴板/链接传输和电源。¦同じ Wi‑Fi の PC をトラックパッド、メディア、クリップボード・リンク送信、電源で操作します。¦Управляйте ПК в той же Wi‑Fi: трекпад, медиа, буфер/ссылки и питание.¦ควบคุม PC ใน Wi‑Fi เดียวกัน: แทร็กแพด มีเดีย คลิปบอร์ด/ลิงก์ และพลังงาน
+footer_credit¦ · GPL-3.0-only · UI 참고: wolfdate25/ember¦ · GPL-3.0-only · UI reference: wolfdate25/ember¦ · GPL-3.0-only · UI 参考：wolfdate25/ember¦ · GPL-3.0-only · UI 参考: wolfdate25/ember¦ · GPL-3.0-only · UI: wolfdate25/ember¦ · GPL-3.0-only · UI อ้างอิง: wolfdate25/ember
+tab_pad¦트랙패드¦Trackpad¦触控板¦トラックパッド¦Трекпад¦แทร็กแพด
+tab_media¦미디어 · 전송¦Media · Share¦媒体 · 传输¦メディア · 送信¦Медиа · Передача¦มีเดีย · ส่งต่อ
+tab_settings¦연결 · 설정¦Connect · Settings¦连接 · 设置¦接続 · 設定¦Подключение · Настройки¦เชื่อมต่อ · ตั้งค่า
+pad_title¦트랙패드¦Trackpad¦触控板¦トラックパッド¦Трекпад¦แทร็กแพด
+pad_summary¦한 손가락으로 커서 이동, 한 번 탭은 좌클릭, 두 손가락은 스크롤·우클릭이에요.¦One finger moves the cursor, a tap is a left click, two fingers scroll and right-click.¦单指移动光标，轻点左键，双指滚动和右键。¦1 本指でカーソル移動、タップで左クリック、2 本指でスクロールと右クリック。¦Один палец двигает курсор, тап — левый клик, два пальца — прокрутка и правый клик.¦นิ้วเดียวย้ายเคอร์เซอร์ แตะคือคลิกซ้าย สองนิ้วเลื่อนและคลิกขวา
+pad_hint_connected¦손가락으로 움직이세요¦Drag your finger here¦在这里滑动手指¦ここで指を動かしてください¦Проводите пальцем здесь¦ลากนิ้วตรงนี้
+pad_hint_disconnected¦먼저 연결 · 설정에서 PC를 연결하세요¦Connect to your PC in Connect · Settings first¦请先在“连接 · 设置”中连接 PC¦先に「接続 · 設定」で PC に接続してください¦Сначала подключите ПК в разделе «Подключение · Настройки»¦ก่อนอื่นเชื่อมต่อ PC ใน เชื่อมต่อ · ตั้งค่า
+pad_btn_left¦좌클릭¦Left click¦左键¦左クリック¦Левый клик¦คลิกซ้าย
+pad_btn_scroll¦스크롤¦Scroll¦滚动¦スクロール¦Прокрутка¦เลื่อน
+pad_btn_right¦우클릭¦Right click¦右键¦右クリック¦Правый клик¦คลิกขวา
+pad_scroll_on_toast¦스크롤 모드 켜짐 — 한 손가락으로 스크롤해요.¦Scroll mode on — one finger now scrolls.¦滚动模式开启——单指现在滚动。¦スクロールモード ON — 1 本指でスクロールします。¦Режим прокрутки вкл. — теперь один палец прокручивает.¦โหมดเลื่อนเปิด — นิ้วเดียวเลื่อนจอ
+pad_scroll_off_toast¦스크롤 모드 꺼짐 — 한 손가락으로 커서를 움직여요.¦Scroll mode off — one finger moves the cursor.¦滚动模式关闭——单指移动光标。¦スクロールモード OFF — 1 本指でカーソルを移動します。¦Режим прокрутки выкл. — один палец двигает курсор.¦โหมดเลื่อนปิด — นิ้วเดียวย้ายเคอร์เซอร์
+pad_draglock_title¦드래그 잠금¦Drag lock¦拖动锁定¦ドラッグロック¦Фиксация перетаскивания¦ล็อกการลาก
+pad_draglock_caption¦켜면 왼쪽 버튼을 누른 상태로 유지해 끌어 놓기(드래그)가 돼요. 놓기를 마치면 꺼 주세요.¦When on, the left button stays held so you can drag. Turn it off when done.¦开启后左键保持按下，可拖放。完成后请关闭。¦オンにすると左ボタンを押したままにするのでドラッグできます。終わったらオフに。¦Если вкл., левая кнопка остаётся зажатой для перетаскивания. Выключите после.¦เมื่อเปิด ปุ่มซ้ายจะถูกกดค้างไว้เพื่อลาก ปิดเมื่อเสร็จ
+pad_drag_on_toast¦드래그 잠금 켜짐 — 왼쪽 버튼을 누른 상태예요.¦Drag lock on — left button is held down.¦拖动锁定开启——左键保持按下。¦ドラッグロック ON — 左ボタンを押したままです。¦Фиксация вкл. — левая кнопка зажата.¦ล็อกการลากเปิด — ปุ่มซ้ายถูกกดค้าง
+pad_drag_off_toast¦드래그 잠금 꺼짐 — 왼쪽 버튼을 놓았어요.¦Drag lock off — left button released.¦拖动锁定关闭——已松开左键。¦ドラッグロック OFF — 左ボタンを離しました。¦Фиксация выкл. — левая кнопка отпущена.¦ล็อกการลากปิด — ปล่อยปุ่มซ้ายแล้ว
+pad_sens_disclosure¦감도 조절¦Sensitivity¦灵敏度调节¦感度調整¦Чувствительность¦ปรับความไว
+pad_not_connected_toast¦PC에 연결되어 있지 않아요. 연결 · 설정에서 연결하세요.¦Not connected to your PC. Connect in Connect · Settings.¦尚未连接 PC，请在“连接 · 设置”中连接。¦PC に接続されていません。「接続 · 設定」で接続してください。¦Нет подключения к ПК. Подключитесь в разделе «Подключение · Настройки».¦ยังไม่เชื่อมต่อ PC เชื่อมต่อใน เชื่อมต่อ · ตั้งค่า
+pad_connection_unknown¦미확인¦Not checked¦未确认¦未確認¦Не проверено¦ยังไม่ตรวจ
+pad_connection_off¦연결 안 됨¦Disconnected¦未连接¦未接続¦Нет подключения¦ไม่ได้เชื่อมต่อ
+pad_tap_to_settings¦눌러서 연결 설정 열기¦Tap to open connection settings¦点按打开连接设置¦タップして接続設定を開く¦Нажмите, чтобы открыть настройки подключения¦แตะเพื่อเปิดการตั้งค่าการเชื่อมต่อ
+pad_pc_name¦PC: {1}¦PC: {1}¦PC：{1}¦PC: {1}¦ПК: {1}¦PC: {1}
+pad_a11y_canvas¦트랙패드 터치 영역¦Trackpad touch area¦触控板触摸区域¦トラックパッドのタッチ領域¦Сенсорная область трекпада¦พื้นที่สัมผัสแทร็กแพด
+media_title¦미디어 · 전송¦Media · Share¦媒体 · 传输¦メディア · 送信¦Медиа · Передача¦มีเดีย · ส่งต่อ
+media_summary¦미디어 재생, 볼륨, 클립보드·링크 전송, 키보드, PC 전원을 한곳에서 다뤄요.¦Media playback, volume, clipboard & link share, keyboard and PC power in one place.¦媒体播放、音量、剪贴板与链接传输、键盘和 PC 电源集中在这里。¦メディア再生、音量、クリップボード・リンク送信、キーボード、PC 電源をひとまとめに。¦Воспроизведение, громкость, буфер и ссылки, клавиатура и питание ПК — в одном месте.¦เล่นมีเดีย ระดับเสียง คลิปบอร์ดและลิงก์ คีย์บอร์ด และพลังงาน PC รวมที่เดียว
+media_sec_title¦미디어 제어¦Media controls¦媒体控制¦メディア操作¦Управление медиа¦ควบคุมมีเดีย
+media_sec_summary¦재생 중인 앱의 이전 / 재생·일시정지 / 다음.¦Previous / play-pause / next for the app that is playing.¦正在播放的应用：上一首 / 播放·暂停 / 下一首。¦再生中のアプリの前へ / 再生・一時停止 / 次へ。¦Пред. / плей-пауза / след. для играющего приложения.¦ก่อนหน้า / เล่น-หยุด / ถัดไป สำหรับแอปที่กำลังเล่น
+media_prev¦이전¦Previous¦上一首¦前へ¦Пред.¦ก่อนหน้า
+media_play_pause¦재생 · 일시정지¦Play · Pause¦播放 · 暂停¦再生・一時停止¦Плей · Пауза¦เล่น · หยุด
+media_next¦다음¦Next¦下一首¦次へ¦След.¦ถัดไป
+media_stop¦정지¦Stop¦停止¦停止¦Стоп¦หยุด
+vol_sec_title¦볼륨¦Volume¦音量¦音量¦Громкость¦ระดับเสียง
+vol_sec_summary¦음소거와 볼륨 조절. 슬라이더는 PC 볼륨 키를 단계적으로 눌러요.¦Mute and volume. The slider steps the PC volume keys.¦静音与音量。滑块会逐步按下 PC 音量键。¦ミュートと音量。スライダーは PC の音量キーを段階的に押します。¦Без звука и громкость. Ползунок пошагово нажимает клавиши громкости ПК.¦ปิดเสียงและระดับเสียง แถบเลื่อนจะกดปุ่มระดับเสียงของ PC ทีละขั้น
+vol_mute¦음소거¦Mute¦静音¦ミュート¦Без звука¦ปิดเสียง
+vol_down¦−¦−¦−¦−¦−¦−
+vol_up¦+¦+¦+¦+¦+¦+
+vol_slider_a11y¦PC 볼륨 {1}%¦PC volume {1}%¦PC 音量 {1}%¦PC 音量 {1}%¦Громкость ПК {1}%¦ระดับเสียง PC {1}%
+clip_sec_title¦클립보드 · 링크 전송¦Clipboard · link share¦剪贴板 · 链接传输¦クリップボード · リンク送信¦Буфер · ссылки¦คลิปบอร์ด · แชร์ลิงก์
+clip_sec_summary¦텍스트나 링크를 PC로 보내고, PC 클립보드를 가져오거나 링크를 PC 브라우저에서 바로 열어요.¦Send text or links to the PC, fetch the PC clipboard, or open a link straight in the PC browser.¦把文字或链接发送到 PC，获取 PC 剪贴板，或在 PC 浏览器中直接打开链接。¦テキストやリンクを PC に送り、PC のクリップボードを取得し、リンクを PC のブラウザーで直接開きます。¦Отправляйте текст или ссылки на ПК, забирайте буфер ПК и открывайте ссылки прямо в браузере ПК.¦ส่งข้อความหรือลิงก์ไปยัง PC ดึงคลิปบอร์ดจาก PC หรือเปิดลิงก์ในเบราว์เซอร์ของ PC
+clip_input_hint¦PC로 보낼 텍스트나 링크¦Text or link to send to the PC¦要发送到 PC 的文字或链接¦PC に送るテキストまたはリンク¦Текст или ссылка для отправки на ПК¦ข้อความหรือลิงก์ที่จะส่งไป PC
+clip_send_btn¦PC로 보내기¦Send to PC¦发送到 PC¦PC に送る¦Отправить на ПК¦ส่งไปยัง PC
+clip_open_btn¦PC에서 바로 열기(URL)¦Open on PC (URL)¦在 PC 上打开（URL）¦PC で開く（URL）¦Открыть на ПК (URL)¦เปิดบน PC (URL)
+clip_get_btn¦PC 클립보드 가져오기¦Fetch PC clipboard¦获取 PC 剪贴板¦PC のクリップボードを取得¦Получить буфер ПК¦ดึงคลิปบอร์ด PC
+clip_history_title¦최근 보낸 항목¦Recently sent¦最近发送¦最近送った項目¦Отправленное ранее¦รายการที่ส่งล่าสุด
+clip_history_empty¦아직 보낸 항목이 없어요.¦Nothing sent yet.¦还没有发送过内容。¦まだ送信した項目はありません。¦Пока ничего не отправляли.¦ยังไม่มีรายการที่ส่ง
+clip_sent_toast¦PC 클립보드로 보냈어요.¦Sent to the PC clipboard.¦已发送到 PC 剪贴板。¦PC のクリップボードに送りました。¦Отправлено в буфер ПК.¦ส่งไปยังคลิปบอร์ด PC แล้ว
+clip_got_toast¦PC 클립보드를 가져왔어요. 앱 클립보드에도 복사했어요.¦Fetched the PC clipboard and copied it to this device too.¦已获取 PC 剪贴板，并复制到本机剪贴板。¦PC のクリップボードを取得し、この端末にもコピーしました。¦Буфер ПК получен и скопирован на это устройство.¦ดึงคลิปบอร์ด PC แล้วและคัดลอกไว้ในเครื่องนี้ด้วย
+clip_got_empty¦PC 클립보드가 비어 있어요.¦The PC clipboard is empty.¦PC 剪贴板是空的。¦PC のクリップボードは空です。¦Буфер ПК пуст.¦คลิปบอร์ด PC ว่างเปล่า
+clip_open_toast¦PC 기본 브라우저에서 열었어요.¦Opened in the PC's default browser.¦已在 PC 默认浏览器中打开。¦PC の既定のブラウザーで開きました。¦Открыто в браузере ПК по умолчанию.¦เปิดในเบราว์เซอร์เริ่มต้นของ PC แล้ว
+clip_invalid_url¦http:// 또는 https:// 주소만 PC에서 열 수 있어요.¦Only http:// or https:// addresses can be opened on the PC.¦只能在 PC 上打开 http:// 或 https:// 地址。¦PC で開けるのは http:// または https:// のアドレスだけです。¦На ПК можно открыть только адреса http:// или https://.¦เปิดบน PC ได้เฉพาะที่อยู่ http:// หรือ https:// เท่านั้น
+clip_empty_input¦보낼 텍스트를 먼저 입력하세요.¦Type some text to send first.¦请先输入要发送的文字。¦送るテキストを先に入力してください。¦Сначала введите текст.¦กรุณาพิมพ์ข้อความที่จะส่งก่อน
+clip_history_item_a11y¦{1}, 눌러서 입력창에 불러오기¦{1}, tap to put in the text box¦{1}，点按载入输入框¦{1}、タップして入力欄へ¦{1}, нажмите, чтобы вставить в поле¦{1} แตะเพื่อใส่ในช่องข้อความ
+clip_sec_overline¦CLIPBOARD · LINK¦CLIPBOARD · LINK¦CLIPBOARD · LINK¦CLIPBOARD · LINK¦CLIPBOARD · LINK¦CLIPBOARD · LINK
+key_sec_title¦키보드 · 단축키¦Keyboard · shortcuts¦键盘 · 快捷键¦キーボード · ショートカット¦Клавиатура · горячие клавиши¦คีย์บอร์ด · ทางลัด
+key_sec_summary¦텍스트를 입력하거나 자주 쓰는 키와 단축키를 보내요.¦Type text or send common keys and shortcuts.¦输入文字，或发送常用按键和快捷键。¦テキストを入力したり、よく使うキーやショートカットを送ります。¦Введите текст или отправьте частые клавиши и сочетания.¦พิมพ์ข้อความหรือส่งปุ่มและทางลัดที่ใช้บ่อย
+key_input_hint¦PC에 입력할 텍스트¦Text to type on the PC¦要在 PC 上输入的文字¦PC に入力するテキスト¦Текст для ввода на ПК¦ข้อความที่จะพิมพ์บน PC
+key_type_btn¦텍스트 전송¦Type text¦发送文字¦テキスト送信¦Ввести текст¦ส่งข้อความ
+key_enter¦Enter¦Enter¦Enter¦Enter¦Enter¦Enter
+key_esc¦Esc¦Esc¦Esc¦Esc¦Esc¦Esc
+key_backspace¦Backspace¦Backspace¦Backspace¦Backspace¦Backspace¦Backspace
+key_tab¦Tab¦Tab¦Tab¦Tab¦Tab¦Tab
+key_win¦Win¦Win¦Win¦Win¦Win¦Win
+key_alt_tab¦Alt+Tab¦Alt+Tab¦Alt+Tab¦Alt+Tab¦Alt+Tab¦Alt+Tab
+key_ctrl_c¦Ctrl+C¦Ctrl+C¦Ctrl+C¦Ctrl+C¦Ctrl+C¦Ctrl+C
+key_ctrl_v¦Ctrl+V¦Ctrl+V¦Ctrl+V¦Ctrl+V¦Ctrl+V¦Ctrl+V
+key_ctrl_a¦Ctrl+A¦Ctrl+A¦Ctrl+A¦Ctrl+A¦Ctrl+A¦Ctrl+A
+key_ctrl_z¦Ctrl+Z¦Ctrl+Z¦Ctrl+Z¦Ctrl+Z¦Ctrl+Z¦Ctrl+Z
+key_up¦↑¦↑¦↑¦↑¦↑¦↑
+key_down¦↓¦↓¦↓¦↓¦↓¦↓
+key_left¦←¦←¦←¦←¦←¦←
+key_right¦→¦→¦→¦→¦→¦→
+key_sent_toast¦PC로 보냈어요: {1}¦Sent to the PC: {1}¦已发送到 PC：{1}¦PC に送りました: {1}¦Отправлено на ПК: {1}¦ส่งไปยัง PC แล้ว: {1}
+power_sec_title¦PC 전원¦PC power¦PC 电源¦PC 電源¦Питание ПК¦พลังงาน PC
+power_sec_summary¦화면만 끄거나 잠그고, 재시작·종료는 확인 창을 거쳐요.¦Lock or turn off the screen; restart and shutdown ask for confirmation.¦可锁定或关闭屏幕；重启和关机需要确认。¦画面のロックやオフ、再起動・シャットダウンは確認画面を経ます。¦Блокировка или выключение экрана; перезагрузка и выключение — с подтверждением.¦ล็อกหรือปิดหน้าจอ ส่วนรีสตาร์ทและปิดเครื่องจะถามยืนยัน
+power_lock¦화면 잠금¦Lock¦锁定屏幕¦画面ロック¦Блокировка¦ล็อกหน้าจอ
+power_screen_off¦화면 끄기¦Screen off¦关闭屏幕¦画面オフ¦Выключить экран¦ปิดหน้าจอ
+power_sleep¦절전¦Sleep¦睡眠¦スリープ¦Спящий режим¦โหมดสลีป
+power_restart¦재시작¦Restart¦重启¦再起動¦Перезагрузка¦รีสตาร์ท
+power_shutdown¦종료¦Shut down¦关机¦シャットダウン¦Выключение¦ปิดเครื่อง
+power_confirm_restart_title¦PC를 재시작할까요?¦Restart the PC?¦要重启 PC 吗？¦PC を再起動しますか？¦Перезагрузить ПК?¦รีสตาร์ท PC หรือไม่
+power_confirm_shutdown_title¦PC를 종료할까요?¦Shut down the PC?¦要关闭 PC 吗？¦PC をシャットダウンしますか？¦Выключить ПК?¦ปิดเครื่อง PC หรือไม่
+power_confirm_body¦저장하지 않은 작업이 사라질 수 있어요. 계속하려면 [확인]을 누르세요.¦Unsaved work may be lost. Tap Confirm to continue.¦未保存的工作可能会丢失。点按“确认”继续。¦保存していない作業は失われる可能性があります。続けるには [確認] を押してください。¦Несохранённая работа может быть потеряна. Нажмите «Подтвердить», чтобы продолжить.¦งานที่ยังไม่บันทึกอาจหายไป กด ยืนยัน เพื่อดำเนินการต่อ
+power_confirm_ok¦확인¦Confirm¦确认¦確認¦Подтвердить¦ยืนยัน
+power_cancel¦취소¦Cancel¦取消¦キャンセル¦Отмена¦ยกเลิก
+power_sent_toast¦PC에 보냈어요: {1}¦Sent to the PC: {1}¦已发送到 PC：{1}¦PC に送りました: {1}¦Отправлено на ПК: {1}¦ส่งไปยัง PC แล้ว: {1}
+settings_title¦연결 · 설정¦Connect · Settings¦连接 · 设置¦接続 · 設定¦Подключение · Настройки¦เชื่อมต่อ · ตั้งค่า
+settings_summary¦PC 연결, 트랙패드 감도, 테마, 리퀴드 글래스, 아이콘, 업데이트.¦PC connection, trackpad sensitivity, theme, Liquid Glass, icon and updates.¦PC 连接、触控板灵敏度、主题、液态玻璃、图标和更新。¦PC 接続、トラックパッド感度、テーマ、リキッドグラス、アイコン、更新。¦Подключение к ПК, чувствительность, тема, Liquid Glass, значок и обновления.¦การเชื่อมต่อ PC ความไวแทร็กแพด ธีม Liquid Glass ไอคอน และอัปเดต
+conn_sec_title¦PC 연결¦PC connection¦连接 PC¦PC 接続¦Подключение к ПК¦เชื่อมต่อ PC
+conn_sec_summary¦PC 서버 화면에 표시된 IP·포트·토큰을 입력하세요. 페어링 URL을 통째로 붙여넣어도 돼요.¦Enter the IP, port and token shown on the PC server screen. You can also paste the whole pairing URL.¦输入 PC 服务器屏幕显示的 IP、端口和令牌，也可直接粘贴配对 URL。¦PC サーバー画面に表示された IP・ポート・トークンを入力します。ペアリング URL を丸ごと貼り付けても構いません。¦Введите IP, порт и токен с экрана сервера ПК. Можно вставить всю ссылку привязки.¦ป้อน IP พอร์ต และโทเคนที่แสดงบนหน้าจอเซิร์ฟเวอร์ PC หรือวาง URL จับคู่ทั้งบรรทัดก็ได้
+conn_host_hint¦PC IP (예: 192.168.0.12)¦PC IP (e.g. 192.168.0.12)¦PC IP（例如 192.168.0.12）¦PC の IP（例: 192.168.0.12）¦IP ПК (напр. 192.168.0.12)¦IP ของ PC (เช่น 192.168.0.12)
+conn_port_hint¦포트 (기본 8765)¦Port (default 8765)¦端口（默认 8765）¦ポート（既定 8765）¦Порт (по умолчанию 8765)¦พอร์ต (ค่าเริ่มต้น 8765)
+conn_token_hint¦페어링 토큰¦Pairing token¦配对令牌¦ペアリングトークン¦Токен привязки¦โทเคนจับคู่
+conn_connect¦연결¦Connect¦连接¦接続¦Подключить¦เชื่อมต่อ
+conn_disconnect¦해제¦Disconnect¦断开¦切断¦Отключить¦ตัดการเชื่อมต่อ
+conn_test¦연결 테스트¦Test connection¦测试连接¦接続テスト¦Проверить подключение¦ทดสอบการเชื่อมต่อ
+conn_copy_cmd¦PC 서버 실행 명령 복사¦Copy PC server command¦复制 PC 服务器运行命令¦PC サーバー起動コマンドをコピー¦Копировать команду запуска сервера¦คัดลอกคำสั่งรันเซิร์ฟเวอร์ PC
+conn_status_label¦상태¦Status¦状态¦状態¦Состояние¦สถานะ
+conn_status_on¦연결됨¦Connected¦已连接¦接続済み¦Подключено¦เชื่อมต่อแล้ว
+conn_status_off¦끊김¦Disconnected¦已断开¦切断¦Отключено¦ตัดการเชื่อมต่อ
+conn_status_unknown¦미확인¦Not checked¦未确认¦未確認¦Не проверено¦ยังไม่ตรวจ
+conn_caption_trusted¦신뢰하는 집 Wi-Fi에서만 쓰세요. 공유기 포트 포워딩으로 인터넷에 열지 마세요.¦Use it only on trusted home Wi-Fi. Never expose it to the internet with router port forwarding.¦仅在可信的家庭 Wi‑Fi 中使用。切勿通过路由器端口转发暴露到互联网。¦信頼できる自宅 Wi‑Fi でのみ使ってください。ルーターのポート転送でインターネットに公開しないでください。¦Только в доверенной домашней Wi‑Fi. Не открывайте доступ из интернета через проброс портов.¦ใช้เฉพาะ Wi‑Fi บ้านที่เชื่อถือได้ อย่าเปิดสู่อินเทอร์เน็ตด้วยการ forward พอร์ตเราเตอร์
+conn_caption_lan_warn¦입력한 주소가 공용 IP예요. 같은 Wi-Fi의 사설 IP(192.168.x.x 등)를 권장해요.¦That address is a public IP. Use the private IP on your Wi‑Fi (e.g. 192.168.x.x) instead.¦该地址是公网 IP。建议使用同一 Wi‑Fi 下的内网 IP（如 192.168.x.x）。¦入力したアドレスはグローバル IP です。同じ Wi‑Fi のプライベート IP（192.168.x.x など）を推奨します。¦Это публичный IP. Используйте частный IP в своей Wi‑Fi (напр. 192.168.x.x).¦ที่อยู่นี้เป็น IP สาธารณะ แนะนำให้ใช้ IP ภายใน Wi‑Fi เดียวกัน (เช่น 192.168.x.x)
+conn_connected_toast¦PC에 연결됐어요: {1}¦Connected to {1}¦已连接到 {1}¦{1} に接続しました¦Подключено к {1}¦เชื่อมต่อกับ {1} แล้ว
+conn_disconnected_toast¦연결을 해제했어요.¦Disconnected.¦已断开连接。¦接続を解除しました。¦Отключено.¦ตัดการเชื่อมต่อแล้ว
+conn_test_ok¦연결 테스트 성공: {1} (v{2})¦Connection test OK: {1} (v{2})¦连接测试成功：{1}（v{2}）¦接続テスト成功: {1} (v{2})¦Проверка подключения успешна: {1} (v{2})¦ทดสอบการเชื่อมต่อสำเร็จ: {1} (v{2})
+conn_test_fail¦연결 실패: {1}¦Connection failed: {1}¦连接失败：{1}¦接続失敗: {1}¦Ошибка подключения: {1}¦เชื่อมต่อไม่สำเร็จ: {1}
+conn_err_host¦PC IP 주소를 확인하세요.¦Check the PC IP address.¦请检查 PC IP 地址。¦PC の IP アドレスを確認してください。¦Проверьте IP-адрес ПК.¦ตรวจสอบที่อยู่ IP ของ PC
+conn_err_token¦페어링 토큰을 입력하세요. PC 서버 화면에서 확인할 수 있어요.¦Enter the pairing token shown on the PC server screen.¦请输入配对令牌，可在 PC 服务器屏幕上查看。¦ペアリングトークンを入力してください。PC サーバー画面で確認できます。¦Введите токен привязки с экрана сервера ПК.¦ป้อนโทเคนจับคู่ที่แสดงบนหน้าจอเซิร์ฟเวอร์ PC
+conn_cmd_copied¦명령을 복사했어요: {1}¦Command copied: {1}¦已复制命令：{1}¦コマンドをコピーしました: {1}¦Команда скопирована: {1}¦คัดลอกคำสั่งแล้ว: {1}
+conn_copied_toast¦복사했어요.¦Copied.¦已复制。¦コピーしました。¦Скопировано.¦คัดลอกแล้ว
+conn_copy_failed¦복사하지 못했어요.¦Could not copy.¦复制失败。¦コピーできませんでした。¦Не удалось скопировать.¦คัดลอกไม่สำเร็จ
+err_timeout¦PC 응답 시간 초과¦PC did not respond in time¦PC 响应超时¦PC の応答がタイムアウト¦ПК не ответил вовремя¦PC ไม่ตอบสนองในเวลา
+err_refused¦PC 서버에 연결할 수 없음¦Cannot reach the PC server¦无法连接 PC 服务器¦PC サーバーに接続できません¦Не удалось связаться с сервером ПК¦เชื่อมต่อเซิร์ฟเวอร์ PC ไม่ได้
+err_unknown_host¦PC 주소를 찾을 수 없음¦PC address not found¦找不到 PC 地址¦PC のアドレスが見つかりません¦Адрес ПК не найден¦ไม่พบที่อยู่ PC
+err_network¦네트워크 오류¦Network error¦网络错误¦ネットワークエラー¦Ошибка сети¦ข้อผิดพลาดเครือข่าย
+err_unauthorized¦토큰이 올바르지 않음¦Token is not valid¦令牌不正确¦トークンが正しくありません¦Неверный токен¦โทเคนไม่ถูกต้อง
+err_not_found¦PC 서버 버전이 다름¦PC server version mismatch¦PC 服务器版本不一致¦PC サーバーのバージョンが違います¦Версия сервера ПК не совпадает¦เวอร์ชันเซิร์ฟเวอร์ PC ไม่ตรงกัน
+err_http¦PC 서버 오류 ({1})¦PC server error ({1})¦PC 服务器错误（{1}）¦PC サーバーエラー ({1})¦Ошибка сервера ПК ({1})¦เซิร์ฟเวอร์ PC ผิดพลาด ({1})
+err_bad_reply¦PC 응답을 읽지 못함¦Could not read the PC reply¦无法读取 PC 响应¦PC の応答を読み取れません¦Не удалось прочитать ответ ПК¦อ่านการตอบกลับจาก PC ไม่ได้
+err_not_configured¦PC 연결 정보를 먼저 입력하세요¦Enter the PC connection details first¦请先输入 PC 连接信息¦先に PC 接続情報を入力してください¦Сначала укажите данные подключения¦กรุณาป้อนข้อมูลการเชื่อมต่อ PC ก่อน
+padset_sec_title¦트랙패드 동작¦Trackpad behaviour¦触控板行为¦トラックパッドの動作¦Поведение трекпада¦การทำงานของแทร็กแพด
+padset_sec_summary¦커서·스크롤 감도와 탭 클릭, 자연 스크롤, 햅틱 피드백.¦Cursor and scroll sensitivity, tap click, natural scroll and haptics.¦光标与滚动灵敏度、轻点点击、自然滚动和触感反馈。¦カーソル・スクロール感度、タップクリック、自然スクロール、触覚フィードバック。¦Чувствительность курсора и прокрутки, клик по тапу, естественная прокрутка и виброотклик.¦ความไวเคอร์เซอร์และการเลื่อน คลิกด้วยการแตะ เลื่อนแบบธรรมชาติ และการสั่น
+padset_cursor_label¦커서 감도¦Cursor sensitivity¦光标灵敏度¦カーソル感度¦Чувствительность курсора¦ความไวเคอร์เซอร์
+padset_scroll_label¦스크롤 감도¦Scroll sensitivity¦滚动灵敏度¦スクロール感度¦Чувствительность прокрутки¦ความไวการเลื่อน
+padset_tap_title¦탭 클릭¦Tap click¦轻点点击¦タップクリック¦Клик по тапу¦คลิกด้วยการแตะ
+padset_tap_caption¦트랙패드를 한 번 탭하면 좌클릭, 두 번 탭하면 더블클릭.¦Tap once for a left click, twice for a double click.¦轻点一次左键，轻点两次双击。¦1 回タップで左クリック、2 回でダブルクリック。¦Один тап — левый клик, два — двойной клик.¦แตะครั้งเดียวคลิกซ้าย แตะสองครั้งคลิกสองครั้ง
+padset_natural_title¦자연 스크롤¦Natural scroll¦自然滚动¦自然スクロール¦Естественная прокрутка¦เลื่อนแบบธรรมชาติ
+padset_natural_caption¦끄면 일반 마우스 휠처럼 손가락을 움직인 방향의 반대로 스크롤해요.¦Off scrolls opposite to the finger, like a classic mouse wheel.¦关闭时像传统鼠标滚轮一样反向滚动。¦オフにすると従来のマウスホイールのように指と逆方向にスクロールします。¦Выкл. — прокрутка как у обычного колеса мыши, в обратную сторону.¦ปิดแล้วจะเลื่อนสวนทางกับนิ้วเหมือนล้อเมาส์ทั่วไป
+padset_haptics_title¦햅틱 피드백¦Haptic feedback¦触感反馈¦触覚フィードバック¦Виброотклик¦การสั่นสะเทือน
+padset_haptics_caption¦탭·버튼을 누를 때 짧게 진동해요.¦A short vibration on taps and buttons.¦点按和按键时短促振动。¦タップやボタンで短く振動します。¦Короткая вибрация при тапах и кнопках.¦สั่นสั้น ๆ เมื่อแตะและกดปุ่ม
+padset_slow¦느리게¦Slow¦慢¦遅い¦Медленно¦ช้า
+padset_fast¦빠르게¦Fast¦快¦速い¦Быстро¦เร็ว
+padset_cursor_a11y¦커서 감도 {1}%¦Cursor sensitivity {1}%¦光标灵敏度 {1}%¦カーソル感度 {1}%¦Чувствительность курсора {1}%¦ความไวเคอร์เซอร์ {1}%
+padset_scroll_a11y¦스크롤 감도 {1}%¦Scroll sensitivity {1}%¦滚动灵敏度 {1}%¦スクロール感度 {1}%¦Чувствительность прокрутки {1}%¦ความไวการเลื่อน {1}%
+icon_classic¦클래식 리모트¦Classic remote¦经典遥控¦クラシックリモコン¦Классический пульт¦รีโมทคลาสสิก
+icon_dark¦모노 다크¦Mono dark¦单色深色¦モノダーク¦Моно тёмный¦โมโนมืด
+icon_light¦미니멀 화이트¦Minimal white¦极简白¦ミニマルホワイト¦Минимал белый¦มินิมอลขาว
+icon_cursor¦커서 포인트¦Cursor point¦光标指针¦カーソルポイント¦Курсор¦เคอร์เซอร์
+icon_media¦미디어 컨트롤¦Media control¦媒体控制¦メディア操作¦Медиа¦มีเดีย
+icon_summary¦런처 아이콘 5가지 중 하나를 고르면 바로 적용되고 앱 안 로고도 함께 바뀌어요.¦Pick one of five launcher icons — it applies at once and the in-app logo follows.¦从 5 个启动图标中选择一个，立即生效并同步应用内标志。¦5 つのランチャーアイコンから選ぶとすぐに適用され、アプリ内ロゴも変わります。¦Выберите один из пяти значков — он применится сразу, и логотип в приложении тоже сменится.¦เลือกไอคอนแอป 1 ใน 5 จะมีผลทันทีและโลโก้ในแอปเปลี่ยนตาม
+update_title¦앱 업데이트¦App update¦应用更新¦アプリの更新¦Обновление приложения¦อัปเดตแอป
+update_summary¦GitHub WaraGe/PadRemote의 새 버전을 확인하고 SHA-256 검증 후 설치해요.¦Checks GitHub WaraGe/PadRemote for a new version, verifies SHA-256, then installs.¦检查 GitHub WaraGe/PadRemote 的新版本，验证 SHA-256 后安装。¦GitHub WaraGe/PadRemote の新バージョンを確認し、SHA-256 を検証してからインストールします。¦Проверяет новые версии в GitHub WaraGe/PadRemote, сверяет SHA-256 и устанавливает.¦ตรวจเวอร์ชันใหม่ใน GitHub WaraGe/PadRemote ตรวจ SHA-256 แล้วติดตั้ง

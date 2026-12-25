@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// PadRemote — pure-Java connection/address rules (host, port, token, open-URL policy).
+package dev.warage.padremote;
+
+import java.net.URI;
+import java.util.Locale;
+
+/**
+ * Connection and URL rules for PadRemote, kept free of Android imports so the desktop JVM tests
+ * cover the exact normalization the settings screen uses.
+ *
+ * <ul>
+ *   <li>{@link #parsePairingLink(String)} turns what the PC shows on screen — either the bare
+ *       {@code http://192.168.0.12:8765/?token=abc…} URL, {@code 192.168.0.12:8765}, or a plain
+ *       host — into host / port / token.
+ *   <li>{@link #normalizeOpenUrl(String)} is the client side of the "open on PC" policy: only
+ *       {@code http://} and {@code https://} URLs pass, a bare domain gets {@code https://}, and
+ *       every other scheme ({@code file:}, {@code cmd:}, {@code javascript:}…) is rejected.
+ *   <li>{@link #isLanHost(String)} flags private-LAN addresses so the UI can warn when a public
+ *       address is entered (the server is meant for a trusted Wi-Fi only).
+ * </ul>
+ */
+public final class RemoteLink {
+  private RemoteLink() {}
+
+  /** Parsed connection settings. {@code host} is "" when the input had no usable host. */
+  public static final class Target {
+    public final String host;
+    public final int port;
+    public final String token;
+
+    public Target(String host, int port, String token) {
+      this.host = host == null ? "" : host;
+      this.port = port;
+      this.token = token == null ? "" : token;
+    }
+
+    public boolean hasHost() {
+      return !host.isEmpty();
+    }
+
+    /** Base URL the app talks to, e.g. {@code http://192.168.0.12:8765}. */
+    public String baseUrl() {
+      return "http://" + host + ":" + port;
+    }
+
+    /** The URL the PC displays (and the QR code encodes): base URL plus the token query. */
+    public String pairingUrl() {
+      return baseUrl() + "/?token=" + token;
+    }
+  }
+
+  /** Trims and strips an accidental scheme / trailing slashes from a host field. */
+  public static String cleanHost(String raw) {
+    if (raw == null) return "";
+    String h = raw.trim();
+    if (h.isEmpty()) return "";
+    String lower = h.toLowerCase(Locale.ROOT);
+    if (lower.startsWith("http://")) h = h.substring(7);
+    else if (lower.startsWith("https://")) h = h.substring(8);
+    int slash = h.indexOf('/');
+    if (slash >= 0) h = h.substring(0, slash);
+    int q = h.indexOf('?');
+    if (q >= 0) h = h.substring(0, q);
+    h = h.trim();
+    // A host:port pasted into the host field: split off the port there.
+    int colon = h.lastIndexOf(':');
+    if (colon > 0 && h.indexOf(':') == colon && isDigits(h.substring(colon + 1))) {
+      h = h.substring(0, colon);
+    }
+    return h;
+  }
+
+  /** Port found in a pasted host:port string, or -1. */
+  public static int portInHostInput(String raw) {
+    if (raw == null) return -1;
+    String h = raw.trim();
+    String lower = h.toLowerCase(Locale.ROOT);
+    if (lower.startsWith("http://")) h = h.substring(7);
+    else if (lower.startsWith("https://")) h = h.substring(8);
+    int slash = h.indexOf('/');
+    if (slash >= 0) h = h.substring(0, slash);
+    int colon = h.lastIndexOf(':');
+    if (colon <= 0 || h.indexOf(':') != colon) return -1;
+    String p = h.substring(colon + 1);
+    if (!isDigits(p) || p.length() > 5) return -1;
+    int port = Integer.parseInt(p);
+    return port >= 1 && port <= 65535 ? port : -1;
+  }
+
+  /** Valid port text → value, else -1. Defaults to {@link RemoteProtocol#DEFAULT_PORT}. */
+  public static int parsePort(String raw, int fallback) {
+    if (raw == null) return fallback;
+    String p = raw.trim();
+    if (p.isEmpty()) return fallback;
+    if (!isDigits(p) || p.length() > 5) return fallback;
+    int port = Integer.parseInt(p);
+    return port >= 1 && port <= 65535 ? port : fallback;
+  }
+
+  public static boolean isValidPort(int port) {
+    return port >= 1 && port <= 65535;
+  }
+
+  /** Valid host text: letters, digits, dots, dashes, or a bracketed IPv6 literal; no spaces. */
+  public static boolean isValidHost(String host) {
+    if (host == null) return false;
+    String h = host.trim();
+    if (h.isEmpty() || h.length() > 253) return false;
+    if (h.indexOf(' ') >= 0 || h.indexOf('/') >= 0 || h.indexOf('\\') >= 0) return false;
+    for (int i = 0; i < h.length(); i++) {
+      char c = h.charAt(i);
+      boolean ok =
+          (c >= 'a' && c <= 'z')
+              || (c >= 'A' && c <= 'Z')
+              || (c >= '0' && c <= '9')
+              || c == '.' || c == '-' || c == '_' || c == ':' || c == '[' || c == ']';
+      if (!ok) return false;
+    }
+    return true;
+  }
+
+  /** Token text: printable ASCII without whitespace (the server generates URL-safe hex). */
+  public static boolean isValidToken(String token) {
+    if (token == null) return false;
+    String t = token.trim();
+    if (t.isEmpty() || t.length() > 256) return false;
+    for (int i = 0; i < t.length(); i++) {
+      char c = t.charAt(i);
+      if (c < 0x21 || c > 0x7e) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Parses the pairing URL or a plain {@code host[:port]} / host string. The token stays empty
+   * when the input did not carry one ({@code ?token=…} or {@code #token=…}); the caller keeps the
+   * token it already had in that case.
+   */
+  public static Target parsePairingLink(String input) {
+    if (input == null) return new Target("", RemoteProtocol.DEFAULT_PORT, "");
+    String s = input.trim();
+    String token = "";
+    int hash = s.indexOf('#');
+    if (hash >= 0) {
+      String frag = s.substring(hash + 1);
+      s = s.substring(0, hash);
+      int eq = frag.indexOf('=');
+      if (frag.startsWith("token=") || (eq > 0 && "token".equalsIgnoreCase(frag.substring(0, eq)))) {
+        token = eq >= 0 ? frag.substring(eq + 1) : "";
+      }
+    }
+    int q = s.indexOf('?');
+    if (q >= 0) {
+      String query = s.substring(q + 1);
+      s = s.substring(0, q);
+      for (String part : query.split("&")) {
+        int eq = part.indexOf('=');
+        if (eq > 0 && "token".equalsIgnoreCase(part.substring(0, eq))) {
+          token = decode(part.substring(eq + 1));
+          break;
+        }
+      }
+    }
+    String lower = s.toLowerCase(Locale.ROOT);
+    if (lower.startsWith("http://")) s = s.substring(7);
+    else if (lower.startsWith("https://")) s = s.substring(8);
+    int slash = s.indexOf('/');
+    if (slash >= 0) s = s.substring(0, slash);
+    int port = -1;
+    if (s.startsWith("[")) {
+      // IPv6 literal [addr]:port
+      int close = s.indexOf(']');
+      if (close > 0) {
+        String rest = s.substring(close + 1);
+        s = s.substring(0, close + 1);
+        if (rest.startsWith(":") && isDigits(rest.substring(1))) {
+          int p = Integer.parseInt(rest.substring(1));
+          if (isValidPort(p)) port = p;
+        }
+      }
+    } else {
+      int colon = s.lastIndexOf(':');
+      if (colon > 0 && s.indexOf(':') == colon && isDigits(s.substring(colon + 1))) {
+        int p = Integer.parseInt(s.substring(colon + 1));
+        if (isValidPort(p)) port = p;
+        s = s.substring(0, colon);
+      }
+    }
+    String host = s.trim();
+    if (!isValidHost(host)) host = "";
+    if (port < 0) port = RemoteProtocol.DEFAULT_PORT;
+    return new Target(host, port, token);
+  }
+
+  /** True for loopback and RFC 1918 / link-local / .local LAN hosts. */
+  public static boolean isLanHost(String host) {
+    if (host == null) return false;
+    String h = host.trim().toLowerCase(Locale.ROOT);
+    if (h.isEmpty()) return false;
+    if ("localhost".equals(h) || h.endsWith(".local") || h.endsWith(".lan")) return true;
+    if (h.startsWith("[") && h.endsWith("]")) h = h.substring(1, h.length() - 1);
+    if ("::1".equals(h)) return true;
+    if (h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) return true;
+    String[] p = h.split("\\.");
+    if (p.length != 4) return false;
+    int[] o = new int[4];
+    for (int i = 0; i < 4; i++) {
+      if (!isDigits(p[i]) || p[i].length() > 3) return false;
+      o[i] = Integer.parseInt(p[i]);
+      if (o[i] > 255) return false;
+    }
+    if (o[0] == 127) return true;
+    if (o[0] == 10) return true;
+    if (o[0] == 192 && o[1] == 168) return true;
+    if (o[0] == 172 && o[1] >= 16 && o[1] <= 31) return true;
+    if (o[0] == 169 && o[1] == 254) return true;
+    return false;
+  }
+
+  /**
+   * Normalizes a URL for "open on PC": returns a safe absolute http/https URL, or null when the
+   * input is empty, contains control characters / spaces, or uses any other scheme. A bare
+   * {@code example.com/path} gets {@code https://} prepended; {@code file:///C:/…},
+   * {@code javascript:…}, {@code cmd://…} and {@code data:…} are rejected.
+   */
+  public static String normalizeOpenUrl(String raw) {
+    if (raw == null) return null;
+    String s = raw.trim();
+    if (s.isEmpty() || s.length() > 4096) return null;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c < 0x20 || c == 0x7f || c == ' ') return null;
+    }
+    String lower = s.toLowerCase(Locale.ROOT);
+    String candidate;
+    if (lower.startsWith("http://") || lower.startsWith("https://")) {
+      candidate = s;
+    } else if (s.contains("://") || hasSchemeColon(s)) {
+      // Any other explicit scheme (file:, cmd:, javascript:, data:, smb:…) is refused.
+      return null;
+    } else if (s.startsWith("//")) {
+      candidate = "https:" + s;
+    } else {
+      candidate = "https://" + s;
+    }
+    try {
+      URI uri = new URI(candidate);
+      String scheme = uri.getScheme();
+      if (scheme == null) return null;
+      String sl = scheme.toLowerCase(Locale.ROOT);
+      if (!"http".equals(sl) && !"https".equals(sl)) return null;
+      String host = uri.getHost();
+      if (host == null || host.isEmpty()) return null;
+      // No user-info (http://user@host) and no host that looks like a local executable.
+      if (uri.getRawUserInfo() != null) return null;
+      return uri.toASCIIString();
+    } catch (Exception e) {
+      return null;
+    }
+  }
+
+  /** True when text before the first ':' (or '://') looks like an explicit URL scheme. */
+  private static boolean hasSchemeColon(String s) {
+    int colon = s.indexOf(':');
+    if (colon <= 0) return false;
+    for (int i = 0; i < colon; i++) {
+      char c = s.charAt(i);
+      boolean ok =
+          (c >= 'a' && c <= 'z')
+              || (c >= 'A' && c <= 'Z')
+              || (c >= '0' && c <= '9')
+              || c == '+' || c == '-' || c == '.';
+      if (!ok) return false;
+    }
+    // "example.com:8080/x" is host:port, not a scheme: a numeric port after a dotted host
+    // (or localhost / [IPv6]) is not a scheme. "tel:1234" has no host part before the colon and
+    // stays an explicit (rejected) scheme.
+    String head = s.substring(0, colon);
+    String rest = s.substring(colon + 1);
+    boolean hostLike = head.indexOf('.') >= 0 || "localhost".equalsIgnoreCase(head) || head.startsWith("[");
+    if (hostLike && !rest.isEmpty() && isDigits(rest.split("/")[0])) return false;
+    return true;
+  }
+
+  /** The command shown in the app's "copy PC server command" button. */
+  public static String serverCommand(int port) {
+    int p = isValidPort(port) ? port : RemoteProtocol.DEFAULT_PORT;
+    return "py -3 padremote_server.py --port " + p;
+  }
+
+  private static boolean isDigits(String s) {
+    if (s == null || s.isEmpty()) return false;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c < '0' || c > '9') return false;
+    }
+    return true;
+  }
+
+  private static String decode(String s) {
+    try {
+      return java.net.URLDecoder.decode(s, "UTF-8");
+    } catch (Exception e) {
+      return s;
+    }
+  }
+}

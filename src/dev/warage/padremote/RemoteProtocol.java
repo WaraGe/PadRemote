@@ -1,0 +1,428 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// PadRemote — pure-Java protocol core shared by the Android app and the desktop JVM tests.
+package dev.warage.padremote;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Wire protocol between the PadRemote Android app / iPhone PWA and the Windows PC companion
+ * server ({@code pc-server/padremote_server.py}).
+ *
+ * <p>Every control call is a JSON {@code POST} under {@code /api/…} carrying the pairing token in
+ * the {@code X-PadRemote-Token} header. This class builds the request path + body and parses the
+ * small JSON replies; it has no Android imports so the desktop JVM tests drive the exact same
+ * requests the app sends and the Python server tests verify the same endpoints.
+ */
+public final class RemoteProtocol {
+  /** Header carrying the per-install pairing token. */
+  public static final String TOKEN_HEADER = "X-PadRemote-Token";
+  /** Default PC server port. */
+  public static final int DEFAULT_PORT = 8765;
+  /** Current server/app protocol version. */
+  public static final String VERSION = "0.0.1";
+  /** Maximum characters accepted for a clipboard / typed text payload. */
+  public static final int MAX_TEXT = 200000;
+
+  /** Whitelisted key / shortcut actions (anything else is rejected by client and server). */
+  public static final Set<String> KEY_ACTIONS =
+      Collections.unmodifiableSet(
+          new LinkedHashSet<>(
+              Arrays.asList(
+                  "enter", "esc", "backspace", "delete", "tab", "space",
+                  "win", "alt_tab", "ctrl_c", "ctrl_v", "ctrl_a", "ctrl_z", "ctrl_s",
+                  "arrow_up", "arrow_down", "arrow_left", "arrow_right",
+                  "show_desktop", "copy", "paste")));
+
+  /** Whitelisted media / volume key actions. */
+  public static final Set<String> MEDIA_ACTIONS =
+      Collections.unmodifiableSet(
+          new LinkedHashSet<>(
+              Arrays.asList("play_pause", "next", "prev", "stop", "mute", "vol_up", "vol_down")));
+
+  /** Whitelisted power actions. */
+  public static final Set<String> POWER_ACTIONS =
+      Collections.unmodifiableSet(
+          new LinkedHashSet<>(
+              Arrays.asList("lock", "screen_off", "sleep", "restart", "shutdown")));
+
+  /** Power actions that destroy unsaved work: they always need an explicit confirmation. */
+  public static final Set<String> DESTRUCTIVE_POWER =
+      Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList("restart", "shutdown")));
+
+  private RemoteProtocol() {}
+
+  /** One HTTP request the client sends: method, path (with query), and JSON body (null for GET). */
+  public static final class Request {
+    public final String method;
+    public final String path;
+    public final String body;
+
+    public Request(String method, String path, String body) {
+      this.method = method;
+      this.path = path;
+      this.body = body;
+    }
+  }
+
+  // ---------------------------------------------------------------- request builders
+
+  public static Request status() {
+    return new Request("GET", "/api/status", null);
+  }
+
+  public static Request move(double dx, double dy) {
+    return post("/api/mouse/move", "{\"dx\":" + number(dx) + ",\"dy\":" + number(dy) + "}");
+  }
+
+  public static Request click(String button, int count) {
+    String b = normalizeButton(button);
+    int c = count < 1 ? 1 : Math.min(count, 3);
+    return post("/api/mouse/click", "{\"button\":\"" + b + "\",\"count\":" + c + "}");
+  }
+
+  public static Request button(String button, boolean down) {
+    return post(
+        "/api/mouse/button",
+        "{\"button\":\"" + normalizeButton(button) + "\",\"state\":\"" + (down ? "down" : "up") + "\"}");
+  }
+
+  public static Request scroll(double dx, double dy) {
+    return post("/api/mouse/scroll", "{\"dx\":" + number(dx) + ",\"dy\":" + number(dy) + "}");
+  }
+
+  /** {@code action} must be in {@link #KEY_ACTIONS}; invalid actions return null. */
+  public static Request key(String action) {
+    if (action == null || !KEY_ACTIONS.contains(action)) return null;
+    return post("/api/key", "{\"action\":\"" + action + "\"}");
+  }
+
+  /** Types {@code text} on the PC (newlines allowed, capped at {@link #MAX_TEXT} characters). */
+  public static Request typeText(String text) {
+    if (text == null) return null;
+    String capped = text.length() > MAX_TEXT ? text.substring(0, MAX_TEXT) : text;
+    return post("/api/key", "{\"action\":\"type\",\"text\":" + quote(capped) + "}");
+  }
+
+  /** {@code action} must be in {@link #MEDIA_ACTIONS}; invalid actions return null. */
+  public static Request media(String action) {
+    if (action == null || !MEDIA_ACTIONS.contains(action)) return null;
+    return post("/api/media", "{\"action\":\"" + action + "\"}");
+  }
+
+  /** Best-effort system volume 0..100 (the server steps the volume keys by the delta). */
+  public static Request volume(int percent) {
+    int v = clamp(percent, 0, 100);
+    return post("/api/volume", "{\"value\":" + v + "}");
+  }
+
+  public static Request clipboardSet(String text) {
+    if (text == null) return null;
+    String capped = text.length() > MAX_TEXT ? text.substring(0, MAX_TEXT) : text;
+    return post("/api/clipboard", "{\"op\":\"set\",\"text\":" + quote(capped) + "}");
+  }
+
+  public static Request clipboardGet() {
+    return post("/api/clipboard", "{\"op\":\"get\"}");
+  }
+
+  /**
+   * Opens {@code url} in the PC's default browser. Only http/https URLs are sent; anything else
+   * (file://, cmd://, javascript:, empty…) returns null so the app never asks the PC to open it.
+   */
+  public static Request openUrl(String url) {
+    String safe = RemoteLink.normalizeOpenUrl(url);
+    if (safe == null) return null;
+    return post("/api/openurl", "{\"url\":" + quote(safe) + "}");
+  }
+
+  /** {@code action} must be in {@link #POWER_ACTIONS}; invalid actions return null. */
+  public static Request power(String action, boolean confirm) {
+    if (action == null || !POWER_ACTIONS.contains(action)) return null;
+    return post(
+        "/api/power",
+        "{\"action\":\"" + action + "\",\"confirm\":" + (confirm ? "true" : "false") + "}");
+  }
+
+  private static Request post(String path, String body) {
+    return new Request("POST", path, body);
+  }
+
+  public static String normalizeButton(String button) {
+    return "right".equalsIgnoreCase(button) ? "right" : "left";
+  }
+
+  /** True when the power action can destroy open work and must be confirmed in the UI. */
+  public static boolean requiresConfirmation(String action) {
+    return action != null && DESTRUCTIVE_POWER.contains(action);
+  }
+
+  // ---------------------------------------------------------------- JSON helpers
+
+  public static String quote(String s) {
+    StringBuilder out = new StringBuilder(s.length() + 16);
+    out.append('"');
+    for (int i = 0; i < s.length(); i++) {
+      char ch = s.charAt(i);
+      switch (ch) {
+        case '"':
+          out.append("\\\"");
+          break;
+        case '\\':
+          out.append("\\\\");
+          break;
+        case '\n':
+          out.append("\\n");
+          break;
+        case '\r':
+          out.append("\\r");
+          break;
+        case '\t':
+          out.append("\\t");
+          break;
+        case '\b':
+          out.append("\\b");
+          break;
+        case '\f':
+          out.append("\\f");
+          break;
+        default:
+          if (ch < 0x20) {
+            out.append(String.format(Locale.ROOT, "\\u%04x", (int) ch));
+          } else {
+            out.append(ch);
+          }
+      }
+    }
+    out.append('"');
+    return out.toString();
+  }
+
+  /** Compact JSON number: integers without ".0", others rounded to 2 decimals. */
+  public static String number(double v) {
+    if (Double.isNaN(v) || Double.isInfinite(v)) return "0";
+    double r = Math.round(v * 100.0) / 100.0;
+    if (r == 0.0) return "0";
+    if (r == Math.rint(r) && Math.abs(r) < 1e12) return Long.toString((long) r);
+    String s = String.format(Locale.ROOT, "%.2f", r);
+    while (s.endsWith("0")) s = s.substring(0, s.length() - 1);
+    if (s.endsWith(".")) s = s.substring(0, s.length() - 1);
+    return s;
+  }
+
+  /**
+   * Minimal JSON parser for server replies (objects, arrays, strings, numbers, booleans, null).
+   * Returns an empty map for null/blank/malformed input — callers treat that as a bad reply.
+   */
+  public static Map<String, Object> parseObject(String json) {
+    if (json == null) return Collections.emptyMap();
+    try {
+      Parser p = new Parser(json);
+      Object v = p.value();
+      if (v instanceof Map) {
+        @SuppressWarnings("unchecked")
+        Map<String, Object> m = (Map<String, Object>) v;
+        return m;
+      }
+    } catch (RuntimeException ignored) {
+    }
+    return Collections.emptyMap();
+  }
+
+  public static String str(Map<String, Object> m, String key) {
+    if (m == null) return "";
+    Object v = m.get(key);
+    return v == null ? "" : String.valueOf(v);
+  }
+
+  public static boolean bool(Map<String, Object> m, String key) {
+    if (m == null) return false;
+    Object v = m.get(key);
+    if (v instanceof Boolean) return (Boolean) v;
+    if (v instanceof Number) return ((Number) v).doubleValue() != 0;
+    return "true".equalsIgnoreCase(String.valueOf(v));
+  }
+
+  /** Result of a parsed server reply. */
+  public static final class Reply {
+    public final int code;
+    public final String body;
+    public final String error;
+    /** Set when the HTTP layer itself failed (no server listener / timeout / DNS…). */
+    public final boolean transportError;
+
+    public Reply(int code, String body, String error, boolean transportError) {
+      this.code = code;
+      this.body = body;
+      this.error = error;
+      this.transportError = transportError;
+    }
+
+    public boolean ok() {
+      return !transportError && code >= 200 && code < 300 && bool(parseObject(body), "ok");
+    }
+
+    public Map<String, Object> json() {
+      return parseObject(body);
+    }
+
+    /** Short human-readable failure: server "error" field or the transport message. */
+    public String errorText() {
+      Map<String, Object> j = json();
+      String e = str(j, "error");
+      if (!e.isEmpty()) return e;
+      if (transportError) return error == null ? "network" : error;
+      return "HTTP " + code;
+    }
+  }
+
+  // ---------------------------------------------------------------- tiny recursive-descent JSON
+
+  private static final class Parser {
+    final String s;
+    int i;
+
+    Parser(String s) {
+      this.s = s;
+    }
+
+    void ws() {
+      while (i < s.length()) {
+        char c = s.charAt(i);
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t') i++;
+        else break;
+      }
+    }
+
+    Object value() {
+      ws();
+      if (i >= s.length()) throw new IllegalArgumentException("eof");
+      char c = s.charAt(i);
+      if (c == '{') return object();
+      if (c == '[') return array();
+      if (c == '"') return string();
+      if (c == 't' && s.startsWith("true", i)) {
+        i += 4;
+        return Boolean.TRUE;
+      }
+      if (c == 'f' && s.startsWith("false", i)) {
+        i += 5;
+        return Boolean.FALSE;
+      }
+      if (c == 'n' && s.startsWith("null", i)) {
+        i += 4;
+        return null;
+      }
+      return number();
+    }
+
+    Map<String, Object> object() {
+      Map<String, Object> m = new LinkedHashMap<>();
+      i++; // {
+      ws();
+      if (i < s.length() && s.charAt(i) == '}') {
+        i++;
+        return m;
+      }
+      while (true) {
+        ws();
+        String key = string();
+        ws();
+        expect(':');
+        m.put(key, value());
+        ws();
+        if (i >= s.length()) throw new IllegalArgumentException("eof");
+        char c = s.charAt(i++);
+        if (c == '}') break;
+        if (c != ',') throw new IllegalArgumentException("comma");
+      }
+      return m;
+    }
+
+    List<Object> array() {
+      List<Object> a = new ArrayList<>();
+      i++; // [
+      ws();
+      if (i < s.length() && s.charAt(i) == ']') {
+        i++;
+        return a;
+      }
+      while (true) {
+        a.add(value());
+        ws();
+        if (i >= s.length()) throw new IllegalArgumentException("eof");
+        char c = s.charAt(i++);
+        if (c == ']') break;
+        if (c != ',') throw new IllegalArgumentException("comma");
+      }
+      return a;
+    }
+
+    String string() {
+      expect('"');
+      StringBuilder out = new StringBuilder();
+      while (i < s.length()) {
+        char c = s.charAt(i++);
+        if (c == '"') return out.toString();
+        if (c != '\\') {
+          out.append(c);
+          continue;
+        }
+        if (i >= s.length()) throw new IllegalArgumentException("escape");
+        char e = s.charAt(i++);
+        switch (e) {
+          case 'n':
+            out.append('\n');
+            break;
+          case 'r':
+            out.append('\r');
+            break;
+          case 't':
+            out.append('\t');
+            break;
+          case 'b':
+            out.append('\b');
+            break;
+          case 'f':
+            out.append('\f');
+            break;
+          case 'u':
+            if (i + 4 > s.length()) throw new IllegalArgumentException("unicode");
+            out.append((char) Integer.parseInt(s.substring(i, i + 4), 16));
+            i += 4;
+            break;
+          default:
+            out.append(e);
+        }
+      }
+      throw new IllegalArgumentException("unterminated");
+    }
+
+    Double number() {
+      int start = i;
+      while (i < s.length()) {
+        char c = s.charAt(i);
+        if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E') i++;
+        else break;
+      }
+      if (start == i) throw new IllegalArgumentException("number");
+      return Double.valueOf(s.substring(start, i));
+    }
+
+    void expect(char ch) {
+      if (i >= s.length() || s.charAt(i) != ch) throw new IllegalArgumentException("expected " + ch);
+      i++;
+    }
+  }
+
+  private static int clamp(int v, int lo, int hi) {
+    return v < lo ? lo : Math.min(v, hi);
+  }
+}

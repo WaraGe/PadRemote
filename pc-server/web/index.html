@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>PadRemote</title>
+<meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E1014" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="PadRemote">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <img class="logo" src="/icon-192.png" alt="" width="28" height="28">
+    <span class="brand">PadRemote</span>
+    <button class="icon-btn" id="themeBtn" type="button" aria-label="테마 전환"></button>
+  </header>
+
+  <main class="pages">
+    <!-- ===================== 트랙패드 ===================== -->
+    <section class="page" id="page-pad" data-page="pad">
+      <div class="page-head">
+        <h1>트랙패드</h1>
+        <p>한 손가락으로 커서 이동, 한 번 탭은 좌클릭, 두 손가락은 스크롤·우클릭이에요.</p>
+      </div>
+
+      <button class="card status-card" id="padBadge" type="button">
+        <span class="pill" id="padBadgePill"><span class="dot"></span><span>미확인</span></span>
+        <span class="status-sub" id="padBadgeSub">눌러서 연결 설정 열기</span>
+      </button>
+
+      <div class="trackpad" id="pad" role="application" aria-label="트랙패드 터치 영역">
+        <span class="pad-hint" id="padHint">먼저 연결 · 설정에서 PC를 연결하세요</span>
+      </div>
+
+      <div class="action-bar">
+        <button class="btn tonal" id="btnLeft" type="button">좌클릭</button>
+        <button class="btn tonal" id="btnScroll" type="button" aria-pressed="false">스크롤</button>
+        <button class="btn tonal" id="btnRight" type="button">우클릭</button>
+      </div>
+
+      <div class="card section">
+        <div class="toggle-row">
+          <div class="toggle-words">
+            <span class="toggle-title">드래그 잠금</span>
+            <span class="toggle-sub">켜면 왼쪽 버튼을 누른 상태로 유지해 끌어 놓기(드래그)가 돼요. 놓기를 마치면 꺼 주세요.</span>
+          </div>
+          <label class="switch"><input type="checkbox" id="dragLock"><span class="slider"></span></label>
+        </div>
+      </div>
+
+      <details class="card section disclosure" id="padSens">
+        <summary>감도 조절</summary>
+        <div class="disclosure-body">
+          <div class="slider-head"><span>커서 감도</span><span class="badge" id="cursorSensVal">100%</span></div>
+          <input class="range" type="range" id="cursorSens" min="20" max="300" step="5" value="100">
+          <div class="ends"><span>느리게</span><span>빠르게</span></div>
+          <div class="divider"></div>
+          <div class="slider-head"><span>스크롤 감도</span><span class="badge" id="scrollSensVal">100%</span></div>
+          <input class="range" type="range" id="scrollSens" min="20" max="300" step="5" value="100">
+          <div class="ends"><span>느리게</span><span>빠르게</span></div>
+        </div>
+      </details>
+    </section>
+
+    <!-- ===================== 미디어 · 전송 ===================== -->
+    <section class="page" id="page-media" data-page="media" hidden>
+      <div class="page-head">
+        <h1>미디어 · 전송</h1>
+        <p>미디어 재생, 볼륨, 클립보드·링크 전송, 키보드, PC 전원을 한곳에서 다뤄요.</p>
+      </div>
+
+      <div class="card section">
+        <p class="overline">MEDIA</p>
+        <h2>미디어 제어</h2>
+        <p class="summary">재생 중인 앱의 이전 / 재생·일시정지 / 다음.</p>
+        <div class="grid3">
+          <button class="btn tonal" data-media="prev" type="button">이전</button>
+          <button class="btn tonal" data-media="play_pause" type="button">재생 · 일시정지</button>
+          <button class="btn tonal" data-media="next" type="button">다음</button>
+        </div>
+      </div>
+
+      <div class="card section">
+        <p class="overline">VOLUME</p>
+        <h2>볼륨</h2>
+        <p class="summary">음소거와 볼륨 조절. 슬라이더는 PC 볼륨 키를 단계적으로 눌러요.</p>
+        <div class="grid3">
+          <button class="btn tonal" data-media="mute" type="button">음소거</button>
+          <button class="btn tonal" data-media="vol_down" type="button">−</button>
+          <button class="btn tonal" data-media="vol_up" type="button">+</button>
+        </div>
+        <div class="slider-head"><span>볼륨</span><span class="badge" id="volVal">50%</span></div>
+        <input class="range" type="range" id="volSlider" min="0" max="100" step="2" value="50" aria-label="PC 볼륨">
+      </div>
+
+      <div class="card section">
+        <p class="overline">CLIPBOARD · LINK</p>
+        <h2>클립보드 · 링크 전송</h2>
+        <p class="summary">텍스트나 링크를 PC로 보내고, PC 클립보드를 가져오거나 링크를 PC 브라우저에서 바로 열어요.</p>
+        <textarea id="clipInput" rows="3" placeholder="PC로 보낼 텍스트나 링크" aria-label="PC로 보낼 텍스트나 링크"></textarea>
+        <button class="btn primary full" id="clipSend" type="button">PC로 보내기</button>
+        <button class="btn full" id="clipOpen" type="button">PC에서 바로 열기(URL)</button>
+        <button class="btn full" id="clipGet" type="button">PC 클립보드 가져오기</button>
+        <div class="divider"></div>
+        <p class="caption">최근 보낸 항목</p>
+        <ul class="history" id="clipHistory"></ul>
+      </div>
+
+      <div class="card section">
+        <p class="overline">KEYBOARD</p>
+        <h2>키보드 · 단축키</h2>
+        <p class="summary">텍스트를 입력하거나 자주 쓰는 키와 단축키를 보내요.</p>
+        <input class="field" id="keyInput" type="text" placeholder="PC에 입력할 텍스트" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="btn primary full" id="keySend" type="button">텍스트 전송</button>
+        <div class="keygrid" id="keyGrid">
+          <button class="btn key" data-key="enter" type="button">Enter</button>
+          <button class="btn key" data-key="esc" type="button">Esc</button>
+          <button class="btn key" data-key="backspace" type="button">Backspace</button>
+          <button class="btn key" data-key="tab" type="button">Tab</button>
+          <button class="btn key" data-key="win" type="button">Win</button>
+          <button class="btn key" data-key="alt_tab" type="button">Alt+Tab</button>
+          <button class="btn key" data-key="ctrl_c" type="button">Ctrl+C</button>
+          <button class="btn key" data-key="ctrl_v" type="button">Ctrl+V</button>
+          <button class="btn key" data-key="ctrl_a" type="button">Ctrl+A</button>
+          <button class="btn key" data-key="ctrl_z" type="button">Ctrl+Z</button>
+          <button class="btn key" data-key="arrow_left" type="button">←</button>
+          <button class="btn key" data-key="arrow_up" type="button">↑</button>
+          <button class="btn key" data-key="arrow_down" type="button">↓</button>
+          <button class="btn key" data-key="arrow_right" type="button">→</button>
+        </div>
+      </div>
+
+      <div class="card section">
+        <p class="overline">POWER</p>
+        <h2>PC 전원</h2>
+        <p class="summary">화면만 끄거나 잠그고, 재시작·종료는 확인 창을 거쳐요.</p>
+        <div class="grid3">
+          <button class="btn tonal" data-power="lock" type="button">화면 잠금</button>
+          <button class="btn tonal" data-power="screen_off" type="button">화면 끄기</button>
+          <button class="btn tonal" data-power="sleep" type="button">절전</button>
+        </div>
+        <div class="grid2">
+          <button class="btn danger" data-power-confirm="restart" type="button">재시작</button>
+          <button class="btn danger" data-power-confirm="shutdown" type="button">종료</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== 연결 · 설정 ===================== -->
+    <section class="page" id="page-settings" data-page="settings" hidden>
+      <div class="page-head">
+        <h1>연결 · 설정</h1>
+        <p>PC 연결, 트랙패드 감도, 테마, 리퀴드 글래스, 아이콘, 업데이트.</p>
+      </div>
+
+      <div class="card section">
+        <p class="overline">CONNECTION</p>
+        <h2>PC 연결</h2>
+        <p class="summary">PC 서버 화면에 표시된 IP·포트·토큰을 입력하세요. 페어링 URL을 통째로 붙여넣어도 돼요.</p>
+        <label class="field-label" for="hostInput">IP</label>
+        <input class="field" id="hostInput" type="text" placeholder="PC IP (예: 192.168.0.12)" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label class="field-label" for="portInput">포트 (기본 8765)</label>
+        <input class="field" id="portInput" type="text" inputmode="numeric" placeholder="포트 (기본 8765)" autocomplete="off">
+        <label class="field-label" for="tokenInput">페어링 토큰</label>
+        <input class="field" id="tokenInput" type="text" placeholder="페어링 토큰" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <div class="status-row"><span>상태</span><span class="pill" id="connBadgePill"><span class="dot"></span><span>미확인</span></span></div>
+        <div class="grid2">
+          <button class="btn primary" id="connConnect" type="button">연결</button>
+          <button class="btn" id="connDisconnect" type="button">해제</button>
+        </div>
+        <button class="btn full" id="connTest" type="button">연결 테스트</button>
+        <button class="btn full" id="connCopyCmd" type="button">PC 서버 실행 명령 복사</button>
+        <p class="caption">신뢰하는 집 Wi-Fi에서만 쓰세요. 공유기 포트 포워딩으로 인터넷에 열지 마세요.</p>
+      </div>
+
+      <div class="card section">
+        <p class="overline">TRACKPAD</p>
+        <h2>트랙패드 동작</h2>
+        <p class="summary">커서·스크롤 감도와 탭 클릭, 자연 스크롤, 햅틱 피드백.</p>
+        <div class="slider-head"><span>커서 감도</span><span class="badge" id="cursorSensVal2">100%</span></div>
+        <input class="range" type="range" id="cursorSens2" min="20" max="300" step="5" value="100" aria-label="커서 감도">
+        <div class="ends"><span>느리게</span><span>빠르게</span></div>
+        <div class="divider"></div>
+        <div class="slider-head"><span>스크롤 감도</span><span class="badge" id="scrollSensVal2">100%</span></div>
+        <input class="range" type="range" id="scrollSens2" min="20" max="300" step="5" value="100" aria-label="스크롤 감도">
+        <div class="ends"><span>느리게</span><span>빠르게</span></div>
+        <div class="divider"></div>
+        <div class="toggle-row">
+          <div class="toggle-words"><span class="toggle-title">탭 클릭</span><span class="toggle-sub">트랙패드를 한 번 탭하면 좌클릭, 두 번 탭하면 더블클릭.</span></div>
+          <label class="switch"><input type="checkbox" id="setTapClick" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-words"><span class="toggle-title">자연 스크롤</span><span class="toggle-sub">끄면 일반 마우스 휠처럼 손가락을 움직인 방향의 반대로 스크롤해요.</span></div>
+          <label class="switch"><input type="checkbox" id="setNaturalScroll" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-words"><span class="toggle-title">햅틱 피드백</span><span class="toggle-sub">탭·버튼을 누를 때 짧게 진동해요. (지원 기기에서만)</span></div>
+          <label class="switch"><input type="checkbox" id="setHaptics" checked><span class="slider"></span></label>
+        </div>
+      </div>
+
+      <div class="card section">
+        <p class="overline">THEME</p>
+        <h2>화면 · 테마</h2>
+        <p class="summary">밝은 화면, 어두운 화면, 또는 기기 설정을 따라가요.</p>
+        <div class="choice-row" id="themeChoices">
+          <button class="choice" data-theme-choice="dark" type="button">다크</button>
+          <button class="choice" data-theme-choice="light" type="button">라이트</button>
+        </div>
+        <button class="choice wide" data-theme-choice="system" type="button">자동 (기기 설정)</button>
+        <p class="caption">자동은 기기의 다크 모드 설정을 그대로 따라가요.</p>
+      </div>
+
+      <div class="card section">
+        <p class="overline">LIQUID GLASS</p>
+        <h2>리퀴드 글래스</h2>
+        <p class="summary">하단 바와 카드의 투명도를 따로 조절해요. 확인 창은 항상 불투명해요.</p>
+        <div class="slider-head"><span>하단 바 투명도</span><span class="badge" id="dockGlassVal">50%</span></div>
+        <input class="range" type="range" id="dockGlass" min="0" max="100" step="1" value="50" aria-label="하단 바 투명도">
+        <div class="ends"><span>0% · 불투명</span><span>100% · 가장 투명</span></div>
+        <div class="divider"></div>
+        <div class="slider-head"><span>카드 투명도</span><span class="badge" id="cardGlassVal">20%</span></div>
+        <input class="range" type="range" id="cardGlass" min="0" max="100" step="1" value="20" aria-label="카드 투명도">
+        <div class="ends"><span>0% · 불투명</span><span>100% · 가장 투명</span></div>
+      </div>
+
+      <div class="card section">
+        <p class="overline">PWA</p>
+        <h2>홈 화면에 설치</h2>
+        <p class="summary">iPhone은 Safari의 공유 버튼 → <b>홈 화면에 추가</b>로 앱처럼 열 수 있어요. Android 크롬은 메뉴 → <b>홈 화면에 추가</b>.</p>
+        <p class="caption">PC 서버가 켜져 있는 같은 Wi-Fi에서만 동작해요. HTTPS가 아니면 오프라인 캐시(서비스 워커)는 켜지지 않아요.</p>
+      </div>
+      <p class="footer" id="pwaFooter">PadRemote · GPL-3.0-only</p>
+    </section>
+  </main>
+
+  <!-- Floating Liquid Glass dock -->
+  <nav class="dock" id="dock" aria-label="탭">
+    <span class="dock-indicator" id="dockIndicator"></span>
+    <button class="dock-tab is-selected" data-tab="pad" type="button" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v14h14V5zm7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 1.8a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4z"/></svg>
+      <span>트랙패드</span>
+    </button>
+    <button class="dock-tab" data-tab="media" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zm0 2a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm-2 3.5l6 3.5-6 3.5z"/></svg>
+      <span>미디어 · 전송</span>
+    </button>
+    <button class="dock-tab" data-tab="settings" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-1.2-7h2.4l.4 2.3c.5.2 1 .4 1.4.8l2.2-.8 1.2 2.1-1.7 1.6c0 .3.1.7.1 1s0 .7-.1 1l1.7 1.6-1.2 2.1-2.2-.8c-.4.4-.9.6-1.4.8L13.2 19h-2.4l-.4-2.3c-.5-.2-1-.4-1.4-.8l-2.2.8-1.2-2.1 1.7-1.6c0-.3-.1-.7-.1-1s0-.7.1-1L5.6 9.4l1.2-2.1 2.2.8c.4-.4.9-.6 1.4-.8z"/></svg>
+      <span>연결 · 설정</span>
+    </button>
+  </nav>
+</div>
+
+<!-- Opaque confirmation dialog (restart / shutdown) -->
+<div class="modal-backdrop" id="confirmBackdrop" hidden>
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <h3 id="confirmTitle"></h3>
+    <p id="confirmBody"></p>
+    <div class="modal-actions">
+      <button class="btn" id="confirmCancel" type="button">취소</button>
+      <button class="btn primary" id="confirmOk" type="button">확인</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

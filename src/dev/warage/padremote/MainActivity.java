@@ -1,0 +1,2487 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// PadRemote — Liquid Glass UI built on the shared PadFont/PadCTS design system (Views.java).
+package dev.warage.padremote;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.provider.Settings;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.text.DateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * PadRemote v0.0.1 — Wi‑Fi PC trackpad, media/clipboard remote and link share.
+ *
+ * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
+ * <ol>
+ *   <li><b>트랙패드</b> — connection badge, large touch canvas (1-finger move, tap left click,
+ *       2-finger scroll / tap right click, drag lock), dedicated 좌클릭 / 스크롤 / 우클릭 bar and a
+ *       collapsible 감도 조절 panel.
+ *   <li><b>미디어 · 전송</b> — sharply separated cards for 미디어 제어, 볼륨, 클립보드 · 링크 전송
+ *       (send text/link, open URL on the PC, fetch PC clipboard, recent history), 키보드 · 단축키 and
+ *       PC 전원 (restart / shutdown behind an opaque confirmation dialog).
+ *   <li><b>연결 · 설정</b> — PC 연결 (host / port / token, connect / disconnect / test, copy the PC
+ *       server command), 트랙패드 동작, 화면 · 테마, 리퀴드 글래스 (2 sliders, dialogs opaque),
+ *       언어, 앱 아이콘 (5 choices), 앱 업데이트.
+ * </ol>
+ * No root, no hooks, minimal permissions (INTERNET, ACCESS_NETWORK_STATE, VIBRATE,
+ * REQUEST_INSTALL_PACKAGES).
+ */
+public final class MainActivity extends Activity {
+  // Bottom capsule tabs.
+  private static final String TAB_PAD = "pad";
+  private static final String TAB_MEDIA = "media";
+  private static final String TAB_SETTINGS = "settings";
+  private static final String[] TABS = {TAB_PAD, TAB_MEDIA, TAB_SETTINGS};
+  private static final int[] TAB_ICONS = {
+    R.drawable.op_ic_trackpad, R.drawable.op_ic_media, R.drawable.op_ic_settings
+  };
+
+  private String tab = TAB_PAD;
+  private int lastRenderedTabIndex = 0;
+  private boolean animateIndicator;
+  private boolean scrollToTopNext;
+  private int pendingScrollY;
+
+  // In-app update.
+  private boolean updateBusy;
+  private boolean updateChecking;
+  private String updateBusyText = "";
+  private String updateNotice;
+  private boolean updateNoticeError;
+
+  private final ExecutorService worker = Executors.newSingleThreadExecutor();
+  private final Handler main = new Handler(Looper.getMainLooper());
+
+  private FrameLayout frame;
+  private ScrollView scroll;
+
+  // Connection state.
+  private boolean connected;
+  private String pcName = "";
+  private String lastErrorTag;
+  private String hostText = "";
+  private String portText = String.valueOf(RemoteProtocol.DEFAULT_PORT);
+  private String tokenText = "";
+  private EditText hostField;
+  private EditText portField;
+  private EditText tokenField;
+  private TrackpadView padView;
+  private String lastBadgeText = "";
+
+  // Trackpad state.
+  private boolean scrollMode;
+  private boolean dragLock;
+  private boolean suppressToggle;
+  private Button scrollBtn;
+
+  // Compose fields kept across render().
+  private String clipText = "";
+  private String keyText = "";
+  private int volumeValue = 50;
+
+  // Selectable launcher icon.
+  private String iconChoice = IconChoice.DEFAULT_ID;
+  private String iconNotice;
+  private String iconProblem;
+
+  /** Move / scroll coalescing so a fast finger does not queue hundreds of HTTP requests. */
+  private final Object moveLock = new Object();
+  private double moveDx;
+  private double moveDy;
+  private boolean moveFlushing;
+
+  private final Object scrollLock = new Object();
+  private double wheelDx;
+  private double wheelDy;
+  private boolean scrollFlushing;
+
+  // ---------------------------------------------------------------- lifecycle
+
+  @Override
+  protected void attachBaseContext(Context base) {
+    super.attachBaseContext(base);
+    Languages.apply(base);
+    applyOverrideConfiguration(ThemePreference.override(base));
+  }
+
+  @Override
+  protected void onCreate(Bundle state) {
+    super.onCreate(state);
+    Languages.apply(this);
+    if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
+    frame = new FrameLayout(this);
+    frame.setBackground(new AmbientBackground(this));
+    if (Build.VERSION.SDK_INT >= 30) {
+      frame.setOnApplyWindowInsetsListener(
+          (v, insets) -> {
+            android.graphics.Insets b =
+                insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            v.setPadding(b.left, b.top, b.right, b.bottom);
+            return insets;
+          });
+    }
+    setContentView(frame);
+
+    hostText = RemotePrefs.host(this);
+    portText = String.valueOf(RemotePrefs.port(this));
+    tokenText = RemotePrefs.token(this);
+    connected = RemotePrefs.connected(this);
+    volumeValue = RemotePrefs.volume(this);
+
+    if (state != null) {
+      tab = normalizeTab(state.getString("tab"));
+      lastRenderedTabIndex = tabIndex(tab);
+      pendingScrollY = state.getInt("scrollY", 0);
+      pcName = state.getString("pcName", "");
+      lastErrorTag = state.getString("lastErrorTag");
+      clipText = state.getString("clipText", "");
+      keyText = state.getString("keyText", "");
+      scrollMode = state.getBoolean("scrollMode", false);
+      dragLock = state.getBoolean("dragLock", false);
+      iconNotice = state.getString("iconNotice");
+      iconProblem = state.getString("iconProblem");
+      updateNotice = state.getString("updateNotice");
+      updateNoticeError = state.getBoolean("updateNoticeError", false);
+    }
+    iconChoice = LauncherIcons.selected(this);
+    LauncherIcons.sync(this);
+
+    if (UpdateCenter.isDownloadInFlight()) {
+      updateBusy = true;
+      updateBusyText = Lang.t("update_downloading");
+      UpdateCenter.adoptDownload(this::handleUpdateDownloadResult);
+    } else if (UpdateCenter.isCheckInFlight()) {
+      updateChecking = true;
+      updateBusy = true;
+      updateBusyText = Lang.t("update_checking");
+      UpdateCenter.adoptCheck(this::handleAdoptedCheckResult);
+    }
+    render();
+    maybeAutoUpdateCheck();
+  }
+
+  @Override
+  protected void onSaveInstanceState(Bundle out) {
+    super.onSaveInstanceState(out);
+    out.putString("tab", tab);
+    out.putInt("scrollY", currentScrollY());
+    out.putString("pcName", pcName);
+    out.putString("lastErrorTag", lastErrorTag);
+    out.putString("clipText", clipText);
+    out.putString("keyText", keyText);
+    out.putBoolean("scrollMode", scrollMode);
+    out.putBoolean("dragLock", dragLock);
+    out.putString("iconNotice", iconNotice);
+    out.putString("iconProblem", iconProblem);
+    out.putString("updateNotice", updateNotice);
+    out.putBoolean("updateNoticeError", updateNoticeError);
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    if (UpdateCenter.waitingInstallPermission(this)
+        && UpdateCenter.canInstall(this)
+        && !UpdateCenter.pendingApk(this).isEmpty()) {
+      UpdateCenter.setWaitingInstallPermission(this, false);
+      launchPendingInstall();
+    }
+    // Quietly confirm a saved connection when the screen comes back.
+    if (connected && configured()) verifyConnection(false, null);
+  }
+
+  @Override
+  protected void onPause() {
+    super.onPause();
+  }
+
+  @Override
+  protected void onDestroy() {
+    super.onDestroy();
+    // Never leave the PC's left button held down by an active drag lock: release it on its own
+    // daemon thread because the worker executor is about to be shut down.
+    if (dragLock) {
+      dragLock = false;
+      final RemoteClient c = currentClient();
+      if (c.isConfigured()) {
+        final RemoteProtocol.Request up = RemoteProtocol.button("left", false);
+        Thread release = new Thread(() -> {
+          try {
+            c.execute(up);
+          } catch (RuntimeException ignored) {
+          }
+        });
+        release.setDaemon(true);
+        release.start();
+      }
+    }
+    worker.shutdownNow();
+  }
+
+  @Override
+  public void onBackPressed() {
+    if (dragLock) {
+      setDragLock(false);
+      return;
+    }
+    if (!TAB_PAD.equals(tab)) {
+      selectTab(TAB_PAD);
+      return;
+    }
+    super.onBackPressed();
+  }
+
+  @Override
+  public void onConfigurationChanged(Configuration newConfig) {
+    super.onConfigurationChanged(newConfig);
+    Languages.apply(this);
+    render();
+  }
+
+  // ---------------------------------------------------------------- connection helpers
+
+  private boolean configured() {
+    return RemoteLink.isValidHost(hostText) && !tokenText.trim().isEmpty();
+  }
+
+  private RemoteClient currentClient() {
+    return new RemoteClient(hostText, RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT), tokenText);
+  }
+
+  /** True when a request can be sent right now. */
+  private boolean ready() {
+    if (!configured()) {
+      toast(Lang.t("err_not_configured"));
+      return false;
+    }
+    if (!connected) {
+      toast(Lang.t("pad_not_connected_toast"));
+      return false;
+    }
+    return true;
+  }
+
+  private void toast(String text) {
+    if (text == null || text.isEmpty()) return;
+    Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+  }
+
+  private void haptic(int ms) {
+    if (!RemotePrefs.haptics(this)) return;
+    try {
+      Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+      if (v == null || !v.hasVibrator()) return;
+      if (Build.VERSION.SDK_INT >= 26) {
+        v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+      } else {
+        v.vibrate(ms);
+      }
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /** Maps a failed reply to the localized error caption. */
+  private String errorText(RemoteProtocol.Reply r) {
+    if (r == null) return Lang.t("err_network");
+    if (r.transportError) {
+      String tag = r.error == null ? "network" : r.error;
+      switch (tag) {
+        case "timeout":
+          return Lang.t("err_timeout");
+        case "refused":
+          return Lang.t("err_refused");
+        case "unknown_host":
+          return Lang.t("err_unknown_host");
+        default:
+          return Lang.t("err_network");
+      }
+    }
+    if (r.code == 401) return Lang.t("err_unauthorized");
+    if (r.code == 404) return Lang.t("err_not_found");
+    String body = RemoteProtocol.str(r.json(), "error");
+    if ("unauthorized".equals(body)) return Lang.t("err_unauthorized");
+    return Lang.f("err_http", String.valueOf(r.code));
+  }
+
+  /**
+   * Applies a reply to the connection state. Returns true when the badge state changed (the
+   * caller should re-render to show it).
+   */
+  private boolean applyConnectionState(RemoteProtocol.Reply r) {
+    boolean nowOk = r != null && !r.transportError && r.code >= 200 && r.code < 300;
+    boolean changed = false;
+    if (nowOk) {
+      String name = RemoteProtocol.str(r.json(), "name");
+      if (!name.isEmpty() && !name.equals(pcName)) {
+        pcName = name;
+        changed = true;
+      }
+      if (!connected) {
+        connected = true;
+        RemotePrefs.setConnected(this, true);
+        changed = true;
+      }
+      if (lastErrorTag != null) {
+        lastErrorTag = null;
+        changed = true;
+      }
+    } else {
+      String tag;
+      if (r == null) tag = "network";
+      else if (r.transportError) tag = r.error == null ? "network" : r.error;
+      else if (r.code == 401) tag = "unauthorized";
+      else tag = "http";
+      if (!tag.equals(lastErrorTag)) {
+        lastErrorTag = tag;
+        changed = true;
+      }
+      if (connected) {
+        connected = false;
+        RemotePrefs.setConnected(this, false);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  private interface ReplyHandler {
+    void onReply(RemoteProtocol.Reply r);
+  }
+
+  /** Sends one request on the worker thread and reports back on the main thread. */
+  private void send(final RemoteProtocol.Request req, final boolean toastOnFail, final ReplyHandler cb) {
+    if (req == null) return;
+    if (!ready()) return;
+    final RemoteClient client = currentClient();
+    worker.execute(
+        () -> {
+          final RemoteProtocol.Reply r = client.execute(req);
+          main.post(
+              () -> {
+                if (!alive()) return;
+                boolean changed = applyConnectionState(r);
+                if (changed) render();
+                else if (!r.ok() && toastOnFail) toast(errorText(r));
+                if (!r.ok() && toastOnFail && changed) toast(errorText(r));
+                if (cb != null && r.ok()) cb.onReply(r);
+              });
+        });
+  }
+
+  private void action(RemoteProtocol.Request req) {
+    send(req, true, null);
+  }
+
+  private String statusText() {
+    if (connected) return Lang.t("conn_status_on");
+    if (lastErrorTag != null) return Lang.t("conn_status_off");
+    return Lang.t("conn_status_unknown");
+  }
+
+  private Boolean statusBool() {
+    if (connected) return Boolean.TRUE;
+    if (lastErrorTag != null) return Boolean.FALSE;
+    return null;
+  }
+
+  private String badgeSubtitle() {
+    if (connected) {
+      String addr = hostText + ":" + RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT);
+      return pcName.isEmpty() ? addr : Lang.f("pad_pc_name", pcName) + " · " + addr;
+    }
+    return Lang.t("pad_tap_to_settings");
+  }
+
+  /**
+   * Parses the connection fields, saves them and tests /api/status. Reports the outcome through
+   * the optional callback (true on success, false with a localized reason).
+   */
+  private interface VerifyDone {
+    void done(boolean ok, String detail);
+  }
+
+  private void saveInputs() {
+    String raw = hostText == null ? "" : hostText.trim();
+    RemoteLink.Target parsed = RemoteLink.parsePairingLink(raw);
+    String host = parsed.hasHost() ? parsed.host : "";
+    int port = RemoteLink.portInHostInput(raw);
+    if (port < 0) port = RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT);
+    String token = !parsed.token.isEmpty() ? parsed.token : (tokenText == null ? "" : tokenText.trim());
+    hostText = host;
+    portText = String.valueOf(port);
+    tokenText = token;
+  }
+
+  private void verifyConnection(final boolean manual, final VerifyDone done) {
+    saveInputs();
+    if (!RemoteLink.isValidHost(hostText)) {
+      if (manual) {
+        toast(Lang.t("conn_err_host"));
+        render();
+      }
+      if (done != null) done.done(false, Lang.t("conn_err_host"));
+      return;
+    }
+    if (!RemoteLink.isValidToken(tokenText)) {
+      if (manual) {
+        toast(Lang.t("conn_err_token"));
+        render();
+      }
+      if (done != null) done.done(false, Lang.t("conn_err_token"));
+      return;
+    }
+    RemotePrefs.saveConnection(this, new RemoteLink.Target(hostText, RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT), tokenText));
+    final RemoteClient client = currentClient();
+    worker.execute(
+        () -> {
+          final RemoteProtocol.Reply r = client.status();
+          main.post(
+              () -> {
+                if (!alive()) return;
+                boolean changed = applyConnectionState(r);
+                if (r.ok()) {
+                  RemoteProtocol.Reply okReply = r;
+                  String name = RemoteProtocol.str(okReply.json(), "name");
+                  String ver = RemoteProtocol.str(okReply.json(), "version");
+                  if (!name.isEmpty()) pcName = name;
+                  if (manual) toast(Lang.f("conn_test_ok", name.isEmpty() ? hostText : name, ver));
+                  if (done != null) done.done(true, name);
+                } else {
+                  String e = errorText(r);
+                  if (manual) toast(Lang.f("conn_test_fail", e));
+                  if (done != null) done.done(false, e);
+                }
+                render();
+              });
+        });
+  }
+
+  private void connectFromInputs() {
+    saveInputs();
+    verifyConnection(
+        false,
+        (ok, detail) -> {
+          if (ok) {
+            toast(Lang.f("conn_connected_toast", detail == null || detail.isEmpty() ? hostText : detail));
+          } else {
+            toast(Lang.f("conn_test_fail", detail == null ? "" : detail));
+          }
+        });
+  }
+
+  private void disconnect() {
+    if (dragLock) {
+      final RemoteClient c = currentClient();
+      if (c.isConfigured()) {
+        final RemoteProtocol.Request up = RemoteProtocol.button("left", false);
+        worker.execute(() -> c.execute(up));
+      }
+      dragLock = false;
+    }
+    connected = false;
+    lastErrorTag = null;
+    RemotePrefs.setConnected(this, false);
+    toast(Lang.t("conn_disconnected_toast"));
+    render();
+  }
+
+  private void copyText(String text, String okToast) {
+    try {
+      ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+      if (cm == null) {
+        toast(Lang.t("conn_copy_failed"));
+        return;
+      }
+      cm.setPrimaryClip(ClipData.newPlainText("PadRemote", text));
+      toast(okToast);
+    } catch (RuntimeException e) {
+      toast(Lang.t("conn_copy_failed"));
+    }
+  }
+
+  private void copyServerCommand() {
+    saveInputs();
+    int port = RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT);
+    String cmd = RemoteLink.serverCommand(port);
+    copyText(cmd, Lang.f("conn_cmd_copied", cmd));
+  }
+
+  // ---------------------------------------------------------------- trackpad sending
+
+  private void trackpadMove(float dxPx, float dyPx) {
+    if (!connected) return;
+    int sens = RemotePrefs.cursorSens(this);
+    double[] mv = TrackpadMath.move(dxDp(dxPx), dyPx / density(), sens);
+    double cap = TrackpadMath.MAX_MOVE * 2.5;
+    synchronized (moveLock) {
+      moveDx = clampAbs(moveDx + mv[0], cap);
+      moveDy = clampAbs(moveDy + mv[1], cap);
+      if (moveFlushing) return;
+      moveFlushing = true;
+    }
+    flushMove();
+  }
+
+  private void flushMove() {
+    final double dx;
+    final double dy;
+    synchronized (moveLock) {
+      dx = moveDx;
+      dy = moveDy;
+      moveDx = 0;
+      moveDy = 0;
+    }
+    if (dx == 0 && dy == 0) {
+      synchronized (moveLock) {
+        moveFlushing = false;
+      }
+      return;
+    }
+    final RemoteClient client = currentClient();
+    if (!client.isConfigured()) {
+      synchronized (moveLock) {
+        moveFlushing = false;
+      }
+      return;
+    }
+    final RemoteProtocol.Request req = RemoteProtocol.move(dx, dy);
+    worker.execute(
+        () -> {
+          final RemoteProtocol.Reply r = client.execute(req);
+          main.post(
+              () -> {
+                if (!alive()) return;
+                boolean changed = applyConnectionState(r);
+                boolean more;
+                synchronized (moveLock) {
+                  more = moveDx != 0 || moveDy != 0;
+                  if (!more) moveFlushing = false;
+                }
+                if (changed) {
+                  moveDx = 0;
+                  moveDy = 0;
+                  moveFlushing = false;
+                  render();
+                  return;
+                }
+                if (more) flushMove();
+              });
+        });
+  }
+
+  private void trackpadScroll(float dxPx, float dyPx) {
+    if (!connected) return;
+    int sens = RemotePrefs.scrollSens(this);
+    boolean natural = RemotePrefs.naturalScroll(this);
+    double wheelY = TrackpadMath.scrollWheel(dxDp(dxPx), dyPx / density(), sens, natural);
+    double wheelX = TrackpadMath.scrollWheelX(dxDp(dxPx), sens, natural);
+    double cap = TrackpadMath.MAX_WHEEL * 2.5;
+    synchronized (scrollLock) {
+      wheelDx = clampAbs(wheelDx + wheelX, cap);
+      wheelDy = clampAbs(wheelDy + wheelY, cap);
+      if (scrollFlushing) return;
+      scrollFlushing = true;
+    }
+    flushScroll();
+  }
+
+  private void flushScroll() {
+    final double dx;
+    final double dy;
+    synchronized (scrollLock) {
+      dx = wheelDx;
+      dy = wheelDy;
+      wheelDx = 0;
+      wheelDy = 0;
+    }
+    if (dx == 0 && dy == 0) {
+      synchronized (scrollLock) {
+        scrollFlushing = false;
+      }
+      return;
+    }
+    final RemoteClient client = currentClient();
+    if (!client.isConfigured()) {
+      synchronized (scrollLock) {
+        scrollFlushing = false;
+      }
+      return;
+    }
+    final RemoteProtocol.Request req = RemoteProtocol.scroll(dx, dy);
+    worker.execute(
+        () -> {
+          final RemoteProtocol.Reply r = client.execute(req);
+          main.post(
+              () -> {
+                if (!alive()) return;
+                boolean changed = applyConnectionState(r);
+                boolean more;
+                synchronized (scrollLock) {
+                  more = wheelDx != 0 || wheelDy != 0;
+                  if (!more) scrollFlushing = false;
+                }
+                if (changed) {
+                  synchronized (scrollLock) {
+                    wheelDx = 0;
+                    wheelDy = 0;
+                    scrollFlushing = false;
+                  }
+                  render();
+                  return;
+                }
+                if (more) flushScroll();
+              });
+        });
+  }
+
+  private void click(String button, int count) {
+    if (!connected) {
+      toast(Lang.t("pad_not_connected_toast"));
+      return;
+    }
+    haptic(10);
+    action(RemoteProtocol.click(button, count));
+  }
+
+  private void setScrollMode(boolean on) {
+    scrollMode = on;
+    if (padView != null) padView.setScrollMode(on);
+    toast(Lang.t(on ? "pad_scroll_on_toast" : "pad_scroll_off_toast"));
+    render();
+  }
+
+  private void setDragLock(boolean on) {
+    if (on == dragLock) return;
+    if (on && !ready()) {
+      render();
+      return;
+    }
+    RemoteClient client = currentClient();
+    dragLock = on;
+    haptic(14);
+    if (client.isConfigured()) {
+      final RemoteProtocol.Request req = RemoteProtocol.button("left", on);
+      if (connected) {
+        worker.execute(
+            () -> {
+              final RemoteProtocol.Reply r = client.execute(req);
+              main.post(
+                  () -> {
+                    if (!alive()) return;
+                    boolean changed = applyConnectionState(r);
+                    if (changed) render();
+                  });
+            });
+      }
+    }
+    toast(Lang.t(on ? "pad_drag_on_toast" : "pad_drag_off_toast"));
+    render();
+  }
+
+  private float density() {
+    return getResources().getDisplayMetrics().density;
+  }
+
+  private float dxDp(float dxPx) {
+    return dxPx / density();
+  }
+
+  private static double clampAbs(double v, double limit) {
+    if (v > limit) return limit;
+    if (v < -limit) return -limit;
+    return v;
+  }
+
+  // ---------------------------------------------------------------- rendering
+
+  private int ink(int res) {
+    return getColor(res);
+  }
+
+  private void styleSystemBars() {
+    boolean dark = ThemePreference.dark(this);
+    Window w = getWindow();
+    if (Build.VERSION.SDK_INT >= 30) {
+      WindowInsetsController c = w.getInsetsController();
+      if (c != null) {
+        int mask =
+            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        c.setSystemBarsAppearance(dark ? 0 : mask, mask);
+      }
+    } else {
+      w.setStatusBarColor(ink(R.color.op_background));
+      w.setNavigationBarColor(ink(R.color.op_background));
+      View d = w.getDecorView();
+      int flags =
+          View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+      int cur = d.getSystemUiVisibility();
+      d.setSystemUiVisibility(dark ? (cur & ~flags) : (cur | flags));
+    }
+  }
+
+  private int currentScrollY() {
+    if (scroll != null && scroll.getHeight() > 0) return scroll.getScrollY();
+    return pendingScrollY;
+  }
+
+  private boolean alive() {
+    return !isFinishing() && !isDestroyed();
+  }
+
+  private void render() {
+    if (frame == null) return;
+    int oldY = scrollToTopNext ? 0 : currentScrollY();
+    scrollToTopNext = false;
+    pendingScrollY = oldY;
+    styleSystemBars();
+    frame.setBackground(new AmbientBackground(this));
+    frame.removeAllViews();
+    hostField = null;
+    portField = null;
+    tokenField = null;
+    padView = null;
+    scrollBtn = null;
+
+    LinearLayout shell = new LinearLayout(this);
+    shell.setOrientation(LinearLayout.VERTICAL);
+    shell.addView(topBar());
+
+    LinearLayout page = Views.page(this);
+    buildPage(page);
+
+    scroll = Views.scroll(page);
+    scroll.setBackgroundColor(Color.TRANSPARENT);
+    shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+    frame.addView(shell, new FrameLayout.LayoutParams(-1, -1));
+
+    int navWidth =
+        Math.min(
+            Views.dp(this, 520),
+            getResources().getDisplayMetrics().widthPixels - Views.dp(this, 40));
+    FrameLayout.LayoutParams navLp =
+        new FrameLayout.LayoutParams(navWidth, Views.dp(this, Views.NAV_BAR_HEIGHT_DP));
+    navLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+    navLp.bottomMargin = Views.dp(this, Views.NAV_BAR_MARGIN_DP);
+    frame.addView(GlassDock.wrap(scroll, bottomNav(), 7), navLp);
+    lastRenderedTabIndex = tabIndex(tab);
+    animateIndicator = false;
+
+    final ScrollView target = scroll;
+    if (oldY > 0) {
+      target.addOnLayoutChangeListener(
+          new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(
+                View v, int left, int top, int right, int bottom,
+                int oldLeft, int oldTop, int oldRight, int oldBottom) {
+              target.removeOnLayoutChangeListener(this);
+              if (target == scroll) target.scrollTo(0, oldY);
+            }
+          });
+    }
+  }
+
+  private View topBar() {
+    LinearLayout bar = new LinearLayout(this);
+    bar.setGravity(Gravity.CENTER_VERTICAL);
+    bar.setPadding(Views.dp(this, 16), Views.dp(this, 6), Views.dp(this, 4), 0);
+    ImageView logo = new ImageView(this);
+    logo.setImageResource(logoRes(iconChoice));
+    logo.setContentDescription("PadRemote");
+    LinearLayout.LayoutParams lp =
+        new LinearLayout.LayoutParams(Views.dp(this, 28), Views.dp(this, 28));
+    lp.setMargins(0, 0, Views.dp(this, 10), 0);
+    bar.addView(logo, lp);
+    TextView brand = new TextView(this);
+    brand.setText("PadRemote");
+    brand.setTextSize(Views.TITLE);
+    brand.setTypeface(Views.medium());
+    brand.setTextColor(ink(R.color.op_text));
+    bar.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+    final boolean dark = ThemePreference.dark(this);
+    bar.addView(
+        Views.iconButton(
+            this,
+            dark ? R.drawable.op_ic_light_mode : R.drawable.op_ic_dark_mode,
+            dark ? Lang.t("theme_to_light") : Lang.t("theme_to_dark"),
+            () -> {
+              if (updateBusy || updateChecking) return;
+              ThemePreference.setDark(this, !dark);
+              recreate();
+            }));
+    return bar;
+  }
+
+  private static int logoRes(String id) {
+    switch (IconChoice.normalize(id)) {
+      case "dark":
+        return R.mipmap.ic_launcher_dark_round;
+      case "light":
+        return R.mipmap.ic_launcher_light_round;
+      case "cursor":
+        return R.mipmap.ic_launcher_cursor_round;
+      case "media":
+        return R.mipmap.ic_launcher_media_round;
+      default:
+        return R.mipmap.ic_launcher_classic_round;
+    }
+  }
+
+  private static String normalizeTab(String value) {
+    return TAB_MEDIA.equals(value) || TAB_SETTINGS.equals(value) ? value : TAB_PAD;
+  }
+
+  private static int tabIndex(String value) {
+    for (int i = 0; i < TABS.length; i++) {
+      if (TABS[i].equals(value)) return i;
+    }
+    return 0;
+  }
+
+  private void selectTab(String next) {
+    String target = normalizeTab(next);
+    if (target.equals(tab)) return;
+    if (dragLock) {
+      final RemoteClient c = currentClient();
+      if (c.isConfigured()) {
+        final RemoteProtocol.Request up = RemoteProtocol.button("left", false);
+        worker.execute(() -> c.execute(up));
+      }
+      dragLock = false;
+    }
+    tab = target;
+    scrollToTopNext = true;
+    animateIndicator = true;
+    render();
+  }
+
+  private View bottomNav() {
+    final int current = tabIndex(tab);
+    final LiquidGlassDrawable glass =
+        LiquidGlassDrawable.capsule(this, lastRenderedTabIndex, TABS.length);
+    glass.setIndicator(current, TABS.length, animateIndicator);
+    FrameLayout bar = new FrameLayout(this);
+    bar.setBackground(glass);
+    bar.setClipToPadding(false);
+    bar.setClipChildren(false);
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setPadding(Views.dp(this, 4), Views.dp(this, 4), Views.dp(this, 4), Views.dp(this, 4));
+    bar.addView(row, new FrameLayout.LayoutParams(-1, -1));
+    for (int i = 0; i < TABS.length; i++) {
+      final String id = TABS[i];
+      final boolean selected = i == current;
+      final String label = Lang.t("tab_" + id);
+      LinearLayout cell = new LinearLayout(this);
+      cell.setOrientation(LinearLayout.VERTICAL);
+      cell.setGravity(Gravity.CENTER);
+      cell.setClickable(true);
+      cell.setFocusable(true);
+      cell.setContentDescription(
+          Lang.f(selected ? "a11y_tab_selected" : "a11y_tab_unselected", label));
+      cell.setForeground(
+          new android.graphics.drawable.RippleDrawable(
+              ColorStateList.valueOf(ink(R.color.op_outline)),
+              null,
+              Views.rounded(this, 0xffffffff, 28)));
+      cell.setOnClickListener(v -> selectTab(id));
+      ImageView icon = new ImageView(this);
+      icon.setImageResource(TAB_ICONS[i]);
+      icon.setImageTintList(
+          ColorStateList.valueOf(ink(selected ? R.color.op_primary : R.color.op_text_secondary)));
+      icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      cell.addView(icon, new LinearLayout.LayoutParams(Views.dp(this, 22), Views.dp(this, 22)));
+      TextView text = new TextView(this);
+      text.setText(label);
+      text.setTextSize(11);
+      text.setTypeface(Views.medium());
+      text.setSingleLine(true);
+      text.setEllipsize(TextUtils.TruncateAt.END);
+      text.setGravity(Gravity.CENTER);
+      text.setTextColor(ink(selected ? R.color.op_primary : R.color.op_text_secondary));
+      LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+      tp.setMargins(0, Views.dp(this, 2), 0, 0);
+      cell.addView(text, tp);
+      row.addView(cell, new LinearLayout.LayoutParams(0, -1, 1f));
+    }
+    return bar;
+  }
+
+  private void buildPage(LinearLayout page) {
+    if (TAB_MEDIA.equals(tab)) {
+      buildMediaPage(page);
+      return;
+    }
+    if (TAB_SETTINGS.equals(tab)) {
+      buildSettingsPage(page);
+      return;
+    }
+    buildPadPage(page);
+  }
+
+  private void footer(LinearLayout page) {
+    String ver = versionLabel();
+    TextView f =
+        Views.caption(
+            page, "PadRemote" + (ver.isEmpty() ? "" : " " + ver) + Lang.t("footer_credit"));
+    f.setGravity(Gravity.CENTER_HORIZONTAL);
+    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) f.getLayoutParams();
+    lp.setMargins(0, Views.dp(this, 14), 0, Views.dp(this, 26));
+  }
+
+  private String versionLabel() {
+    try {
+      String v =
+          Build.VERSION.SDK_INT >= 33
+              ? getPackageManager()
+                  .getPackageInfo(getPackageName(), PackageManager.PackageInfoFlags.of(0))
+                  .versionName
+              : getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+      return v == null || v.trim().isEmpty() ? "" : "v" + v.trim();
+    } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+      return "";
+    }
+  }
+
+  // ---------------------------------------------------------------- shared small views
+
+  private LinearLayout hrow(LinearLayout parent, int topDp) {
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+    p.setMargins(0, Views.dp(this, topDp), 0, 0);
+    parent.addView(row, p);
+    return row;
+  }
+
+  /** A slim, 48 dp-tall grid button that fits four across even at 360 dp (shortcut keys). */
+  private Button gridButton(LinearLayout row, String label, boolean danger, Runnable action) {
+    Button b = new Button(this);
+    b.setText(label);
+    b.setAllCaps(false);
+    b.setTextSize(12.5f);
+    b.setTypeface(Views.medium());
+    b.setTextColor(ink(danger ? R.color.op_danger : R.color.op_on_primary_container));
+    b.setStateListAnimator(null);
+    b.setBackgroundTintList(null);
+    b.setBackground(
+        new android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(0x33000000),
+            Views.rounded(
+                this,
+                ink(danger ? R.color.op_danger_container : R.color.op_primary_container),
+                14),
+            null));
+    b.setMinHeight(Views.dp(this, 48));
+    b.setMinimumHeight(Views.dp(this, 48));
+    b.setMinimumWidth(0);
+    b.setPadding(Views.dp(this, 4), Views.dp(this, 8), Views.dp(this, 4), Views.dp(this, 8));
+    b.setSingleLine(true);
+    b.setEllipsize(TextUtils.TruncateAt.END);
+    b.setOnClickListener(v -> action.run());
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f);
+    p.setMargins(Views.dp(this, 3), Views.dp(this, 4), Views.dp(this, 3), Views.dp(this, 4));
+    row.addView(b, p);
+    return b;
+  }
+
+  private void addSpacer(LinearLayout row) {
+    row.addView(new View(this), new LinearLayout.LayoutParams(0, -2, 1f));
+  }
+
+  private EditText editField(
+      LinearLayout parent, String value, String hint, int inputType, boolean multiLine, int maxLines) {
+    EditText e = new EditText(this);
+    e.setHint(hint);
+    e.setText(value == null ? "" : value);
+    e.setHintTextColor(ink(R.color.op_text_muted));
+    e.setTextColor(ink(R.color.op_text));
+    e.setTextSize(Views.BODY);
+    e.setBackground(Views.rounded(this, ink(R.color.op_surface_high), 12));
+    e.setPadding(Views.dp(this, 14), Views.dp(this, 12), Views.dp(this, 14), Views.dp(this, 12));
+    e.setInputType(inputType);
+    if (multiLine) {
+      e.setSingleLine(false);
+      e.setMaxLines(maxLines);
+      e.setMinLines(2);
+      e.setGravity(Gravity.TOP | Gravity.START);
+    } else {
+      e.setSingleLine(true);
+      e.setImeOptions(EditorInfo.IME_ACTION_DONE);
+    }
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+    p.setMargins(0, Views.dp(this, 6), 0, Views.dp(this, 2));
+    parent.addView(e, p);
+    return e;
+  }
+
+  private TextView fieldLabel(LinearLayout parent, String text) {
+    TextView t = new TextView(this);
+    t.setText(text);
+    t.setTextSize(Views.CAPTION);
+    t.setTypeface(Views.medium());
+    t.setTextColor(ink(R.color.op_text_secondary));
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+    p.setMargins(0, Views.dp(this, 10), 0, 0);
+    parent.addView(t, p);
+    return t;
+  }
+
+  // ---------------------------------------------------------------- TAB 1: 트랙패드
+
+  private void buildPadPage(LinearLayout page) {
+    Views.header(page, Lang.t("pad_title"), Lang.t("pad_summary"), null);
+
+    // Connection status badge (tap → 연결 · 설정).
+    LinearLayout badgeCard = Views.card(page);
+    badgeCard.setClickable(true);
+    badgeCard.setFocusable(true);
+    badgeCard.setOnClickListener(v -> selectTab(TAB_SETTINGS));
+    badgeCard.setContentDescription(Lang.t("pad_tap_to_settings"));
+    LinearLayout badgeRow = new LinearLayout(this);
+    badgeRow.setOrientation(LinearLayout.HORIZONTAL);
+    badgeRow.setGravity(Gravity.CENTER_VERTICAL);
+    TextView statePill = Views.pill(this, statusBool(), statusText());
+    badgeRow.addView(statePill, new LinearLayout.LayoutParams(-2, -2));
+    TextView sub = new TextView(this);
+    sub.setText(badgeSubtitle());
+    sub.setTextSize(Views.CAPTION);
+    sub.setTextColor(ink(R.color.op_text_secondary));
+    sub.setSingleLine(true);
+    sub.setEllipsize(TextUtils.TruncateAt.END);
+    LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, -2, 1f);
+    sp.setMargins(Views.dp(this, 10), 0, 0, 0);
+    badgeRow.addView(sub, sp);
+    badgeCard.addView(badgeRow, new LinearLayout.LayoutParams(-1, -2));
+    lastBadgeText = sub.getText().toString();
+
+    // The touch canvas.
+    final TrackpadView pad = new TrackpadView(this);
+    pad.setBackground(LiquidGlassDrawable.card(this));
+    pad.setHint(Lang.t(connected ? "pad_hint_connected" : "pad_hint_disconnected"));
+    pad.setTapClick(RemotePrefs.tapClick(this));
+    pad.setScrollMode(scrollMode);
+    pad.setContentDescription(Lang.t("pad_a11y_canvas"));
+    int padHeight =
+        Math.max(
+            Views.dp(this, 300),
+            Math.min(Views.dp(this, 520), (int) (getResources().getDisplayMetrics().heightPixels * 0.42f)));
+    pad.setListener(
+        new TrackpadView.Listener() {
+          @Override
+          public void onMove(float dxPx, float dyPx) {
+            trackpadMove(dxPx, dyPx);
+          }
+
+          @Override
+          public void onScroll(float dxPx, float dyPx) {
+            trackpadScroll(dxPx, dyPx);
+          }
+
+          @Override
+          public void onTap() {
+            click("left", 1);
+          }
+
+          @Override
+          public void onDoubleTap() {
+            click("left", 2);
+          }
+
+          @Override
+          public void onTwoFingerTap() {
+            click("right", 1);
+          }
+        });
+    LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-1, padHeight);
+    pp.setMargins(0, 0, 0, Views.dp(this, 14));
+    page.addView(pad, pp);
+    padView = pad;
+
+    // Dedicated 좌클릭 / 스크롤 / 우클릭 bar.
+    LinearLayout clickRow = new LinearLayout(this);
+    clickRow.setOrientation(LinearLayout.HORIZONTAL);
+    LinearLayout.LayoutParams crp = new LinearLayout.LayoutParams(-1, -2);
+    crp.setMargins(0, 0, 0, Views.dp(this, 4));
+    page.addView(clickRow, crp);
+    Views.button(
+        clickRow,
+        Lang.t("pad_btn_left"),
+        () -> {
+          haptic(10);
+          if (connected) action(RemoteProtocol.click("left", 1));
+          else toast(Lang.t("pad_not_connected_toast"));
+        });
+    scrollBtn =
+        Views.button(
+            clickRow,
+            Lang.t("pad_btn_scroll") + (scrollMode ? " ●" : ""),
+            () -> setScrollMode(!scrollMode));
+    scrollBtn.setContentDescription(
+        Lang.t(scrollMode ? "pad_scroll_on_toast" : "pad_btn_scroll"));
+    if (scrollMode) scrollBtn.setTextColor(ink(R.color.op_primary));
+    Views.button(
+        clickRow,
+        Lang.t("pad_btn_right"),
+        () -> {
+          haptic(10);
+          if (connected) action(RemoteProtocol.click("right", 1));
+          else toast(Lang.t("pad_not_connected_toast"));
+        });
+
+    // Drag lock.
+    LinearLayout dragCard = Views.card(page);
+    Views.toggleRow(
+        dragCard,
+        Lang.t("pad_draglock_title"),
+        Lang.t("pad_draglock_caption"),
+        dragLock,
+        (buttonView, isChecked) -> {
+          if (suppressToggle) return;
+          setDragLock(isChecked);
+        });
+
+    // Collapsible sensitivity panel.
+    LinearLayout sens = Views.disclosure(page, Lang.t("pad_sens_disclosure"), "pad_sens", false);
+    LinearLayout sensCard = Views.card(sens);
+    sensCard.setVisibility(View.VISIBLE);
+    addSensitivitySlider(
+        sensCard,
+        Lang.t("padset_cursor_label"),
+        RemotePrefs.cursorSens(this),
+        "padset_cursor_a11y",
+        true,
+        0);
+    Views.divider(sensCard);
+    addSensitivitySlider(
+        sensCard,
+        Lang.t("padset_scroll_label"),
+        RemotePrefs.scrollSens(this),
+        "padset_scroll_a11y",
+        false,
+        0);
+    footer(page);
+  }
+
+  /**
+   * One sensitivity slider (20–300 %): label + live pill, glass SeekBar, slow/fast endpoints.
+   * {@code cursor} true persists the cursor value, false the scroll value.
+   */
+  private SeekBar addSensitivitySlider(
+      LinearLayout card,
+      String labelText,
+      int saved,
+      final String a11yKey,
+      final boolean cursor,
+      int topDp) {
+    LinearLayout head = new LinearLayout(this);
+    head.setOrientation(LinearLayout.HORIZONTAL);
+    head.setGravity(Gravity.CENTER_VERTICAL);
+    TextView name = new TextView(this);
+    name.setText(labelText);
+    name.setTextSize(Views.BODY);
+    name.setTypeface(Views.medium());
+    name.setTextColor(ink(R.color.op_text));
+    name.setSingleLine(false);
+    name.setMaxLines(2);
+    name.setEllipsize(TextUtils.TruncateAt.END);
+    LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1f);
+    np.setMargins(0, 0, Views.dp(this, 10), 0);
+    head.addView(name, np);
+    final TextView value = new TextView(this);
+    value.setText(GlassOpacity.label(saved));
+    value.setTextSize(Views.BODY);
+    value.setTypeface(Views.medium());
+    value.setTextColor(ink(R.color.op_primary));
+    value.setBackground(Views.rounded(this, ink(R.color.op_primary_container), 999));
+    value.setPadding(Views.dp(this, 10), Views.dp(this, 3), Views.dp(this, 10), Views.dp(this, 3));
+    value.setSingleLine(true);
+    value.setGravity(Gravity.CENTER);
+    value.setContentDescription(Lang.f(a11yKey, GlassOpacity.label(saved)));
+    head.addView(value, new LinearLayout.LayoutParams(-2, -2));
+    LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
+    hp.setMargins(0, Views.dp(this, topDp), 0, Views.dp(this, 2));
+    card.addView(head, hp);
+
+    final SeekBar bar = new SeekBar(this);
+    int span = TrackpadMath.SENS_MAX - TrackpadMath.SENS_MIN;
+    Views.styleGlassSlider(this, bar, saved - TrackpadMath.SENS_MIN, span);
+    bar.setContentDescription(Lang.f(a11yKey, GlassOpacity.label(saved)));
+    card.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+
+    LinearLayout ends = new LinearLayout(this);
+    ends.setOrientation(LinearLayout.HORIZONTAL);
+    TextView slow = new TextView(this);
+    slow.setText(Lang.t("padset_slow"));
+    slow.setTextSize(Views.CAPTION);
+    slow.setTextColor(ink(R.color.op_text_muted));
+    ends.addView(slow, new LinearLayout.LayoutParams(0, -2, 1f));
+    TextView fast = new TextView(this);
+    fast.setText(Lang.t("padset_fast"));
+    fast.setTextSize(Views.CAPTION);
+    fast.setTextColor(ink(R.color.op_text_muted));
+    fast.setGravity(Gravity.END);
+    ends.addView(fast, new LinearLayout.LayoutParams(0, -2, 1f));
+    LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-1, -2);
+    ep.setMargins(0, 0, 0, Views.dp(this, 2));
+    card.addView(ends, ep);
+
+    bar.setOnSeekBarChangeListener(
+        new SeekBar.OnSeekBarChangeListener() {
+          private void apply(int progress) {
+            int pct = TrackpadMath.clampSensitivity(TrackpadMath.SENS_MIN + progress);
+            value.setText(GlassOpacity.label(pct));
+            value.setContentDescription(Lang.f(a11yKey, GlassOpacity.label(pct)));
+            bar.setContentDescription(Lang.f(a11yKey, GlassOpacity.label(pct)));
+            if (cursor) RemotePrefs.setCursorSens(MainActivity.this, pct);
+            else RemotePrefs.setScrollSens(MainActivity.this, pct);
+          }
+
+          @Override
+          public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+            apply(progress);
+          }
+
+          @Override
+          public void onStartTrackingTouch(SeekBar seekBar) {}
+
+          @Override
+          public void onStopTrackingTouch(SeekBar seekBar) {
+            apply(seekBar.getProgress());
+          }
+        });
+    return bar;
+  }
+
+  // ---------------------------------------------------------------- TAB 2: 미디어 · 전송
+
+  private void buildMediaPage(LinearLayout page) {
+    Views.header(page, Lang.t("media_title"), Lang.t("media_summary"), null);
+    buildMediaCard(page);
+    buildVolumeCard(page);
+    buildClipboardCard(page);
+    buildKeyboardCard(page);
+    buildPowerCard(page);
+    footer(page);
+  }
+
+  private void buildMediaCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(card, "MEDIA", Lang.t("media_sec_title"), Lang.t("media_sec_summary"));
+    LinearLayout row = hrow(card, 8);
+    Views.button(row, Lang.t("media_prev"), () -> mediaTap("prev", Lang.t("media_prev")));
+    Views.button(row, Lang.t("media_play_pause"), () -> mediaTap("play_pause", Lang.t("media_play_pause")));
+    Views.button(row, Lang.t("media_next"), () -> mediaTap("next", Lang.t("media_next")));
+  }
+
+  private void mediaTap(String action, String label) {
+    haptic(10);
+    RemoteProtocol.Request req = RemoteProtocol.media(action);
+    if (req == null) return;
+    if (!connected) {
+      toast(Lang.t("pad_not_connected_toast"));
+      return;
+    }
+    send(req, true, null);
+  }
+
+  private void buildVolumeCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(card, "VOLUME", Lang.t("vol_sec_title"), Lang.t("vol_sec_summary"));
+    LinearLayout row = hrow(card, 8);
+    Views.button(row, Lang.t("vol_mute"), () -> mediaTap("mute", Lang.t("vol_mute")));
+    Views.button(row, Lang.t("vol_down"), () -> mediaTap("vol_down", Lang.t("vol_down")));
+    Views.button(row, Lang.t("vol_up"), () -> mediaTap("vol_up", Lang.t("vol_up")));
+
+    LinearLayout head = new LinearLayout(this);
+    head.setOrientation(LinearLayout.HORIZONTAL);
+    head.setGravity(Gravity.CENTER_VERTICAL);
+    TextView name = new TextView(this);
+    name.setText(Lang.t("vol_sec_title"));
+    name.setTextSize(Views.BODY);
+    name.setTypeface(Views.medium());
+    name.setTextColor(ink(R.color.op_text));
+    head.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+    final TextView value = new TextView(this);
+    value.setText(GlassOpacity.label(volumeValue));
+    value.setTextSize(Views.BODY);
+    value.setTypeface(Views.medium());
+    value.setTextColor(ink(R.color.op_primary));
+    value.setBackground(Views.rounded(this, ink(R.color.op_primary_container), 999));
+    value.setPadding(Views.dp(this, 10), Views.dp(this, 3), Views.dp(this, 10), Views.dp(this, 3));
+    head.addView(value, new LinearLayout.LayoutParams(-2, -2));
+    LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
+    hp.setMargins(0, Views.dp(this, 12), 0, Views.dp(this, 2));
+    card.addView(head, hp);
+
+    final SeekBar bar = new SeekBar(this);
+    Views.styleGlassSlider(this, bar, volumeValue, 100);
+    bar.setContentDescription(Lang.f("vol_slider_a11y", GlassOpacity.label(volumeValue)));
+    card.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+    bar.setOnSeekBarChangeListener(
+        new SeekBar.OnSeekBarChangeListener() {
+          @Override
+          public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+            volumeValue = Math.max(0, Math.min(100, progress));
+            value.setText(GlassOpacity.label(volumeValue));
+            bar.setContentDescription(Lang.f("vol_slider_a11y", GlassOpacity.label(volumeValue)));
+          }
+
+          @Override
+          public void onStartTrackingTouch(SeekBar seekBar) {}
+
+          @Override
+          public void onStopTrackingTouch(SeekBar seekBar) {
+            volumeValue = Math.max(0, Math.min(100, seekBar.getProgress()));
+            RemotePrefs.setVolume(MainActivity.this, volumeValue);
+            if (!connected) {
+              toast(Lang.t("pad_not_connected_toast"));
+              return;
+            }
+            action(RemoteProtocol.volume(volumeValue));
+          }
+        });
+  }
+
+  private void buildClipboardCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(
+        card, Lang.t("clip_sec_overline"), Lang.t("clip_sec_title"), Lang.t("clip_sec_summary"));
+
+    final EditText input =
+        editField(
+            card,
+            clipText,
+            Lang.t("clip_input_hint"),
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+            true,
+            4);
+    input.addTextChangedListener(
+        new TextWatcher() {
+          @Override
+          public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+          @Override
+          public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+          @Override
+          public void afterTextChanged(Editable s) {
+            clipText = s == null ? "" : s.toString();
+          }
+        });
+
+    LinearLayout sendRow = Views.actions(card);
+    Views.primaryButton(sendRow, Lang.t("clip_send_btn"), () -> sendClipboardText(input.getText().toString()));
+    LinearLayout urlRow = Views.actions(card);
+    Views.button(urlRow, Lang.t("clip_open_btn"), () -> openUrlOnPc(input.getText().toString()));
+    LinearLayout getRow = Views.actions(card);
+    Views.button(getRow, Lang.t("clip_get_btn"), this::fetchClipboard);
+
+    Views.divider(card);
+    Views.caption(card, Lang.t("clip_history_title"));
+    List<String> history = ClipHistory.decode(RemotePrefs.historyRaw(this));
+    if (history.isEmpty()) {
+      Views.caption(card, Lang.t("clip_history_empty"));
+    } else {
+      for (final String item : history) {
+        TextView t = new TextView(this);
+        t.setText(item);
+        t.setTextSize(Views.BODY);
+        t.setTextColor(ink(R.color.op_text));
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setMinHeight(Views.dp(this, 48));
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setPadding(Views.dp(this, 10), 0, Views.dp(this, 10), 0);
+        t.setBackground(
+            new android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(ink(R.color.op_outline)),
+                Views.rounded(this, ink(R.color.op_surface_high), 12),
+                null));
+        t.setContentDescription(Lang.f("clip_history_item_a11y", item));
+        t.setOnClickListener(
+            v -> {
+              clipText = item;
+              render();
+            });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, Views.dp(this, 6), 0, 0);
+        card.addView(t, lp);
+      }
+    }
+  }
+
+  private void rememberSent(String text) {
+    List<String> next = ClipHistory.add(ClipHistory.decode(RemotePrefs.historyRaw(this)), text);
+    RemotePrefs.setHistoryRaw(this, ClipHistory.encode(next));
+  }
+
+  private void sendClipboardText(String text) {
+    String t = text == null ? "" : text.trim();
+    if (t.isEmpty()) {
+      toast(Lang.t("clip_empty_input"));
+      return;
+    }
+    clipText = text;
+    if (!connected) {
+      toast(Lang.t("pad_not_connected_toast"));
+      return;
+    }
+    send(
+        RemoteProtocol.clipboardSet(t),
+        true,
+        r -> {
+          rememberSent(t);
+          toast(Lang.t("clip_sent_toast"));
+          render();
+        });
+  }
+
+  private void openUrlOnPc(String text) {
+    String url = RemoteLink.normalizeOpenUrl(text);
+    if (url == null) {
+      toast(Lang.t("clip_invalid_url"));
+      return;
+    }
+    if (!connected) {
+      toast(Lang.t("pad_not_connected_toast"));
+      return;
+    }
+    send(
+        RemoteProtocol.openUrl(url),
+        true,
+        r -> {
+          rememberSent(url);
+          toast(Lang.t("clip_open_toast"));
+          render();
+        });
+  }
+
+  private void fetchClipboard() {
+    if (!connected) {
+      toast(Lang.t("pad_not_connected_toast"));
+      return;
+    }
+    send(
+        RemoteProtocol.clipboardGet(),
+        true,
+        r -> {
+          String text = RemoteProtocol.str(r.json(), "text");
+          if (text.isEmpty()) {
+            toast(Lang.t("clip_got_empty"));
+            return;
+          }
+          clipText = text;
+          try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("PadRemote", text));
+          } catch (RuntimeException ignored) {
+          }
+          toast(Lang.t("clip_got_toast"));
+          render();
+        });
+  }
+
+  private void buildKeyboardCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(card, "KEYBOARD", Lang.t("key_sec_title"), Lang.t("key_sec_summary"));
+    final EditText input =
+        editField(
+            card,
+            keyText,
+            Lang.t("key_input_hint"),
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+            false,
+            1);
+    input.addTextChangedListener(
+        new TextWatcher() {
+          @Override
+          public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+          @Override
+          public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+          @Override
+          public void afterTextChanged(Editable s) {
+            keyText = s == null ? "" : s.toString();
+          }
+        });
+    LinearLayout typeRow = Views.actions(card);
+    Views.primaryButton(
+        typeRow,
+        Lang.t("key_type_btn"),
+        () -> {
+          String t = input.getText().toString();
+          if (t.isEmpty()) {
+            toast(Lang.t("clip_empty_input"));
+            return;
+          }
+          if (!connected) {
+            toast(Lang.t("pad_not_connected_toast"));
+            return;
+          }
+          send(RemoteProtocol.typeText(t), true, r -> toast(Lang.f("key_sent_toast", Lang.t("key_type_btn"))));
+        });
+
+    LinearLayout r1 = hrow(card, 8);
+    gridButton(r1, Lang.t("key_enter"), false, () -> keyTap("enter", Lang.t("key_enter")));
+    gridButton(r1, Lang.t("key_esc"), false, () -> keyTap("esc", Lang.t("key_esc")));
+    gridButton(r1, Lang.t("key_backspace"), false, () -> keyTap("backspace", Lang.t("key_backspace")));
+    gridButton(r1, Lang.t("key_tab"), false, () -> keyTap("tab", Lang.t("key_tab")));
+    LinearLayout r2 = hrow(card, 0);
+    gridButton(r2, Lang.t("key_win"), false, () -> keyTap("win", Lang.t("key_win")));
+    gridButton(r2, Lang.t("key_alt_tab"), false, () -> keyTap("alt_tab", Lang.t("key_alt_tab")));
+    gridButton(r2, Lang.t("key_ctrl_c"), false, () -> keyTap("ctrl_c", Lang.t("key_ctrl_c")));
+    gridButton(r2, Lang.t("key_ctrl_v"), false, () -> keyTap("ctrl_v", Lang.t("key_ctrl_v")));
+    LinearLayout r3 = hrow(card, 0);
+    gridButton(r3, Lang.t("key_ctrl_a"), false, () -> keyTap("ctrl_a", Lang.t("key_ctrl_a")));
+    gridButton(r3, Lang.t("key_ctrl_z"), false, () -> keyTap("ctrl_z", Lang.t("key_ctrl_z")));
+    gridButton(r3, Lang.t("key_left"), false, () -> keyTap("arrow_left", Lang.t("key_left")));
+    gridButton(r3, Lang.t("key_up"), false, () -> keyTap("arrow_up", Lang.t("key_up")));
+    LinearLayout r4 = hrow(card, 0);
+    gridButton(r4, Lang.t("key_down"), false, () -> keyTap("arrow_down", Lang.t("key_down")));
+    gridButton(r4, Lang.t("key_right"), false, () -> keyTap("arrow_right", Lang.t("key_right")));
+    addSpacer(r4);
+    addSpacer(r4);
+  }
+
+  private void keyTap(String action, String label) {
+    haptic(8);
+    RemoteProtocol.Request req = RemoteProtocol.key(action);
+    if (req == null) return;
+    if (!connected) {
+      toast(Lang.t("pad_not_connected_toast"));
+      return;
+    }
+    send(req, true, null);
+  }
+
+  private void buildPowerCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(card, "POWER", Lang.t("power_sec_title"), Lang.t("power_sec_summary"));
+    LinearLayout r1 = hrow(card, 8);
+    Views.button(r1, Lang.t("power_lock"), () -> powerTap("lock", Lang.t("power_lock")));
+    Views.button(r1, Lang.t("power_screen_off"), () -> powerTap("screen_off", Lang.t("power_screen_off")));
+    Views.button(r1, Lang.t("power_sleep"), () -> powerTap("sleep", Lang.t("power_sleep")));
+    LinearLayout r2 = hrow(card, 0);
+    Views.dangerButton(r2, Lang.t("power_restart"), () -> confirmPower("restart", Lang.t("power_restart")));
+    Views.dangerButton(r2, Lang.t("power_shutdown"), () -> confirmPower("shutdown", Lang.t("power_shutdown")));
+  }
+
+  private void powerTap(String action, String label) {
+    haptic(12);
+    if (!connected) {
+      toast(Lang.t("pad_not_connected_toast"));
+      return;
+    }
+    RemoteProtocol.Request req = RemoteProtocol.power(action, !RemoteProtocol.requiresConfirmation(action));
+    if (req == null) return;
+    send(req, true, r -> toast(Lang.f("power_sent_toast", label)));
+  }
+
+  /** Restart / shutdown: always an explicit opaque confirmation dialog before the PC is touched. */
+  private void confirmPower(final String action, final String label) {
+    if (!RemoteProtocol.requiresConfirmation(action)) {
+      powerTap(action, label);
+      return;
+    }
+    if (!connected) {
+      toast(Lang.t("pad_not_connected_toast"));
+      return;
+    }
+    String title =
+        Lang.t("restart".equals(action) ? "power_confirm_restart_title" : "power_confirm_shutdown_title");
+    showGlassDialog(
+        title,
+        Lang.t("power_confirm_body"),
+        Lang.t("power_confirm_ok"),
+        Lang.t("power_cancel"),
+        () ->
+            send(
+                RemoteProtocol.power(action, true),
+                true,
+                r -> toast(Lang.f("power_sent_toast", label))),
+        null,
+        true);
+  }
+
+  // ---------------------------------------------------------------- TAB 3: 연결 · 설정
+
+  private void buildSettingsPage(LinearLayout page) {
+    Views.header(page, Lang.t("settings_title"), Lang.t("settings_summary"), null);
+    buildConnCard(page);
+    buildPadSettingsCard(page);
+    buildThemeCard(page);
+    buildGlassCard(page);
+    buildLanguageCard(page);
+    buildIconCard(page);
+    buildUpdateCard(page);
+    footer(page);
+  }
+
+  private void buildConnCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(card, "CONNECTION", Lang.t("conn_sec_title"), Lang.t("conn_sec_summary"));
+
+    fieldLabel(card, "IP");
+    hostField =
+        editField(
+            card,
+            hostText,
+            Lang.t("conn_host_hint"),
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+            false,
+            1);
+    hostField.setContentDescription(Lang.t("conn_host_hint"));
+    hostField.addTextChangedListener(
+        new TextWatcher() {
+          @Override
+          public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+          @Override
+          public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+          @Override
+          public void afterTextChanged(Editable s) {
+            hostText = s == null ? "" : s.toString();
+          }
+        });
+
+    fieldLabel(card, Lang.t("conn_port_hint"));
+    portField =
+        editField(
+            card,
+            portText,
+            Lang.t("conn_port_hint"),
+            InputType.TYPE_CLASS_NUMBER,
+            false,
+            1);
+    portField.setContentDescription(Lang.t("conn_port_hint"));
+    portField.addTextChangedListener(
+        new TextWatcher() {
+          @Override
+          public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+          @Override
+          public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+          @Override
+          public void afterTextChanged(Editable s) {
+            portText = s == null ? "" : s.toString();
+          }
+        });
+
+    fieldLabel(card, Lang.t("conn_token_hint"));
+    tokenField =
+        editField(
+            card,
+            tokenText,
+            Lang.t("conn_token_hint"),
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            false,
+            1);
+    tokenField.setContentDescription(Lang.t("conn_token_hint"));
+    tokenField.addTextChangedListener(
+        new TextWatcher() {
+          @Override
+          public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+          @Override
+          public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+          @Override
+          public void afterTextChanged(Editable s) {
+            tokenText = s == null ? "" : s.toString();
+          }
+        });
+
+    LinearLayout statusRow = new LinearLayout(this);
+    statusRow.setOrientation(LinearLayout.HORIZONTAL);
+    statusRow.setGravity(Gravity.CENTER_VERTICAL);
+    statusRow.setMinimumHeight(Views.dp(this, 44));
+    TextView statusName = new TextView(this);
+    statusName.setText(Lang.t("conn_status_label"));
+    statusName.setTextSize(Views.BODY);
+    statusName.setTextColor(ink(R.color.op_text));
+    statusRow.addView(statusName, new LinearLayout.LayoutParams(0, -2, 1f));
+    statusRow.addView(Views.pill(this, statusBool(), statusText()), new LinearLayout.LayoutParams(-2, -2));
+    LinearLayout.LayoutParams srp = new LinearLayout.LayoutParams(-1, -2);
+    srp.setMargins(0, Views.dp(this, 10), 0, 0);
+    card.addView(statusRow, srp);
+
+    LinearLayout mainRow = Views.actions(card);
+    Views.primaryButton(mainRow, Lang.t("conn_connect"), this::connectFromInputs);
+    Views.button(mainRow, Lang.t("conn_disconnect"), this::disconnect);
+    LinearLayout testRow = Views.actions(card);
+    Views.button(testRow, Lang.t("conn_test"), () -> verifyConnection(true, null));
+    LinearLayout cmdRow = Views.actions(card);
+    Views.button(cmdRow, Lang.t("conn_copy_cmd"), this::copyServerCommand);
+
+    RemoteLink.Target parsed = RemoteLink.parsePairingLink(hostText);
+    if (parsed.hasHost() && !RemoteLink.isLanHost(parsed.host)) {
+      Views.callout(card, Views.Tone.WARNING, null, Lang.t("conn_caption_lan_warn"));
+    }
+    Views.caption(card, Lang.t("conn_caption_trusted"));
+  }
+
+  private void buildPadSettingsCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(card, "TRACKPAD", Lang.t("padset_sec_title"), Lang.t("padset_sec_summary"));
+    addSensitivitySlider(
+        card,
+        Lang.t("padset_cursor_label"),
+        RemotePrefs.cursorSens(this),
+        "padset_cursor_a11y",
+        true,
+        8);
+    Views.divider(card);
+    addSensitivitySlider(
+        card,
+        Lang.t("padset_scroll_label"),
+        RemotePrefs.scrollSens(this),
+        "padset_scroll_a11y",
+        false,
+        0);
+    Views.divider(card);
+    Views.toggleRow(
+        card,
+        Lang.t("padset_tap_title"),
+        Lang.t("padset_tap_caption"),
+        RemotePrefs.tapClick(this),
+        (bv, checked) -> {
+          RemotePrefs.setBool(this, RemotePrefs.KEY_TAP_CLICK, checked);
+          if (padView != null) padView.setTapClick(checked);
+        });
+    Views.toggleRow(
+        card,
+        Lang.t("padset_natural_title"),
+        Lang.t("padset_natural_caption"),
+        RemotePrefs.naturalScroll(this),
+        (bv, checked) -> RemotePrefs.setBool(this, RemotePrefs.KEY_NATURAL_SCROLL, checked));
+    Views.toggleRow(
+        card,
+        Lang.t("padset_haptics_title"),
+        Lang.t("padset_haptics_caption"),
+        RemotePrefs.haptics(this),
+        (bv, checked) -> RemotePrefs.setBool(this, RemotePrefs.KEY_HAPTICS, checked));
+  }
+
+  private void buildThemeCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(card, "THEME", Lang.t("theme_title"), Lang.t("theme_summary"));
+    final String mode = ThemePreference.mode(this);
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+    rp.setMargins(0, Views.dp(this, 8), 0, 0);
+    card.addView(row, rp);
+    Views.langChoiceCell(row, Lang.t("theme_dark"), ThemeMode.DARK.equals(mode), () -> onThemeModeChoice(ThemeMode.DARK));
+    Views.langChoiceCell(row, Lang.t("theme_light"), ThemeMode.LIGHT.equals(mode), () -> onThemeModeChoice(ThemeMode.LIGHT));
+    LinearLayout autoRow = new LinearLayout(this);
+    autoRow.setOrientation(LinearLayout.VERTICAL);
+    autoRow.setPadding(Views.dp(this, 3), 0, Views.dp(this, 3), 0);
+    card.addView(autoRow, new LinearLayout.LayoutParams(-1, -2));
+    Views.langChoiceCell(autoRow, Lang.t("theme_auto"), ThemeMode.SYSTEM.equals(mode), () -> onThemeModeChoice(ThemeMode.SYSTEM));
+    Views.caption(card, Lang.t("theme_auto_hint"));
+  }
+
+  private void onThemeModeChoice(String mode) {
+    if (updateBusy || updateChecking) return;
+    final String chosen = ThemeMode.normalize(mode);
+    if (ThemePreference.mode(this).equals(chosen)) return;
+    ThemePreference.setMode(this, chosen);
+    recreate();
+  }
+
+  // ---------------------------------------------------------------- LIQUID GLASS
+
+  private void buildGlassCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(card, "LIQUID GLASS", Lang.t("glass_title"), Lang.t("glass_summary"));
+    addGlassSlider(
+        card,
+        Lang.t("glass_dock_label"),
+        LiquidGlassDrawable.currentDockPercent(this),
+        true,
+        "a11y_glass_dock_slider",
+        "a11y_glass_dock_value",
+        true);
+    Views.divider(card);
+    addGlassSlider(
+        card,
+        Lang.t("glass_card_label"),
+        LiquidGlassDrawable.currentCardPercent(this),
+        false,
+        "a11y_glass_card_slider",
+        "a11y_glass_card_value",
+        false);
+    Views.caption(card, Lang.t("glass_caption"));
+  }
+
+  private void addGlassSlider(
+      LinearLayout card,
+      String labelText,
+      int saved,
+      final boolean dock,
+      final String a11ySliderKey,
+      final String a11yValueKey,
+      boolean first) {
+    LinearLayout head = new LinearLayout(this);
+    head.setOrientation(LinearLayout.HORIZONTAL);
+    head.setGravity(Gravity.CENTER_VERTICAL);
+    TextView name = new TextView(this);
+    name.setText(labelText);
+    name.setTextSize(Views.BODY);
+    name.setTypeface(Views.medium());
+    name.setTextColor(ink(R.color.op_text));
+    name.setSingleLine(false);
+    name.setMaxLines(2);
+    name.setEllipsize(TextUtils.TruncateAt.END);
+    LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1f);
+    np.setMargins(0, 0, Views.dp(this, 10), 0);
+    head.addView(name, np);
+
+    final TextView value = new TextView(this);
+    value.setText(GlassOpacity.label(saved));
+    value.setTextSize(Views.BODY + 1);
+    value.setTypeface(Views.medium());
+    value.setTextColor(ink(R.color.op_primary));
+    value.setBackground(Views.rounded(this, ink(R.color.op_primary_container), 999));
+    value.setPadding(Views.dp(this, 10), Views.dp(this, 3), Views.dp(this, 10), Views.dp(this, 3));
+    value.setSingleLine(true);
+    value.setGravity(Gravity.CENTER);
+    value.setContentDescription(Lang.f(a11yValueKey, GlassOpacity.label(saved)));
+    head.addView(value, new LinearLayout.LayoutParams(-2, -2));
+    LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
+    hp.setMargins(0, Views.dp(this, first ? 10 : 0), 0, Views.dp(this, 2));
+    card.addView(head, hp);
+
+    final SeekBar bar = new SeekBar(this);
+    Views.styleGlassSlider(this, bar, saved, GlassOpacity.MAX);
+    bar.setContentDescription(Lang.f(a11ySliderKey, GlassOpacity.label(saved)));
+    card.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+
+    LinearLayout ends = new LinearLayout(this);
+    ends.setOrientation(LinearLayout.HORIZONTAL);
+    TextView opaque = new TextView(this);
+    opaque.setText(Lang.t("glass_endpoint_opaque"));
+    opaque.setTextSize(Views.CAPTION);
+    opaque.setTextColor(ink(R.color.op_text_muted));
+    ends.addView(opaque, new LinearLayout.LayoutParams(0, -2, 1f));
+    TextView clear = new TextView(this);
+    clear.setText(Lang.t("glass_endpoint_clear"));
+    clear.setTextSize(Views.CAPTION);
+    clear.setTextColor(ink(R.color.op_text_muted));
+    clear.setGravity(Gravity.END);
+    ends.addView(clear, new LinearLayout.LayoutParams(0, -2, 1f));
+    LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-1, -2);
+    ep.setMargins(0, 0, 0, Views.dp(this, 2));
+    card.addView(ends, ep);
+
+    bar.setOnSeekBarChangeListener(
+        new SeekBar.OnSeekBarChangeListener() {
+          private void apply(int progress) {
+            int pct = GlassOpacity.clamp(progress);
+            value.setText(GlassOpacity.label(pct));
+            value.setContentDescription(Lang.f(a11yValueKey, GlassOpacity.label(pct)));
+            bar.setContentDescription(Lang.f(a11ySliderKey, GlassOpacity.label(pct)));
+            if (dock) {
+              LiquidGlassDrawable.saveDockPercent(MainActivity.this, pct);
+              LiquidGlassDrawable.previewDockTransparency(pct);
+              GlassDock.previewTransparency(pct);
+            } else {
+              LiquidGlassDrawable.saveCardPercent(MainActivity.this, pct);
+              LiquidGlassDrawable.previewCardTransparency(pct);
+            }
+          }
+
+          @Override
+          public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+            apply(progress);
+          }
+
+          @Override
+          public void onStartTrackingTouch(SeekBar seekBar) {}
+
+          @Override
+          public void onStopTrackingTouch(SeekBar seekBar) {
+            apply(seekBar.getProgress());
+          }
+        });
+  }
+
+  // ---------------------------------------------------------------- ICON
+
+  private void buildIconCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(card, "ICON", Lang.t("icon_title"), Lang.t("icon_summary"));
+    final int columns =
+        NarrowLayout.iconColumns(getResources().getConfiguration().screenWidthDp);
+    final List<IconChoice.Option> options = IconChoice.options();
+    for (int start = 0; start < options.size(); start += columns) {
+      LinearLayout row = new LinearLayout(this);
+      row.setOrientation(LinearLayout.HORIZONTAL);
+      LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+      rp.setMargins(0, Views.dp(this, start == 0 ? 6 : 4), 0, 0);
+      card.addView(row, rp);
+      int end = Math.min(start + columns, options.size());
+      for (int i = start; i < end; i++) {
+        final IconChoice.Option option = options.get(i);
+        final boolean selected = option.id.equals(iconChoice);
+        Views.iconChoiceCell(
+            row, iconPreviewRes(option.id), option.label(), selected, () -> onIconChoice(option.id));
+      }
+      for (int i = end - start; i < columns; i++) {
+        row.addView(new View(this), new LinearLayout.LayoutParams(0, -2, 1f));
+      }
+    }
+    if (iconProblem != null) {
+      Views.callout(card, Views.Tone.WARNING, Lang.t("icon_switch_failed_title"), iconProblem);
+    } else if (iconNotice != null) {
+      Views.callout(card, Views.Tone.SUCCESS, Lang.t("icon_switched_title"), iconNotice);
+    }
+    Views.caption(card, Lang.f("icon_current_caption", IconChoice.label(iconChoice)));
+    Views.caption(card, IconChoice.launcherDelayNote());
+  }
+
+  private static int iconPreviewRes(String id) {
+    switch (IconChoice.normalize(id)) {
+      case "dark":
+        return R.drawable.ic_icon_preview_dark;
+      case "light":
+        return R.drawable.ic_icon_preview_light;
+      case "cursor":
+        return R.drawable.ic_icon_preview_cursor;
+      case "media":
+        return R.drawable.ic_icon_preview_media;
+      default:
+        return R.drawable.ic_icon_preview_classic;
+    }
+  }
+
+  private void onIconChoice(final String id) {
+    final String chosen = IconChoice.normalize(id);
+    if (chosen.equals(iconChoice) && iconProblem == null) return;
+    LauncherIcons.Result result = LauncherIcons.apply(this, chosen);
+    if (result.ok) {
+      iconChoice = chosen;
+      iconProblem = null;
+      iconNotice = IconChoice.switchNotice(chosen);
+    } else {
+      iconChoice = LauncherIcons.selected(this);
+      iconNotice = null;
+      iconProblem = result.error == null ? Lang.t("icon_err_switch_generic") : result.error;
+    }
+    render();
+  }
+
+  // ---------------------------------------------------------------- LANGUAGE
+
+  private void buildLanguageCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(card, "LANGUAGE", Lang.t("lang_title"), Lang.t("lang_summary"));
+    final String saved = Languages.saved(this);
+    LinearLayout autoRow = new LinearLayout(this);
+    autoRow.setOrientation(LinearLayout.VERTICAL);
+    autoRow.setPadding(Views.dp(this, 3), 0, Views.dp(this, 3), 0);
+    LinearLayout.LayoutParams arp = new LinearLayout.LayoutParams(-1, -2);
+    arp.setMargins(0, Views.dp(this, 8), 0, 0);
+    card.addView(autoRow, arp);
+    Views.langChoiceCell(autoRow, Lang.t("lang_auto"), Lang.AUTO.equals(saved), () -> onLanguageChoice(Lang.AUTO));
+    final List<String> supported = Lang.SUPPORTED;
+    final int columns =
+        NarrowLayout.languageColumns(getResources().getConfiguration().screenWidthDp);
+    for (int start = 0; start < supported.size(); start += columns) {
+      LinearLayout row = new LinearLayout(this);
+      row.setOrientation(LinearLayout.HORIZONTAL);
+      LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+      rp.setMargins(0, Views.dp(this, 12), 0, 0);
+      card.addView(row, rp);
+      for (int i = start; i < start + columns && i < supported.size(); i++) {
+        final String code = supported.get(i);
+        Views.langChoiceCell(row, Lang.displayName(code), code.equals(saved), () -> onLanguageChoice(code));
+      }
+      for (int i = Math.min(start + columns, supported.size()) - start; i < columns; i++) {
+        row.addView(new View(this), new LinearLayout.LayoutParams(0, -2, 1f));
+      }
+    }
+    Views.caption(card, Lang.t("lang_saved_caption"));
+  }
+
+  private void onLanguageChoice(final String choice) {
+    final String normalized = Lang.normalizeChoice(choice);
+    Languages.save(this, normalized);
+    Lang.setLanguage(Lang.resolve(normalized, Languages.deviceLocale(this)));
+    render();
+  }
+
+  // ---------------------------------------------------------------- UPDATE
+
+  private void buildUpdateCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(card, "UPDATE", Lang.t("update_title"), Lang.t("update_summary"));
+
+    Views.toggleRow(
+        card,
+        Lang.t("update_popup_title"),
+        Lang.t("update_popup_caption"),
+        UpdateCenter.popupEnabled(this),
+        (buttonView, isChecked) -> UpdateCenter.setPopupEnabled(this, isChecked));
+
+    if (updateChecking || updateBusy) {
+      addBusyRow(
+          card,
+          updateBusyText == null || updateBusyText.isEmpty() ? Lang.t("update_checking") : updateBusyText);
+    }
+    if (updateNotice != null && !updateNotice.isEmpty()) {
+      Views.callout(
+          card,
+          updateNoticeError ? Views.Tone.WARNING : Views.Tone.SUCCESS,
+          Lang.t(updateNoticeError ? "problem_title" : "done_title"),
+          updateNotice);
+    }
+
+    String cur = "v" + UpdateCenter.currentVersion(this);
+    long last = UpdateCenter.lastCheckedMs(this);
+    String latest = UpdateCenter.latestVersion(this);
+    String err = UpdateCenter.lastError(this);
+    if (last <= 0L) {
+      Views.body(card, Lang.t("update_never_checked"));
+    } else {
+      if (UpdateCenter.available(this) && !latest.isEmpty()) {
+        Views.body(card, Lang.f("update_available", "v" + latest, cur));
+      } else if (!latest.isEmpty()) {
+        Views.body(card, Lang.f("update_up_to_date", cur));
+      } else if (!err.isEmpty()) {
+        Views.body(card, Lang.f("update_failed", err));
+      }
+      Views.caption(card, Lang.f("update_last_checked", formatCheckTime(last)));
+    }
+
+    String pending = UpdateCenter.pendingApk(this);
+    if (!pending.isEmpty()) {
+      Views.caption(card, Lang.f("update_ready_caption", pending));
+      String sha = UpdateCenter.pendingSha(this);
+      if (sha != null && !sha.isEmpty()) {
+        Views.caption(card, Lang.f("update_sha_ok_caption", sha));
+      }
+      int signer = UpdateCenter.signerState(this, pending);
+      if (signer == UpdateCenter.SIGNER_MISMATCH) {
+        Views.callout(card, Views.Tone.WARNING, Lang.t("update_signer_title"), Lang.t("update_signer_body"));
+        LinearLayout sr = Views.actions(card);
+        Views.primaryButton(sr, Lang.t("update_signer_app_info_btn"), () -> openAppDetails());
+        Views.button(sr, Lang.t("update_signer_install_anyway_btn"), () -> launchPendingInstallForce());
+      } else if (!UpdateCenter.canInstall(this)) {
+        Views.callout(card, Views.Tone.WARNING, Lang.t("update_permission_title"), Lang.t("update_permission_caption"));
+        LinearLayout pr = Views.actions(card);
+        Views.primaryButton(pr, Lang.t("update_open_settings"), () -> openInstallPermission());
+      } else {
+        LinearLayout pr = Views.actions(card);
+        Views.primaryButton(pr, Lang.t("update_install_btn"), () -> launchPendingInstall());
+      }
+    } else if (UpdateCenter.available(this) && !latest.isEmpty()) {
+      LinearLayout ir = Views.actions(card);
+      Button installBtn =
+          Views.primaryButton(ir, Lang.f("update_install_card_btn", "v" + latest), () -> onUpdateInstallClick());
+      boolean installEnabled = !updateBusy && !updateChecking;
+      installBtn.setEnabled(installEnabled);
+      installBtn.setAlpha(installEnabled ? 1f : 0.45f);
+    }
+
+    LinearLayout row = Views.actions(card);
+    Button checkBtn =
+        Views.primaryButton(
+            row,
+            (updateChecking || updateBusy) ? Lang.t("update_checking") : Lang.t("update_check_btn"),
+            () -> onUpdateCheckClick());
+    boolean enabled = !updateBusy && !updateChecking;
+    checkBtn.setEnabled(enabled);
+    checkBtn.setAlpha(enabled ? 1f : 0.45f);
+    Views.caption(card, Lang.t("update_auto_caption"));
+    Views.caption(card, Lang.t("update_perm_caption"));
+  }
+
+  private String formatCheckTime(long ms) {
+    try {
+      return DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(ms));
+    } catch (RuntimeException e) {
+      return String.valueOf(ms);
+    }
+  }
+
+  private void maybeAutoUpdateCheck() {
+    if (updateBusy || updateChecking) return;
+    if (!UpdatePopup.shouldCheckOnLaunch(
+        UpdateCenter.popupEnabled(this),
+        UpdateCenter.lastCheckedMs(this),
+        UpdateCenter.lastCheckOk(this),
+        System.currentTimeMillis())) return;
+    UpdateCenter.checkQuiet(
+        this,
+        (ok, release, newer, error) -> {
+          if (!alive()) return;
+          if (!ok || release == null) return;
+          if (TAB_SETTINGS.equals(tab)) render();
+          if (UpdateCenter.popupEnabled(this)
+              && UpdatePopup.shouldShowDialog(
+                  ok, newer, UpdateCenter.isSnoozed(this, release.version))) {
+            showUpdateDialog(release);
+          }
+        });
+  }
+
+  private void onUpdateCheckClick() {
+    if (updateBusy || updateChecking) return;
+    updateChecking = true;
+    updateBusy = true;
+    updateBusyText = Lang.t("update_checking");
+    updateNotice = null;
+    render();
+    UpdateCenter.check(
+        this,
+        (ok, release, newer, error) -> {
+          if (!alive()) return;
+          updateChecking = false;
+          updateBusy = false;
+          updateBusyText = "";
+          if (!ok) {
+            updateNotice = Lang.f("update_failed", error == null ? "" : error);
+            updateNoticeError = true;
+            render();
+          } else if (newer && release != null) {
+            render();
+            showUpdateDialog(release);
+          } else {
+            updateNotice = Lang.f("update_up_to_date", "v" + UpdateCenter.currentVersion(this));
+            updateNoticeError = false;
+            render();
+          }
+        });
+  }
+
+  private void onUpdateInstallClick() {
+    if (updateBusy || updateChecking) return;
+    String pending = UpdateCenter.pendingApk(this);
+    if (!pending.isEmpty()) {
+      launchPendingInstall();
+      return;
+    }
+    updateChecking = true;
+    updateBusy = true;
+    updateBusyText = Lang.t("update_checking");
+    updateNotice = null;
+    render();
+    UpdateCenter.check(
+        this,
+        (ok, release, newer, error) -> {
+          if (!alive()) return;
+          updateChecking = false;
+          updateBusy = false;
+          updateBusyText = "";
+          if (!ok || release == null) {
+            updateNotice = Lang.f("update_failed", error == null ? "" : error);
+            updateNoticeError = true;
+            render();
+          } else if (newer) {
+            startUpdateDownload(release);
+          } else {
+            updateNotice = Lang.f("update_up_to_date", "v" + UpdateCenter.currentVersion(this));
+            updateNoticeError = false;
+            render();
+          }
+        });
+  }
+
+  private void showUpdateDialog(final AppUpdater.ReleaseInfo release) {
+    if (!alive() || release == null) return;
+    String cur = "v" + UpdateCenter.currentVersion(this);
+    String newer = "v" + release.version;
+    String msg = Lang.f("update_dialog_current", cur, newer);
+    String summary = AppUpdater.summarizeBody(release.body, 700);
+    if (!summary.isEmpty()) msg = msg + "\n\n" + summary;
+    showGlassDialog(
+        Lang.f("update_dialog_title", newer),
+        msg,
+        Lang.t("update_now"),
+        Lang.t("update_later"),
+        () -> startUpdateDownload(release),
+        () -> UpdateCenter.snoozeVersion(this, release.version));
+  }
+
+  /** Opaque Liquid Glass dialog (GlassOpacity.DIALOG_PERCENT = 0: never slider-driven). */
+  private void showGlassDialog(
+      String title,
+      String message,
+      String positiveLabel,
+      String negativeLabel,
+      final Runnable onPositive,
+      final Runnable onNegative) {
+    showGlassDialog(title, message, positiveLabel, negativeLabel, onPositive, onNegative, false);
+  }
+
+  private void showGlassDialog(
+      String title,
+      String message,
+      String positiveLabel,
+      String negativeLabel,
+      final Runnable onPositive,
+      final Runnable onNegative,
+      final boolean alwaysColumn) {
+    final Dialog dialog = new Dialog(this);
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setBackground(LiquidGlassDrawable.dialog(this));
+    int pad = Views.dp(this, 28);
+    box.setPadding(pad, pad, pad, pad);
+
+    TextView t = new TextView(this);
+    t.setText(title);
+    t.setTextSize(Views.TITLE);
+    t.setTypeface(Views.medium());
+    t.setTextColor(ink(R.color.op_text));
+    box.addView(t);
+
+    TextView m = new TextView(this);
+    m.setText(message);
+    m.setTextSize(Views.BODY);
+    m.setTextColor(ink(R.color.op_text_secondary));
+    m.setLineSpacing(0f, 1.18f);
+    LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
+    mp.setMargins(0, Views.dp(this, 10), 0, 0);
+    box.addView(m, mp);
+
+    LinearLayout row = alwaysColumn ? Views.buttonColumn(box) : Views.actions(box);
+    Views.button(
+        row,
+        negativeLabel,
+        () -> {
+          dialog.dismiss();
+          if (onNegative != null) onNegative.run();
+          if (alive()) render();
+        });
+    Views.primaryButton(
+        row,
+        positiveLabel,
+        () -> {
+          dialog.dismiss();
+          if (onPositive != null) onPositive.run();
+        });
+
+    dialog.setContentView(box);
+    Window w = dialog.getWindow();
+    if (w != null) {
+      w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+      int width =
+          Math.min(
+              Views.dp(this, 520),
+              getResources().getDisplayMetrics().widthPixels - Views.dp(this, 32));
+      w.setLayout(Math.max(1, width), WindowManager.LayoutParams.WRAP_CONTENT);
+    }
+    dialog.show();
+  }
+
+  private void handleAdoptedCheckResult(
+      boolean ok, AppUpdater.ReleaseInfo release, boolean newer, String error) {
+    if (!alive()) return;
+    updateChecking = false;
+    updateBusy = false;
+    updateBusyText = "";
+    if (!ok) {
+      updateNotice = Lang.f("update_failed", error == null ? "" : error);
+      updateNoticeError = true;
+      render();
+    } else if (newer && release != null) {
+      render();
+      showUpdateDialog(release);
+    } else {
+      updateNotice = Lang.f("update_up_to_date", "v" + UpdateCenter.currentVersion(this));
+      updateNoticeError = false;
+      render();
+    }
+  }
+
+  private void startUpdateDownload(final AppUpdater.ReleaseInfo release) {
+    if (updateBusy) return;
+    updateBusy = true;
+    updateBusyText = Lang.t("update_downloading");
+    updateNotice = null;
+    render();
+    UpdateCenter.downloadAndVerify(this, release, release.version, this::handleUpdateDownloadResult);
+  }
+
+  private void handleUpdateDownloadResult(
+      boolean ok, String fileName, String sha, String reasonKey, String detail) {
+    if (!alive()) return;
+    updateBusy = false;
+    updateBusyText = "";
+    if (!ok) {
+      updateNotice =
+          "update_sha_failed".equals(reasonKey)
+              ? Lang.t("update_sha_failed")
+              : Lang.f(
+                  reasonKey == null ? "update_download_failed" : reasonKey,
+                  detail == null ? "" : detail);
+      updateNoticeError = true;
+      render();
+      return;
+    }
+    updateNotice = Lang.t("update_install_ready");
+    updateNoticeError = false;
+    render();
+    if (!UpdateCenter.canInstall(this)) {
+      UpdateCenter.setWaitingInstallPermission(this, true);
+      showInstallPermissionDialog();
+    } else {
+      launchPendingInstall();
+    }
+  }
+
+  private void showInstallPermissionDialog() {
+    if (!alive()) return;
+    showGlassDialog(
+        Lang.t("update_permission_title"),
+        Lang.t("update_permission_body"),
+        Lang.t("update_open_settings"),
+        Lang.t("update_later"),
+        this::openInstallPermission,
+        () -> {
+          UpdateCenter.setWaitingInstallPermission(this, false);
+          render();
+        });
+  }
+
+  private void openInstallPermission() {
+    UpdateCenter.setWaitingInstallPermission(this, true);
+    if (UpdateCenter.openInstallPermissionSettings(this)) {
+      updateNotice = Lang.t("update_permission_caption");
+      updateNoticeError = false;
+    } else {
+      updateNotice = Lang.t("sc_settings_open_failed_msg");
+      updateNoticeError = true;
+    }
+    render();
+  }
+
+  private void launchPendingInstall() {
+    String pending = UpdateCenter.pendingApk(this);
+    if (pending.isEmpty()) {
+      updateNotice = Lang.t("update_no_apk");
+      updateNoticeError = true;
+      render();
+      return;
+    }
+    if (UpdateCenter.signerState(this, pending) == UpdateCenter.SIGNER_MISMATCH) {
+      updateNotice = Lang.t("update_signer_body");
+      updateNoticeError = true;
+      showSignerMismatchDialog();
+      return;
+    }
+    launchPendingInstallForce();
+  }
+
+  private void launchPendingInstallForce() {
+    String pending = UpdateCenter.pendingApk(this);
+    if (pending.isEmpty()) {
+      updateNotice = Lang.t("update_no_apk");
+      updateNoticeError = true;
+      render();
+      return;
+    }
+    if (!UpdateCenter.launchInstall(this, pending)) {
+      updateNotice = Lang.f("update_install_failed", pending);
+      updateNoticeError = true;
+      render();
+      return;
+    }
+    updateNotice = Lang.t("update_install_ready");
+    updateNoticeError = false;
+    render();
+  }
+
+  private void showSignerMismatchDialog() {
+    if (!alive()) return;
+    showGlassDialog(
+        Lang.t("update_signer_title"),
+        Lang.t("update_signer_body"),
+        Lang.t("update_signer_app_info_btn"),
+        Lang.t("update_later"),
+        this::openAppDetails,
+        null,
+        true);
+  }
+
+  private void openAppDetails() {
+    try {
+      Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+      i.setData(Uri.parse("package:" + getPackageName()));
+      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      startActivity(i);
+    } catch (RuntimeException e) {
+      updateNotice = Lang.f("update_install_failed", e.getMessage() == null ? "settings" : e.getMessage());
+      updateNoticeError = true;
+      render();
+    }
+  }
+
+  private void addBusyRow(LinearLayout parent, String text) {
+    LinearLayout busyRow = new LinearLayout(this);
+    busyRow.setGravity(Gravity.CENTER_VERTICAL);
+    busyRow.setPadding(0, Views.dp(this, 4), 0, Views.dp(this, 4));
+    ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
+    pb.setIndeterminateTintList(ColorStateList.valueOf(ink(R.color.op_primary)));
+    busyRow.addView(pb, new LinearLayout.LayoutParams(Views.dp(this, 24), Views.dp(this, 24)));
+    TextView bt = new TextView(this);
+    bt.setText(text);
+    bt.setTextSize(Views.BODY);
+    bt.setTypeface(Views.medium());
+    bt.setTextColor(ink(R.color.op_primary));
+    LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
+    bp.setMargins(Views.dp(this, 10), 0, 0, 0);
+    busyRow.addView(bt, bp);
+    parent.addView(busyRow);
+  }
+}

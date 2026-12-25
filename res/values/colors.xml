@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Light palette (Ember's op_* semantic palette). Used only when the user switches away from the dark default. -->
+<resources>
+  <color name="op_background">#FFFFFFFF</color>
+  <color name="op_surface">#FFFFFFFF</color>
+  <color name="op_surface_high">#FFF4F4F4</color>
+  <color name="op_outline">#FFDAE0E7</color>
+  <color name="op_text">#FF14202C</color>
+  <color name="op_text_secondary">#FF475565</color>
+  <color name="op_text_muted">#FF66727F</color>
+  <color name="op_primary">#FF1B5FA8</color>
+  <color name="op_on_primary">#FFFFFFFF</color>
+  <color name="op_primary_container">#FFDCE8F7</color>
+  <color name="op_on_primary_container">#FF0D2E55</color>
+  <color name="op_success">#FF1D7A48</color>
+  <color name="op_success_container">#FFDDF3E6</color>
+  <color name="op_danger">#FFB3261E</color>
+  <color name="op_danger_container">#FFFBE3E1</color>
+  <color name="op_warning">#FF8A5A00</color>
+  <color name="op_warning_container">#FFFDF0D5</color>
+  <color name="op_scrim">#80000000</color>
+  <color name="icon_bg">#FF1C2027</color>
+  <!-- v1.2.2: choice cells (unselected fill + border) and Liquid Glass slider parts —
+       stronger unselected border (≥3:1 on the neutral #F5F6F8 background) and a visible track. -->
+  <color name="op_choice_fill">#FFEBF0F6</color>
+  <color name="op_choice_stroke">#FF74879D</color>
+  <color name="op_slider_track">#FF8C9DB1</color>
+  <color name="op_slider_thumb_ring">#FFFFFFFF</color>
+  <!-- Adaptive-icon backgrounds for the five launcher variants (kept in values/ only so they never change with night mode). -->
+  <color name="icon_bg_classic">#FF141B24</color>
+  <color name="icon_bg_dark">#FF0B0C0E</color>
+  <color name="icon_bg_light">#FFF3F5F8</color>
+  <color name="icon_bg_cursor">#FF12314F</color>
+  <color name="icon_bg_media">#FF1A2540</color>
+</resources>

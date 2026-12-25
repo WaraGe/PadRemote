@@ -1,0 +1,376 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""PadRemote PC companion server — protocol, auth and validation core (no Win32 imports).
+
+This module is what the unit tests drive directly: constant-time token check, JSON API dispatch,
+URL scheme whitelist, destructive-power confirmation rule, clipboard command validation and the
+per-install token file. The actual Windows mouse/keyboard/clipboard calls live in
+``padremote_win.WindowsBackend``; the tests use a recording fake backend.
+"""
+
+import hmac
+import json
+import math
+import os
+import secrets
+import sys
+import urllib.parse
+
+VERSION = "0.0.1"
+DEFAULT_PORT = 8765
+TOKEN_HEADER = "X-PadRemote-Token"
+MAX_BODY_BYTES = 1024 * 1024
+MAX_TEXT_CHARS = 200000
+MAX_URL_CHARS = 4096
+
+KEY_ACTIONS = {
+    "enter", "esc", "backspace", "delete", "tab", "space",
+    "win", "alt_tab", "ctrl_c", "ctrl_v", "ctrl_a", "ctrl_z", "ctrl_s",
+    "arrow_up", "arrow_down", "arrow_left", "arrow_right",
+    "show_desktop", "copy", "paste",
+}
+MEDIA_ACTIONS = {"play_pause", "next", "prev", "stop", "mute", "vol_up", "vol_down"}
+POWER_ACTIONS = {"lock", "screen_off", "sleep", "restart", "shutdown"}
+DESTRUCTIVE_POWER = {"restart", "shutdown"}
+
+
+class BackendUnavailable(RuntimeError):
+    """Raised by a backend that cannot perform an action (e.g. non-Windows development host)."""
+
+
+class BackendError(RuntimeError):
+    """Raised when a Win32 call failed."""
+
+
+def token_matches(expected, provided):
+    """Constant-time token comparison (bytes or str). Empty/None never matches."""
+    if not expected or provided is None:
+        return False
+    if isinstance(expected, str):
+        expected = expected.encode("utf-8")
+    if isinstance(provided, str):
+        provided = provided.encode("utf-8")
+    return hmac.compare_digest(expected, provided)
+
+
+def is_valid_port(port):
+    return isinstance(port, int) and 1 <= port <= 65535
+
+
+def load_or_create_token(config_path):
+    """Reads the per-install token from ``config_path`` or creates one (documents dir only).
+
+    The token is 32 lowercase hex characters from ``secrets.token_hex(16)``. The file is written
+    with owner-only permissions where the OS supports it. This function never prints the token.
+    """
+    try:
+        with open(config_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        token = str(data.get("token", "")).strip()
+        if len(token) >= 16:
+            return token
+    except (OSError, ValueError):
+        pass
+    token = secrets.token_hex(16)
+    folder = os.path.dirname(os.path.abspath(config_path))
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    tmp = config_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"token": token, "version": VERSION}, f)
+    try:
+        os.replace(tmp, config_path)
+        try:
+            os.chmod(config_path, 0o600)
+        except OSError:
+            pass
+    except OSError:
+        pass
+    return token
+
+
+def has_control_or_space(text):
+    for ch in text:
+        code = ord(ch)
+        if code < 0x20 or code == 0x7F or ch == " ":
+            return True
+    return False
+
+
+def has_scheme_colon(text):
+    colon = text.find(":")
+    if colon <= 0:
+        return False
+    head = text[:colon]
+    for ch in head:
+        if not (ch.isascii() and (ch.isalnum() or ch in "+-.")):
+            return False
+    rest = text[colon + 1 :]
+    host_part = rest.split("/", 1)[0]
+    head = text[:colon]
+    host_like = "." in head or head.lower() == "localhost" or head.startswith("[")
+    if host_like and host_part.isdigit():
+        return False  # host:port, not a scheme
+    return True
+
+
+def is_valid_open_url(url):
+    """True only for an absolute http:// or https:// URL with a host and no spaces/controls."""
+    if not isinstance(url, str):
+        return False
+    if not url or len(url) > MAX_URL_CHARS or has_control_or_space(url):
+        return False
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False
+    if not parsed.netloc or not parsed.hostname:
+        return False
+    if parsed.username is not None:
+        return False
+    return True
+
+
+def normalize_open_url(raw):
+    """Mirror of the Android client's rule: http/https only, bare domains get https://."""
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text or len(text) > MAX_URL_CHARS or has_control_or_space(text):
+        return None
+    lower = text.lower()
+    if lower.startswith("http://") or lower.startswith("https://"):
+        candidate = text
+    elif "://" in text or has_scheme_colon(text):
+        return None
+    elif text.startswith("//"):
+        candidate = "https:" + text
+    else:
+        candidate = "https://" + text
+    return candidate if is_valid_open_url(candidate) else None
+
+
+def _num(value, limit=10000.0):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("bad_number")
+    f = float(value)
+    if math.isnan(f) or math.isinf(f):
+        raise ValueError("bad_number")
+    return max(-limit, min(limit, f))
+
+
+def _text(value, limit=MAX_TEXT_CHARS):
+    if not isinstance(value, str):
+        raise ValueError("bad_text")
+    if len(value) > limit:
+        raise ValueError("too_long")
+    return value
+
+
+def _error(code, error):
+    return code, {"ok": False, "error": error}
+
+
+def dispatch(backend, method, path, headers, body, token, query=None):
+    """Handles one API request.
+
+    ``headers`` is a mapping with case-insensitive lookup helpers provided by the caller via
+    ``header_value(headers, name)``; here it may be a plain dict (case-insensitive handled below).
+    Returns ``(http_status, response_dict)``.
+    """
+    route = path
+    if route != "/api/status" and not route.startswith("/api/"):
+        return _error(404, "not_found")
+
+    # ---- auth: every API endpoint, including /api/status, requires the pairing token.
+    provided = header_get(headers, TOKEN_HEADER)
+    if not token_matches(token, provided):
+        return _error(401, "unauthorized")
+
+    if route == "/api/status":
+        if method != "GET":
+            return _error(405, "method_not_allowed")
+        return 200, {
+            "ok": True,
+            "name": getattr(backend, "name", "PC"),
+            "version": VERSION,
+            "platform": getattr(backend, "platform_name", "unknown"),
+            "features": ["mouse", "keyboard", "media", "volume", "clipboard", "openurl", "power"],
+        }
+
+    if not route.startswith("/api/"):
+        return _error(404, "not_found")
+    if method != "POST":
+        return _error(405, "method_not_allowed")
+
+    data = parse_json_body(body)
+    if data is None:
+        return _error(400, "invalid_json")
+    if not isinstance(data, dict):
+        return _error(400, "invalid_json")
+
+    try:
+        return _dispatch_post(backend, route, data)
+    except ValueError as exc:
+        return _error(400, str(exc))
+    except BackendUnavailable:
+        return _error(501, "unsupported_platform")
+    except BackendError:
+        return _error(500, "backend_error")
+    except Exception:  # never leak a traceback to the client
+        return _error(500, "server_error")
+
+
+def _dispatch_post(backend, route, data):
+    if route == "/api/mouse/move":
+        dx = _num(data.get("dx"))
+        dy = _num(data.get("dy"))
+        backend.move(dx, dy)
+        return 200, {"ok": True}
+    if route == "/api/mouse/click":
+        button = data.get("button", "left")
+        if button not in ("left", "right"):
+            raise ValueError("bad_button")
+        count = data.get("count", 1)
+        if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 3:
+            raise ValueError("bad_count")
+        backend.click(button, count)
+        return 200, {"ok": True}
+    if route == "/api/mouse/button":
+        button = data.get("button", "left")
+        if button not in ("left", "right"):
+            raise ValueError("bad_button")
+        state = data.get("state")
+        if state not in ("down", "up"):
+            raise ValueError("bad_state")
+        backend.button(button, state)
+        return 200, {"ok": True}
+    if route == "/api/mouse/scroll":
+        dx = _num(data.get("dx"))
+        dy = _num(data.get("dy"))
+        backend.scroll(dx, dy)
+        return 200, {"ok": True}
+    if route == "/api/key":
+        action = data.get("action")
+        if action == "type":
+            text = _text(data.get("text"))
+            if not text:
+                return _error(400, "bad_text")
+            backend.type_text(text)
+            return 200, {"ok": True}
+        if action not in KEY_ACTIONS:
+            raise ValueError("bad_action")
+        backend.key(action)
+        return 200, {"ok": True}
+    if route == "/api/media":
+        action = data.get("action")
+        if action not in MEDIA_ACTIONS:
+            raise ValueError("bad_action")
+        backend.media(action)
+        return 200, {"ok": True}
+    if route == "/api/volume":
+        value = data.get("value")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("bad_value")
+        v = int(round(float(value)))
+        if not 0 <= v <= 100:
+            raise ValueError("bad_value")
+        backend.volume(v)
+        return 200, {"ok": True}
+    if route == "/api/clipboard":
+        op = data.get("op")
+        if op == "set":
+            text = _text(data.get("text"))
+            backend.clipboard_set(text)
+            return 200, {"ok": True, "length": len(text)}
+        if op == "get":
+            return 200, {"ok": True, "text": backend.clipboard_get()}
+        raise ValueError("bad_op")
+    if route == "/api/openurl":
+        raw = data.get("url")
+        url = normalize_open_url(raw)
+        if url is None:
+            return _error(400, "invalid_url_scheme")
+        backend.open_url(url)
+        return 200, {"ok": True}
+    if route == "/api/power":
+        action = data.get("action")
+        if action not in POWER_ACTIONS:
+            raise ValueError("bad_action")
+        if action in DESTRUCTIVE_POWER and data.get("confirm") is not True:
+            return _error(400, "confirmation_required")
+        backend.power(action)
+        return 200, {"ok": True}
+    return _error(404, "not_found")
+
+
+def parse_json_body(body):
+    if body is None:
+        return None
+    if isinstance(body, (bytes, bytearray)):
+        if len(body) > MAX_BODY_BYTES:
+            return None
+        try:
+            body = body.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+    if not isinstance(body, str):
+        return None
+    try:
+        return json.loads(body)
+    except ValueError:
+        return None
+
+
+def header_get(headers, name):
+    """Case-insensitive header lookup for plain dicts and BaseHTTPRequestHandler headers."""
+    if headers is None:
+        return None
+    value = headers.get(name)
+    if value is not None:
+        return value
+    lower = name.lower()
+    try:
+        for key, val in headers.items():
+            if key.lower() == lower:
+                return val
+    except Exception:
+        pass
+    return None
+
+
+def is_lan_host(host):
+    """Private/LAN host check used to warn when the server binds beyond the local network."""
+    if not host:
+        return False
+    h = host.strip().lower()
+    if h in ("localhost", "::1") or h.startswith("127.") or h.startswith("fe80:"):
+        return True
+    parts = h.split(".")
+    if len(parts) != 4:
+        return False
+    try:
+        nums = [int(p) for p in parts]
+    except ValueError:
+        return False
+    if any(n < 0 or n > 255 for n in nums):
+        return False
+    if nums[0] == 10:
+        return True
+    if nums[0] == 192 and nums[1] == 168:
+        return True
+    if nums[0] == 172 and 16 <= nums[1] <= 31:
+        return True
+    if nums[0] == 169 and nums[1] == 254:
+        return True
+    return False
+
+
+def default_config_path():
+    """Per-user config file (token) for the server."""
+    if sys.platform == "win32":
+        base = os.environ.get("APPDATA") or os.path.expanduser("~")
+        return os.path.join(base, "PadRemote", "config.json")
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "PadRemote", "config.json")

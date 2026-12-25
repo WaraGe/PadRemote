@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""PadRemote PC companion server (Windows-first, Python standard library only).
+
+Runs a tiny HTTP server on the local Wi-Fi that serves the iPhone PWA (this folder's ``web/``)
+and a token-protected JSON API for the PadRemote Android app:
+
+    python padremote_server.py [--port 8765] [--host 0.0.0.0] [--no-browser] [--no-qr]
+
+The per-install pairing token is created once and kept in ``%APPDATA%\\PadRemote\\config.json``
+(``~/.config/PadRemote/config.json`` on macOS/Linux). Every ``/api/*`` call needs the
+``X-PadRemote-Token`` header; the token is compared in constant time. Bind to the LAN only —
+never forward the port on your router.
+"""
+
+import argparse
+import html
+import http.server
+import json
+import os
+import re
+import socket
+import socketserver
+import sys
+import threading
+import time
+import urllib.parse
+import webbrowser
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import padremote_core as core  # noqa: E402
+import padremote_qr as qr  # noqa: E402
+import padremote_win as win  # noqa: E402
+
+WEB_DIR = os.path.join(HERE, "web")
+STATIC_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".webmanifest": "application/manifest+json; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon",
+    ".txt": "text/plain; charset=utf-8",
+}
+CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "manifest-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+)
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+}
+
+
+class PadRemoteServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, addr, handler, token, backend, web_dir, port, lan_ip):
+        super().__init__(addr, handler)
+        self.token = token
+        self.backend = backend
+        self.web_dir = web_dir
+        self.port = port
+        self.lan_ip = lan_ip
+        self.started = time.time()
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "PadRemote/" + core.VERSION
+    sys_version = ""
+
+    # ---- logging: never write the query string (it can carry ?token= for the page URL) ----
+    def log_message(self, fmt, *args):
+        try:
+            path = urllib.parse.urlsplit(self.path).path
+            cmd = getattr(self, "command", None) or "-"
+            sys.stdout.write("%s %s %s\n" % (time.strftime("%H:%M:%S"), cmd, path))
+            sys.stdout.flush()
+        except Exception:
+            pass
+
+    def log_request(self, code="-", size="-"):
+        pass
+
+    # ---- helpers ------------------------------------------------------------
+
+    def _send(self, code, body=b"", content_type="application/json; charset=utf-8", extra=None, head=False):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for key, value in SECURITY_HEADERS.items():
+            self.send_header(key, value)
+        if content_type.startswith("text/html"):
+            self.send_header("Content-Security-Policy", CSP)
+        if extra:
+            for key, value in extra.items():
+                self.send_header(key, value)
+        self.end_headers()
+        if not head:
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+    def _json(self, code, obj):
+        self._send(code, json.dumps(obj, ensure_ascii=False))
+
+    def _is_loopback(self):
+        host = self.client_address[0] if self.client_address else ""
+        return host in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+    def _split(self):
+        parts = urllib.parse.urlsplit(self.path)
+        return parts.path, urllib.parse.parse_qs(parts.query)
+
+    def _read_body(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return b"", True
+        if length < 0 or length > core.MAX_BODY_BYTES:
+            return b"", False
+        data = self.rfile.read(length) if length else b""
+        return data, True
+
+    # ---- static files -------------------------------------------------------
+
+    def _serve_static(self, name, head=False):
+        if name in ("", "/"):
+            name = "index.html"
+        name = name.lstrip("/")
+        if not STATIC_NAME.match(name) or ".." in name:
+            self._send(404, "not found", "text/plain; charset=utf-8")
+            return
+        full = os.path.realpath(os.path.join(self.server.web_dir, name))
+        root = os.path.realpath(self.server.web_dir)
+        if not (full == root or full.startswith(root + os.sep)) or not os.path.isfile(full):
+            self._send(404, "not found", "text/plain; charset=utf-8")
+            return
+        ext = os.path.splitext(name)[1].lower()
+        content_type = MIME.get(ext, "application/octet-stream")
+        try:
+            with open(full, "rb") as f:
+                data = f.read()
+        except OSError:
+            self._send(500, "read error", "text/plain; charset=utf-8")
+            return
+        self._send(200, data, content_type, head=head)
+
+    # ---- /setup (PC screen only) -------------------------------------------
+
+    def _setup_html(self):
+        srv = self.server
+        host_hint = srv.lan_ip or "127.0.0.1"
+        pairing = "http://%s:%d/?token=%s" % (host_hint, srv.port, srv.token)
+        svg = qr.qr_svg(pairing)
+        esc = html.escape
+        backend_note = ""
+        if srv.backend.platform_name != "windows":
+            backend_note = (
+                '<p class="setup-warn">This computer is not Windows, so mouse/keyboard/clipboard '
+                "control is unavailable here (the HTTP API is running for development).</p>"
+            )
+        return """<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PadRemote PC server</title>
+<link rel="stylesheet" href="/setup.css">
+</head><body>
+<main class="setup">
+  <p class="setup-overline">PADREMOTE PC SERVER v%(ver)s</p>
+  <h1>%(name)s</h1>
+  <p class="setup-sub">iPhone·태블릿에서 아래 QR을 스캔하거나 주소를 입력하세요.</p>
+  <section class="setup-card">
+    <div class="setup-qr">%(svg)s</div>
+    <div class="setup-info">
+      <p class="setup-label">PAIRING URL</p>
+      <p class="setup-value">%(pairing)s</p>
+      <p class="setup-label">HOST / PORT</p>
+      <p class="setup-value">%(host)s : %(port)d</p>
+      <p class="setup-label">TOKEN</p>
+      <p class="setup-value">%(token)s</p>
+      <p class="setup-note">Android 앱 <b>연결 · 설정 → PC 연결</b>에 주소(페어링 URL 통째로 가능)와 토큰을 입력하세요.
+      iPhone은 Safari로 위 QR/URL을 열고 <b>공유 → 홈 화면에 추가</b>하면 앱처럼 열립니다.</p>
+      <p><a class="setup-link" href="/?token=%(token)s">이 PC에서 리모컨 화면 열기</a></p>
+    </div>
+  </section>
+  %(backend_note)s
+  <p class="setup-warn">신뢰하는 집 Wi-Fi에서만 쓰세요. 공유기 포트 포워딩 등으로 인터넷에 열지 마세요.
+  이 페이지는 이 PC(로컬)에서만 열립니다.</p>
+</main>
+</body></html>""" % {
+            "ver": esc(core.VERSION),
+            "name": esc(srv.backend.name),
+            "svg": svg,
+            "pairing": esc(pairing),
+            "host": esc(host_hint),
+            "port": srv.port,
+            "token": esc(srv.token),
+            "backend_note": backend_note,
+        }
+
+    # ---- dispatch -----------------------------------------------------------
+
+    def do_GET(self):
+        self._handle("GET")
+
+    def do_HEAD(self):
+        self._handle("HEAD")
+
+    def do_POST(self):
+        self._handle("POST")
+
+    def do_OPTIONS(self):
+        self._send(405, json.dumps({"ok": False, "error": "method_not_allowed"}))
+
+    def _handle(self, method):
+        path, _query = self._split()
+        head = method == "HEAD"
+        if method == "GET" or head:
+            if path == "/setup" or path == "/setup.html":
+                if not self._is_loopback():
+                    self._send(403, "loopback only", "text/plain; charset=utf-8")
+                    return
+                self._send(200, self._setup_html(), "text/html; charset=utf-8", head=head)
+                return
+            if path == "/setup.css":
+                self._serve_static("setup.css", head=head)
+                return
+            if path.startswith("/api/"):
+                code, obj = core.dispatch(
+                    self.server.backend, "GET", path, self.headers, None, self.server.token
+                )
+                self._json(code, obj)
+                return
+            self._serve_static(path, head=head)
+            return
+        if method == "POST":
+            path_only = path
+            if not path_only.startswith("/api/"):
+                self._send(404, json.dumps({"ok": False, "error": "not_found"}))
+                return
+            body, ok = self._read_body()
+            if not ok:
+                self._json(413, {"ok": False, "error": "payload_too_large"})
+                return
+            code, obj = core.dispatch(
+                self.server.backend, "POST", path_only, self.headers, body, self.server.token
+            )
+            self._json(code, obj)
+            return
+        self._send(405, json.dumps({"ok": False, "error": "method_not_allowed"}))
+
+
+def pairing_url(ip, port, token):
+    return "http://%s:%d/?token=%s" % (ip, port, token)
+
+
+def print_banner(ip, port, token, backend, show_qr=True):
+    url = pairing_url(ip, port, token)
+    lines = [
+        "",
+        "  PadRemote PC server v%s" % core.VERSION,
+        "  PC name : %s" % backend.name,
+        "  Listening: http://%s:%d  (LAN only — trusted Wi-Fi, never port-forward)" % (ip, port),
+        "",
+        "  Pairing URL (open on iPhone Safari, or type host/port/token in the Android app):",
+        "    %s" % url,
+        "  Host / Port / Token:",
+        "    %s  /  %d  /  %s" % (ip, port, token),
+        "",
+    ]
+    print("\n".join(lines))
+    if show_qr:
+        try:
+            print("  Scan to pair (iPhone camera / QR scanner):\n")
+            print(qr.qr_console(url, border=2))
+        except Exception:
+            pass
+    print("\n  Keep this window open while using PadRemote. Press Ctrl+C to stop.\n")
+    sys.stdout.flush()
+
+
+def make_server(host, port, token, backend=None, web_dir=WEB_DIR):
+    if backend is None:
+        backend = win.make_backend()
+    ip = win.local_ip()
+    srv = PadRemoteServer((host, port), Handler, token, backend, web_dir, port, ip)
+    return srv
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="PadRemote PC companion server")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PADREMOTE_PORT", core.DEFAULT_PORT)))
+    parser.add_argument("--host", default=os.environ.get("PADREMOTE_HOST", "0.0.0.0"))
+    parser.add_argument("--token", default=None, help="override the saved per-install token (development only)")
+    parser.add_argument("--config", default=core.default_config_path(), help="token config file path")
+    parser.add_argument("--no-browser", action="store_true", help="do not open the setup page")
+    parser.add_argument("--no-qr", action="store_true", help="do not print the QR in the console")
+    parser.add_argument("--version", action="store_true")
+    args = parser.parse_args(argv)
+    if args.version:
+        print(core.VERSION)
+        return 0
+    if not core.is_valid_port(args.port):
+        print("Invalid port: %s" % args.port, file=sys.stderr)
+        return 2
+    token = (args.token or "").strip() or core.load_or_create_token(args.config)
+    backend = win.make_backend()
+    try:
+        srv = make_server(args.host, args.port, token, backend)
+    except OSError as exc:
+        print("Could not start the server on port %d: %s" % (args.port, exc), file=sys.stderr)
+        print("Is another PadRemote server already running, or is the port in use?", file=sys.stderr)
+        return 1
+    ip = srv.lan_ip
+    print_banner(ip, args.port, token, backend, show_qr=not args.no_qr)
+    if not args.no_browser:
+        threading.Thread(
+            target=lambda: (time.sleep(0.6), webbrowser.open("http://127.0.0.1:%d/setup" % args.port)),
+            daemon=True,
+        ).start()
+    try:
+        srv.serve_forever(poll_interval=0.3)
+    except KeyboardInterrupt:
+        print("\nStopping PadRemote server.")
+    finally:
+        srv.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

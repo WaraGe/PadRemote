@@ -1,0 +1,19 @@
+# Build artifacts
+/build/
+/padremote-unsigned.apk
+/PadRemote-*.apk
+*.idsig
+# Python
+__pycache__/
+*.pyc
+# IDE
+/.gradle/
+/.idea/
+*.iml
+# Local secrets — never commit keystores
+*.jks
+*.keystore
+keystore.properties
+keystore.env
+/PadRemote-pc-server.zip
+PadRemote-*.apk.sha256
