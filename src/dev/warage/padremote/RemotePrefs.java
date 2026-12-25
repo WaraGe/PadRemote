@@ -4,8 +4,10 @@ package dev.warage.padremote;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.util.ArrayList;
+import java.util.List;
 
-/** Connection (host / port / token), trackpad toggles and recent-send history, in the ui prefs. */
+/** Connection (host / port / token / MAC), saved PC profiles, trackpad toggles and history. */
 final class RemotePrefs {
   static final String PREFS = "remote";
   static final String KEY_HOST = "host";
@@ -20,6 +22,10 @@ final class RemotePrefs {
   static final String KEY_HISTORY = "history";
   /** The volume slider position the PC was last told (best-effort volume steps). */
   static final String KEY_VOLUME = "volume";
+  /** v0.0.3: saved PC profiles (label / host / port / token / MAC) as one encoded string. */
+  static final String KEY_PROFILES = "profiles";
+  /** v0.0.3: MAC address of the current PC for Wake-on-LAN (empty when not set). */
+  static final String KEY_MAC = "mac";
 
   private RemotePrefs() {}
 
@@ -67,6 +73,44 @@ final class RemotePrefs {
 
   static void saveToken(Context c, String token) {
     p(c).edit().putString(KEY_TOKEN, token).apply();
+  }
+
+  static String mac(Context c) {
+    try {
+      String m = p(c).getString(KEY_MAC, "");
+      return m == null ? "" : m.trim();
+    } catch (RuntimeException e) {
+      return "";
+    }
+  }
+
+  static void saveMac(Context c, String mac) {
+    p(c).edit().putString(KEY_MAC, mac == null ? "" : mac.trim()).apply();
+  }
+
+  /**
+   * Saved PC profiles. On the first call after upgrading from v0.0.2 the existing single-PC
+   * connection (host / port / token) is migrated into the first profile and persisted once.
+   */
+  static List<PcProfiles.Profile> profiles(Context c) {
+    try {
+      List<PcProfiles.Profile> list = PcProfiles.decode(p(c).getString(KEY_PROFILES, ""));
+      if (list.isEmpty()) {
+        List<PcProfiles.Profile> migrated =
+            PcProfiles.migrate(list, host(c), port(c), token(c), mac(c));
+        if (!migrated.isEmpty()) {
+          p(c).edit().putString(KEY_PROFILES, PcProfiles.encode(migrated)).apply();
+        }
+        return migrated;
+      }
+      return list;
+    } catch (RuntimeException e) {
+      return new ArrayList<>();
+    }
+  }
+
+  static void saveProfiles(Context c, List<PcProfiles.Profile> list) {
+    p(c).edit().putString(KEY_PROFILES, PcProfiles.encode(list)).apply();
   }
 
   static boolean connected(Context c) {

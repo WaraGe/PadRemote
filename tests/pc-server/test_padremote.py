@@ -118,7 +118,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertTrue(obj["ok"])
         self.assertEqual(obj["name"], "TEST-PC")
-        self.assertEqual(obj["version"], "0.0.2")
+        self.assertEqual(obj["version"], "0.0.3")
         self.assertEqual(self.b.calls, [])
 
     # ---- mouse ----
@@ -334,6 +334,84 @@ class CoreTests(unittest.TestCase):
             self.assertTrue(core.is_lan_host(host), host)
         for host in ("8.8.8.8", "172.32.0.1", "example.com", "", "1.2.3"):
             self.assertFalse(core.is_lan_host(host), host)
+
+
+class V003CoreTests(unittest.TestCase):
+    def setUp(self):
+        global BACKEND
+        BACKEND = FakeBackend()
+        self.b = BACKEND
+
+    def test_token_non_string_provided_never_matches(self):
+        self.assertFalse(core.token_matches(TOKEN, 123))
+        self.assertFalse(core.token_matches(TOKEN, ["x"]))
+        self.assertFalse(core.token_matches(12345, TOKEN))
+        self.assertTrue(core.token_matches(TOKEN, TOKEN.encode()))
+
+    def test_loopback_address_forms(self):
+        for host in ("127.0.0.1", "127.0.0.2", "::1", "0:0:0:0:0:0:0:1", "::ffff:127.0.0.1",
+                     "::ffff:7f00:1", "::1%lo"):
+            self.assertTrue(core.is_loopback_address(host), host)
+        for host in ("192.168.0.5", "::ffff:192.168.0.5", "8.8.8.8", "", None, "localhost", "fe80::1"):
+            self.assertFalse(core.is_loopback_address(host), host)
+
+    def test_open_url_hardening(self):
+        bad = [
+            "http://example.com\\@evil.com/x",        # backslash userinfo confusion
+            "https://example.com\u200b/x",             # zero-width space
+            "https://exa\u00admple.com/",              # soft hyphen
+            "http://example.com:99999/x",               # port out of range
+            "https://example.com:abc/",                 # non-numeric port
+            "https://example.com/\u0085x",             # C1 control
+            "http://example.com:0/",                    # port 0
+        ]
+        for raw in bad:
+            self.assertIsNone(core.normalize_open_url(raw), repr(raw))
+            self.assertFalse(core.is_valid_open_url(raw), repr(raw))
+        self.assertEqual("https://example.com/x", core.normalize_open_url("https://example.com/x"))
+        self.assertEqual("http://example.com:8080/x", core.normalize_open_url("http://example.com:8080/x"))
+
+    def test_power_confirm_is_strict_boolean(self):
+        for action in ("restart", "shutdown"):
+            for falsy in (1, 0, "true", "True", [True], {"confirm": True}, None):
+                code, obj = post("/api/power", body={"action": action, "confirm": falsy})
+                self.assertEqual(code, 400, (action, falsy))
+                self.assertEqual(obj["error"], "confirmation_required")
+            code, _ = post("/api/power", body={"action": action, "confirm": True})
+            self.assertEqual(code, 200, action)
+        self.assertIn(("power", "shutdown"), self.b.calls)
+
+    def test_volume_rejects_nan_and_infinity(self):
+        for raw in ('{"value":NaN}', '{"value":Infinity}', '{"value":-Infinity}'):
+            code, obj = core.dispatch(
+                self.b, "POST", "/api/volume", {core.TOKEN_HEADER: TOKEN}, raw, TOKEN
+            )
+            self.assertEqual(code, 400, raw)
+            self.assertEqual(obj["error"], "bad_value", raw)
+        self.assertNotIn(("volume", 0), self.b.calls)
+
+    def test_deeply_nested_and_bad_utf8_json_return_400(self):
+        deep = "[" * 60000 + "]" * 60000
+        code, obj = core.dispatch(
+            self.b, "POST", "/api/mouse/move", {core.TOKEN_HEADER: TOKEN}, deep, TOKEN
+        )
+        self.assertEqual(code, 400)
+        self.assertEqual(obj["error"], "invalid_json")
+        code, obj = core.dispatch(
+            self.b, "POST", "/api/mouse/move", {core.TOKEN_HEADER: TOKEN}, b'{"dx":1,"dy":\xff}', TOKEN
+        )
+        self.assertEqual(code, 400)
+        self.assertEqual(obj["error"], "invalid_json")
+
+    def test_playback_preset_keys(self):
+        for action in ("m", "space", "arrow_left", "arrow_right"):
+            code, _ = post("/api/key", body={"action": action})
+            self.assertEqual(code, 200, action)
+            self.assertEqual(self.b.calls[-1], ("key", action))
+        self.assertIn("m", core.KEY_ACTIONS)
+        self.assertIn("m", win.KEY_ACTIONS)
+        code, obj = core.dispatch(self.b, "GET", "/api/status", {core.TOKEN_HEADER: TOKEN}, None, TOKEN)
+        self.assertEqual(obj["version"], "0.0.3")
 
 
 class QrTests(unittest.TestCase):
@@ -569,7 +647,7 @@ class ServerHttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(self.backend.calls[-1], ("key", "alt_f4"))
         code, _, raw = self.request("GET", "/api/status", token=TOKEN)
-        self.assertEqual(json.loads(raw)["version"], "0.0.2")
+        self.assertEqual(json.loads(raw)["version"], "0.0.3")
 
         _, _, raw = self.request("GET", "/app.js")
         js = raw.decode("utf-8")
@@ -587,8 +665,135 @@ class ServerHttpTests(unittest.TestCase):
                   "touch-action: manipulation"):
             self.assertIn(s, css)
         _, _, raw = self.request("GET", "/sw.js")
-        self.assertIn("padremote-v0.0.2", raw.decode("utf-8"))
+        self.assertIn("padremote-v0.0.3", raw.decode("utf-8"))
 
+
+
+    # ---- v0.0.3 CSRF / DNS-rebinding guard + body edge cases + PWA invariants ---------------
+
+    def test_v003_csrf_origin_and_host_guard(self):
+        port = self.port
+        good_origin = "http://127.0.0.1:%d" % port
+        # Same-origin browser request (the PWA itself) is allowed.
+        code, _, _ = self.request(
+            "POST", "/api/mouse/move", {"dx": 1, "dy": 1}, token=TOKEN, headers={"Origin": good_origin}
+        )
+        self.assertEqual(code, 200)
+        # A random web page on the LAN (cross-origin Origin) is refused even with the token.
+        for origin in (
+            "http://evil.example",
+            "http://192.168.0.50:8765",
+            "null",
+            "https://127.0.0.1:%d" % port,
+        ):
+            code, headers, raw = self.request(
+                "POST", "/api/mouse/move", {"dx": 1, "dy": 1}, token=TOKEN, headers={"Origin": origin}
+            )
+            self.assertEqual(code, 403, origin)
+            self.assertEqual(json.loads(raw)["error"], "forbidden_origin")
+            self.assertNotIn("access-control-allow-origin", headers)
+        code, headers, raw = self.request(
+            "GET", "/api/status", token=TOKEN, headers={"Origin": "http://evil.example"}
+        )
+        self.assertEqual(code, 403)
+        code, _, raw = self.request(
+            "POST", "/api/mouse/move", {"dx": 1, "dy": 1}, token=TOKEN, headers={"Sec-Fetch-Site": "cross-site"}
+        )
+        self.assertEqual(code, 403)
+        self.assertEqual(json.loads(raw)["error"], "forbidden_origin")
+        # DNS rebinding: a dotted public domain in Host is refused.
+        code, headers, raw = self.request(
+            "GET", "/api/status", token=TOKEN, headers={"Host": "evil.example:8765"}
+        )
+        self.assertEqual(code, 403)
+        self.assertEqual(json.loads(raw)["error"], "forbidden_host")
+        self.assertNotIn("access-control-allow-origin", headers)
+        # LAN IP literal, .local name and a dotless hostname are accepted.
+        for host in ("192.168.0.12:8765", "my-pc.local:8765", "my-pc:8765", "[::1]:8765"):
+            code, _, _ = self.request("GET", "/api/status", token=TOKEN, headers={"Host": host})
+            self.assertEqual(code, 200, host)
+        # No token → still 401 on an allowed origin, and never a CORS header.
+        code, headers, _ = self.request(
+            "POST", "/api/mouse/move", {"dx": 1, "dy": 1}, headers={"Origin": good_origin}
+        )
+        self.assertEqual(code, 401)
+        self.assertNotIn("access-control-allow-origin", headers)
+        # OPTIONS preflight is refused without CORS approval.
+        code, headers, _ = self.request("OPTIONS", "/api/status", headers={"Origin": "http://evil.example"})
+        self.assertEqual(code, 405)
+        self.assertNotIn("access-control-allow-origin", headers)
+        # The guard is only on /api/*: the PWA shell still loads.
+        code, _, _ = self.request("GET", "/")
+        self.assertEqual(code, 200)
+
+    def _raw_request(self, payload):
+        # Error responses set Connection: close, so read until the server closes the socket.
+        sock = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        try:
+            sock.sendall(payload)
+            chunks = []
+            while True:
+                try:
+                    part = sock.recv(4096)
+                except socket.timeout:
+                    break
+                if not part:
+                    break
+                chunks.append(part)
+            return b"".join(chunks)
+        finally:
+            sock.close()
+
+    def test_v003_body_edge_cases_over_http(self):
+        head = (
+            "POST /api/mouse/move HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-PadRemote-Token: %s\r\n"
+            "Content-Type: application/json\r\nConnection: close\r\n" % (self.port, TOKEN)
+        )
+        # Negative Content-Length → 400 bad_request (used to be misreported as 413).
+        raw = self._raw_request((head + "Content-Length: -5\r\n\r\n").encode("ascii"))
+        self.assertTrue(raw.startswith(b"HTTP/1.1 400"), raw[:60])
+        self.assertIn(b"bad_request", raw)
+        # Non-numeric Content-Length → 400 bad_request.
+        raw = self._raw_request((head + "Content-Length: abc\r\n\r\n").encode("ascii"))
+        self.assertTrue(raw.startswith(b"HTTP/1.1 400"), raw[:60])
+        self.assertIn(b"bad_request", raw)
+        # Malformed UTF-8 body → 400 invalid_json, connection answered normally.
+        body = b'{"dx":1,"dy":\xff}'
+        raw = self._raw_request((head + "Content-Length: %d\r\n\r\n" % len(body)).encode("ascii") + body)
+        self.assertTrue(raw.startswith(b"HTTP/1.1 400"), raw[:60])
+        self.assertIn(b"invalid_json", raw)
+        # Deeply nested JSON → 400 invalid_json (RecursionError used to drop the connection).
+        deep = ("[" * 60000 + "]" * 60000).encode("ascii")
+        raw = self._raw_request((head + "Content-Length: %d\r\n\r\n" % len(deep)).encode("ascii") + deep)
+        self.assertTrue(raw.startswith(b"HTTP/1.1 400"), raw[:60])
+        self.assertIn(b"invalid_json", raw)
+
+    def test_v003_pwa_assets_and_playback_keys(self):
+        _, _, raw = self.request("GET", "/sw.js")
+        sw = raw.decode("utf-8")
+        self.assertIn("padremote-v0.0.3", sw)
+        self.assertIn("Network-first", sw)
+        self.assertNotIn("padremote-v0.0.2", sw)
+        _, _, raw = self.request("GET", "/app.js")
+        js = raw.decode("utf-8")
+        for s in ("PING_MAX_MS", "scheduleNextPing(", "document.hidden) { stopPing()",
+                  "[data-key]", r's.indexOf("\\") >= 0', "u.password"):
+            self.assertIn(s, js)
+        self.assertNotIn("setInterval(pingNow", js)
+        _, _, raw = self.request("GET", "/")
+        html = raw.decode("utf-8")
+        for s in ('id="playbackGrid"', 'data-key="space"', 'data-key="m"', 'data-key="arrow_left"',
+                  'data-key="arrow_right"'):
+            self.assertIn(s, html)
+        _, _, raw = self.request("GET", "/style.css")
+        css = raw.decode("utf-8")
+        self.assertIn("touch-action: pan-y", css)
+        # Playback preset keys round-trip over HTTP (M was new in v0.0.3).
+        self.backend.calls.clear()
+        for action in ("space", "arrow_left", "arrow_right", "m"):
+            code, _, _ = self.request("POST", "/api/key", {"action": action}, token=TOKEN)
+            self.assertEqual(code, 200, action)
+            self.assertEqual(self.backend.calls[-1], ("key", action))
 
 # ------------------------------------------------------------------ Windows backend marshalling
 
@@ -852,6 +1057,19 @@ class Win32MarshallingTests(unittest.TestCase):
             self.backend.clipboard_set("text")
         self.assertEqual(len(self.k.freed), 3)
         self.assertEqual(len(self.u.calls), before)  # never opened the clipboard
+
+    def test_v003_playback_keys_m_and_space(self):
+        self.backend.key("m")
+        self.assertEqual([(e[1], e[3]) for e in self.events()], [(0x4D, 0), (0x4D, 2)])
+        self.u.calls.clear()
+        self.backend.key("space")
+        self.assertEqual([(e[1], e[3]) for e in self.events()], [(0x20, 0), (0x20, 2)])
+        self.u.calls.clear()
+        self.backend.key("arrow_left")
+        self.assertEqual([(e[1], e[3]) for e in self.events()], [(0x25, 0), (0x25, 2)])
+        self.u.calls.clear()
+        self.backend.key("arrow_right")
+        self.assertEqual([(e[1], e[3]) for e in self.events()], [(0x27, 0), (0x27, 2)])
 
     def test_power_sleep_is_never_forced(self):
         self.backend.power("sleep")

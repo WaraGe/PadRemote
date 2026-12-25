@@ -45,25 +45,28 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.text.DateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.0.1 — Wi‑Fi PC trackpad, media/clipboard remote and link share.
+ * PadRemote v0.0.3 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
  *   <li><b>트랙패드</b> — connection badge, large touch canvas (1-finger move, tap left click,
  *       2-finger scroll / tap right click, drag lock), dedicated 좌클릭 / 스크롤 / 우클릭 bar and a
  *       collapsible 감도 조절 panel.
- *   <li><b>미디어 · 전송</b> — sharply separated cards for 미디어 제어, 볼륨, 클립보드 · 링크 전송
+ *   <li><b>미디어 · 전송</b> — sharply separated cards for 미디어 제어 (with a compact YouTube /
+ *       Netflix playback row: ← 5s · Space play/pause · → 5s · M mute), 볼륨, 클립보드 · 링크 전송
  *       (send text/link, open URL on the PC, fetch PC clipboard, recent history), 키보드 · 단축키 and
  *       PC 전원 (restart / shutdown behind an opaque confirmation dialog).
- *   <li><b>연결 · 설정</b> — PC 연결 (host / port / token, connect / disconnect / test, copy the PC
- *       server command), 트랙패드 동작, 화면 · 테마, 리퀴드 글래스 (2 sliders, dialogs opaque),
- *       언어, 앱 아이콘 (5 choices), 앱 업데이트.
+ *   <li><b>연결 · 설정</b> — PC 연결 (saved PC profiles for 1-tap switching, v0.0.3; host / port /
+ *       token / MAC; Wake-on-LAN button; connect / disconnect / test, copy the PC server command),
+ *       트랙패드 동작, 화면 · 테마, 리퀴드 글래스 (2 sliders, dialogs opaque), 언어, 앱 아이콘
+ *       (5 choices), 앱 업데이트.
  * </ol>
  * No root, no hooks, minimal permissions (INTERNET, ACCESS_NETWORK_STATE, VIBRATE,
  * REQUEST_INSTALL_PACKAGES).
@@ -104,9 +107,17 @@ public final class MainActivity extends Activity {
   private String hostText = "";
   private String portText = String.valueOf(RemoteProtocol.DEFAULT_PORT);
   private String tokenText = "";
+  private String macText = "";
   private EditText hostField;
   private EditText portField;
   private EditText tokenField;
+  private EditText macField;
+  private EditText clipField;
+  private EditText keyField;
+  // v0.0.3: saved PC profiles and the signature of what the last render was built for
+  // (language | dark | width class) so onConfigurationChanged can skip needless rebuilds.
+  private List<PcProfiles.Profile> profiles = new ArrayList<>();
+  private String renderedSignature = "";
   private TrackpadView padView;
   private String lastBadgeText = "";
   private TextView badgePillView;
@@ -182,6 +193,8 @@ public final class MainActivity extends Activity {
     hostText = RemotePrefs.host(this);
     portText = String.valueOf(RemotePrefs.port(this));
     tokenText = RemotePrefs.token(this);
+    macText = RemotePrefs.mac(this);
+    profiles = RemotePrefs.profiles(this);
     connected = RemotePrefs.connected(this);
     volumeValue = RemotePrefs.volume(this);
 
@@ -193,6 +206,7 @@ public final class MainActivity extends Activity {
       lastErrorTag = state.getString("lastErrorTag");
       clipText = state.getString("clipText", "");
       keyText = state.getString("keyText", "");
+      macText = state.getString("macText", macText);
       scrollMode = state.getBoolean("scrollMode", false);
       // Never trust a restored drag lock: the previous instance released the PC's left button
       // (onPause / onDestroy), so send one more button-up and start with the lock off.
@@ -229,6 +243,7 @@ public final class MainActivity extends Activity {
     out.putString("lastErrorTag", lastErrorTag);
     out.putString("clipText", clipText);
     out.putString("keyText", keyText);
+    out.putString("macText", macText);
     out.putBoolean("scrollMode", scrollMode);
     out.putBoolean("dragLock", dragLock);
     out.putString("iconNotice", iconNotice);
@@ -316,7 +331,70 @@ public final class MainActivity extends Activity {
   public void onConfigurationChanged(Configuration newConfig) {
     super.onConfigurationChanged(newConfig);
     Languages.apply(this);
+    // v0.0.3: only rebuild when something the page depends on actually changed (language,
+    // dark mode, column class). A keyboardHidden / fontScale-only change used to rebuild the
+    // whole page mid-typing and drop the cursor, and an active trackpad gesture was replaced
+    // without being cancelled. Now we cancel the gesture first and restore the focused field.
+    String signature = configSignature(newConfig.screenWidthDp);
+    if (signature.equals(renderedSignature)) return;
+    String focusTag = focusedFieldTag();
+    if (padView != null) padView.cancelGesture();
     render();
+    restoreFocus(focusTag);
+  }
+
+  private String configSignature(int widthDp) {
+    return Lang.language()
+        + "|"
+        + ThemePreference.dark(this)
+        + "|"
+        + NarrowLayout.languageColumns(widthDp)
+        + "|"
+        + NarrowLayout.iconColumns(widthDp);
+  }
+
+  /** Which text field held focus before a rebuild ("host" … "key"), or null. */
+  private String focusedFieldTag() {
+    View f = getCurrentFocus();
+    if (f == null) return null;
+    if (f == hostField) return "host";
+    if (f == portField) return "port";
+    if (f == tokenField) return "token";
+    if (f == macField) return "mac";
+    if (f == clipField) return "clip";
+    if (f == keyField) return "key";
+    return null;
+  }
+
+  /** Puts focus (and the caret at the end) back on the field that was being edited. */
+  private void restoreFocus(String tag) {
+    if (tag == null) return;
+    EditText target;
+    switch (tag) {
+      case "host":
+        target = hostField;
+        break;
+      case "port":
+        target = portField;
+        break;
+      case "token":
+        target = tokenField;
+        break;
+      case "mac":
+        target = macField;
+        break;
+      case "clip":
+        target = clipField;
+        break;
+      case "key":
+        target = keyField;
+        break;
+      default:
+        target = null;
+    }
+    if (target == null) return;
+    target.requestFocus();
+    if (target.getText() != null) target.setSelection(target.getText().length());
   }
 
   // ---------------------------------------------------------------- connection helpers
@@ -578,6 +656,7 @@ public final class MainActivity extends Activity {
       return;
     }
     RemotePrefs.saveConnection(this, new RemoteLink.Target(hostText, RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT), tokenText));
+    RemotePrefs.saveMac(this, macText);
     final RemoteClient client = currentClient();
     worker.execute(
         () -> {
@@ -904,6 +983,9 @@ public final class MainActivity extends Activity {
     hostField = null;
     portField = null;
     tokenField = null;
+    macField = null;
+    clipField = null;
+    keyField = null;
     padView = null;
     scrollBtn = null;
     badgePillView = null;
@@ -933,6 +1015,7 @@ public final class MainActivity extends Activity {
     frame.addView(GlassDock.wrap(scroll, bottomNav(), 7), navLp);
     lastRenderedTabIndex = tabIndex(tab);
     animateIndicator = false;
+    renderedSignature = configSignature(getResources().getConfiguration().screenWidthDp);
 
     final ScrollView target = scroll;
     if (oldY > 0) {
@@ -1450,6 +1533,14 @@ public final class MainActivity extends Activity {
     Views.button(row, Lang.t("media_prev"), () -> mediaTap("prev", Lang.t("media_prev")));
     Views.button(row, Lang.t("media_play_pause"), () -> mediaTap("play_pause", Lang.t("media_play_pause")));
     Views.button(row, Lang.t("media_next"), () -> mediaTap("next", Lang.t("media_next")));
+    // v0.0.3 compact playback presets for YouTube / Netflix (keyboard shortcuts the sites use).
+    Views.caption(card, Lang.t("pb_sec_label"));
+    LinearLayout pbRow = hrow(card, 0);
+    gridButton(pbRow, Lang.t("pb_back"), false, () -> keyTap("arrow_left", Lang.t("pb_back")));
+    gridButton(pbRow, Lang.t("pb_play"), false, () -> keyTap("space", Lang.t("pb_play")));
+    gridButton(pbRow, Lang.t("pb_fwd"), false, () -> keyTap("arrow_right", Lang.t("pb_fwd")));
+    gridButton(pbRow, Lang.t("pb_mute"), false, () -> keyTap("m", Lang.t("pb_mute")));
+    Views.caption(card, Lang.t("pb_caption"));
   }
 
   private void mediaTap(String action, String label) {
@@ -1537,6 +1628,7 @@ public final class MainActivity extends Activity {
             InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
             true,
             4);
+    clipField = input;
     input.addTextChangedListener(
         new TextWatcher() {
           @Override
@@ -1674,6 +1766,7 @@ public final class MainActivity extends Activity {
             InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
             false,
             1);
+    keyField = input;
     input.addTextChangedListener(
         new TextWatcher() {
           @Override
@@ -1809,6 +1902,47 @@ public final class MainActivity extends Activity {
     LinearLayout card = Views.card(page);
     Views.cardHeader(card, "CONNECTION", Lang.t("conn_sec_title"), Lang.t("conn_sec_summary"));
 
+    // ---- v0.0.3 saved PC profiles: one tap switches host / port / token / MAC.
+    Views.caption(card, Lang.t("profile_sec"));
+    if (profiles.isEmpty()) {
+      Views.body(card, Lang.t("profile_empty"));
+    } else {
+      final int cols =
+          NarrowLayout.languageColumns(getResources().getConfiguration().screenWidthDp);
+      for (int start = 0; start < profiles.size(); start += cols) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+        rp.setMargins(0, Views.dp(this, start == 0 ? 6 : 4), 0, 0);
+        card.addView(row, rp);
+        int end = Math.min(start + cols, profiles.size());
+        for (int i = start; i < end; i++) {
+          final PcProfiles.Profile profile = profiles.get(i);
+          final boolean selected = profileMatchesInputs(profile);
+          LinearLayout cell =
+              Views.langChoiceCell(row, profile.displayLabel(), selected, () -> applyProfile(profile));
+          cell.setContentDescription(
+              Lang.f(
+                  selected ? "a11y_profile_selected" : "a11y_profile_unselected",
+                  profile.displayLabel()));
+        }
+        for (int i = end - start; i < cols; i++) {
+          row.addView(new View(this), new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+      }
+      Views.caption(card, Lang.t("profile_caption"));
+    }
+    LinearLayout profileRow = Views.actions(card);
+    Views.button(profileRow, Lang.t("profile_save_btn"), this::saveCurrentProfile);
+    PcProfiles.Profile activeProfile = matchingProfile();
+    if (activeProfile != null) {
+      Views.dangerButton(
+          profileRow,
+          Lang.f("profile_delete_btn", activeProfile.displayLabel()),
+          () -> confirmDeleteProfile(activeProfile));
+    }
+    Views.divider(card);
+
     fieldLabel(card, "IP");
     hostField =
         editField(
@@ -1881,6 +2015,34 @@ public final class MainActivity extends Activity {
           }
         });
 
+    // ---- v0.0.3 MAC address + Wake-on-LAN (optional, pure-Java UDP broadcast on port 9).
+    fieldLabel(card, Lang.t("mac_label"));
+    macField =
+        editField(
+            card,
+            macText,
+            Lang.t("mac_hint"),
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+            false,
+            1);
+    macField.setContentDescription(Lang.t("mac_label"));
+    macField.addTextChangedListener(
+        new TextWatcher() {
+          @Override
+          public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+          @Override
+          public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+          @Override
+          public void afterTextChanged(Editable s) {
+            macText = s == null ? "" : s.toString();
+          }
+        });
+    LinearLayout wolRow = Views.actions(card);
+    Views.button(wolRow, Lang.t("wol_btn"), this::wakePc);
+    Views.caption(card, Lang.t("wol_caption"));
+
     LinearLayout statusRow = new LinearLayout(this);
     statusRow.setOrientation(LinearLayout.HORIZONTAL);
     statusRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -1909,6 +2071,187 @@ public final class MainActivity extends Activity {
       Views.callout(card, Views.Tone.WARNING, null, Lang.t("conn_caption_lan_warn"));
     }
     Views.caption(card, Lang.t("conn_caption_trusted"));
+  }
+
+  // ---------------------------------------------------------------- v0.0.3 PC profiles + WOL
+
+  private interface NameDone {
+    void done(String name);
+  }
+
+  private boolean profileMatchesInputs(PcProfiles.Profile p) {
+    String host = RemoteLink.cleanHost(hostText);
+    int port = RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT);
+    return p != null && p.host.equals(host) && p.port == port;
+  }
+
+  /** The saved profile for the host + port currently shown in the fields, or null. */
+  private PcProfiles.Profile matchingProfile() {
+    return PcProfiles.findByEndpoint(
+        profiles,
+        RemoteLink.cleanHost(hostText),
+        RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT));
+  }
+
+  /** One-tap profile switch: fills host / port / token / MAC, saves them and reconnects. */
+  private void applyProfile(final PcProfiles.Profile p) {
+    if (p == null) return;
+    hostText = p.host;
+    portText = String.valueOf(p.port);
+    tokenText = p.token;
+    macText = p.mac == null ? "" : p.mac;
+    RemotePrefs.saveConnection(this, new RemoteLink.Target(p.host, p.port, p.token));
+    RemotePrefs.saveMac(this, macText);
+    userPausedConnection = false;
+    render();
+    toast(Lang.f("profile_switch_toast", p.displayLabel()));
+    verifyConnection(
+        false,
+        (ok, detail) -> {
+          if (ok) {
+            toast(
+                Lang.f(
+                    "conn_connected_toast",
+                    detail == null || detail.isEmpty() ? p.host : detail));
+          }
+        });
+  }
+
+  /** Saves the current fields as a profile (updates an existing host:port, else asks a name). */
+  private void saveCurrentProfile() {
+    saveInputs();
+    if (!RemoteLink.isValidHost(hostText)) {
+      toast(Lang.t("conn_err_host"));
+      return;
+    }
+    final String host = hostText;
+    final int port = RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT);
+    final String token = tokenText;
+    final String mac = macText == null ? "" : macText.trim();
+    PcProfiles.Profile existing = PcProfiles.findByEndpoint(profiles, host, port);
+    if (existing != null) {
+      profiles =
+          PcProfiles.upsert(
+              profiles, new PcProfiles.Profile(existing.id, existing.label, host, port, token, mac));
+      RemotePrefs.saveProfiles(this, profiles);
+      toast(Lang.f("profile_updated_toast", existing.displayLabel()));
+      render();
+      return;
+    }
+    if (profiles.size() >= PcProfiles.MAX_PROFILES) {
+      toast(Lang.t("profile_full_toast"));
+      return;
+    }
+    String suggestion = pcName == null || pcName.trim().isEmpty() ? host : pcName.trim();
+    showProfileNameDialog(
+        suggestion,
+        name -> {
+          PcProfiles.Profile created =
+              new PcProfiles.Profile(PcProfiles.newId(profiles), name, host, port, token, mac);
+          profiles = PcProfiles.upsert(profiles, created);
+          RemotePrefs.saveProfiles(this, profiles);
+          toast(Lang.f("profile_saved_toast", created.displayLabel()));
+          render();
+        });
+  }
+
+  /** Small opaque dialog that asks for the profile label (defaults to the PC name / host). */
+  private void showProfileNameDialog(String suggestion, final NameDone done) {
+    final Dialog dialog = new Dialog(this);
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setBackground(LiquidGlassDrawable.dialog(this));
+    int pad = Views.dp(this, 26);
+    box.setPadding(pad, pad, pad, pad);
+
+    TextView title = new TextView(this);
+    title.setText(Lang.t("profile_save_title"));
+    title.setTextSize(Views.TITLE);
+    title.setTypeface(Views.medium());
+    title.setTextColor(ink(R.color.op_text));
+    box.addView(title);
+
+    final String fallback = suggestion == null ? "" : suggestion.trim();
+    final EditText name =
+        editField(
+            box,
+            fallback,
+            Lang.t("profile_save_hint"),
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+            false,
+            1);
+    name.setSelection(name.getText() == null ? 0 : name.getText().length());
+
+    LinearLayout row = Views.actions(box);
+    Views.button(row, Lang.t("power_cancel"), () -> dialog.dismiss());
+    Views.primaryButton(
+        row,
+        Lang.t("profile_save_ok"),
+        () -> {
+          String value = name.getText() == null ? "" : name.getText().toString().trim();
+          if (value.length() > PcProfiles.MAX_LABEL) value = value.substring(0, PcProfiles.MAX_LABEL);
+          if (value.isEmpty()) value = fallback;
+          dialog.dismiss();
+          if (done != null) done.done(value);
+        });
+
+    dialog.setContentView(box);
+    Window w = dialog.getWindow();
+    if (w != null) {
+      w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+      int width =
+          Math.min(
+              Views.dp(this, 520),
+              getResources().getDisplayMetrics().widthPixels - Views.dp(this, 32));
+      w.setLayout(Math.max(1, width), WindowManager.LayoutParams.WRAP_CONTENT);
+    }
+    dialog.show();
+  }
+
+  private void confirmDeleteProfile(final PcProfiles.Profile p) {
+    if (p == null) return;
+    showGlassDialog(
+        Lang.t("profile_delete_title"),
+        Lang.f("profile_delete_body", p.displayLabel()),
+        Lang.t("profile_delete_ok"),
+        Lang.t("power_cancel"),
+        () -> {
+          profiles = PcProfiles.remove(profiles, p.id);
+          RemotePrefs.saveProfiles(this, profiles);
+          toast(Lang.t("profile_deleted_toast"));
+          render();
+        },
+        null,
+        true);
+  }
+
+  /** Sends the Wake-on-LAN magic packet for the entered MAC on the worker thread. */
+  private void wakePc() {
+    final String mac = PcProfiles.normalizeMac(macText);
+    if (mac == null) {
+      toast(Lang.t("mac_invalid_toast"));
+      return;
+    }
+    macText = mac;
+    RemotePrefs.saveMac(this, mac);
+    final String hint = RemoteLink.cleanHost(hostText);
+    try {
+      worker.execute(
+          () -> {
+            final boolean sent = WakeOnLan.send(mac, hint);
+            main.post(
+                () -> {
+                  if (!alive()) return;
+                  toast(Lang.t(sent ? "wol_sent_toast" : "wol_failed_toast"));
+                  if (macField != null && !mac.equals(macField.getText().toString())) {
+                    macField.setText(mac);
+                  }
+                });
+          });
+    } catch (RuntimeException rejected) {
+      toast(Lang.t("wol_failed_toast"));
+    }
   }
 
   private void buildPadSettingsCard(LinearLayout page) {

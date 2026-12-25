@@ -1,6 +1,46 @@
 # PadRemote CHANGELOG
 
-PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.2`부터 기록합니다.
+PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.3`부터 기록합니다.
+
+## 변경점 (v0.0.3) — 저장된 PC 프로필 · Wake-on-LAN · 보안 감사
+
+**집 PC·매장 PC를 1번에 오가는 저장 프로필 + 패킷 한 장으로 깨우는 Wake-on-LAN + 영상 재생 조작 4키 + PC 서버·Android·PWA 깊은 버그·보안 감사.**
+
+### 1) 새 기능
+- **저장된 PC 프로필**: `연결 · 설정 → PC 연결` 맨 위에 저장된 PC 칩(최대 12개). 칩을 한 번 누르면 라벨·호스트·포트·토큰·MAC이 한꺼번에 바뀌고 바로 연결 테스트까지 진행합니다. `현재 PC 저장`은 같은 호스트:포트면 그 프로필을 업데이트하고, 새 PC면 이름을 묻는 불투명 다이얼로그를 띄웁니다. 현재 연결과 같은 프로필에는 `삭제` 버튼(확인 다이얼로그). 저장 형식은 SharedPreferences `remote/profiles`의 이스케이프된 한 줄/프로필 문자열이며, **v0.0.2의 단일 PC 설정(host/port/token)은 첫 프로필로 자동 마이그레이션**됩니다. 순수 Java `PcProfiles`(검증·직렬화·마이그레이션·upsert/remove/newId)로 분리해 JVM 테스트가 그대로 검증합니다.
+- **Wake-on-LAN (선택)**: `연결 · 설정 → PC 연결`에 **MAC 주소** 입력칸과 **PC 깨우기 (WOL)** 버튼. MAC은 `AA:BB:CC:DD:EE:FF` 또는 `AA-BB-CC-DD-EE-FF`(소문자 허용, 대문자 콜론 형식으로 정규화, `00:…`·`FF:…` 거부)만 통과합니다. 순수 Java UDP 매직 패킷(6×`0xFF` + MAC×16 = 102바이트)을 UDP 9번 포트로 브로드캐스트(`255.255.255.255` + PC IP 기준 `/24` 지향 브로드캐스트 `x.x.x.255`). **새 권한 없음** — 기존 `INTERNET` 권한으로 UDP 브로드캐스트가 됩니다. 프로필마다 MAC이 함께 저장됩니다.
+- **빠른 재생 조작 4키 (YouTube·넷플릭스)**: `미디어 · 전송 → 미디어 제어` 아래 컴팩트 한 줄 — **5초 뒤로(`←`)** · **재생·정지(`Space`)** · **5초 앞으로(`→`)** · **M 음소거(`M`)**. 서버 `KEY_ACTIONS`에 `m`을 추가하고 Windows 백엔드에 `VK_M(0x4D)`를 매핑(`space`·방향키는 기존 허용 목록). PWA에도 미디어 카드의 재생 조작 줄 + 키그리드 `Space`·`M` 버튼을 추가했습니다.
+
+### 2) PC 서버 보안 감사 (`pc-server/`)
+- **CSRF / Origin 검증**: `/api/*`에서 `Origin` 헤더가 있으면 `http://<Host>`와 정확히 같은 오리진만 허용하고 아니면 403 `forbidden_origin`(예: `null`, 다른 포트, `https://`, 다른 LAN IP). `Sec-Fetch-Site: cross-site`도 403. 응답에는 `Access-Control-Allow-Origin`을 **절대 보내지 않으며**(주석으로 명시), `OPTIONS` 프리플라이트는 405입니다. 토큰이 있어도 다른 웹 페이지는 호출할 수 없습니다.
+- **DNS 리바인딩 Host 검증**: `Host` 헤더 호스트가 IP 리터럴·`localhost`·`.local`/`.lan`/`.home.arpa`·점 없는 LAN 호스트명이 아니면(예: `evil.example:8765`) 403 `forbidden_host`. `/api/*`에만 적용하고 PWA 셸·정적 파일은 그대로 제공합니다.
+- **`/setup` 루프백 판정 강화**: 세 문자열 비교 대신 `ipaddress` 기반 `is_loopback_address()` — `::1`, `0:0:0:0:0:0:0:1`, `::ffff:127.0.0.1`, `::ffff:7f00:1`, `127.0.0.0/8`, 존 ID(`%lo`) 모두 처리하고 `localhost`·`fe80::1`·사설 IP는 거부.
+- **요청 본문 처리**: `Content-Length`가 음수/비숫자면 413 오인이 아니라 **400 `bad_request`**(연결 종료 헤더 포함), 1 MiB 초과는 413. **깊은 중첩 JSON**은 `json.loads`가 `RecursionError`를 던져 요청 스레드가 죽고 연결이 끊기던 문제 수정 → 400 `invalid_json`. 잘못된 UTF-8 본문도 400 `invalid_json`.
+- **URL 스킴 화이트리스트 강화**: 백슬래시(`http://host\@evil`), 제로폭·양방향 같은 유니코드 포맷 문자(Cf), C1 제어문자, 사용자 정보, 포트 범위 밖(`:99999`, `:0`, `:abc`)을 거부. `/api/volume`의 `NaN`/`Infinity`는 400 `bad_value`.
+- **`confirm` 엄격 불리언**: `restart`/`shutdown`은 `isinstance(confirm, bool) and confirm is True`만 허용 — `"true"`, `1`, `[true]` 모두 400 `confirmation_required`(회귀 테스트로 고정). `token_matches`는 str/bytes가 아닌 입력도 False.
+
+### 3) Android 버그 수정 (`src/`)
+- **`onConfigurationChanged` 안전성**: 언어·다크 모드·열 수 클래스(`configSignature`)가 그대로면 재구성을 건너뛰어 입력 중 커서/키보드가 유지됩니다. 실제로 바뀌면 **진행 중 트랙패드 제스처를 먼저 취소**(`padView.cancelGesture()`)하고 렌더 뒤 **포커스된 입력칸(IP/포트/토큰/MAC/클립보드/키보드)에 포커스와 커서를 복원**합니다.
+- `MainActivity` 헤더 주석 `v0.0.1` → `v0.0.3`(기능 설명 갱신), `RemoteProtocol.VERSION`·`AppUpdater.USER_AGENT` 0.0.3, `AndroidManifest` `versionCode 3`·`versionName 0.0.3`. `DIALOG_PERCENT=0`·순수 뉴트럴 배경 불변식 유지.
+- 클라이언트 URL 정규화(`RemoteLink.normalizeOpenUrl`)도 서버·PWA와 같은 강화 규칙(백슬래시·포맷 문자·C1·포트) 적용.
+
+### 4) iPhone PWA (`pc-server/web/`)
+- **`sw.js` 캐시 `padremote-v0.0.3` + 네트워크 우선 전략**: 이전엔 캐시 우선이라 새 서버 버전의 `app.js`가 늦게 반영됐는데, 이제 로컬 LAN 서버를 먼저 시도하고 성공하면 캐시를 갱신, PC가 잠들어 있으면 캐시로 답합니다. 이전 캐시는 activate에서 삭제.
+- **재연결 백오프**: PC가 절전 중일 때 6초 고정 폴링을 하던 것을 6→12→24→48→60초 지수 백오프로 바꾸고, **탭이 숨겨지면(화면 꺼짐) 폴링을 완전히 멈춥니다**. 탭이 다시 보이면(`visibilitychange`) 백오프를 초기화하고 즉시 핑. 성공한 API 호출은 백오프를 리셋하고 핑 체인을 되살립니다.
+- **재생 조작 줄** + 키그리드 `Space`·`M` 버튼, `[data-key]` 공용 핸들러.
+- **`touch-action` 경계**: 슬라이더 `.range`에 `touch-action: pan-y`·`user-select: none`(비스듬한 드래그로 썸이 끊기지 않게), 트랙패드와 모달에 `overscroll-behavior: contain`. PWA URL 정규화에도 백슬래시·포맷 문자·C1·비밀번호 검사 추가.
+
+### 5) 테스트 · 릴리스
+- **JVM 1,161체크**(+378) · **Python 53테스트**(+11). 신규: `PcProfiles` MAC 검증 13+케이스·매직 패킷 102바이트·직렬화 왕복(한글/탭/백슬래시)·마이그레이션·상한 12·`WakeOnLan.broadcastTargets`·`RemoteProtocol.key("m"/"space"/방향키)`·URL 강화 거부 6케이스·`onConfigurationChanged` 취소/포커스 복원 소스 불변식·새 31개 언어 키 × 6개 언어·PWA 백오프/SW/재생 줄/touch-action 불변식 / Python: Origin·Sec-Fetch-Site·Host 가드(403)·CORS 헤더 부재·OPTIONS 405·음수/비숫자 Content-Length 400·잘못된 UTF-8·깊은 중첩 JSON 400·`confirm` 1/"true" 거부·NaN/Inf 볼륨·루프백 주소 14형식·URL 강화 7케이스·M/Space/방향키 Win32 매핑(0x4D/0x20/0x25/0x27).
+- 버전: `versionName 0.0.3` · `versionCode 3` · `RemoteProtocol.VERSION 0.0.3` · `AppUpdater.USER_AGENT PadRemote/0.0.3` · 서버 `VERSION 0.0.3` · SW `padremote-v0.0.3`.
+- 6개 언어 README · `pc-server/README.md` · `docs/releases/v0.0.3.md` 동기화.
+- 서명: 기존 `/workspace/padremote-keystore/padremote-release.jks` 재사용(v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`) — 키스토어 재생성·변경 없음.
+
+### 실기기 미검증 (v0.0.3, 정직한 기록)
+- 실제 Windows PC에서의 Win32 입력(가짜 DLL 마샬링 테스트로 검증, 실제 `SendInput`은 미실행).
+- 실제 공유기/WOL 지원 PC에서의 **Wake-on-LAN 매직 패킷** 수신(UDP 9 브로드캐스트는 JVM 테스트로 패킷·대상 주소만 검증, 실제 소켓 전송은 실기기 필요).
+- 실제 iPhone Safari PWA의 백오프 핑·네트워크 우선 서비스 워커·재생 조작 줄 렌더링.
+- 물리 OPD2515에서의 프로필 전환·MAC 입력·포커스 복원·재생 조작 줄.
 
 ## 변경점 (v0.0.2) — 벤치마크 · 깊은 버그 점검
 

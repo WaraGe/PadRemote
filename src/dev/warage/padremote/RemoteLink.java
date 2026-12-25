@@ -230,7 +230,12 @@ public final class RemoteLink {
     if (s.isEmpty() || s.length() > 4096) return null;
     for (int i = 0; i < s.length(); i++) {
       char c = s.charAt(i);
-      if (c < 0x20 || c == 0x7f || c == ' ') return null;
+      // v0.0.3: space, C0/C1 controls, invisible format characters (zero-width / bidi) and a
+      // backslash (browsers disagree on `http://host\@evil` → userinfo confusion) are refused.
+      if (c < 0x20 || c == 0x7f || c == ' ' || c == '\\' || (c >= 0x80 && c <= 0x9f)
+          || Character.getType(c) == Character.FORMAT || c == '\u2028' || c == '\u2029') {
+        return null;
+      }
     }
     String lower = s.toLowerCase(Locale.ROOT);
     String candidate;
@@ -254,6 +259,7 @@ public final class RemoteLink {
       if (host == null || host.isEmpty()) return null;
       // No user-info (http://user@host) and no host that looks like a local executable.
       if (uri.getRawUserInfo() != null) return null;
+      if (uri.getPort() > 65535) return null;
       return uri.toASCIIString();
     } catch (Exception e) {
       return null;

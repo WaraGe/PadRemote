@@ -27,7 +27,7 @@ public final class RemoteProtocol {
   /** Default PC server port. */
   public static final int DEFAULT_PORT = 8765;
   /** Current server/app protocol version. */
-  public static final String VERSION = "0.0.2";
+  public static final String VERSION = "0.0.3";
   /** Maximum characters accepted for a clipboard / typed text payload. */
   public static final int MAX_TEXT = 200000;
   /** Maximum zoom (Ctrl+wheel) notches the server accepts in one request. */
@@ -42,7 +42,10 @@ public final class RemoteProtocol {
                   "win", "alt_tab", "ctrl_c", "ctrl_v", "ctrl_a", "ctrl_z", "ctrl_s",
                   "arrow_up", "arrow_down", "arrow_left", "arrow_right",
                   "show_desktop", "copy", "paste",
-                  "f11", "ctrl_w", "ctrl_shift_t", "alt_f4")));
+                  "f11", "ctrl_w", "ctrl_shift_t", "alt_f4",
+                  // v0.0.3 playback presets: M toggles mute in YouTube/Netflix (Space and the
+                  // arrow keys were already whitelisted from v0.0.1)
+                  "m")));
 
   /** Whitelisted media / volume key actions. */
   public static final Set<String> MEDIA_ACTIONS =

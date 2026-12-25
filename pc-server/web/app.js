@@ -243,6 +243,12 @@
           return { ok: false, status: res.status, data: data };
         }
         setConnState(true, "", data.name || "");
+        // Any successful call proves the PC is awake: reset the backoff and keep the ping chain
+        // alive (e.g. right after the user fixed the token and pressed Connect).
+        pingDelay = PING_MS;
+        if (!pingBusy && !document.hidden && configured()) {
+          scheduleNextPing(PING_MS);
+        }
         return { ok: true, status: res.status, data: data };
       });
     }).catch(function (err) {
@@ -256,12 +262,27 @@
 
   // ------------------------------------------------------------------ latency ping + auto-reconnect
 
+  // v0.0.3: exponential backoff while the PC is asleep (6s → 12s → 24s → 48s → 60s max) instead
+  // of hammering the LAN every 6s, and no polling at all while the tab is hidden — the
+  // visibilitychange handler restarts the ping the moment the screen wakes up.
   var PING_MS = 6000;
+  var PING_MAX_MS = 60000;
+  var pingDelay = PING_MS;
+  var pingTimer = null;
   var pingBusy = false;
+
+  function stopPing() {
+    if (pingTimer) { clearTimeout(pingTimer); pingTimer = null; }
+  }
+
+  function scheduleNextPing(ms) {
+    stopPing();
+    pingTimer = setTimeout(function () { pingTimer = null; pingNow(); }, ms);
+  }
 
   function pingNow() {
     if (pingBusy || !configured() || document.hidden) return;
-    if (conn.error === "unauthorized") return; // wrong token: wait for the user to fix it
+    if (conn.error === "unauthorized") { scheduleNextPing(PING_MAX_MS); return; }
     pingBusy = true;
     var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
     var wasOn = connStatus() === "on";
@@ -270,22 +291,28 @@
       if (r.ok) {
         var t1 = (window.performance && performance.now) ? performance.now() : Date.now();
         rttMs = Math.max(0, Math.round(t1 - t0));
+        pingDelay = PING_MS;
         if (hadConnection && !wasOn && conn.connected) toast("PC에 다시 연결됐어요.");
         hadConnection = true;
       } else {
         rttMs = -1;
+        pingDelay = Math.min(PING_MAX_MS, pingDelay * 2);
       }
       renderConnUI();
+      if (document.hidden) return;
+      scheduleNextPing(conn.error === "unauthorized" ? PING_MAX_MS : pingDelay);
     });
   }
 
   function startPing() {
+    pingDelay = PING_MS;
+    stopPing();
     pingNow();
-    setInterval(pingNow, PING_MS);
   }
 
   document.addEventListener("visibilitychange", function () {
-    if (!document.hidden && configured()) pingNow();
+    if (document.hidden) { stopPing(); return; }
+    if (configured()) { pingDelay = PING_MS; pingNow(); }
   });
 
   // ------------------------------------------------------------------ trackpad
@@ -592,7 +619,9 @@
   function normalizeOpenUrl(raw) {
     var s = (raw || "").trim();
     if (!s || s.length > 4096) return null;
-    if (/[\s\u0000-\u001f\u007f]/.test(s)) return null;
+    // No whitespace, control characters, or invisible format characters (zero-width, bidi).
+    if (/[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/.test(s)) return null;
+    if (s.indexOf("\\") >= 0) return null; // browsers disagree on backslash hosts: reject outright
     var lower = s.toLowerCase(), candidate;
     if (lower.indexOf("http://") === 0 || lower.indexOf("https://") === 0) {
       candidate = s;
@@ -605,7 +634,8 @@
     }
     try {
       var u = new URL(candidate);
-      if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname || u.username) return null;
+      if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname || u.username || u.password) return null;
+      if (u.port && !/^\d{1,5}$/.test(u.port)) return null;
       return u.href;
     } catch (e) { return null; }
   }
@@ -698,7 +728,8 @@
       if (r.ok) toast("PC로 보냈어요: 텍스트 전송");
     });
   });
-  $$("#keyGrid [data-key]").forEach(function (b) {
+  // Playback presets + key grid share the same [data-key] handler (v0.0.3 adds Space and M).
+  $$("[data-key]").forEach(function (b) {
     b.addEventListener("click", function () {
       haptic(8);
       api("/api/key", { action: b.getAttribute("data-key") });

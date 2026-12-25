@@ -9,13 +9,15 @@ and a token-protected JSON API for the PadRemote Android app:
 
 The per-install pairing token is created once and kept in ``%APPDATA%\\PadRemote\\config.json``
 (``~/.config/PadRemote/config.json`` on macOS/Linux). Every ``/api/*`` call needs the
-``X-PadRemote-Token`` header; the token is compared in constant time. Bind to the LAN only —
-never forward the port on your router.
+``X-PadRemote-Token`` header; the token is compared in constant time, cross-site Origin /
+Sec-Fetch-Site headers and non-LAN Host names (DNS rebinding) are refused with 403, and no
+CORS headers are ever sent. Bind to the LAN only — never forward the port on your router.
 """
 
 import argparse
 import html
 import http.server
+import ipaddress
 import json
 import os
 import re
@@ -109,6 +111,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if extra:
             for key, value in extra.items():
                 self.send_header(key, value)
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        # Never emit Access-Control-Allow-Origin: the PWA is same-origin and no other web page
+        # may read these responses.
         self.end_headers()
         if not head:
             try:
@@ -120,22 +126,86 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._send(code, json.dumps(obj, ensure_ascii=False))
 
     def _is_loopback(self):
+        # v0.0.3: ipaddress-based (handles ::1, 0:0:0:0:0:0:0:1, ::ffff:127.0.0.1, ::ffff:7f00:1,
+        # 127.0.0.0/8 and zone ids) instead of a three-string comparison.
         host = self.client_address[0] if self.client_address else ""
-        return host in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+        return core.is_loopback_address(host)
 
     def _split(self):
         parts = urllib.parse.urlsplit(self.path)
         return parts.path, urllib.parse.parse_qs(parts.query)
 
     def _read_body(self):
+        """Returns (data, error_code): error_code is None, 400 (bad Content-Length) or 413."""
         try:
-            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.headers.get("Content-Length", "0")
+            length = int(str(raw).strip() or "0")
         except ValueError:
-            return b"", True
-        if length < 0 or length > core.MAX_BODY_BYTES:
-            return b"", False
+            return b"", 400
+        if length < 0:
+            return b"", 400
+        if length > core.MAX_BODY_BYTES:
+            return b"", 413
         data = self.rfile.read(length) if length else b""
-        return data, True
+        if len(data) != length:
+            return b"", 400
+        return data, None
+
+    # ---- v0.0.3 CSRF / DNS-rebinding guard for /api/* -----------------------------
+
+    @staticmethod
+    def _host_name(host_header):
+        """Host header → hostname without its port (IPv6 brackets stripped)."""
+        h = (host_header or "").strip()
+        if h.startswith("["):
+            end = h.find("]")
+            return h[1:end] if end > 0 else ""
+        if h.count(":") == 1:
+            name, port = h.split(":", 1)
+            return name if port.isdigit() else ""
+        if ":" in h:
+            return ""
+        return h
+
+    @staticmethod
+    def _is_allowed_host_name(name):
+        """IP literal, localhost, .local/.lan/.home.arpa, or a dotless LAN hostname.
+
+        A dotted public domain is rejected: an evil page doing DNS rebinding would send its own
+        domain as Host while resolving to this LAN address.
+        """
+        if not name:
+            return False
+        try:
+            ipaddress.ip_address(name)
+            return True
+        except ValueError:
+            pass
+        n = name.lower().rstrip(".")
+        if n == "localhost" or n.endswith(".local") or n.endswith(".lan") or n.endswith(".home.arpa"):
+            return True
+        return "." not in n and all(c.isalnum() or c == "-" for c in n)
+
+    def _api_guard(self):
+        """Blocks cross-site browser requests and DNS-rebinding Host headers on /api/*.
+
+        Returns None when the request may proceed, else (status, error). The pairing token is
+        still required by core.dispatch after this check; no CORS headers are ever sent, so a
+        random web page cannot read a response and cannot send the custom token header without
+        a preflight (OPTIONS is answered 405).
+        """
+        host_header = (self.headers.get("Host") or "").strip()
+        if not self._is_allowed_host_name(self._host_name(host_header)):
+            return 403, "forbidden_host"
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin:
+            expected = "http://" + host_header.lower()
+            if origin.rstrip("/").lower() != expected:
+                return 403, "forbidden_origin"
+        fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if fetch_site == "cross-site":
+            return 403, "forbidden_origin"
+        return None
 
     # ---- static files -------------------------------------------------------
 
@@ -242,6 +312,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._serve_static("setup.css", head=head)
                 return
             if path.startswith("/api/"):
+                denied = self._api_guard()
+                if denied is not None:
+                    self._json(denied[0], {"ok": False, "error": denied[1]})
+                    return
                 code, obj = core.dispatch(
                     self.server.backend, "GET", path, self.headers, None, self.server.token
                 )
@@ -254,9 +328,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not path_only.startswith("/api/"):
                 self._send(404, json.dumps({"ok": False, "error": "not_found"}))
                 return
-            body, ok = self._read_body()
-            if not ok:
-                self._json(413, {"ok": False, "error": "payload_too_large"})
+            body, error = self._read_body()
+            if error is not None:
+                # The body was not (fully) read: do not reuse this connection.
+                self.close_connection = True
+                self._json(
+                    error,
+                    {"ok": False, "error": "payload_too_large" if error == 413 else "bad_request"},
+                )
+                return
+            denied = self._api_guard()
+            if denied is not None:
+                self._json(denied[0], {"ok": False, "error": denied[1]})
                 return
             code, obj = core.dispatch(
                 self.server.backend, "POST", path_only, self.headers, body, self.server.token

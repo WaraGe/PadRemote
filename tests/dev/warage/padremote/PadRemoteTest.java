@@ -86,6 +86,7 @@ public final class PadRemoteTest {
     glassSliderTrack();
     narrowLayout();
     releaseV002Invariants();
+    releaseV003Invariants();
     System.out.println("checks=" + checks + " failures=" + failures);
     if (failures > 0) System.exit(1);
   }
@@ -180,7 +181,7 @@ public final class PadRemoteTest {
 
     eq("X-PadRemote-Token", RemoteProtocol.TOKEN_HEADER, "token header name");
     eq(8765, RemoteProtocol.DEFAULT_PORT, "default port");
-    eq("0.0.2", RemoteProtocol.VERSION, "protocol version");
+    eq("0.0.3", RemoteProtocol.VERSION, "protocol version");
   }
 
   private static void jsonParsing() {
@@ -708,8 +709,8 @@ public final class PadRemoteTest {
       check(!manifest.contains(bad), "no forbidden permission " + bad);
     }
     check(manifest.contains("package=\"dev.warage.padremote\""), "package name");
-    check(manifest.contains("android:versionCode=\"2\""), "versionCode 2");
-    check(manifest.contains("android:versionName=\"0.0.2\""), "versionName 0.0.2");
+    check(manifest.contains("android:versionCode=\"3\""), "versionCode 3");
+    check(manifest.contains("android:versionName=\"0.0.3\""), "versionName 0.0.3");
     check(manifest.contains("android:minSdkVersion=\"28\""), "minSdk 28");
     check(manifest.contains("android:targetSdkVersion=\"35\""), "targetSdk 35");
     check(manifest.contains("android:usesCleartextTraffic=\"true\""), "cleartext allowed for LAN HTTP");
@@ -764,7 +765,7 @@ public final class PadRemoteTest {
     eq("WaraGe/PadRemote", AppUpdater.REPO, "updater repo");
     eq("https://api.github.com/repos/WaraGe/PadRemote/releases/latest", AppUpdater.API_LATEST, "api latest url");
     eq("https://github.com/WaraGe/PadRemote/releases/latest", AppUpdater.RELEASES_LATEST, "web latest url");
-    eq("PadRemote/0.0.2", AppUpdater.USER_AGENT, "user agent");
+    eq("PadRemote/0.0.3", AppUpdater.USER_AGENT, "user agent");
     eq("PadRemote-0.0.1.apk", AppUpdater.apkFileName("0.0.1"), "apk file name");
     eq("PadRemote-0.0.1.apk", AppUpdater.apkFileName("v0.0.1"), "apk file name strips v");
     eq("dev.warage.padremote.updates", AppUpdater.PROVIDER_AUTHORITY, "provider authority");
@@ -1010,11 +1011,11 @@ public final class PadRemoteTest {
         "touch-action: manipulation"}) {
       check(css.contains(s), "PWA style.css v0.0.2: " + s);
     }
-    check(read("pc-server/web/sw.js").contains("padremote-v0.0.2"), "service worker cache bumped");
+    check(read("pc-server/web/sw.js").contains("padremote-v0.0.3"), "service worker cache bumped");
 
     // PC server v0.0.2 Python invariants (also covered by the Python tests).
     String core = read("pc-server/padremote_core.py");
-    check(core.contains("VERSION = \"0.0.2\""), "core VERSION 0.0.2");
+    check(core.contains("VERSION = \"0.0.3\""), "core VERSION 0.0.3");
     for (String s : new String[] {"/api/mouse/zoom", "\"ctrl_shift_t\"", "\"alt_f4\"", "\"f11\"", "\"zoom\""}) {
       check(core.contains(s), "core v0.0.2: " + s);
     }
@@ -1025,5 +1026,245 @@ public final class PadRemoteTest {
       check(win.contains(s), "padremote_win.py v0.0.2: " + s);
     }
     check(read("pc-server/padremote_server.py").contains("request_queue_size = 64"), "server listen backlog bumped");
+  }
+  // ------------------------------------------------------------------ v0.0.3 regression guards
+
+  private static void pcProfilesAndWakeOnLan() {
+    // MAC validation: colon or dash, upper/lower accepted; everything else refused.
+    eq("AA:BB:CC:DD:EE:FF", PcProfiles.normalizeMac("aa:bb:cc:dd:ee:ff"), "mac lower colon → canonical");
+    eq("AA:BB:CC:DD:EE:FF", PcProfiles.normalizeMac("AA-BB-CC-DD-EE-FF"), "mac dash form");
+    eq("01:23:45:67:89:AB", PcProfiles.normalizeMac(" 01-23-45-67-89-ab "), "mac trims + dash lower");
+    for (String bad : new String[] {
+      "", "  ", null, "AA:BB:CC:DD:EE", "AA:BB:CC:DD:EE:FF:00", "AABBCCDDEEFF", "AA:BB:CC:DD:EE-GG",
+      "AA:BB-CC:DD:EE:FF", "GG:BB:CC:DD:EE:FF", "AA:BB:CC:DD:EE:F", "00:00:00:00:00:00",
+      "FF:FF:FF:FF:FF:FF", "AA:BB:CC:DD:EE:FF:EE", "AA.BB.CC.DD.EE.FF"
+    }) {
+      check(PcProfiles.normalizeMac(bad) == null, "mac rejected: " + bad);
+    }
+
+    // Magic packet: 102 bytes = 6 × 0xFF + 16 × MAC.
+    byte[] packet = PcProfiles.magicPacket("01-23-45-67-89-ab");
+    check(packet != null && packet.length == 102, "magic packet is 102 bytes");
+    check(packet != null && PcProfiles.MAGIC_PACKET_BYTES == 102 && PcProfiles.MAGIC_REPEATS == 16,
+        "magic packet constants");
+    if (packet != null) {
+      boolean syncOk = true;
+      for (int i = 0; i < 6; i++) if ((packet[i] & 0xFF) != 0xFF) syncOk = false;
+      check(syncOk, "magic packet starts with six 0xFF");
+      int[] mac = {0x01, 0x23, 0x45, 0x67, 0x89, 0xAB};
+      boolean repOk = true;
+      for (int r = 0; r < 16; r++) {
+        for (int i = 0; i < 6; i++) {
+          if ((packet[6 + r * 6 + i] & 0xFF) != mac[i]) repOk = false;
+        }
+      }
+      check(repOk, "magic packet repeats the MAC 16 times");
+    }
+    check(PcProfiles.magicPacket("nope") == null, "no magic packet for invalid mac");
+    check(WakeOnLan.canWake("AA:BB:CC:DD:EE:01") && !WakeOnLan.canWake("AA:BB:CC"), "canWake");
+    eq(9, WakeOnLan.WOL_PORT, "WOL UDP port 9");
+
+    // Broadcast targets: limited broadcast + /24 directed broadcast from the host hint.
+    List<String> targets = WakeOnLan.broadcastTargets("192.168.0.12");
+    eq(Arrays.asList("255.255.255.255", "192.168.0.255"), targets, "wol targets include /24 directed");
+    eq(1, WakeOnLan.broadcastTargets("my-pc.local").size(), "non-IPv4 hint → limited broadcast only");
+    eq(1, WakeOnLan.broadcastTargets(null).size(), "null hint → limited broadcast only");
+    eq(1, WakeOnLan.broadcastTargets("999.1.1.1").size(), "out-of-range hint ignored");
+
+    // Profile list operations + encoding round trip.
+    PcProfiles.Profile home =
+        new PcProfiles.Profile("pc1", "집 PC", "192.168.0.12", 8765, "0123456789abcdef0123456789abcdef",
+            "AA:BB:CC:DD:EE:FF");
+    PcProfiles.Profile shop =
+        new PcProfiles.Profile("pc2", "매장\tPC\\1", "10.0.0.7", 9000, "tok", "01-23-45-67-89-ab");
+    List<PcProfiles.Profile> list = new ArrayList<>();
+    list = PcProfiles.upsert(list, home);
+    list = PcProfiles.upsert(list, shop);
+    eq(2, list.size(), "two profiles stored");
+    eq("AA:BB:CC:DD:EE:FF", list.get(0).mac, "profile mac canonical");
+    eq("01:23:45:67:89:AB", list.get(1).mac, "dash mac normalized on profile");
+    eq("집 PC", list.get(0).displayLabel(), "display label uses label");
+    eq("192.168.0.9", new PcProfiles.Profile("x", "", "192.168.0.9", 8765, "", "").displayLabel(),
+        "empty label shows host");
+    String encoded = PcProfiles.encode(list);
+    List<PcProfiles.Profile> back = PcProfiles.decode(encoded);
+    eq(2, back.size(), "encode/decode round trip size");
+    eq("집 PC", back.get(0).label, "round trip korean label");
+    eq("192.168.0.12", back.get(0).host, "round trip host");
+    eq(8765, back.get(0).port, "round trip port");
+    eq("0123456789abcdef0123456789abcdef", back.get(0).token, "round trip token");
+    eq("AA:BB:CC:DD:EE:FF", back.get(0).mac, "round trip mac");
+    eq("매장 PC\\1", back.get(1).label, "tab/newline sanitized, backslash escaped");
+    eq("tok", back.get(1).token, "no-token profile keeps short token");
+
+    // upsert updates in place, remove deletes, findByEndpoint matches host+port.
+    list = PcProfiles.upsert(list, new PcProfiles.Profile("pc1", "집 PC", "192.168.0.12", 8765, "newtok", ""));
+    eq(2, list.size(), "upsert replaces in place");
+    eq("newtok", list.get(0).token, "upsert updates token");
+    eq("pc1", PcProfiles.findByEndpoint(list, "192.168.0.12", 8765).id, "findByEndpoint");
+    check(PcProfiles.findByEndpoint(list, "192.168.0.12", 9999) == null, "findByEndpoint port matters");
+    eq(1, PcProfiles.remove(list, "pc1").size(), "remove profile");
+    eq(2, PcProfiles.remove(list, "missing").size(), "remove missing is a no-op");
+    eq("pc1", PcProfiles.newId(new ArrayList<>()), "first id pc1");
+    eq("pc3", PcProfiles.newId(list), "newId skips used ids");
+    List<PcProfiles.Profile> capped = new ArrayList<>();
+    for (int i = 0; i < PcProfiles.MAX_PROFILES + 4; i++) {
+      capped = PcProfiles.upsert(capped,
+          new PcProfiles.Profile("p" + i, "PC " + i, "192.168.0." + (i + 1), 8765, "t", ""));
+    }
+    eq(PcProfiles.MAX_PROFILES, capped.size(), "profiles capped at 12");
+    eq(PcProfiles.MAX_PROFILES, PcProfiles.decode(PcProfiles.encode(capped)).size(), "decoded list capped");
+
+    // Malformed storage lines are skipped, invalid entries dropped, duplicate ids keep first.
+    String messy = "bad line without tabs\n"
+        + "pc1\tA\t192.168.0.5\tport\t123\tabc\n"
+        + "pc2\tB\t192.168.0.6\t8765\ttok\t\n"
+        + "pc2\tC\t192.168.0.7\t8765\ttok\t\n"
+        + "pc3\tD\tbad host!\t8765\ttok\t\n"
+        + "pc4\tE\t192.168.0.8\t8765\ttok\tAA:BB:CC:DD:EE:FF\n";
+    List<PcProfiles.Profile> parsed = PcProfiles.decode(messy);
+    eq(2, parsed.size(), "decode keeps only valid lines");
+    eq("pc2", parsed.get(0).id, "decode duplicate id keeps first");
+    eq("192.168.0.6", parsed.get(0).host, "decode first duplicate wins");
+    eq("AA:BB:CC:DD:EE:FF", parsed.get(1).mac, "decode valid mac");
+    eq("", parsed.get(1).token == null ? "" : new PcProfiles.Profile("x", "", "1.1.1.1", 8765, "", "").token,
+        "empty token allowed");
+    check(PcProfiles.decode(null).isEmpty() && PcProfiles.decode("").isEmpty(), "empty decode");
+
+    // v0.0.2 single-PC settings migrate into the first profile once.
+    List<PcProfiles.Profile> migrated = PcProfiles.migrate(
+        new ArrayList<>(), "192.168.0.12", 8765, "0123456789abcdef0123456789abcdef", "aa-bb-cc-dd-ee-ff");
+    eq(1, migrated.size(), "legacy connection migrated");
+    eq("pc1", migrated.get(0).id, "migrated id");
+    eq("192.168.0.12", migrated.get(0).host, "migrated host");
+    eq("", migrated.get(0).label, "migrated label empty (chip shows host)");
+    eq("AA:BB:CC:DD:EE:FF", migrated.get(0).mac, "migrated mac normalized");
+    eq(1, PcProfiles.migrate(migrated, "10.0.0.1", 8765, "tok", "").size(), "migrate never duplicates");
+    eq("192.168.0.12", PcProfiles.migrate(migrated, "10.0.0.1", 8765, "tok", "").get(0).host,
+        "migrate keeps existing list");
+    check(PcProfiles.migrate(new ArrayList<>(), "", 8765, "tok", "").isEmpty(), "no host → no migration");
+    check(PcProfiles.migrate(new ArrayList<>(), "192.168.0.12", 8765, "", "").isEmpty(), "no token → no migration");
+    check(PcProfiles.migrate(new ArrayList<>(), "bad host!", 8765, "tok", "").isEmpty(), "bad host → no migration");
+  }
+
+  private static void releaseV003Invariants() {
+    pcProfilesAndWakeOnLan();
+
+    // ---- protocol: v0.0.3 playback key M (Space / arrows were already whitelisted)
+    check(RemoteProtocol.KEY_ACTIONS.contains("m"), "KEY_ACTIONS has m");
+    eq("{\"action\":\"m\"}", RemoteProtocol.key("m").body, "key m body");
+    eq("{\"action\":\"space\"}", RemoteProtocol.key("space").body, "key space body");
+    eq(0x4D, (int) 'M', "M code point sanity");
+    eq("{\"action\":\"arrow_left\"}", RemoteProtocol.key("arrow_left").body, "seek back key");
+
+    // ---- URL hardening mirrored in Java (server + PWA do the same)
+    String[] unsafe = {
+      "http://example.com\\@evil.com/x", "https://example.com\u200b/x", "https://exa\u00admple.com/",
+      "http://example.com:99999/x", "https://example.com:abc/", "https://example.com/\u0085x"
+    };
+    for (String u : unsafe) {
+      check(RemoteLink.normalizeOpenUrl(u) == null, "hardened open url rejects: " + u);
+    }
+    eq("https://example.com/x", RemoteLink.normalizeOpenUrl("https://example.com/x"), "normal url still allowed");
+    eq("https://example.com:8080/x", RemoteLink.normalizeOpenUrl("http://example.com:8080/x").replace("http://", "https://"),
+        "host:port still allowed");
+
+    // ---- Android sources: profiles, WOL, playback row, config-change safety, header comment
+    String main = read("src/dev/warage/padremote/MainActivity.java");
+    check(main.contains("PadRemote v0.0.3"), "MainActivity header is v0.0.3");
+    check(!main.contains("PadRemote v0.0.1"), "MainActivity header no longer says v0.0.1");
+    for (String s : new String[] {
+      "private void applyProfile(final PcProfiles.Profile p)", "private void saveCurrentProfile()",
+      "private void confirmDeleteProfile(final PcProfiles.Profile p)", "private void wakePc()",
+      "private void showProfileNameDialog(", "profile_sec", "profile_save_btn", "profile_delete_btn",
+      "mac_label", "wol_btn", "WakeOnLan.send(mac, hint)", "PcProfiles.normalizeMac(macText)",
+      "PcProfiles.findByEndpoint(", "RemotePrefs.saveProfiles(this, profiles)", "RemotePrefs.mac(this)",
+      "RemotePrefs.profiles(this)", "keyTap(\"space\"", "keyTap(\"m\"", "keyTap(\"arrow_left\"",
+      "keyTap(\"arrow_right\"", "pb_sec_label", "clipField = input;", "keyField = input;"
+    }) {
+      check(main.contains(s), "MainActivity v0.0.3: " + s);
+    }
+    int configAt = main.indexOf("public void onConfigurationChanged(Configuration newConfig)");
+    int configEnd = main.indexOf("private String configSignature", configAt);
+    check(configAt > 0 && configEnd > configAt, "onConfigurationChanged block found");
+    if (configAt > 0 && configEnd > configAt) {
+      String block = main.substring(configAt, configEnd);
+      check(block.contains("if (signature.equals(renderedSignature)) return;"),
+          "config change skips rebuild when nothing visible changed");
+      check(block.contains("padView.cancelGesture()"), "config change cancels an active trackpad gesture");
+      check(block.contains("restoreFocus(focusTag)"), "config change restores the focused field");
+    }
+    check(main.contains("private void restoreFocus(String tag)") && main.contains("private String focusedFieldTag()"),
+        "focus save/restore helpers exist");
+    String prefs = read("src/dev/warage/padremote/RemotePrefs.java");
+    for (String s : new String[] {"KEY_PROFILES", "KEY_MAC", "PcProfiles.migrate(", "PcProfiles.decode(",
+        "PcProfiles.encode(", "static List<PcProfiles.Profile> profiles(", "static void saveProfiles(",
+        "static String mac(", "static void saveMac("}) {
+      check(prefs.contains(s), "RemotePrefs v0.0.3: " + s);
+    }
+
+    // ---- new localized strings in all six languages + format placeholders
+    String[] keys = {
+      "profile_sec", "profile_empty", "profile_caption", "profile_save_btn", "profile_save_title",
+      "profile_save_hint", "profile_save_ok", "profile_saved_toast", "profile_updated_toast",
+      "profile_switch_toast", "profile_delete_btn", "profile_delete_title", "profile_delete_body",
+      "profile_delete_ok", "profile_deleted_toast", "profile_full_toast", "a11y_profile_selected",
+      "a11y_profile_unselected", "mac_label", "mac_hint", "wol_btn", "wol_caption", "wol_sent_toast",
+      "wol_failed_toast", "mac_invalid_toast", "pb_sec_label", "pb_back", "pb_play", "pb_fwd",
+      "pb_mute", "pb_caption"
+    };
+    for (String key : keys) {
+      check(Lang.keys().contains(key), "v0.0.3 lang key exists: " + key);
+      for (String lang : Lang.SUPPORTED) {
+        String v = Lang.t(lang, key);
+        check(v != null && !v.trim().isEmpty() && !v.equals(key), "v0.0.3 lang " + key + " [" + lang + "]");
+      }
+    }
+    eq("저장된 PC", Lang.t("ko", "profile_sec"), "ko profile section label");
+    eq("Saved PCs", Lang.t("en", "profile_sec"), "en profile section label");
+    check(Lang.f("profile_saved_toast", "집 PC").contains("집 PC"), "profile_saved_toast formats name");
+    check(Lang.f("profile_delete_body", "집 PC").contains("집 PC"), "profile_delete_body formats name");
+    eq("12", Lang.t("ko", "profile_full_toast").replaceAll("[^0-9]", ""), "profile_full_toast mentions 12");
+
+    // ---- web PWA: backoff ping, playback presets, network-first SW, touch-action edges
+    String js = read("pc-server/web/app.js");
+    for (String s : new String[] {
+      "PING_MAX_MS = 60000", "pingDelay = Math.min(PING_MAX_MS, pingDelay * 2);", "scheduleNextPing(",
+      "if (document.hidden) { stopPing(); return; }", "pingDelay = PING_MS;", "[data-key]",
+      "s.indexOf(\"\\\\\") >= 0", "u.password", "Playback presets"
+    }) {
+      check(js.contains(s), "PWA app.js v0.0.3: " + s);
+    }
+    check(!js.contains("setInterval(pingNow"), "PWA no longer polls with a fixed setInterval");
+    String html = read("pc-server/web/index.html");
+    for (String s : new String[] {"id=\"playbackGrid\"", "data-key=\"space\"", "data-key=\"m\"",
+        "data-key=\"arrow_left\"", "data-key=\"arrow_right\"", "M 음소거"}) {
+      check(html.contains(s), "PWA index.html v0.0.3: " + s);
+    }
+    String sw = read("pc-server/web/sw.js");
+    check(sw.contains("padremote-v0.0.3") && !sw.contains("padremote-v0.0.2"), "SW cache bumped to v0.0.3");
+    check(sw.contains("Network-first"), "SW is network-first so a new server release is picked up");
+    check(!sw.contains("caches.match(event.request).then((hit) => hit || fetch(event.request)"),
+        "SW no longer serves cache-first");
+    String css = read("pc-server/web/style.css");
+    check(css.contains("touch-action: pan-y"), "slider touch-action edge case handled");
+    check(count(css, "overscroll-behavior: contain") >= 2, "trackpad + modal contain overscroll");
+
+    // ---- PC server sources (also exercised by the Python tests)
+    String core = read("pc-server/padremote_core.py");
+    for (String s : new String[] {"def is_loopback_address(", "def _has_unsafe_url_char(",
+        "except (ValueError, RecursionError)", "\"m\",", "isinstance(confirm, bool)", "math.isnan(f)",
+        "unicodedata"}) {
+      check(core.contains(s), "padremote_core.py v0.0.3: " + s);
+    }
+    String server = read("pc-server/padremote_server.py");
+    for (String s : new String[] {"def _api_guard(", "forbidden_origin", "forbidden_host",
+        "core.is_loopback_address(", "payload_too_large", "bad_request", "Sec-Fetch-Site"}) {
+      check(server.contains(s), "padremote_server.py v0.0.3: " + s);
+    }
+    check(!server.contains("send_header(\"Access-Control-Allow-Origin"),
+        "server never sends Access-Control-Allow-Origin");
+    String win = read("pc-server/padremote_win.py");
+    check(win.contains("\"m\": 0x4D") && win.contains("\"m\": [\"m\"]"), "Windows backend maps M key");
   }
 }

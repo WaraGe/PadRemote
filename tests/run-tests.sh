@@ -25,6 +25,8 @@ mkdir -p build/test-classes
   src/dev/warage/padremote/RemoteProtocol.java \
   src/dev/warage/padremote/RemoteLink.java \
   src/dev/warage/padremote/RemoteClient.java \
+  src/dev/warage/padremote/PcProfiles.java \
+  src/dev/warage/padremote/WakeOnLan.java \
   src/dev/warage/padremote/TrackpadMath.java \
   src/dev/warage/padremote/ClipHistory.java \
   tests/dev/warage/padremote/PadRemoteTest.java

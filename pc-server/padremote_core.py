@@ -8,14 +8,16 @@ per-install token file. The actual Windows mouse/keyboard/clipboard calls live i
 """
 
 import hmac
+import ipaddress
 import json
 import math
 import os
 import secrets
 import sys
+import unicodedata
 import urllib.parse
 
-VERSION = "0.0.2"
+VERSION = "0.0.3"
 DEFAULT_PORT = 8765
 TOKEN_HEADER = "X-PadRemote-Token"
 MAX_BODY_BYTES = 1024 * 1024
@@ -29,6 +31,8 @@ KEY_ACTIONS = {
     "show_desktop", "copy", "paste",
     # v0.0.2 quick PC shortcuts for movie / webtoon watching
     "f11", "ctrl_w", "ctrl_shift_t", "alt_f4",
+    # v0.0.3 playback presets: M toggles mute in YouTube/Netflix (Space + arrows were already here)
+    "m",
 }
 MEDIA_ACTIONS = {"play_pause", "next", "prev", "stop", "mute", "vol_up", "vol_down"}
 POWER_ACTIONS = {"lock", "screen_off", "sleep", "restart", "shutdown"}
@@ -46,14 +50,36 @@ class BackendError(RuntimeError):
 
 
 def token_matches(expected, provided):
-    """Constant-time token comparison (bytes or str). Empty/None never matches."""
+    """Constant-time token comparison (bytes or str). Empty/None/other types never match."""
     if not expected or provided is None:
         return False
     if isinstance(expected, str):
         expected = expected.encode("utf-8")
     if isinstance(provided, str):
         provided = provided.encode("utf-8")
-    return hmac.compare_digest(expected, provided)
+    if not isinstance(expected, (bytes, bytearray)) or not isinstance(provided, (bytes, bytearray)):
+        return False
+    return hmac.compare_digest(bytes(expected), bytes(provided))
+
+
+def is_loopback_address(host):
+    """True only for a real loopback peer address (IPv4 127.0.0.0/8, IPv6 ::1, IPv4-mapped).
+
+    Handles every textual form a dual-stack listener can report, e.g. ``::1``,
+    ``0:0:0:0:0:0:0:1``, ``::ffff:127.0.0.1`` and ``::ffff:7f00:1``; zone ids are stripped.
+    """
+    if not host:
+        return False
+    text = str(host).strip()
+    if "%" in text:
+        text = text.split("%", 1)[0]
+    try:
+        ip = ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback
 
 
 def is_valid_port(port):
@@ -117,21 +143,42 @@ def has_scheme_colon(text):
     return True
 
 
+def _has_unsafe_url_char(text):
+    """Whitespace, controls (C0/C1), invisible format chars (zero-width, bidi) or backslash."""
+    for ch in text:
+        if ch == "\\":
+            return True
+        cat = unicodedata.category(ch)
+        if cat[0] in ("C", "Z") or ch in ("\u2028", "\u2029"):
+            return True
+    return False
+
+
 def is_valid_open_url(url):
-    """True only for an absolute http:// or https:// URL with a host and no spaces/controls."""
+    """True only for an absolute http:// or https:// URL with a host and no spaces/controls.
+
+    v0.0.3 hardening: rejects backslashes (``http://host\\@evil`` userinfo confusion), invisible
+    Unicode format characters (zero-width / bidi), C1 controls, user-info, and a port outside
+    1..65535 (``parsed.port`` raises ValueError for garbage or out-of-range ports).
+    """
     if not isinstance(url, str):
         return False
     if not url or len(url) > MAX_URL_CHARS or has_control_or_space(url):
         return False
+    if _has_unsafe_url_char(url):
+        return False
     try:
         parsed = urllib.parse.urlsplit(url)
+        port = parsed.port
     except ValueError:
         return False
     if parsed.scheme.lower() not in ("http", "https"):
         return False
     if not parsed.netloc or not parsed.hostname:
         return False
-    if parsed.username is not None:
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    if port is not None and not 1 <= port <= 65535:
         return False
     return True
 
@@ -290,7 +337,10 @@ def _dispatch_post(backend, route, data):
         value = data.get("value")
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError("bad_value")
-        v = int(round(float(value)))
+        f = float(value)
+        if math.isnan(f) or math.isinf(f):
+            raise ValueError("bad_value")
+        v = int(round(f))
         if not 0 <= v <= 100:
             raise ValueError("bad_value")
         backend.volume(v)
@@ -315,7 +365,9 @@ def _dispatch_post(backend, route, data):
         action = data.get("action")
         if action not in POWER_ACTIONS:
             raise ValueError("bad_action")
-        if action in DESTRUCTIVE_POWER and data.get("confirm") is not True:
+        # Strict boolean: only JSON true confirms. "true", 1, [1] and friends are all refused.
+        confirm = data.get("confirm")
+        if action in DESTRUCTIVE_POWER and not (isinstance(confirm, bool) and confirm is True):
             return _error(400, "confirmation_required")
         backend.power(action)
         return 200, {"ok": True}
@@ -336,7 +388,9 @@ def parse_json_body(body):
         return None
     try:
         return json.loads(body)
-    except ValueError:
+    except (ValueError, RecursionError):
+        # Deeply nested arrays/objects raise RecursionError, which is not a ValueError; without
+        # this the request thread died and the client saw a dropped connection instead of 400.
         return None
 
 

@@ -43,7 +43,7 @@ VK = {
     "down": 0x28,
     "delete": 0x2E,
     "win": 0x5B,
-    "a": 0x41, "c": 0x43, "d": 0x44, "s": 0x53, "t": 0x54, "v": 0x56, "w": 0x57, "z": 0x5A,
+    "a": 0x41, "c": 0x43, "d": 0x44, "m": 0x4D, "s": 0x53, "t": 0x54, "v": 0x56, "w": 0x57, "z": 0x5A,
     "f4": 0x73, "f11": 0x7A,
     "mute": 0xAD, "vol_down": 0xAE, "vol_up": 0xAF,
     "next": 0xB0, "prev": 0xB1, "stop": 0xB2, "play_pause": 0xB3,
@@ -75,6 +75,8 @@ KEY_ACTIONS = {
     "ctrl_w": ["control", "w"],
     "ctrl_shift_t": ["control", "shift", "t"],
     "alt_f4": ["alt", "f4"],
+    # v0.0.3 playback preset: YouTube/Netflix M toggles mute (Space and arrows already mapped)
+    "m": ["m"],
 }
 
 MOUSE_LEFT_DOWN = 0x0002

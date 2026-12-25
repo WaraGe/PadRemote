@@ -4,10 +4,10 @@
 
 **只靠一個 Wi‑Fi，把 PC 當作觸控板、遙控器與剪貼簿/連結傳送工具** — Windows PC 搭配伺服器（只用 Python 標準函式庫）、由 PC 直接提供的 iPhone 網頁應用程式（PWA），以及與 PadFont、PadCTS 同一套液態玻璃框架的 Android 平板應用程式。
 
-- 最新版本：**v0.0.2**（`versionCode 2`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.2.apk`、`PadRemote-0.0.2.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.0.3**（`versionCode 3`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.3.apk`、`PadRemote-0.0.3.apk.sha256`、`PadRemote-pc-server.zip`
 - 簽署憑證指紋（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，僅 v3）
-- v0.0.2 變更：雙指縮放（Ctrl+滾輪）、快速 PC 快速鍵（F11 · Ctrl+W · Ctrl+Shift+T · Alt+F4 · 顯示桌面）、延遲徽章與自動重連、Win32 64 位元結構與剪貼簿記憶體洩漏修正 — [CHANGELOG.md](CHANGELOG.md)
+- v0.0.3 變更：儲存的 PC 設定檔（一鍵切換）、Wake-on-LAN（純 Java UDP 魔術封包）、4 個播放操作鍵（← 後退 5 秒 · Space · → 前進 5 秒 · M 靜音）、PC 伺服器 Origin/Host 安全防護、URL 強化與 PWA 退避重連 — [CHANGELOG.md](CHANGELOG.md)
 - 授權：GPL-3.0-only
 
 ## 組成
@@ -16,7 +16,7 @@
 |---|---|---|
 | Windows PC 伺服器 | `pc-server/` | 僅使用 Python 3.9+ 標準函式庫（零第三方套件）。透過 Win32 `ctypes` 實際控制滑鼠移動/點擊/捲動、鍵盤、音量與媒體鍵、剪貼簿讀寫、開啟 URL、螢幕鎖定/關閉/睡眠/重新啟動/關機。在主控台與設定頁面顯示 QR 碼與區網 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一鍵啟動。 |
 | iPhone 網頁應用程式（PWA） | `pc-server/web/` | 直接由 PC 伺服器提供。含 `manifest.webmanifest`、iOS 加入主畫面、三個分頁（觸控板 · 媒體/傳送 · 連線/設定）、純中性淺色/深色。 |
-| Android 平板應用程式 | `src/` → `PadRemote-0.0.2.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
+| Android 平板應用程式 | `src/` → `PadRemote-0.0.3.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
 
 ## 功能（三個分頁，區塊分明）
 
@@ -28,14 +28,16 @@
 - **延遲（RTT）徽章 · 自動重連**：狀態徽章顯示往返延遲（ms），Wi‑Fi 中斷後每隔幾秒自動重連
 
 ### 2. 媒體 · 傳送
-- **媒體控制**：上一首 / 播放·暫停 / 下一首
+- **媒體控制**：上一首 / 播放·暫停 / 下一首 + **4 個播放操作鍵**：後退 5 秒（`←`）· 播放/暫停（`Space`）· 前進 5 秒（`→`）· M 靜音（`M`）（YouTube·Netflix）
 - **音量**：靜音 / − / + / 滑桿
 - **剪貼簿 · 連結傳送**：傳送文字/連結到 PC、在 PC 直接開啟 URL、取得 PC 剪貼簿、最近傳送項目
 - **鍵盤 · 快速鍵**：傳送文字，Enter / Esc / Backspace / Tab / Win / Alt+Tab / Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+Z / 方向鍵 / **顯示桌面 · F11 全螢幕 · Ctrl+W 關閉分頁 · Ctrl+Shift+T 還原分頁 · Alt+F4 關閉視窗**
 - **PC 電源**：螢幕鎖定 / 關閉螢幕 / 睡眠 / 重新啟動 / 關機 — 重新啟動與關機一律先顯示不透明確認對話框
 
 ### 3. 連線 · 設定
+- **儲存的 PC 設定檔**：最多儲存 12 台 PC，點按晶片一鍵切換名稱·主機·連接埠·代碼·MAC；`儲存目前 PC`、刪除、v0.0.2 單 PC 設定自動遷移
 - **PC 連線**：IP · 連接埠 · 代碼（可整段貼上配對 URL）、連線 / 中斷 / 測試連線、複製 PC 伺服器啟動命令
+- **Wake-on-LAN（選用）**：輸入 MAC（`AA:BB:CC:DD:EE:FF` / `AA-BB-CC-DD-EE-FF`）後點按 **喚醒 PC（WOL）** — 純 Java UDP 魔術封包（102 位元組，UDP 9），不新增權限
 - **觸控板行為**：游標與捲動靈敏度（20–300%）、輕點點擊、自然捲動、觸覺回饋
 - **顯示 · 主題**：自動 / 淺色 / 深色
 - **液態玻璃**：底部列（`dock_glass_pct`）與卡片（`card_glass_pct`）兩個獨立的 0–100% 滑桿，100% 完全透明，**所有對話框一律不透明（`DIALOG_PERCENT=0`）**
@@ -54,15 +56,16 @@
 在 Safari 開啟 QR/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 加入主畫面**。
 
 ### 3) Android（OPD2515 等）
-安裝 `PadRemote-0.0.2.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
+安裝 `PadRemote-0.0.3.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
 
 ## 安全性
 
 - 所有 `/api/*` 都需要 **配對代碼**（每次安裝隨機產生一次，存於 `%APPDATA%\PadRemote\config.json`），以 `X-PadRemote-Token` 標頭傳送並用**定時比較**驗證。缺少或錯誤回傳 401。
 - 預設只綁定區網（`0.0.0.0:8765`）。**僅在可信任的家用 Wi‑Fi 使用**，切勿用路由器連接埠轉送開放到網際網路。
-- 顯示 QR 碼與代碼的 `/setup` 頁面**僅限本機（回送位址）存取**。
-- 「在 PC 開啟 URL」**只允許 `http://` 與 `https://`** — `file://`、`cmd://`、`javascript:`、`data:` 等都會被應用程式與伺服器雙方拒絕。
-- 重新啟動與關機在 API 層也必須帶 `"confirm": true`，否則回傳 400；應用程式/PWA 一律先顯示不透明確認對話框。
+- 顯示 QR 碼與代碼的 `/setup` 頁面**僅限本機（回送位址）存取**（IPv4 `127.0.0.0/8`、IPv6 `::1`、IPv4 對應 `::ffff:127.0.0.1`，以 `ipaddress` 判定）。
+- **CSRF / Origin / DNS 重新綁定防護**：`/api/*` 拒絕其他來源的 `Origin`（403 `forbidden_origin`）、`Sec-Fetch-Site: cross-site` 以及公網網域 `Host`（403 `forbidden_host`）；絕不傳送 `Access-Control-Allow-Origin`，`OPTIONS` 回傳 405。
+- 「在 PC 開啟 URL」**只允許 `http://` 與 `https://`** — `file://`、`cmd://`、`javascript:`、`data:` 等都會被應用程式與伺服器雙方拒絕。反斜線（`http://host\@evil`）、零寬/雙向等不可見 Unicode 格式字元、C1 控制字元和超出範圍的連接埠同樣拒絕。
+- 重新啟動與關機在 API 層必須帶 JSON 布林值 `"confirm": true`（`"true"`、`1` 均無效），否則回傳 400；應用程式/PWA 一律先顯示不透明確認對話框。
 - Android 權限恰好四個：`INTERNET`、`ACCESS_NETWORK_STATE`、`VIBRATE`、`REQUEST_INSTALL_PACKAGES`。無 root、無 hook、無前景服務。
 
 ## PC 伺服器 API（皆需 `X-PadRemote-Token` 標頭）
@@ -88,7 +91,7 @@
 # Android（JDK 17 + Android SDK 35 build-tools 35.0.0，不使用 Gradle）
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# 測試（JVM 783 項檢查 + Python 42 個測試）
+# 測試（JVM 1,161 項檢查 + Python 53 個測試）
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # 單獨執行 PC 伺服器（開發用；非 Windows 主機上輸入控制回傳 501）
@@ -97,8 +100,8 @@ python3 pc-server/padremote_server.py --port 8765 --no-browser
 
 ## 驗證狀態（據實記錄）
 
-- **自動化測試通過**：JVM 783 項檢查（協定序列化、URL 白名單、靈敏度/手勢計算、中性背景/不透明對話框不變量、5 圖示一致性、`AppUpdater` 403→302 退回、SHA-256、6 語言鍵值）· Python 42 個測試（401/200、定時比較代碼、URL 協定、模擬剪貼簿、命令分派、PWA 靜態資源、manifest、純中性 CSS、QR 編碼器，v0.0.2 雙指縮放計算、快速快速鍵白名單、40 位元組 Win32 `INPUT` 佈局與假 DLL 模擬、PWA 剪貼簿回退/安全區、伺服器監聽佇列）。
-- **未在實機驗證**：真實 Windows PC 上的滑鼠/鍵盤/剪貼簿注入、真實 iPhone Safari PWA 觸控手勢、在實體 OPD2515 上執行應用程式。此建置環境沒有 Windows、iPhone 或實體裝置。（v0.0.2 已在 Linux 上用記錄型假 Win32 DLL 自動驗證 64 位元 Win32 `INPUT` 佈局、組合鍵、Unicode、剪貼簿歸屬與睡眠參數，但仍未執行真實 Windows 呼叫。）
+- **自動化測試通過**：JVM 1,161 項檢查（協定序列化、URL 白名單、靈敏度/手勢計算、中性背景/不透明對話框不變量、5 圖示一致性、`AppUpdater` 403→302 退回、SHA-256、6 語言鍵值；v0.0.3 `PcProfiles` MAC 驗證、102 位元組魔術封包、序列化/遷移、`WakeOnLan.broadcastTargets`、`onConfigurationChanged` 手勢取消/焦點還原、新增 31 個鍵 × 6 語言、PWA 退避/SW/播放列）· Python 53 個測試（401/200、定時比較代碼、URL 協定、模擬剪貼簿、命令分派、PWA 靜態資源、manifest、純中性 CSS、QR 編碼器，v0.0.2 雙指縮放/快速鍵/40 位元組 Win32 `INPUT` 模擬，v0.0.3 Origin · Sec-Fetch-Site · Host 防護 403、無 CORS 標頭、回送位址格式、負 Content-Length 400、深層巢狀 JSON 400、嚴格布林 `confirm`、URL 強化、M/Space/方向鍵對應）。
+- **未在實機驗證**：真實 Windows PC 上的滑鼠/鍵盤/剪貼簿注入、真實路由器/WOL 電腦上的 Wake-on-LAN 魔術封包接收（僅封包位元組與廣播位址由 JVM 測試涵蓋）、真實 iPhone Safari PWA 觸控手勢/退避 ping/網路優先 SW、實體 OPD2515 上的設定檔切換·MAC 輸入·焦點還原·播放操作列。此建置環境沒有 Windows、iPhone 或實體裝置。
 
 ## 致謝 · 授權
 

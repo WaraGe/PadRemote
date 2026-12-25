@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// PadRemote — pure-Java saved PC profiles + Wake-on-LAN MAC rules (v0.0.3).
+package dev.warage.padremote;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Saved PC profiles (label / host / port / token / MAC) and the Wake-on-LAN magic-packet builder.
+ *
+ * <p>No Android imports: the desktop JVM tests drive the exact serialization, legacy migration,
+ * MAC validation and packet bytes the settings screen uses. The profiles are stored as one
+ * escaped line-per-profile string in SharedPreferences ({@code remote/profiles}); existing single
+ * PC settings ({@code host}/{@code port}/{@code token}) are migrated into the first profile
+ * when the list is still empty, so an upgrade from v0.0.2 keeps the connected PC.
+ */
+public final class PcProfiles {
+  /** Maximum number of saved PCs (a home PC, a shop PC, a laptop…). */
+  public static final int MAX_PROFILES = 12;
+  /** Maximum characters kept for a profile label. */
+  public static final int MAX_LABEL = 40;
+  /** Magic packet size: 6 × 0xFF + 16 × MAC. */
+  public static final int MAGIC_PACKET_BYTES = 102;
+  /** MAC repetitions inside a magic packet. */
+  public static final int MAGIC_REPEATS = 16;
+
+  private PcProfiles() {}
+
+  /** One saved PC. {@code label} may be empty (the UI then shows the host). */
+  public static final class Profile {
+    public final String id;
+    public final String label;
+    public final String host;
+    public final int port;
+    public final String token;
+    public final String mac;
+
+    public Profile(String id, String label, String host, int port, String token, String mac) {
+      this.id = id == null ? "" : id.trim();
+      this.label = cleanLabel(label);
+      this.host = RemoteLink.cleanHost(host);
+      this.port = RemoteLink.isValidPort(port) ? port : RemoteProtocol.DEFAULT_PORT;
+      this.token = token == null ? "" : token.trim();
+      String normalized = normalizeMac(mac);
+      this.mac = normalized == null ? "" : normalized;
+    }
+
+    /** Name shown on the chip: the label when set, otherwise the host. */
+    public String displayLabel() {
+      return label.isEmpty() ? host : label;
+    }
+
+    /** True when both point at the same PC host and port (ignores label / token / MAC). */
+    public boolean sameEndpoint(Profile other) {
+      return other != null && host.equals(other.host) && port == other.port;
+    }
+  }
+
+  // ---------------------------------------------------------------- MAC + magic packet
+
+  /**
+   * Validates a MAC address written as {@code AA:BB:CC:DD:EE:FF} or {@code AA-BB-CC-DD-EE-FF}
+   * (lowercase accepted) and returns the canonical uppercase colon form, or null when invalid.
+   * All-zero and broadcast addresses can never be woken and are rejected.
+   */
+  public static String normalizeMac(String raw) {
+    if (raw == null) return null;
+    String s = raw.trim();
+    if (s.isEmpty()) return null;
+    char sep;
+    if (s.indexOf(':') >= 0 && s.indexOf('-') < 0) sep = ':';
+    else if (s.indexOf('-') >= 0 && s.indexOf(':') < 0) sep = '-';
+    else return null;
+    String[] parts = s.split(sep == ':' ? ":" : "-", -1);
+    if (parts.length != 6) return null;
+    StringBuilder out = new StringBuilder(17);
+    for (int i = 0; i < 6; i++) {
+      String p = parts[i];
+      if (p.length() != 2 || !isHex(p.charAt(0)) || !isHex(p.charAt(1))) return null;
+      if (i > 0) out.append(':');
+      out.append(p.toUpperCase(Locale.ROOT));
+    }
+    String canonical = out.toString();
+    if ("00:00:00:00:00:00".equals(canonical) || "FF:FF:FF:FF:FF:FF".equals(canonical)) return null;
+    return canonical;
+  }
+
+  /** 6 MAC bytes, or null for an invalid MAC. */
+  public static byte[] macBytes(String mac) {
+    String canonical = normalizeMac(mac);
+    if (canonical == null) return null;
+    byte[] out = new byte[6];
+    int at = 0;
+    for (int i = 0; i < 6; i++) {
+      int hi = Character.digit(canonical.charAt(at), 16);
+      int lo = Character.digit(canonical.charAt(at + 1), 16);
+      out[i] = (byte) ((hi << 4) | lo);
+      at += 3;
+    }
+    return out;
+  }
+
+  /**
+   * Wake-on-LAN magic packet: 6 bytes of 0xFF followed by the 6-byte MAC repeated 16 times
+   * (102 bytes), or null when the MAC is invalid.
+   */
+  public static byte[] magicPacket(String mac) {
+    byte[] addr = macBytes(mac);
+    if (addr == null) return null;
+    byte[] packet = new byte[MAGIC_PACKET_BYTES];
+    for (int i = 0; i < 6; i++) packet[i] = (byte) 0xFF;
+    for (int r = 0; r < MAGIC_REPEATS; r++) {
+      System.arraycopy(addr, 0, packet, 6 + r * 6, 6);
+    }
+    return packet;
+  }
+
+  private static boolean isHex(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+  }
+
+  // ---------------------------------------------------------------- list operations
+
+  /** The smallest unused id ({@code pc1} … {@code pc12}) for a new profile. */
+  public static String newId(List<Profile> list) {
+    for (int n = 1; n <= MAX_PROFILES + 50; n++) {
+      String id = "pc" + n;
+      boolean used = false;
+      if (list != null) {
+        for (Profile p : list) {
+          if (p != null && id.equals(p.id)) {
+            used = true;
+            break;
+          }
+        }
+      }
+      if (!used) return id;
+    }
+    return "pc" + System.nanoTime();
+  }
+
+  /** Returns the profile with the same host + port, or null. */
+  public static Profile findByEndpoint(List<Profile> list, String host, int port) {
+    if (list == null) return null;
+    String h = RemoteLink.cleanHost(host);
+    for (Profile p : list) {
+      if (p != null && p.host.equals(h) && p.port == port) return p;
+    }
+    return null;
+  }
+
+  /** Replaces the profile with the same id (in place) or appends it; capped at MAX_PROFILES. */
+  public static List<Profile> upsert(List<Profile> list, Profile profile) {
+    List<Profile> out = new ArrayList<>();
+    if (list != null) out.addAll(list);
+    if (profile == null) return out;
+    Profile clean = sanitize(profile);
+    if (clean == null) return out;
+    for (int i = 0; i < out.size(); i++) {
+      if (out.get(i) != null && out.get(i).id.equals(clean.id)) {
+        out.set(i, clean);
+        return out;
+      }
+    }
+    if (out.size() >= MAX_PROFILES) return out;
+    out.add(clean);
+    return out;
+  }
+
+  /** Removes the profile with {@code id}; missing ids leave the list unchanged. */
+  public static List<Profile> remove(List<Profile> list, String id) {
+    List<Profile> out = new ArrayList<>();
+    if (list == null) return out;
+    for (Profile p : list) {
+      if (p == null) continue;
+      if (id != null && id.equals(p.id)) continue;
+      out.add(p);
+    }
+    return out;
+  }
+
+  /**
+   * v0.0.3 upgrade path: when no profile exists yet but the v0.0.2 single-PC connection is
+   * valid, turn it into the first saved profile (label empty → chip shows the host).
+   */
+  public static List<Profile> migrate(
+      List<Profile> existing, String host, int port, String token, String mac) {
+    List<Profile> out = new ArrayList<>();
+    if (existing != null) out.addAll(existing);
+    if (!out.isEmpty()) return out;
+    String h = RemoteLink.cleanHost(host);
+    String t = token == null ? "" : token.trim();
+    if (!RemoteLink.isValidHost(h) || !RemoteLink.isValidToken(t)) return out;
+    int p = RemoteLink.isValidPort(port) ? port : RemoteProtocol.DEFAULT_PORT;
+    Profile profile = sanitize(new Profile("pc1", "", h, p, t, mac));
+    if (profile != null) out.add(profile);
+    return out;
+  }
+
+  private static Profile sanitize(Profile p) {
+    String host = RemoteLink.cleanHost(p.host);
+    if (!RemoteLink.isValidHost(host)) return null;
+    int port = RemoteLink.isValidPort(p.port) ? p.port : RemoteProtocol.DEFAULT_PORT;
+    String token = p.token == null ? "" : p.token.trim();
+    if (!token.isEmpty() && !RemoteLink.isValidToken(token)) token = "";
+    String id = p.id == null ? "" : p.id.replaceAll("[^A-Za-z0-9_-]", "");
+    if (id.isEmpty()) id = "pc" + System.nanoTime();
+    return new Profile(id, cleanLabel(p.label), host, port, token, p.mac);
+  }
+
+  private static String cleanLabel(String label) {
+    if (label == null) return "";
+    String s = label.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim();
+    if (s.length() > MAX_LABEL) s = s.substring(0, MAX_LABEL);
+    return s;
+  }
+
+  // ---------------------------------------------------------------- storage encoding
+
+  /** Encodes profiles as one string: one profile per line, fields separated by tab, escaped. */
+  public static String encode(List<Profile> list) {
+    if (list == null || list.isEmpty()) return "";
+    StringBuilder sb = new StringBuilder();
+    int written = 0;
+    for (Profile raw : list) {
+      if (raw == null || written >= MAX_PROFILES) continue;
+      Profile p = sanitize(raw);
+      if (p == null) continue;
+      if (written > 0) sb.append('\n');
+      sb.append(escape(p.id))
+          .append('\t').append(escape(p.label))
+          .append('\t').append(escape(p.host))
+          .append('\t').append(p.port)
+          .append('\t').append(escape(p.token))
+          .append('\t').append(escape(p.mac));
+      written++;
+    }
+    return sb.toString();
+  }
+
+  /** Decodes the stored string; malformed lines are skipped, duplicate ids keep the first. */
+  public static List<Profile> decode(String raw) {
+    List<Profile> out = new ArrayList<>();
+    if (raw == null || raw.isEmpty()) return out;
+    for (String line : raw.split("\n", -1)) {
+      if (line.isEmpty() || out.size() >= MAX_PROFILES) continue;
+      String[] f = line.split("\t", -1);
+      if (f.length < 6) continue;
+      int port;
+      try {
+        port = Integer.parseInt(f[3].trim());
+      } catch (NumberFormatException e) {
+        continue;
+      }
+      Profile p = sanitize(new Profile(unescape(f[0]), unescape(f[1]), unescape(f[2]), port,
+          unescape(f[4]), unescape(f[5])));
+      if (p == null) continue;
+      boolean dup = false;
+      for (Profile q : out) {
+        if (q.id.equals(p.id)) {
+          dup = true;
+          break;
+        }
+      }
+      if (!dup) out.add(p);
+    }
+    return out;
+  }
+
+  private static String escape(String s) {
+    if (s == null) return "";
+    StringBuilder out = new StringBuilder(s.length());
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c == '\\') out.append("\\\\");
+      else if (c == '\t') out.append("\\t");
+      else if (c == '\n') out.append("\\n");
+      else if (c == '\r') out.append("\\r");
+      else out.append(c);
+    }
+    return out.toString();
+  }
+
+  private static String unescape(String s) {
+    if (s == null) return "";
+    StringBuilder out = new StringBuilder(s.length());
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c != '\\' || i + 1 >= s.length()) {
+        out.append(c);
+        continue;
+      }
+      char n = s.charAt(++i);
+      if (n == 't') out.append('\t');
+      else if (n == 'n') out.append('\n');
+      else if (n == 'r') out.append('\r');
+      else if (n == '\\') out.append('\\');
+      else out.append(n);
+    }
+    return out.toString();
+  }
+}

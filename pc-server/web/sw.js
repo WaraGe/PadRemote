@@ -1,7 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only — PadRemote PWA service worker.
  * Caches only the static shell; /api/* is never cached. On a plain-http LAN address browsers do
- * not register service workers (not a secure context), so the PWA still works online without it. */
-const CACHE = "padremote-v0.0.2";
+ * not register service workers (not a secure context), so the PWA still works online without it.
+ *
+ * v0.0.3: network-first for the shell. A new PC server release is picked up on the next load
+ * (cache-first could keep serving the old app.js until every client happened to clear it), while
+ * the previous cache still answers when the PC is asleep. The cache name is bumped every release
+ * and the old one is deleted on activate. */
+const CACHE = "padremote-v0.0.3";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {
@@ -17,11 +22,14 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.pathname.startsWith("/api/") || url.pathname === "/setup" || url.pathname === "/setup.css") return;
+  // Network-first: always try the PC server (same Wi-Fi, fast) and refresh the cached copy.
   event.respondWith(
-    caches.match(event.request).then((hit) => hit || fetch(event.request).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(event.request, copy)).catch(() => {});
+    fetch(event.request).then((res) => {
+      if (res && res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(event.request, copy)).catch(() => {});
+      }
       return res;
-    }).catch(() => caches.match("/index.html")))
+    }).catch(() => caches.match(event.request).then((hit) => hit || caches.match("/index.html")))
   );
 });

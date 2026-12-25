@@ -2,12 +2,12 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)
 
-**A PC trackpad, remote control and clipboard/link share suite over one Wi‑Fi network** — a Windows PC companion server (Python standard library only), an iPhone web app (PWA) served straight from the PC, and an Android tablet app on the same Liquid Glass frame as PadFont and PadCTS.
+**A PC trackpad, remote control, clipboard/link share and Wake-on-LAN suite over one Wi‑Fi network** — a Windows PC companion server (Python standard library only), an iPhone web app (PWA) served straight from the PC, and an Android tablet app on the same Liquid Glass frame as PadFont and PadCTS.
 
-- Latest version: **v0.0.2** (`versionCode 2`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.2.apk`, `PadRemote-0.0.2.apk.sha256`, `PadRemote-pc-server.zip`
+- Latest version: **v0.0.3** (`versionCode 3`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.3.apk`, `PadRemote-0.0.3.apk.sha256`, `PadRemote-pc-server.zip`
 - Signer fingerprint (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- What's new in v0.0.2: pinch-to-zoom (Ctrl+wheel), quick PC shortcuts (F11 · Ctrl+W · Ctrl+Shift+T · Alt+F4 · Desktop), RTT badge + auto-reconnect, Win32 64-bit struct and clipboard memory-leak fixes — [CHANGELOG.md](CHANGELOG.md)
+- What's new in v0.0.3: saved PC profiles (1-tap switch), Wake-on-LAN (pure-Java UDP magic packet), 4 playback keys (← 5s · Space · → 5s · M mute), PC server Origin/Host security guard + URL hardening + PWA backoff — [CHANGELOG.md](CHANGELOG.md)
 - License: GPL-3.0-only
 
 ## Components
@@ -16,7 +16,7 @@
 |---|---|---|
 | Windows PC server | `pc-server/` | Python 3.9+ standard library only (zero third-party packages). Real mouse move/click/scroll, keyboard, volume & media keys, clipboard read/write, open URL, screen lock/off/sleep/restart/shutdown through Win32 `ctypes`. Shows the QR code and LAN IP in the console and setup page. One-click `start-windows.bat` / `setup-windows.ps1`. |
 | iPhone web app (PWA) | `pc-server/web/` | Served by the PC server itself. `manifest.webmanifest`, Add to Home Screen on iOS, three tabs (Trackpad · Media/Share · Connect/Settings), pure neutral light/dark. |
-| Android tablet app | `src/` → `PadRemote-0.0.2.apk` | PadFont/PadCTS v1.2.2+ Liquid Glass frame (3-tab floating dock, 5 launcher icons, in-app updater). |
+| Android tablet app | `src/` → `PadRemote-0.0.3.apk` | PadFont/PadCTS v1.2.2+ Liquid Glass frame (3-tab floating dock, 5 launcher icons, in-app updater). |
 
 ## Features (three tabs, cleanly separated sections)
 
@@ -28,14 +28,16 @@
 - **Latency (RTT) badge · auto-reconnect**: the status pill shows the round-trip time in ms, and the app reconnects by itself every few seconds after a Wi‑Fi drop
 
 ### 2. Media · Share
-- **Media controls**: previous / play-pause / next
+- **Media controls**: previous / play-pause / next + **4 playback presets**: −5 s (`←`) · play/pause (`Space`) · +5 s (`→`) · mute (`M`) for YouTube / Netflix
 - **Volume**: mute / − / + / slider
 - **Clipboard · link share**: send text/link to the PC, open URL on the PC, fetch the PC clipboard, recent sent history
 - **Keyboard · shortcuts**: send typed text, Enter / Esc / Backspace / Tab / Win / Alt+Tab / Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+Z / arrow keys / **Desktop · F11 fullscreen · Ctrl+W close tab · Ctrl+Shift+T reopen tab · Alt+F4 close window**
 - **PC power**: lock / screen off / sleep / restart / shut down — restart and shutdown always go through an opaque confirmation dialog
 
 ### 3. Connect · Settings
+- **Saved PC profiles**: keep up to 12 PCs (home, shop, laptop…) and tap a chip to switch label / host / port / token / MAC in one tap; `Save current PC`, delete, automatic migration of the v0.0.2 single-PC settings
 - **PC connection**: IP · port · token (paste the whole pairing URL if you like), connect / disconnect / test connection, copy the PC server command
+- **Wake-on-LAN (optional)**: enter the MAC (`AA:BB:CC:DD:EE:FF` / `AA-BB-CC-DD-EE-FF`) and tap **Wake PC (WOL)** — pure-Java UDP magic packet (102 bytes, UDP 9), no new permission
 - **Trackpad behaviour**: cursor & scroll sensitivity (20–300%), tap click, natural scroll, haptic feedback
 - **Display · theme**: auto / light / dark
 - **Liquid Glass**: two separate 0–100% sliders for the bottom dock (`dock_glass_pct`) and cards (`card_glass_pct`), 100% is truly clear, **every dialog stays opaque (`DIALOG_PERCENT=0`)**
@@ -54,15 +56,16 @@
 Open the QR/URL (`http://<PC IP>:8765/?token=...`) in Safari → **Share → Add to Home Screen**.
 
 ### 3) Android (OPD2515 etc.)
-Install `PadRemote-0.0.2.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
+Install `PadRemote-0.0.3.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
 
 ## Security
 
 - Every `/api/*` call requires the **pairing token** (random once per install, `%APPDATA%\PadRemote\config.json`) in the `X-PadRemote-Token` header, checked with a **constant-time comparison**. Missing or wrong → 401.
 - Binds to the LAN by default (`0.0.0.0:8765`). **Use it only on a trusted home Wi‑Fi** and never open it to the internet with router port forwarding.
-- The `/setup` page that shows the QR code and token is served to **this computer only (loopback)**.
-- "Open URL on PC" accepts **`http://` and `https://` only** — `file://`, `cmd://`, `javascript:`, `data:` and every other scheme are rejected by both the app and the server.
-- Restart and shutdown are rejected with 400 unless `"confirm": true` is sent, and the app/PWA always shows an opaque confirmation dialog first.
+- The `/setup` page that shows the QR code and token is served to **this computer only (loopback)** — IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1`, checked with `ipaddress`.
+- **CSRF / Origin / DNS-rebinding guard**: `/api/*` refuses a foreign `Origin` (403 `forbidden_origin`), `Sec-Fetch-Site: cross-site` and a public-domain `Host` (403 `forbidden_host`); `Access-Control-Allow-Origin` is never sent and `OPTIONS` is 405.
+- "Open URL on PC" accepts **`http://` and `https://` only** — `file://`, `cmd://`, `javascript:`, `data:` and every other scheme are rejected by both the app and the server. Backslashes (`http://host\@evil`), invisible Unicode format characters, C1 controls and out-of-range ports are refused too.
+- Restart and shutdown are rejected with 400 unless the JSON boolean `"confirm": true` is sent (`"true"` and `1` do not count), and the app/PWA always shows an opaque confirmation dialog first.
 - Android permissions are exactly four: `INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`. No root, no hooks, no foreground service.
 
 ## PC server API (all require the `X-PadRemote-Token` header)
@@ -88,7 +91,7 @@ Install `PadRemote-0.0.2.apk` → **Connect · Settings → PC connection**: pas
 # Android (JDK 17 + Android SDK 35 build-tools 35.0.0, no Gradle)
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# Tests (JVM 783 checks + Python 42 tests)
+# Tests (JVM 1,161 checks + Python 53 tests)
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # Run the PC server alone (development; input control answers 501 on non-Windows hosts)
@@ -97,8 +100,8 @@ python3 pc-server/padremote_server.py --port 8765 --no-browser
 
 ## Verification status (honest record)
 
-- **Automated tests pass**: JVM 783 checks (protocol serialization, URL whitelist, sensitivity/gesture math, neutral background / opaque dialog invariants, 5-icon consistency, `AppUpdater` 403→302 fallback, SHA-256, 6-language keys) · Python 42 tests (401/200, constant-time token, URL schemes, mocked clipboard, command dispatch, PWA static assets, manifest, pure neutral CSS, QR encoder, v0.0.2 pinch-zoom math, quick-shortcut whitelist, the 40-byte Win32 `INPUT` layout and marshalling against fake DLLs, PWA clipboard fallback / safe areas, server listen backlog).
-- **Not verified on hardware**: live mouse/keyboard/clipboard injection on a real Windows PC, real iPhone Safari PWA touch gestures, running the app on a physical OPD2515. This build environment has no Windows PC, iPhone or device. (v0.0.2 verifies the 64-bit Win32 `INPUT` layout, key combos, Unicode, clipboard ownership and sleep arguments in automated tests against recording fake Win32 DLLs on Linux, but real Windows calls were still not executed.)
+- **Automated tests pass**: JVM 1,161 checks (protocol serialization, URL whitelist, sensitivity/gesture math, neutral background / opaque dialog invariants, 5-icon consistency, `AppUpdater` 403→302 fallback, SHA-256, 6-language keys; v0.0.3 `PcProfiles` MAC validation, 102-byte magic packet, serialization/migration, `WakeOnLan.broadcastTargets`, `onConfigurationChanged` gesture cancel + focus restore, 31 new keys × 6 languages, PWA backoff/SW/playback row) · Python 53 tests (401/200, constant-time token, URL schemes, mocked clipboard, command dispatch, PWA static assets, manifest, pure neutral CSS, QR encoder, v0.0.2 pinch zoom / shortcuts / 40-byte Win32 `INPUT` marshalling, v0.0.3 Origin · Sec-Fetch-Site · Host guard 403, no CORS header, loopback address forms, negative Content-Length 400, deeply nested JSON 400, strict boolean `confirm`, URL hardening, M/Space/arrow key mapping).
+- **Not verified on hardware**: live mouse/keyboard/clipboard injection on a real Windows PC, Wake-on-LAN magic-packet reception on a real router / WOL-capable PC (only the packet bytes and broadcast targets are covered by JVM tests), real iPhone Safari PWA touch gestures / backoff ping / network-first SW, and profile switching, MAC entry, focus restore and the playback row on a physical OPD2515. This build environment has no Windows PC, iPhone or device.
 
 ## Credits · License
 

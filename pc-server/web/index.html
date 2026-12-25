@@ -86,6 +86,13 @@
           <button class="btn tonal" data-media="play_pause" type="button">재생 · 일시정지</button>
           <button class="btn tonal" data-media="next" type="button">다음</button>
         </div>
+        <p class="caption">재생 조작 (영상·음악) — YouTube·넷플릭스에서 ←/→ 5초 이동, Space 재생·일시정지, M 음소거</p>
+        <div class="keygrid" id="playbackGrid">
+          <button class="btn key" data-key="arrow_left" type="button">−5초</button>
+          <button class="btn key" data-key="space" type="button">재생/정지</button>
+          <button class="btn key" data-key="arrow_right" type="button">+5초</button>
+          <button class="btn key" data-key="m" type="button">M 음소거</button>
+        </div>
       </div>
 
       <div class="card section">
@@ -140,6 +147,8 @@
           <button class="btn key" data-key="ctrl_w" type="button">Ctrl+W</button>
           <button class="btn key" data-key="ctrl_shift_t" type="button">Ctrl+Shift+T</button>
           <button class="btn key" data-key="alt_f4" type="button">Alt+F4</button>
+          <button class="btn key" data-key="space" type="button">Space</button>
+          <button class="btn key" data-key="m" type="button">M</button>
         </div>
         <p class="caption">영상·웹툰 볼 때 유용한 단축키: F11 전체화면 · Ctrl+W 탭 닫기 · Ctrl+Shift+T 닫은 탭 복구 · Alt+F4 창 닫기 · 바탕 화면(Win+D)</p>
       </div>
@@ -170,7 +179,7 @@
       <div class="card section">
         <p class="overline">CONNECTION</p>
         <h2>PC 연결</h2>
-        <p class="summary">PC 서버 화면에 표시된 IP·포트·토큰을 입력하세요. 페어링 URL을 통째로 붙여넣어도 돼요.</p>
+        <p class="summary">PC 서버 화면에 표시된 IP·포트·토큰을 입력하세요. 페어링 URL을 통째로 붙여넣어도 돼요. Wake-on-LAN은 Android 앱에서 MAC을 입력해 써요.</p>
         <label class="field-label" for="hostInput">IP</label>
         <input class="field" id="hostInput" type="text" placeholder="PC IP (예: 192.168.0.12)" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false">
         <label class="field-label" for="portInput">포트 (기본 8765)</label>

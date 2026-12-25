@@ -4,10 +4,10 @@
 
 **Wi‑Fi 하나로 PC를 트랙패드·리모컨·클립보드/링크 전송으로 다루는 세트** — Windows PC 동반 서버(Python 표준 라이브러리만), PC가 직접 서빙하는 iPhone 웹 앱(PWA), 그리고 PadFont·PadCTS와 같은 리퀴드 글래스 프레임의 Android 태블릿 앱.
 
-- 최신 버전: **v0.0.2** (`versionCode 2`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.2.apk`, `PadRemote-0.0.2.apk.sha256`, `PadRemote-pc-server.zip`
+- 최신 버전: **v0.0.3** (`versionCode 3`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.3.apk`, `PadRemote-0.0.3.apk.sha256`, `PadRemote-pc-server.zip`
 - 서명 지문 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- v0.0.2 변경점: 핀치 확대·축소(Ctrl+휠), 빠른 PC 단축키(F11 · Ctrl+W · Ctrl+Shift+T · Alt+F4 · 바탕 화면), RTT 배지·자동 재연결, Win32 64비트 구조체·클립보드 메모리 누수 수정 — [CHANGELOG.md](CHANGELOG.md)
+- v0.0.3 변경점: 저장된 PC 프로필(1탭 전환), Wake-on-LAN(순수 Java UDP 매직 패킷), 재생 조작 4키(← 5초 · Space · → 5초 · M 음소거), PC 서버 Origin/Host 보안 가드·URL 강화·PWA 백오프 — [CHANGELOG.md](CHANGELOG.md)
 - 라이선스: GPL-3.0-only
 
 ## 구성
@@ -16,7 +16,7 @@
 |---|---|---|
 | Windows PC 서버 | `pc-server/` | Python 3.9+ 표준 라이브러리만 사용(서드파티 패키지 0). Win32 `ctypes`로 실제 마우스 이동/클릭/스크롤, 키보드, 볼륨·미디어 키, 클립보드 읽기/쓰기, URL 열기, 화면 잠금/끄기/절전/재시작/종료. 콘솔과 설정 페이지에 QR 코드·LAN IP 표시. `start-windows.bat` / `setup-windows.ps1` 원클릭 실행. |
 | iPhone 웹 앱 (PWA) | `pc-server/web/` | PC 서버가 그대로 서빙. `manifest.webmanifest`, 홈 화면 추가(iOS), 트랙패드·미디어·전송·설정 3탭, 순수 뉴트럴 라이트/다크. |
-| Android 태블릿 앱 | `src/` → `PadRemote-0.0.2.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
+| Android 태블릿 앱 | `src/` → `PadRemote-0.0.3.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
 
 ## 기능 (3개 탭, 섹션 분리)
 
@@ -28,14 +28,16 @@
 - **연결 지연(RTT) 배지 · 자동 재연결**: 연결 배지에 왕복 지연(ms)을 표시하고, Wi‑Fi가 끊기면 몇 초마다 스스로 다시 연결해요
 
 ### 2. 미디어 · 전송
-- **미디어 제어**: 이전 / 재생·일시정지 / 다음
+- **미디어 제어**: 이전 / 재생·일시정지 / 다음 + **재생 조작 4키**: 5초 뒤로(`←`) · 재생·정지(`Space`) · 5초 앞으로(`→`) · M 음소거(`M`) (YouTube·넷플릭스)
 - **볼륨**: 음소거 / − / + / 슬라이더
 - **클립보드 · 링크 전송**: PC로 텍스트·링크 보내기, PC에서 바로 열기(URL), PC 클립보드 가져오기, 최근 보낸 항목
 - **키보드 · 단축키**: 텍스트 입력 전송, Enter / Esc / Backspace / Tab / Win / Alt+Tab / Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+Z / 방향키 / **바탕 화면 · F11 전체화면 · Ctrl+W 탭 닫기 · Ctrl+Shift+T 탭 복구 · Alt+F4 창 닫기**
 - **PC 전원**: 화면 잠금 / 화면 끄기 / 절전 / 재시작 / 종료 — 재시작·종료는 항상 불투명 확인 창을 거침
 
 ### 3. 연결 · 설정
+- **저장된 PC 프로필**: 집 PC·매장 PC 등을 최대 12개 저장하고 칩을 탭해 1번에 전환(라벨·호스트·포트·토큰·MAC), `현재 PC 저장`·삭제, v0.0.2 단일 PC 설정 자동 마이그레이션
 - **PC 연결**: IP·포트·토큰(페어링 URL 통째로 붙여넣기 가능), 연결 / 해제 / 연결 테스트, PC 서버 실행 명령 복사
+- **Wake-on-LAN (선택)**: MAC 주소(`AA:BB:CC:DD:EE:FF` / `AA-BB-CC-DD-EE-FF`) 입력 후 **PC 깨우기 (WOL)** — 순수 Java UDP 매직 패킷(102바이트, UDP 9), 새 권한 없음
 - **트랙패드 동작**: 커서·스크롤 감도(20~300%), 탭 클릭, 자연 스크롤, 햅틱 피드백
 - **화면 · 테마**: 자동 / 라이트 / 다크
 - **리퀴드 글래스**: 하단 바(`dock_glass_pct`)·카드(`card_glass_pct`) 0~100% 슬라이더 2개 분리, 100% 완전 투명, **모든 확인 창은 항상 불투명(`DIALOG_PERCENT=0`)**
@@ -54,15 +56,16 @@
 Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 화면에 추가**.
 
 ### 3) Android (OPD2515 등)
-`PadRemote-0.0.2.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
+`PadRemote-0.0.3.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
 
 ## 보안
 
 - 모든 `/api/*`는 **페어링 토큰**(설치당 1회 랜덤 생성, `%APPDATA%\PadRemote\config.json`)을 `X-PadRemote-Token` 헤더로 요구하고 **상수 시간 비교**로 검증합니다. 없거나 틀리면 401.
 - 기본 바인딩은 LAN(`0.0.0.0:8765`). **신뢰하는 집 Wi‑Fi에서만 사용**하고 공유기 포트 포워딩으로 인터넷에 열지 마세요.
-- QR·토큰을 보여 주는 `/setup` 페이지는 **PC 자신(루프백)에서만** 열립니다.
-- PC에서 URL 열기는 **`http://`·`https://`만 허용** — `file://`, `cmd://`, `javascript:`, `data:` 등은 앱과 서버 양쪽에서 거부합니다.
-- 재시작·종료는 API에서도 `"confirm": true`가 없으면 400으로 거부하고, 앱/PWA는 항상 불투명 확인 창을 먼저 띄웁니다.
+- QR·토큰을 보여 주는 `/setup` 페이지는 **PC 자신(루프백)에서만** 열립니다(IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1` — `ipaddress` 판정).
+- **CSRF·Origin·DNS 리바인딩 가드**: `/api/*`는 다른 오리진의 `Origin`(403 `forbidden_origin`), `Sec-Fetch-Site: cross-site`, LAN이 아닌 공용 도메인 `Host`(403 `forbidden_host`)를 거부하고 `Access-Control-Allow-Origin`을 절대 보내지 않으며 `OPTIONS`는 405입니다.
+- PC에서 URL 열기는 **`http://`·`https://`만 허용** — `file://`, `cmd://`, `javascript:`, `data:` 등은 앱과 서버 양쪽에서 거부합니다. 백슬래시(`http://host\@evil`), 제로폭·양방향 같은 유니코드 포맷 문자, C1 제어문자, 포트 범위 밖도 거부합니다.
+- 재시작·종료는 API에서도 JSON 불리언 `"confirm": true`(`"true"`, `1` 불가)가 없으면 400으로 거부하고, 앱/PWA는 항상 불투명 확인 창을 먼저 띄웁니다.
 - Android 권한은 정확히 4개: `INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`. 루팅·훅·포그라운드 서비스 없음.
 
 ## PC 서버 API (모두 `X-PadRemote-Token` 헤더 필요)
@@ -88,7 +91,7 @@ Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 �
 # Android (JDK 17 + Android SDK 35 build-tools 35.0.0, Gradle 없음)
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# 테스트 (JVM 783체크 + Python 42테스트)
+# 테스트 (JVM 1,161체크 + Python 53테스트)
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # PC 서버 단독 실행 (개발용, 비 Windows에서는 입력 제어가 501로 응답)
@@ -97,8 +100,8 @@ python3 pc-server/padremote_server.py --port 8765 --no-browser
 
 ## 검증 상태 (정직한 기록)
 
-- **자동 테스트 통과**: JVM 783체크(프로토콜 직렬화·URL 화이트리스트·감도/제스처 수식·뉴트럴 배경/불투명 다이얼로그 불변식·아이콘 5종 일관성·`AppUpdater` 403→302 폴백·SHA-256·6개 언어 키) · Python 42테스트(401/200·상수 시간 토큰·URL 스킴·클립보드 모의·명령 디스패치·PWA 정적 자산·매니페스트·순수 뉴트럴 CSS·QR 인코더, v0.0.2 핀치 줌 수식·빠른 단축키 허용 목록·Win32 `INPUT` 40바이트 레이아웃과 가짜 DLL 대상 마샬링·PWA 클립보드 폴백/세이프 에어리어·서버 요청 큐).
-- **실기기 미검증**: 실제 Windows PC에서의 마우스/키보드/클립보드 주입, 실제 iPhone Safari PWA 터치 제스처, 물리 OPD2515에서의 앱 실행. 이 빌드 환경에는 Windows·iPhone·실기기가 없습니다. (v0.0.2에서 64비트 Win32 `INPUT` 구조체·키 조합·유니코드·클립보드 소유권·절전 인자를 Linux의 기록용 가짜 Win32 DLL로 자동 검증했지만, 실제 Windows 호출은 여전히 실행하지 않았습니다.)
+- **자동 테스트 통과**: JVM 1,161체크(프로토콜 직렬화·URL 화이트리스트·감도/제스처 수식·뉴트럴 배경/불투명 다이얼로그 불변식·아이콘 5종 일관성·`AppUpdater` 403→302 폴백·SHA-256·6개 언어 키, v0.0.3 `PcProfiles` MAC 검증·매직 패킷 102바이트·직렬화/마이그레이션·`WakeOnLan.broadcastTargets`·`onConfigurationChanged` 제스처 취소/포커스 복원·새 31키 × 6언어·PWA 백오프/SW/재생 줄) · Python 53테스트(401/200·상수 시간 토큰·URL 스킴·클립보드 모의·명령 디스패치·PWA 정적 자산·매니페스트·순수 뉴트럴 CSS·QR 인코더, v0.0.2 핀치 줌·단축키·Win32 `INPUT` 40바이트 마샬링, v0.0.3 Origin·Sec-Fetch-Site·Host 가드 403·CORS 헤더 부재·루프백 주소 형식·음수 Content-Length 400·깊은 중첩 JSON 400·`confirm` 엄격 불리언·URL 강화·M/Space/방향키 매핑).
+- **실기기 미검증**: 실제 Windows PC에서의 마우스/키보드/클립보드 주입, 실제 공유기·WOL 지원 PC에서의 Wake-on-LAN 매직 패킷 수신(패킷·대상 주소만 JVM 테스트로 검증), 실제 iPhone Safari PWA 터치 제스처·백오프 핑·네트워크 우선 SW, 물리 OPD2515에서의 프로필 전환·MAC 입력·포커스 복원·재생 조작. 이 빌드 환경에는 Windows·iPhone·실기기가 없습니다.
 
 ## 크레딧 · 라이선스
 
