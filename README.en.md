@@ -4,10 +4,10 @@
 
 **A PC trackpad, remote control, clipboard/link share and Wake-on-LAN suite over one Wi‑Fi network** — a Windows PC companion server (Python standard library only), an iPhone web app (PWA) served straight from the PC, and an Android tablet app on the same Liquid Glass frame as PadFont and PadCTS.
 
-- Latest version: **v0.0.3** (`versionCode 3`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.3.apk`, `PadRemote-0.0.3.apk.sha256`, `PadRemote-pc-server.zip`
+- Latest version: **v0.0.4** (`versionCode 4`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.4.apk`, `PadRemote-0.0.4.apk.sha256`, `PadRemote-pc-server.zip`
 - Signer fingerprint (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- What's new in v0.0.3: saved PC profiles (1-tap switch), Wake-on-LAN (pure-Java UDP magic packet), 4 playback keys (← 5s · Space · → 5s · M mute), PC server Origin/Host security guard + URL hardening + PWA backoff — [CHANGELOG.md](CHANGELOG.md)
+- What's new in v0.0.4: modifier lock (Ctrl/Shift/Alt/Win combos) · shortcut chips · quick URL chips · last status per PC · cause-specific Wake-on-LAN guidance · PC server auth brute-force guard (429) — [CHANGELOG.md](CHANGELOG.md)
 - License: GPL-3.0-only
 
 ## Components
@@ -16,7 +16,7 @@
 |---|---|---|
 | Windows PC server | `pc-server/` | Python 3.9+ standard library only (zero third-party packages). Real mouse move/click/scroll, keyboard, volume & media keys, clipboard read/write, open URL, screen lock/off/sleep/restart/shutdown through Win32 `ctypes`. Shows the QR code and LAN IP in the console and setup page. One-click `start-windows.bat` / `setup-windows.ps1`. |
 | iPhone web app (PWA) | `pc-server/web/` | Served by the PC server itself. `manifest.webmanifest`, Add to Home Screen on iOS, three tabs (Trackpad · Media/Share · Connect/Settings), pure neutral light/dark. |
-| Android tablet app | `src/` → `PadRemote-0.0.3.apk` | PadFont/PadCTS v1.2.2+ Liquid Glass frame (3-tab floating dock, 5 launcher icons, in-app updater). |
+| Android tablet app | `src/` → `PadRemote-0.0.4.apk` | PadFont/PadCTS v1.2.2+ Liquid Glass frame (3-tab floating dock, 5 launcher icons, in-app updater). |
 
 ## Features (three tabs, cleanly separated sections)
 
@@ -31,13 +31,16 @@
 - **Media controls**: previous / play-pause / next + **4 playback presets**: −5 s (`←`) · play/pause (`Space`) · +5 s (`→`) · mute (`M`) for YouTube / Netflix
 - **Volume**: mute / − / + / slider
 - **Clipboard · link share**: send text/link to the PC, open URL on the PC, fetch the PC clipboard, recent sent history
+- **Quick URL chips (v0.0.4)**: save up to 8 http(s) addresses and open them in the PC browser with one tap (same URL whitelist and server validation)
 - **Keyboard · shortcuts**: send typed text, Enter / Esc / Backspace / Tab / Win / Alt+Tab / Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+Z / arrow keys / **Desktop · F11 fullscreen · Ctrl+W close tab · Ctrl+Shift+T reopen tab · Alt+F4 close window**
+- **Modifier lock · shortcut chips (v0.0.4)**: arm Ctrl / Shift / Alt / Win, then press a key (A–Z · 0–9 · arrows · Tab…) to send it as one combo request (Ctrl+A, Shift+Tab…). The lock clears after one key and `Release` sweeps stuck modifiers up on the PC; long-press any key to pin it as a shortcut chip
 - **PC power**: lock / screen off / sleep / restart / shut down — restart and shutdown always go through an opaque confirmation dialog
 
 ### 3. Connect · Settings
 - **Saved PC profiles**: keep up to 12 PCs (home, shop, laptop…) and tap a chip to switch label / host / port / token / MAC in one tap; `Save current PC`, delete, automatic migration of the v0.0.2 single-PC settings
 - **PC connection**: IP · port · token (paste the whole pairing URL if you like), connect / disconnect / test connection, copy the PC server command
 - **Wake-on-LAN (optional)**: enter the MAC (`AA:BB:CC:DD:EE:FF` / `AA-BB-CC-DD-EE-FF`) and tap **Wake PC (WOL)** — pure-Java UDP magic packet (102 bytes, UDP 9), no new permission
+- **Wake-on-LAN guidance (v0.0.4)**: sends the magic packet 3× per target and shows a cause-specific hint (not on Wi‑Fi / socket failed / packet sent — check BIOS WOL, wired LAN, Fast Startup)
 - **Trackpad behaviour**: cursor & scroll sensitivity (20–300%), tap click, natural scroll, haptic feedback
 - **Display · theme**: auto / light / dark
 - **Liquid Glass**: two separate 0–100% sliders for the bottom dock (`dock_glass_pct`) and cards (`card_glass_pct`), 100% is truly clear, **every dialog stays opaque (`DIALOG_PERCENT=0`)**
@@ -56,7 +59,7 @@
 Open the QR/URL (`http://<PC IP>:8765/?token=...`) in Safari → **Share → Add to Home Screen**.
 
 ### 3) Android (OPD2515 etc.)
-Install `PadRemote-0.0.3.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
+Install `PadRemote-0.0.4.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
 
 ## Security
 
@@ -64,6 +67,7 @@ Install `PadRemote-0.0.3.apk` → **Connect · Settings → PC connection**: pas
 - Binds to the LAN by default (`0.0.0.0:8765`). **Use it only on a trusted home Wi‑Fi** and never open it to the internet with router port forwarding.
 - The `/setup` page that shows the QR code and token is served to **this computer only (loopback)** — IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1`, checked with `ipaddress`.
 - **CSRF / Origin / DNS-rebinding guard**: `/api/*` refuses a foreign `Origin` (403 `forbidden_origin`), `Sec-Fetch-Site: cross-site` and a public-domain `Host` (403 `forbidden_host`); `Access-Control-Allow-Origin` is never sent and `OPTIONS` is 405.
+- **Auth brute-force guard (v0.0.4)**: 10 wrong tokens in 60 s lock that device out for 30 s (doubling up to 5 min) with HTTP 429 `too_many_attempts` + `Retry-After`; a good token clears it. Chunked bodies (`Transfer-Encoding`) are refused with 400 and the connection closed, and idle keep-alive sockets time out after 30 s.
 - "Open URL on PC" accepts **`http://` and `https://` only** — `file://`, `cmd://`, `javascript:`, `data:` and every other scheme are rejected by both the app and the server. Backslashes (`http://host\@evil`), invisible Unicode format characters, C1 controls and out-of-range ports are refused too.
 - Restart and shutdown are rejected with 400 unless the JSON boolean `"confirm": true` is sent (`"true"` and `1` do not count), and the app/PWA always shows an opaque confirmation dialog first.
 - Android permissions are exactly four: `INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`. No root, no hooks, no foreground service.
@@ -78,7 +82,7 @@ Install `PadRemote-0.0.3.apk` → **Connect · Settings → PC connection**: pas
 | `POST /api/mouse/button` | `{"button":"left","state":"down\|up"}` | Button down/up (drag lock) |
 | `POST /api/mouse/scroll` | `{"dx":0,"dy":120}` | Wheel scroll |
 | `POST /api/mouse/zoom` | `{"delta":2}` | Pinch zoom — Ctrl+wheel, 1 notch per step (clamped ±10) |
-| `POST /api/key` | `{"action":"ctrl_c"}` or `{"action":"type","text":"..."}` | Whitelisted keys/shortcuts, type text |
+| `POST /api/key` | `{"action":"ctrl_c"}` or `{"action":"type","text":"..."}` | Whitelisted keys/shortcuts, type text · v0.0.4: `combo:ctrl+shift+t` / `release_modifiers` |
 | `POST /api/media` | `{"action":"play_pause"}` | Media key |
 | `POST /api/volume` | `{"value":40}` | Volume (stepped keys) |
 | `POST /api/clipboard` | `{"op":"set","text":"..."}` / `{"op":"get"}` | Read/write the PC clipboard |
@@ -91,7 +95,7 @@ Install `PadRemote-0.0.3.apk` → **Connect · Settings → PC connection**: pas
 # Android (JDK 17 + Android SDK 35 build-tools 35.0.0, no Gradle)
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# Tests (JVM 1,161 checks + Python 53 tests)
+# Tests (JVM 1,710 checks + Python 79 tests)
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # Run the PC server alone (development; input control answers 501 on non-Windows hosts)
@@ -100,7 +104,7 @@ python3 pc-server/padremote_server.py --port 8765 --no-browser
 
 ## Verification status (honest record)
 
-- **Automated tests pass**: JVM 1,161 checks (protocol serialization, URL whitelist, sensitivity/gesture math, neutral background / opaque dialog invariants, 5-icon consistency, `AppUpdater` 403→302 fallback, SHA-256, 6-language keys; v0.0.3 `PcProfiles` MAC validation, 102-byte magic packet, serialization/migration, `WakeOnLan.broadcastTargets`, `onConfigurationChanged` gesture cancel + focus restore, 31 new keys × 6 languages, PWA backoff/SW/playback row) · Python 53 tests (401/200, constant-time token, URL schemes, mocked clipboard, command dispatch, PWA static assets, manifest, pure neutral CSS, QR encoder, v0.0.2 pinch zoom / shortcuts / 40-byte Win32 `INPUT` marshalling, v0.0.3 Origin · Sec-Fetch-Site · Host guard 403, no CORS header, loopback address forms, negative Content-Length 400, deeply nested JSON 400, strict boolean `confirm`, URL hardening, M/Space/arrow key mapping).
+- **Automated tests pass**: JVM 1,710 checks (protocol serialization, URL whitelist, sensitivity/gesture math, neutral background / opaque dialog invariants, 5-icon consistency, `AppUpdater` 403→302 fallback, SHA-256, 6-language keys; v0.0.3 `PcProfiles` MAC validation, 102-byte magic packet, serialization/migration, `WakeOnLan.broadcastTargets`, `onConfigurationChanged` gesture cancel + focus restore, 31 new keys × 6 languages, PWA backoff/SW/playback row) · Python 79 tests (401/200, constant-time token, URL schemes, mocked clipboard, command dispatch, PWA static assets, manifest, pure neutral CSS, QR encoder, v0.0.2 pinch zoom / shortcuts / 40-byte Win32 `INPUT` marshalling, v0.0.3 Origin · Sec-Fetch-Site · Host guard 403, no CORS header, loopback address forms, negative Content-Length 400, deeply nested JSON 400, strict boolean `confirm`, URL hardening, M/Space/arrow key mapping).
 - **Not verified on hardware**: live mouse/keyboard/clipboard injection on a real Windows PC, Wake-on-LAN magic-packet reception on a real router / WOL-capable PC (only the packet bytes and broadcast targets are covered by JVM tests), real iPhone Safari PWA touch gestures / backoff ping / network-first SW, and profile switching, MAC entry, focus restore and the playback row on a physical OPD2515. This build environment has no Windows PC, iPhone or device.
 
 ## Credits · License

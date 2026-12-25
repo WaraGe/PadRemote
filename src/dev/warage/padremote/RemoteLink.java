@@ -39,9 +39,9 @@ public final class RemoteLink {
       return !host.isEmpty();
     }
 
-    /** Base URL the app talks to, e.g. {@code http://192.168.0.12:8765}. */
+    /** Base URL the app talks to, e.g. {@code http://192.168.0.12:8765} (IPv6 is bracketed). */
     public String baseUrl() {
-      return "http://" + host + ":" + port;
+      return "http://" + bracketedHost(host) + ":" + port;
     }
 
     /** The URL the PC displays (and the QR code encodes): base URL plus the token query. */
@@ -63,12 +63,28 @@ public final class RemoteLink {
     int q = h.indexOf('?');
     if (q >= 0) h = h.substring(0, q);
     h = h.trim();
+    if (h.startsWith("[")) {
+      // v0.0.4: bracketed IPv6 literal — drop a trailing ":port" (and anything else after "]").
+      int close = h.indexOf(']');
+      if (close > 0) return h.substring(0, close + 1);
+    }
     // A host:port pasted into the host field: split off the port there.
     int colon = h.lastIndexOf(':');
     if (colon > 0 && h.indexOf(':') == colon && isDigits(h.substring(colon + 1))) {
       h = h.substring(0, colon);
     }
     return h;
+  }
+
+  /**
+   * v0.0.4: host as it must appear in a URL — a raw IPv6 literal gets brackets ({@code "::1"} →
+   * {@code "[::1]"}); an already bracketed host or a name/IPv4 is returned as is.
+   */
+  public static String bracketedHost(String host) {
+    if (host == null) return "";
+    String h = host.trim();
+    if (h.isEmpty() || h.startsWith("[") || h.indexOf(':') < 0) return h;
+    return "[" + h + "]";
   }
 
   /** Port found in a pasted host:port string, or -1. */
@@ -80,6 +96,15 @@ public final class RemoteLink {
     else if (lower.startsWith("https://")) h = h.substring(8);
     int slash = h.indexOf('/');
     if (slash >= 0) h = h.substring(0, slash);
+    if (h.startsWith("[")) {
+      // v0.0.4: bracketed IPv6 with a port — [::1]:9000 (the old colon split returned -1).
+      int close = h.indexOf(']');
+      if (close < 0) return -1;
+      String rest = h.substring(close + 1).trim();
+      if (!rest.startsWith(":") || !isDigits(rest.substring(1)) || rest.length() > 6) return -1;
+      int port6 = Integer.parseInt(rest.substring(1));
+      return isValidPort(port6) ? port6 : -1;
+    }
     int colon = h.lastIndexOf(':');
     if (colon <= 0 || h.indexOf(':') != colon) return -1;
     String p = h.substring(colon + 1);

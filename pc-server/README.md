@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.0.3.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.0.4.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## Pairing token
 
@@ -24,7 +24,17 @@ A random 32-character token is created once per Windows user and stored in
 - "Open URL on PC" accepts `http://` and `https://` only — `file:`, `cmd:`, `javascript:` and every other scheme are rejected on both the app and the server. v0.0.3 also rejects backslashes (`http://host\@evil`), invisible Unicode format characters, C1 controls and out-of-range ports.
 - `restart` / `shutdown` require the JSON boolean `"confirm": true` (not `"true"` or `1`); the apps always show an opaque confirmation dialog first.
 - Request bodies are capped at 1 MiB (413); a negative/garbage `Content-Length` is 400 `bad_request`, malformed UTF-8 and deeply nested JSON are 400 `invalid_json`.
-- The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local.
+- **Auth brute-force guard (v0.0.4)**: every wrong pairing token counts per client address. 10 failures inside 60 s lock that client out for 30 s (doubling on each further lockout up to 5 min); the server then answers **HTTP 429** `too_many_attempts` with `Retry-After` before comparing any token. A good token clears the client's record, and the tables are bounded so fake source addresses cannot grow memory.
+- **Request framing (v0.0.4)**: a `Transfer-Encoding: chunked` body has no `Content-Length`, so it is refused with 400 `bad_request` and the connection is closed (previously the chunk data was read as the *next* request — a keep-alive desync). Idle keep-alive connections time out after 30 s instead of holding a worker thread, and console log lines strip control characters from the request path.
+- The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
+
+## v0.0.4 additions
+
+- **Modifier combos**: `POST /api/key` now also accepts `{"action":"combo:ctrl+shift+t"}` — lowercase modifiers from `ctrl`, `shift`, `alt`, `win` in any order (unique) plus one key from `a`–`z`, `0`–`9`, `tab enter esc backspace delete space left right up down home end pageup pagedown f4 f5 f11 f12`. Anything else is 400 `bad_action`. Each combo is one self-contained request: the PC presses the modifiers, taps the key and releases everything again, and the release loop runs in `finally` so a short `SendInput` mid-combo can no longer leave Ctrl/Alt/Shift stuck. A non-string action (e.g. a JSON array) is also 400, not 500.
+- **`release_modifiers`**: `{"action":"release_modifiers"}` sends key-up for Shift, Ctrl, Alt and Win — the Android app and the PWA send it when a modifier lock is cleared, when the app pauses, and when the keyboard tab is left.
+- **Clipboard size handling**: `GET`-style `{"op":"get"}` replies are capped at 200,000 characters with `"truncated": true`; the Win32 reader bounds its NUL scan by `GlobalSize` (max 400,000 code units) and writes lone surrogates as `?` instead of invalid UTF-16.
+- **PWA v0.0.4** (`web/`): service worker cache `padremote-v0.0.4`; modifier-lock row (Ctrl/Shift/Alt/Win), A–Z · 0–9 letter grid, pinned shortcut chips, quick URL chips, per-connection last-success time, release of drag lock / modifier lock when the tab is hidden (`pagehide` + `visibilitychange`, `keepalive` fetch), 16 px input font so iOS Safari does not zoom on focus, `parsePairingLink` IPv6 bracket support, and `too_many_attempts` (429) message.
+- **Clients**: Android `KeyLock`, `QuickChips`, `ProfileStatus` (pure Java), IPv6 host bracketing for URL input; WOL sends 3 datagrams per target and explains the cause (not on Wi-Fi / socket failed / packet sent — check BIOS WOL, wired LAN, Fast Startup); the Android updater rejects a non-ZIP, truncated or size-mismatched APK (`update_apk_corrupt`), follows only https download redirects, and ignores an APK asset whose version is not the release's.
 
 ## v0.0.3 additions
 
@@ -43,7 +53,7 @@ A random 32-character token is created once per Windows user and stored in
 ## Options
 
 ```
-py -3 padremote_server.py [--port 8765] [--host 0.0.0.0] [--no-browser] [--no-qr] [--token TOKEN]
+py -3 padremote_server.py [--port 8765] [--host 0.0.0.0|::] [--no-browser] [--no-qr] [--token TOKEN]
 ```
 
 `--token` overrides the saved token for development; do not use it in normal use.

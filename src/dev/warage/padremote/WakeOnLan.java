@@ -22,6 +22,14 @@ public final class WakeOnLan {
   public static final int WOL_PORT = 9;
   /** Limited broadcast address (works on the current Wi-Fi subnet). */
   public static final String LIMITED_BROADCAST = "255.255.255.255";
+  /** Result of {@link #sendResult}: at least one datagram left the socket. */
+  public static final int SEND_OK = 1;
+  /** Invalid MAC address (no magic packet could be built). */
+  public static final int SEND_BAD_MAC = 0;
+  /** The UDP socket could not be opened or no datagram could be sent. */
+  public static final int SEND_SOCKET_FAILED = -1;
+  /** Datagrams sent per target (v0.0.4): a single UDP broadcast can be dropped on Wi-Fi. */
+  public static final int SEND_REPEATS = 3;
 
   private WakeOnLan() {}
 
@@ -35,6 +43,9 @@ public final class WakeOnLan {
     String h = hostHint == null ? "" : hostHint.trim();
     String[] p = h.split("\\.", -1);
     if (p.length == 4 && isByte(p[0]) && isByte(p[1]) && isByte(p[2]) && isByte(p[3])) {
+      int first = Integer.parseInt(p[0]);
+      // v0.0.4: 0.0.0.0/8 and 127.0.0.0/8 hints have no usable /24 broadcast.
+      if (first == 0 || first == 127) return out;
       String directed = p[0] + "." + p[1] + "." + p[2] + ".255";
       if (!out.contains(directed)) out.add(directed);
     }
@@ -51,8 +62,17 @@ public final class WakeOnLan {
    * when at least one datagram left the socket.
    */
   public static boolean send(String mac, String hostHint) {
+    return sendResult(mac, hostHint) == SEND_OK;
+  }
+
+  /**
+   * Sends the magic packet ({@link #SEND_REPEATS} datagrams per target so one lost UDP
+   * broadcast on Wi-Fi does not fail the wake) and returns a reason code: {@link #SEND_OK},
+   * {@link #SEND_BAD_MAC} or {@link #SEND_SOCKET_FAILED}. Never throws.
+   */
+  public static int sendResult(String mac, String hostHint) {
     byte[] packet = PcProfiles.magicPacket(mac);
-    if (packet == null) return false;
+    if (packet == null) return SEND_BAD_MAC;
     boolean sent = false;
     DatagramSocket socket = null;
     try {
@@ -60,10 +80,12 @@ public final class WakeOnLan {
       socket.setBroadcast(true);
       for (String target : broadcastTargets(hostHint)) {
         try {
-          DatagramPacket datagram =
-              new DatagramPacket(packet, packet.length, InetAddress.getByName(target), WOL_PORT);
-          socket.send(datagram);
-          sent = true;
+          InetAddress addr = InetAddress.getByName(target);
+          for (int i = 0; i < SEND_REPEATS; i++) {
+            DatagramPacket datagram = new DatagramPacket(packet, packet.length, addr, WOL_PORT);
+            socket.send(datagram);
+            sent = true;
+          }
         } catch (Exception ignored) {
         }
       }
@@ -71,7 +93,18 @@ public final class WakeOnLan {
     } finally {
       if (socket != null) socket.close();
     }
-    return sent;
+    return sent ? SEND_OK : SEND_SOCKET_FAILED;
+  }
+
+  /**
+   * Lang key of the cause-specific advice shown after a wake attempt (v0.0.4). A sent packet is
+   * not a guarantee (BIOS WOL, wired LAN, Fast Startup), so success explains the next checks;
+   * a socket failure tells the user to check Wi-Fi instead of just saying "failed".
+   */
+  public static String guidanceKey(int result, boolean onWifi) {
+    if (result == SEND_OK) return "wol_guide_sent";
+    if (result == SEND_BAD_MAC) return "mac_invalid_toast";
+    return onWifi ? "wol_guide_socket" : "wol_guide_not_wifi";
   }
 
   private static boolean isByte(String s) {

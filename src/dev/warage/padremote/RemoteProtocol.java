@@ -27,7 +27,7 @@ public final class RemoteProtocol {
   /** Default PC server port. */
   public static final int DEFAULT_PORT = 8765;
   /** Current server/app protocol version. */
-  public static final String VERSION = "0.0.3";
+  public static final String VERSION = "0.0.4";
   /** Maximum characters accepted for a clipboard / typed text payload. */
   public static final int MAX_TEXT = 200000;
   /** Maximum zoom (Ctrl+wheel) notches the server accepts in one request. */
@@ -45,7 +45,9 @@ public final class RemoteProtocol {
                   "f11", "ctrl_w", "ctrl_shift_t", "alt_f4",
                   // v0.0.3 playback presets: M toggles mute in YouTube/Netflix (Space and the
                   // arrow keys were already whitelisted from v0.0.1)
-                  "m")));
+                  "m",
+                  // v0.0.4: release Ctrl/Shift/Alt/Win on the PC (stuck-modifier sweep)
+                  "release_modifiers")));
 
   /** Whitelisted media / volume key actions. */
   public static final Set<String> MEDIA_ACTIONS =
@@ -118,6 +120,22 @@ public final class RemoteProtocol {
   public static Request key(String action) {
     if (action == null || !KEY_ACTIONS.contains(action)) return null;
     return post("/api/key", "{\"action\":\"" + action + "\"}");
+  }
+
+  /**
+   * v0.0.4 modifier combo: armed modifiers ({@code "ctrl+shift"}) + a base key ({@code "t"},
+   * {@code "left"}…) → one self-contained {@code combo:ctrl+shift+t} request. Returns null when
+   * no modifier is armed or the key is not in the server's combo table.
+   */
+  public static Request keyCombo(String activeMods, String baseKey) {
+    String action = KeyLock.actionFor(activeMods, baseKey);
+    if (action == null) return null;
+    return post("/api/key", "{\"action\":\"" + action + "\"}");
+  }
+
+  /** The server's stuck-modifier sweep: releases Ctrl/Shift/Alt/Win on the PC. */
+  public static Request releaseModifiers() {
+    return post("/api/key", "{\"action\":\"release_modifiers\"}");
   }
 
   /** Types {@code text} on the PC (newlines allowed, capped at {@link #MAX_TEXT} characters). */

@@ -87,6 +87,7 @@ public final class PadRemoteTest {
     narrowLayout();
     releaseV002Invariants();
     releaseV003Invariants();
+    releaseV004Invariants();
     System.out.println("checks=" + checks + " failures=" + failures);
     if (failures > 0) System.exit(1);
   }
@@ -181,7 +182,7 @@ public final class PadRemoteTest {
 
     eq("X-PadRemote-Token", RemoteProtocol.TOKEN_HEADER, "token header name");
     eq(8765, RemoteProtocol.DEFAULT_PORT, "default port");
-    eq("0.0.3", RemoteProtocol.VERSION, "protocol version");
+    eq("0.0.4", RemoteProtocol.VERSION, "protocol version");
   }
 
   private static void jsonParsing() {
@@ -709,8 +710,8 @@ public final class PadRemoteTest {
       check(!manifest.contains(bad), "no forbidden permission " + bad);
     }
     check(manifest.contains("package=\"dev.warage.padremote\""), "package name");
-    check(manifest.contains("android:versionCode=\"3\""), "versionCode 3");
-    check(manifest.contains("android:versionName=\"0.0.3\""), "versionName 0.0.3");
+    check(manifest.contains("android:versionCode=\"4\""), "versionCode 4");
+    check(manifest.contains("android:versionName=\"0.0.4\""), "versionName 0.0.4");
     check(manifest.contains("android:minSdkVersion=\"28\""), "minSdk 28");
     check(manifest.contains("android:targetSdkVersion=\"35\""), "targetSdk 35");
     check(manifest.contains("android:usesCleartextTraffic=\"true\""), "cleartext allowed for LAN HTTP");
@@ -765,7 +766,7 @@ public final class PadRemoteTest {
     eq("WaraGe/PadRemote", AppUpdater.REPO, "updater repo");
     eq("https://api.github.com/repos/WaraGe/PadRemote/releases/latest", AppUpdater.API_LATEST, "api latest url");
     eq("https://github.com/WaraGe/PadRemote/releases/latest", AppUpdater.RELEASES_LATEST, "web latest url");
-    eq("PadRemote/0.0.3", AppUpdater.USER_AGENT, "user agent");
+    eq("PadRemote/0.0.4", AppUpdater.USER_AGENT, "user agent");
     eq("PadRemote-0.0.1.apk", AppUpdater.apkFileName("0.0.1"), "apk file name");
     eq("PadRemote-0.0.1.apk", AppUpdater.apkFileName("v0.0.1"), "apk file name strips v");
     eq("dev.warage.padremote.updates", AppUpdater.PROVIDER_AUTHORITY, "provider authority");
@@ -1011,18 +1012,18 @@ public final class PadRemoteTest {
         "touch-action: manipulation"}) {
       check(css.contains(s), "PWA style.css v0.0.2: " + s);
     }
-    check(read("pc-server/web/sw.js").contains("padremote-v0.0.3"), "service worker cache bumped");
+    check(read("pc-server/web/sw.js").contains("padremote-v0.0.4"), "service worker cache bumped");
 
     // PC server v0.0.2 Python invariants (also covered by the Python tests).
     String core = read("pc-server/padremote_core.py");
-    check(core.contains("VERSION = \"0.0.3\""), "core VERSION 0.0.3");
+    check(core.contains("VERSION = \"0.0.4\""), "core VERSION 0.0.4");
     for (String s : new String[] {"/api/mouse/zoom", "\"ctrl_shift_t\"", "\"alt_f4\"", "\"f11\"", "\"zoom\""}) {
       check(core.contains(s), "core v0.0.2: " + s);
     }
     String win = read("pc-server/padremote_win.py");
     for (String s : new String[] {"EXPECTED_INPUT_SIZE = 40", "SetSuspendState(False, False, False)",
         "MAX_INPUTS_PER_SEND", "kernel32.GlobalFree(handle)", "def zoom(self, delta)", "def utf16_units(text)",
-        "def read_utf16z(ptr)", "def _bind_win32()"}) {
+        "def read_utf16z(ptr,", "def _bind_win32()"}) {
       check(win.contains(s), "padremote_win.py v0.0.2: " + s);
     }
     check(read("pc-server/padremote_server.py").contains("request_queue_size = 64"), "server listen backlog bumped");
@@ -1033,7 +1034,7 @@ public final class PadRemoteTest {
     // MAC validation: colon or dash, upper/lower accepted; everything else refused.
     eq("AA:BB:CC:DD:EE:FF", PcProfiles.normalizeMac("aa:bb:cc:dd:ee:ff"), "mac lower colon → canonical");
     eq("AA:BB:CC:DD:EE:FF", PcProfiles.normalizeMac("AA-BB-CC-DD-EE-FF"), "mac dash form");
-    eq("01:23:45:67:89:AB", PcProfiles.normalizeMac(" 01-23-45-67-89-ab "), "mac trims + dash lower");
+    eq("02:23:45:67:89:AB", PcProfiles.normalizeMac(" 02-23-45-67-89-ab "), "mac trims + dash lower");
     for (String bad : new String[] {
       "", "  ", null, "AA:BB:CC:DD:EE", "AA:BB:CC:DD:EE:FF:00", "AABBCCDDEEFF", "AA:BB:CC:DD:EE-GG",
       "AA:BB-CC:DD:EE:FF", "GG:BB:CC:DD:EE:FF", "AA:BB:CC:DD:EE:F", "00:00:00:00:00:00",
@@ -1043,7 +1044,7 @@ public final class PadRemoteTest {
     }
 
     // Magic packet: 102 bytes = 6 × 0xFF + 16 × MAC.
-    byte[] packet = PcProfiles.magicPacket("01-23-45-67-89-ab");
+    byte[] packet = PcProfiles.magicPacket("02-23-45-67-89-ab");
     check(packet != null && packet.length == 102, "magic packet is 102 bytes");
     check(packet != null && PcProfiles.MAGIC_PACKET_BYTES == 102 && PcProfiles.MAGIC_REPEATS == 16,
         "magic packet constants");
@@ -1051,7 +1052,7 @@ public final class PadRemoteTest {
       boolean syncOk = true;
       for (int i = 0; i < 6; i++) if ((packet[i] & 0xFF) != 0xFF) syncOk = false;
       check(syncOk, "magic packet starts with six 0xFF");
-      int[] mac = {0x01, 0x23, 0x45, 0x67, 0x89, 0xAB};
+      int[] mac = {0x02, 0x23, 0x45, 0x67, 0x89, 0xAB};
       boolean repOk = true;
       for (int r = 0; r < 16; r++) {
         for (int i = 0; i < 6; i++) {
@@ -1076,13 +1077,13 @@ public final class PadRemoteTest {
         new PcProfiles.Profile("pc1", "집 PC", "192.168.0.12", 8765, "0123456789abcdef0123456789abcdef",
             "AA:BB:CC:DD:EE:FF");
     PcProfiles.Profile shop =
-        new PcProfiles.Profile("pc2", "매장\tPC\\1", "10.0.0.7", 9000, "tok", "01-23-45-67-89-ab");
+        new PcProfiles.Profile("pc2", "매장\tPC\\1", "10.0.0.7", 9000, "tok", "02-23-45-67-89-ab");
     List<PcProfiles.Profile> list = new ArrayList<>();
     list = PcProfiles.upsert(list, home);
     list = PcProfiles.upsert(list, shop);
     eq(2, list.size(), "two profiles stored");
     eq("AA:BB:CC:DD:EE:FF", list.get(0).mac, "profile mac canonical");
-    eq("01:23:45:67:89:AB", list.get(1).mac, "dash mac normalized on profile");
+    eq("02:23:45:67:89:AB", list.get(1).mac, "dash mac normalized on profile");
     eq("집 PC", list.get(0).displayLabel(), "display label uses label");
     eq("192.168.0.9", new PcProfiles.Profile("x", "", "192.168.0.9", 8765, "", "").displayLabel(),
         "empty label shows host");
@@ -1171,13 +1172,13 @@ public final class PadRemoteTest {
 
     // ---- Android sources: profiles, WOL, playback row, config-change safety, header comment
     String main = read("src/dev/warage/padremote/MainActivity.java");
-    check(main.contains("PadRemote v0.0.3"), "MainActivity header is v0.0.3");
+    check(main.contains("PadRemote v0.0.4"), "MainActivity header is v0.0.4");
     check(!main.contains("PadRemote v0.0.1"), "MainActivity header no longer says v0.0.1");
     for (String s : new String[] {
       "private void applyProfile(final PcProfiles.Profile p)", "private void saveCurrentProfile()",
       "private void confirmDeleteProfile(final PcProfiles.Profile p)", "private void wakePc()",
       "private void showProfileNameDialog(", "profile_sec", "profile_save_btn", "profile_delete_btn",
-      "mac_label", "wol_btn", "WakeOnLan.send(mac, hint)", "PcProfiles.normalizeMac(macText)",
+      "mac_label", "wol_btn", "WakeOnLan.sendResult(mac, hint)", "PcProfiles.normalizeMac(macText)",
       "PcProfiles.findByEndpoint(", "RemotePrefs.saveProfiles(this, profiles)", "RemotePrefs.mac(this)",
       "RemotePrefs.profiles(this)", "keyTap(\"space\"", "keyTap(\"m\"", "keyTap(\"arrow_left\"",
       "keyTap(\"arrow_right\"", "pb_sec_label", "clipField = input;", "keyField = input;"
@@ -1230,7 +1231,7 @@ public final class PadRemoteTest {
     String js = read("pc-server/web/app.js");
     for (String s : new String[] {
       "PING_MAX_MS = 60000", "pingDelay = Math.min(PING_MAX_MS, pingDelay * 2);", "scheduleNextPing(",
-      "if (document.hidden) { stopPing(); return; }", "pingDelay = PING_MS;", "[data-key]",
+      "if (document.hidden) {", "releaseDragLock(true);", "pingDelay = PING_MS;", "[data-key]",
       "s.indexOf(\"\\\\\") >= 0", "u.password", "Playback presets"
     }) {
       check(js.contains(s), "PWA app.js v0.0.3: " + s);
@@ -1242,7 +1243,7 @@ public final class PadRemoteTest {
       check(html.contains(s), "PWA index.html v0.0.3: " + s);
     }
     String sw = read("pc-server/web/sw.js");
-    check(sw.contains("padremote-v0.0.3") && !sw.contains("padremote-v0.0.2"), "SW cache bumped to v0.0.3");
+    check(sw.contains("padremote-v0.0.4") && !sw.contains("padremote-v0.0.3"), "SW cache bumped to v0.0.4");
     check(sw.contains("Network-first"), "SW is network-first so a new server release is picked up");
     check(!sw.contains("caches.match(event.request).then((hit) => hit || fetch(event.request)"),
         "SW no longer serves cache-first");
@@ -1265,6 +1266,294 @@ public final class PadRemoteTest {
     check(!server.contains("send_header(\"Access-Control-Allow-Origin"),
         "server never sends Access-Control-Allow-Origin");
     String win = read("pc-server/padremote_win.py");
-    check(win.contains("\"m\": 0x4D") && win.contains("\"m\": [\"m\"]"), "Windows backend maps M key");
+    check(win.contains("\"m\": [\"m\"]") && win.contains("release_modifiers"), "Windows backend maps M and release_modifiers keys");
+  }
+
+  // ------------------------------------------------------------------ v0.0.4 regression guards
+
+  private static void releaseV004Invariants() {
+    // ---- modifier lock (KeyLock) ----
+    eq("ctrl", KeyLock.toggle("", "ctrl"), "keylock toggle on");
+    eq("ctrl+shift", KeyLock.toggle("ctrl", "shift"), "keylock toggle adds in canonical order");
+    eq("ctrl+shift+alt", KeyLock.toggle("shift+ctrl", "alt"), "keylock toggle appends in canonical order");
+    eq("ctrl+shift", KeyLock.normalize("shift+ctrl"), "keylock normalize order");
+    eq("ctrl", KeyLock.normalize("ctrl+ctrl+bogus"), "keylock normalize drops dups and unknown");
+    eq("ctrl", KeyLock.toggle("ctrl+shift", "shift"), "keylock toggle removes");
+    eq("", KeyLock.toggle("ctrl", "ctrl"), "keylock toggle off");
+    eq("ctrl", KeyLock.toggle("ctrl", "bogus"), "keylock ignores unknown modifier");
+    check(KeyLock.isEmpty("") && KeyLock.isEmpty(null) && KeyLock.isEmpty("bogus"), "keylock empty checks");
+    check(!KeyLock.isEmpty("win"), "keylock non-empty");
+    eq("Ctrl+Shift", KeyLock.label("shift+ctrl"), "keylock label");
+    eq("Ctrl+Shift+Alt+Win", KeyLock.label("win alt shift ctrl".replace(' ', '+')), "keylock label all four");
+    eq("combo:ctrl+shift+t", KeyLock.actionFor("shift+ctrl", "t"), "keylock combo action");
+    eq("combo:ctrl+shift+t", KeyLock.actionFor("shift+ctrl", "T"), "keylock combo lowercases the key");
+    eq("combo:alt+left", KeyLock.actionFor("alt", KeyLock.baseKeyForAction("arrow_left")), "arrow_left maps to left");
+    eq("combo:shift+tab", KeyLock.actionFor("shift", KeyLock.baseKeyForAction("tab")), "tab maps to tab");
+    eq("combo:ctrl+space", KeyLock.actionFor("ctrl", KeyLock.baseKeyForAction("space")), "space maps to space");
+    eq(null, KeyLock.baseKeyForAction("ctrl_c"), "combo action has no single base key");
+    eq(null, KeyLock.baseKeyForAction("show_desktop"), "show_desktop has no base key");
+    eq(null, KeyLock.actionFor("", "a"), "no modifier → no combo");
+    eq(null, KeyLock.actionFor("ctrl", "ctrl"), "modifier is not a base key");
+    eq(null, KeyLock.actionFor("ctrl", "hyper"), "unknown base key refused");
+    for (String k : new String[] {"a", "z", "0", "9", "tab", "enter", "esc", "backspace", "delete", "space",
+        "left", "right", "up", "down", "home", "end", "pageup", "pagedown", "f4", "f5", "f11", "f12"}) {
+      check(KeyLock.isBaseKey(k), "keylock base key " + k);
+    }
+    check(!KeyLock.isBaseKey("shift") && !KeyLock.isBaseKey(null), "modifier / null not a base key");
+
+    // ---- protocol: combo + release_modifiers ----
+    check(RemoteProtocol.KEY_ACTIONS.contains("release_modifiers"), "KEY_ACTIONS has release_modifiers");
+    eq("{\"action\":\"release_modifiers\"}", RemoteProtocol.releaseModifiers().body, "release_modifiers body");
+    eq("{\"action\":\"combo:ctrl+shift+t\"}", RemoteProtocol.keyCombo("shift+ctrl", "t").body, "keyCombo body");
+    eq("/api/key", RemoteProtocol.keyCombo("ctrl", "a").path, "keyCombo path");
+    check(RemoteProtocol.keyCombo("", "a") == null, "keyCombo needs a modifier");
+    check(RemoteProtocol.keyCombo("ctrl", "hyper") == null, "keyCombo rejects unknown key");
+    eq("{\"action\":\"release_modifiers\"}", RemoteProtocol.key("release_modifiers").body, "key(release_modifiers)");
+
+    // ---- quick chips ----
+    QuickChips.Chip yt = QuickChips.urlChip("유튜브", "youtube.com");
+    check(yt != null && yt.url && yt.value.equals("https://youtube.com") && yt.displayLabel().equals("유튜브"),
+        "url chip normalizes bare domain");
+    check(QuickChips.urlChip("", "https://mail.example.com/inbox").displayLabel().equals("mail.example.com"),
+        "url chip default label is the host");
+    check(QuickChips.urlChip("x", "file:///C:/Windows/calc.exe") == null, "url chip rejects file://");
+    check(QuickChips.urlChip("x", "javascript:alert(1)") == null, "url chip rejects javascript:");
+    check(QuickChips.urlChip("x", "cmd://calc") == null, "url chip rejects cmd://");
+    check(QuickChips.urlChip("x", "http://user:pw@example.com") == null, "url chip rejects user-info");
+    check(QuickChips.urlChip("x", "https://example.com\\@evil") == null, "url chip rejects backslash");
+    check(QuickChips.keyChip("저장", "ctrl_s") != null && !QuickChips.keyChip("저장", "ctrl_s").url, "key chip valid");
+    check(QuickChips.keyChip("x", "ctrl_shift_t") != null, "key chip existing combo");
+    check(QuickChips.keyChip("x", "release_modifiers") != null, "key chip release_modifiers");
+    check(QuickChips.keyChip("x", "format_disk") == null, "key chip rejects unknown action");
+    check(QuickChips.keyChip("x", "combo:ctrl+a") == null, "key chip rejects raw combo string");
+    check(QuickChips.keyChip("x", null) == null && QuickChips.keyChip(null, "ctrl_c") != null, "key chip null handling");
+    List<QuickChips.Chip> chips = new ArrayList<>();
+    chips = QuickChips.add(chips, yt);
+    chips = QuickChips.add(chips, QuickChips.keyChip("복사", "ctrl_c"));
+    chips = QuickChips.add(chips, QuickChips.keyChip("붙", "ctrl_v"));
+    eq(3, chips.size(), "chips added");
+    eq(1, QuickChips.urls(chips).size(), "url filter");
+    eq(2, QuickChips.keys(chips).size(), "key filter");
+    check(QuickChips.contains(chips, QuickChips.urlChip("다른이름", "https://youtube.com")), "chip dupe by value");
+    chips = QuickChips.add(chips, QuickChips.urlChip("다른이름", "https://youtube.com"));
+    eq(3, chips.size(), "adding same value replaces instead of duplicating");
+    String enc = QuickChips.encode(chips);
+    List<QuickChips.Chip> back = QuickChips.decode(enc);
+    eq(3, back.size(), "chips decode roundtrip size");
+    eq("ctrl_c", back.get(0).value, "chips decode first key value");
+    check(back.get(2).url && back.get(2).value.equals("https://youtube.com") && back.get(2).label.equals("다른이름"),
+        "chips decode url value (replaced chip moved last)");
+    check(QuickChips.decode("u\tbad\tfile:///etc/passwd").isEmpty(), "decode re-validates url chips");
+    check(QuickChips.decode("k\tbad\tformat_disk").isEmpty(), "decode re-validates key chips");
+    check(QuickChips.decode("junk").isEmpty() && QuickChips.decode(null).isEmpty() && QuickChips.decode("").isEmpty(),
+        "decode ignores junk");
+    chips = QuickChips.remove(chips, QuickChips.urlChip("x", "https://youtube.com"));
+    eq(2, chips.size(), "chip removed by value");
+    List<QuickChips.Chip> capped = new ArrayList<>();
+    for (int i = 0; i < QuickChips.MAX + 4; i++) {
+      capped = QuickChips.add(capped, QuickChips.urlChip("c" + i, "https://example.com/" + i));
+    }
+    eq(QuickChips.MAX, capped.size(), "chips capped at MAX");
+    eq(QuickChips.MAX, QuickChips.decode(QuickChips.encode(capped)).size(), "encoded chips capped");
+    eq(QuickChips.MAX_LABEL, QuickChips.keyChip(rep("가", 60), "ctrl_c").label.length(), "chip label truncated");
+
+    // ---- per-PC last status ----
+    long now = 1_000_000_000L;
+    List<ProfileStatus.Entry> st = new ArrayList<>();
+    st = ProfileStatus.record(st, "192.168.0.12", 8765, true, null, now - 180_000L);
+    st = ProfileStatus.record(st, "192.168.0.30", 8765, false, "timeout", now - 60_000L);
+    ProfileStatus.Entry home = ProfileStatus.find(st, "192.168.0.12", 8765);
+    check(home != null && home.isOk() && home.everConnected() && home.lastOkMs == now - 180_000L, "status ok record");
+    eq(2, st.size(), "status has two records");
+    ProfileStatus.Entry office = ProfileStatus.find(st, "192.168.0.30", 8765);
+    check(office != null && !office.isOk() && !office.everConnected() && office.tag.equals("timeout"), "status fail record");
+    eq(0, ProfileStatus.ageCount(now, now - 30_000L), "ageCount just is 0");
+    eq(Lang.TIME_JUST, ProfileStatus.ageKey(now, now - 30_000L), "age just");
+    eq(Lang.TIME_MIN, ProfileStatus.ageKey(now, now - 180_000L), "age min");
+    eq(3, ProfileStatus.ageCount(now, now - 180_000L), "age min count");
+    eq(Lang.TIME_HOUR, ProfileStatus.ageKey(now, now - 7_200_000L), "age hour");
+    eq(2, ProfileStatus.ageCount(now, now - 7_200_000L), "age hour count");
+    eq(Lang.TIME_DAY, ProfileStatus.ageKey(now, now - 3L * 86_400_000L), "age day");
+    eq(3, ProfileStatus.ageCount(now, now - 3L * 86_400_000L), "age day count");
+    Lang.setLanguage("ko");
+    eq("방금 전", ProfileStatus.ageText(now, now - 30_000L), "ageText ko just");
+    eq("3분 전", ProfileStatus.ageText(now, now - 180_000L), "ageText ko minutes");
+    eq("2시간 전", ProfileStatus.ageText(now, now - 7_200_000L), "ageText ko hours");
+    eq("3일 전", ProfileStatus.ageText(now, now - 3L * 86_400_000L), "ageText ko days");
+    Lang.setLanguage("en");
+    eq("just now", ProfileStatus.ageText(now, now - 30_000L), "ageText en just");
+    String sealed = ProfileStatus.encode(st);
+    List<ProfileStatus.Entry> stBack = ProfileStatus.decode(sealed);
+    eq(2, stBack.size(), "status decode roundtrip");
+    check(stBack.get(0).tag.equals("timeout") && !stBack.get(0).isOk() && stBack.get(1).isOk(), "status decode fields");
+    eq("too_many", ProfileStatus.cleanTag(" Too_Many \n"), "status tag cleaned");
+    st = ProfileStatus.record(st, "192.168.0.12", 8765, false, "refused", now);
+    ProfileStatus.Entry home2 = ProfileStatus.find(st, "192.168.0.12", 8765);
+    check(home2.lastOkMs == now - 180_000L && !home2.isOk() && home2.tag.equals("refused"),
+        "failure keeps the last success time");
+    eq(2, st.size(), "record replaces same endpoint");
+    List<ProfileStatus.Entry> unchanged = ProfileStatus.record(st, "bad host!", 0, true, null, now);
+    eq(2, unchanged.size(), "invalid endpoint ignored");
+    check(ProfileStatus.find(null, "1.2.3.4", 1) == null, "find null list");
+    List<ProfileStatus.Entry> many = new ArrayList<>();
+    for (int i = 0; i < ProfileStatus.MAX + 5; i++) {
+      many = ProfileStatus.record(many, "10.0.0." + (i % 250 + 1), 8000 + i, true, null, now + i);
+    }
+    eq(ProfileStatus.MAX, many.size(), "status records capped");
+
+    // ---- IPv6 address handling (Android side) ----
+    eq("[::1]", RemoteLink.bracketedHost("::1"), "bracketedHost raw ipv6");
+    eq("[::1]", RemoteLink.bracketedHost("[::1]"), "bracketedHost keeps brackets");
+    eq("192.168.0.5", RemoteLink.bracketedHost("192.168.0.5"), "bracketedHost ipv4 untouched");
+    eq("http://[::1]:9000", new RemoteLink.Target("::1", 9000, "tok").baseUrl(), "ipv6 baseUrl bracketed");
+    eq("http://[::1]:9000/?token=tok", new RemoteLink.Target("::1", 9000, "tok").pairingUrl(), "ipv6 pairingUrl");
+    eq("http://192.168.0.12:8765", new RemoteLink.Target("192.168.0.12", 8765, "tok").baseUrl(), "ipv4 baseUrl");
+    eq(9000, RemoteLink.portInHostInput("[::1]:9000"), "portInHostInput bracketed ipv6");
+    eq(9000, RemoteLink.portInHostInput("http://[fe80::1]:9000/?token=x"), "portInHostInput ipv6 url");
+    eq(-1, RemoteLink.portInHostInput("[::1]"), "portInHostInput ipv6 without port");
+    eq(-1, RemoteLink.portInHostInput("[::1]:99999"), "portInHostInput ipv6 out of range");
+    eq(8765, RemoteLink.portInHostInput("192.168.0.12:8765"), "portInHostInput ipv4 still works");
+    eq("[::1]", RemoteLink.cleanHost("http://[::1]:9000/"), "cleanHost strips ipv6 port");
+    eq("[fd00::5]", RemoteLink.cleanHost(" [fd00::5] "), "cleanHost keeps ipv6 host");
+    RemoteLink.Target parsedV6 = RemoteLink.parsePairingLink("http://[::1]:9000/?token=abc");
+    check(parsedV6.host.equals("[::1]") && parsedV6.port == 9000 && parsedV6.token.equals("abc"),
+        "parsePairingLink ipv6 url");
+    check(RemoteLink.isValidHost("[::1]") && RemoteLink.isValidHost("::1"), "isValidHost ipv6");
+
+    // ---- WOL edge cases ----
+    check(PcProfiles.normalizeMac("01:23:45:67:89:AB") == null, "multicast mac rejected");
+    check(PcProfiles.normalizeMac("33:33:00:00:00:01") == null, "ipv6 multicast mac rejected");
+    check(PcProfiles.normalizeMac("02:23:45:67:89:AB") != null, "locally-administered unicast mac accepted");
+    check(PcProfiles.magicPacket("01:00:5E:00:00:01") == null, "no magic packet for multicast");
+    eq(1, WakeOnLan.broadcastTargets("0.0.0.0").size(), "0.x hint → limited broadcast only");
+    eq(1, WakeOnLan.broadcastTargets("127.0.0.1").size(), "loopback hint → limited broadcast only");
+    eq(Arrays.asList("255.255.255.255", "10.20.30.255"), WakeOnLan.broadcastTargets("10.20.30.5"), "directed broadcast kept");
+    eq("wol_guide_sent", WakeOnLan.guidanceKey(WakeOnLan.SEND_OK, true), "wol guidance sent");
+    eq("wol_guide_sent", WakeOnLan.guidanceKey(WakeOnLan.SEND_OK, false), "wol guidance sent even off wifi");
+    eq("wol_guide_not_wifi", WakeOnLan.guidanceKey(WakeOnLan.SEND_SOCKET_FAILED, false), "wol guidance off wifi");
+    eq("wol_guide_socket", WakeOnLan.guidanceKey(WakeOnLan.SEND_SOCKET_FAILED, true), "wol guidance socket");
+    eq("mac_invalid_toast", WakeOnLan.guidanceKey(WakeOnLan.SEND_BAD_MAC, true), "wol guidance bad mac");
+    check(WakeOnLan.SEND_REPEATS >= 3, "WOL repeats each target");
+    eq(WakeOnLan.SEND_BAD_MAC, WakeOnLan.sendResult("nope", "192.168.0.12"), "sendResult bad mac");
+
+    // ---- updater: corrupt / foreign APK ----
+    byte[] zip = new byte[30];
+    zip[0] = 'P'; zip[1] = 'K'; zip[2] = 3; zip[3] = 4;
+    zip[8] = 'P'; zip[9] = 'K'; zip[10] = 5; zip[11] = 6;
+    byte[] cutZip = new byte[40];
+    cutZip[0] = 'P'; cutZip[1] = 'K'; cutZip[2] = 3; cutZip[3] = 4;
+    AppUpdater.Asset sized = new AppUpdater.Asset("PadRemote-0.0.4.apk", "https://github.com/x/y", 30L, null);
+    AppUpdater.Asset unsized = new AppUpdater.Asset("PadRemote-0.0.4.apk", "https://github.com/x/y", 0L, null);
+    check(AppUpdater.apkProblem(sized, zip) == null, "apkProblem accepts a complete zip");
+    check(AppUpdater.apkProblem(unsized, zip) == null, "apkProblem without reported size");
+    eq("empty", AppUpdater.apkProblem(sized, new byte[0]), "apkProblem empty");
+    eq("empty", AppUpdater.apkProblem(sized, null), "apkProblem null");
+    eq("size_mismatch", AppUpdater.apkProblem(sized, new byte[31]), "apkProblem size mismatch");
+    eq("not_apk", AppUpdater.apkProblem(unsized, "<html>rate limited</html>".getBytes(StandardCharsets.UTF_8)),
+        "apkProblem html page");
+    eq("truncated", AppUpdater.apkProblem(unsized, cutZip), "apkProblem truncated zip");
+    String foreignRelease = "{\"tag_name\":\"v0.0.4\",\"name\":\"PadRemote v0.0.4\",\"assets\":[" +
+        "{\"name\":\"PadRemote-0.0.3.apk\",\"browser_download_url\":\"https://github.com/WaraGe/PadRemote/releases/download/v0.0.4/PadRemote-0.0.3.apk\",\"size\":10}]}";
+    AppUpdater.ReleaseInfo foreign = AppUpdater.parseReleaseJson(foreignRelease);
+    check(foreign != null && AppUpdater.pickApkAsset(foreign, "0.0.4") == null,
+        "pickApkAsset ignores a foreign-version APK");
+    AppUpdater.ReleaseInfo fbRel = AppUpdater.fallbackRelease("v0.0.4");
+    AppUpdater.Asset fbAsset = AppUpdater.pickApkAsset(fbRel, fbRel.version);
+    check(fbAsset != null && fbAsset.name.equals("PadRemote-0.0.4.apk"), "fallback release still picks its own apk");
+
+    // ---- PWA v0.0.4 assets ----
+    String js = read("pc-server/web/app.js");
+    for (String s : new String[] {"COMBO_MODIFIERS", "combo:", "release_modifiers", "sendComboKey", "data-combo-key",
+        "urlChips", "keyChips", "connLast", "releaseDragLock", "too_many_attempts", "keepalive = true", "pagehide",
+        "renderMods", "sendKeyAction", "window.prompt"}) {
+      check(js.contains(s), "PWA app.js v0.0.4: " + s);
+    }
+    String html = read("pc-server/web/index.html");
+    for (String s : new String[] {"id=\"modRow\"", "data-mod=\"ctrl\"", "data-mod=\"shift\"", "data-mod=\"alt\"", "data-mod=\"win\"",
+        "id=\"modHint\"", "id=\"letterGrid\"", "id=\"keyChips\"", "id=\"keyChipSelect\"", "id=\"keyChipAdd\"",
+        "id=\"urlChips\"", "id=\"urlChipAdd\"", "id=\"connLast\""}) {
+      check(html.contains(s), "PWA index.html v0.0.4: " + s);
+    }
+    String css4 = read("pc-server/web/style.css");
+    for (String s : new String[] {".mod-row", ".chip-row", ".chip-main", "font-size: 16px"}) {
+      check(css4.contains(s), "PWA style.css v0.0.4: " + s);
+    }
+    String sw4 = read("pc-server/web/sw.js");
+    check(sw4.contains("padremote-v0.0.4") && !sw4.contains("padremote-v0.0.3"), "SW cache bumped to v0.0.4");
+
+    // ---- PC server v0.0.4 sources ----
+    String core4 = read("pc-server/padremote_core.py");
+    for (String s : new String[] {"class AuthThrottle", "def parse_combo_action", "def is_valid_combo_action",
+        "def is_valid_bind_host", "def format_host_for_url", "def is_ipv6_host", "\"truncated\": truncated",
+        "\"release_modifiers\",", "\"combos\""}) {
+      check(core4.contains(s), "padremote_core.py v0.0.4: " + s);
+    }
+    String server4 = read("pc-server/padremote_server.py");
+    for (String s : new String[] {"class PadRemoteServerV6", "def server_class_for", "too_many_attempts",
+        "Retry-After", "def sanitize_log_path", "CONNECTION_TIMEOUT_S = 30", "def _api_respond",
+        "Transfer-Encoding", "def _env_port"}) {
+      check(server4.contains(s), "padremote_server.py v0.0.4: " + s);
+    }
+    String win4 = read("pc-server/padremote_win.py");
+    for (String s : new String[] {"def release_modifiers", "def _combo", "def _hold", "def _tap", "MODIFIER_NAMES",
+        "parse_combo_action(action)", "MAX_CLIPBOARD_UNITS", "GlobalSize"}) {
+      check(win4.contains(s), "padremote_win.py v0.0.4: " + s);
+    }
+
+    // ---- Android sources: v0.0.4 wiring ----
+    String main = read("src/dev/warage/padremote/MainActivity.java");
+    check(main.contains("PadRemote v0.0.4"), "MainActivity header is v0.0.4");
+    for (String s : new String[] {"modifierLock", "KeyLock.toggle(", "RemoteProtocol.keyCombo(", "RemoteProtocol.releaseModifiers()",
+        "QuickChips.keyChip(", "QuickChips.urlChip(", "ProfileStatus.record(", "WakeOnLan.sendResult(", "onWifi()",
+        "recordProfileStatus(", "sweepModifiersAsync()", "keylock_caption", "chips_url_sec", "chips_key_sec",
+        "wol_guide_title", "connLastText()", "showNameDialog(", "pinKeyChip(", "confirmDeleteChip(",
+        "private void comboKeyTap(String key)", "private void clearModifierLock(boolean sweep)", "letterKeys()"}) {
+      check(main.contains(s), "MainActivity v0.0.4: " + s);
+    }
+    int pauseAt = main.indexOf("protected void onPause()");
+    int pauseEnd = main.indexOf("private void sweepModifiersAsync()", pauseAt);
+    check(pauseAt > 0 && pauseEnd > pauseAt, "onPause block found");
+    if (pauseAt > 0 && pauseEnd > pauseAt) {
+      String block = main.substring(pauseAt, pauseEnd);
+      check(block.contains("sweepModifiersAsync();") && block.contains("KeyLock.isEmpty(modifierLock)"),
+          "onPause disarms the modifier lock and sweeps the PC");
+    }
+    String prefs4 = read("src/dev/warage/padremote/RemotePrefs.java");
+    for (String s : new String[] {"KEY_CHIPS", "KEY_PROFILE_STATUS", "QuickChips.decode(", "QuickChips.encode(",
+        "ProfileStatus.decode(", "ProfileStatus.encode("}) {
+      check(prefs4.contains(s), "RemotePrefs v0.0.4: " + s);
+    }
+    String uc4 = read("src/dev/warage/padremote/UpdateCenter.java");
+    check(uc4.contains("AppUpdater.apkProblem(apk, bytes)") && uc4.contains("update_apk_corrupt"),
+        "UpdateCenter blocks corrupt APKs");
+    check(!read("src/dev/warage/padremote/UpdateProvider.java").contains("exported=\"true\""),
+        "UpdateProvider stays app-private");
+    check(main.contains("CONNECTIVITY_SERVICE") && main.contains("TRANSPORT_WIFI"),
+        "WOL guidance checks the Wi-Fi transport with ACCESS_NETWORK_STATE");
+
+    // ---- new localized strings in all six languages ----
+    String[] keys4 = {
+        "time_just", "time_min", "time_hour", "time_day", "conn_last_ok", "conn_last_never", "conn_last_fail",
+        "profile_status_ok", "profile_status_fail", "err_too_many", "keylock_caption", "keylock_none",
+        "keylock_active", "keylock_clear", "keylock_released_toast", "keylock_mod_a11y", "keylock_letters",
+        "keylock_letters_caption", "key_ctrl_s", "a11y_chip_url", "a11y_chip_key", "chips_key_dup_toast",
+        "chips_url_sec", "chips_url_empty", "chips_url_add_btn", "chips_url_label_title", "chips_url_label_hint",
+        "chips_url_added_toast", "chips_url_invalid_toast", "chips_url_dup_toast", "chips_full_toast",
+        "chips_deleted_toast", "chips_delete_title", "chips_delete_body", "chips_key_sec", "chips_key_empty",
+        "chips_key_added_toast", "chips_key_hint", "chips_url_hint", "wol_guide_title", "wol_guide_sent",
+        "wol_guide_not_wifi", "wol_guide_socket", "update_apk_corrupt"
+    };
+    for (String key : keys4) {
+      check(Lang.keys().contains(key), "v0.0.4 lang key exists: " + key);
+      for (String lang : Lang.SUPPORTED) {
+        String v = Lang.t(lang, key);
+        check(v != null && !v.trim().isEmpty() && !v.equals(key), "v0.0.4 lang " + key + " [" + lang + "]");
+      }
+    }
+    eq("방금 전", Lang.t("ko", "time_just"), "ko time_just");
+    eq("3 min ago", Lang.f("time_min", 3), "en time_min formats");
+    check(Lang.f("keylock_active", "Ctrl+Shift").contains("Ctrl+Shift"), "keylock_active formats combo");
+    check(Lang.f("profile_status_ok", "3분 전").contains("3분 전"), "profile_status_ok formats age");
+    eq("8", Lang.t("ko", "chips_full_toast").replaceAll("[^0-9]", ""), "chips_full_toast mentions 8");
   }
 }

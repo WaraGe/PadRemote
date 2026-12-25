@@ -52,7 +52,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.0.3 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.0.4 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -61,10 +61,13 @@ import java.util.concurrent.Executors;
  *       collapsible 감도 조절 panel.
  *   <li><b>미디어 · 전송</b> — sharply separated cards for 미디어 제어 (with a compact YouTube /
  *       Netflix playback row: ← 5s · Space play/pause · → 5s · M mute), 볼륨, 클립보드 · 링크 전송
- *       (send text/link, open URL on the PC, fetch PC clipboard, recent history), 키보드 · 단축키 and
- *       PC 전원 (restart / shutdown behind an opaque confirmation dialog).
- *   <li><b>연결 · 설정</b> — PC 연결 (saved PC profiles for 1-tap switching, v0.0.3; host / port /
- *       token / MAC; Wake-on-LAN button; connect / disconnect / test, copy the PC server command),
+ *       (send text/link, open URL on the PC, quick URL chips v0.0.4, fetch PC clipboard, recent
+ *       history), 키보드 · 단축키 (modifier lock Ctrl/Shift/Alt/Win combos, A–Z letter keys and
+ *       pinned shortcut chips v0.0.4) and PC 전원 (restart / shutdown behind an opaque
+ *       confirmation dialog).
+ *   <li><b>연결 · 설정</b> — PC 연결 (saved PC profiles for 1-tap switching with each PC's last
+ *       connection status v0.0.4; host / port / token / MAC; Wake-on-LAN button with cause-specific
+ *       guidance v0.0.4; connect / disconnect / test, copy the PC server command),
  *       트랙패드 동작, 화면 · 테마, 리퀴드 글래스 (2 sliders, dialogs opaque), 언어, 앱 아이콘
  *       (5 choices), 앱 업데이트.
  * </ol>
@@ -117,6 +120,13 @@ public final class MainActivity extends Activity {
   // v0.0.3: saved PC profiles and the signature of what the last render was built for
   // (language | dark | width class) so onConfigurationChanged can skip needless rebuilds.
   private List<PcProfiles.Profile> profiles = new ArrayList<>();
+  // v0.0.4: modifier lock ("ctrl+shift"), quick chips (URL + shortcut) and per-PC last status.
+  private String modifierLock = "";
+  private List<QuickChips.Chip> chips = new ArrayList<>();
+  private List<ProfileStatus.Entry> profileStatuses = new ArrayList<>();
+  private String wolNotice;
+  private boolean wolNoticeError;
+  private TextView connLastView;
   private String renderedSignature = "";
   private TrackpadView padView;
   private String lastBadgeText = "";
@@ -197,6 +207,8 @@ public final class MainActivity extends Activity {
     profiles = RemotePrefs.profiles(this);
     connected = RemotePrefs.connected(this);
     volumeValue = RemotePrefs.volume(this);
+    chips = RemotePrefs.chips(this);
+    profileStatuses = RemotePrefs.profileStatuses(this);
 
     if (state != null) {
       tab = normalizeTab(state.getString("tab"));
@@ -283,6 +295,29 @@ public final class MainActivity extends Activity {
       releaseDragOnResume = true;
       releaseButtonAsync();
     }
+    // v0.0.4: an armed modifier lock is cleared when the screen pauses and Ctrl/Shift/Alt/Win are
+    // swept up on the PC so no modifier is left held there.
+    if (!KeyLock.isEmpty(modifierLock)) {
+      modifierLock = "";
+      sweepModifiersAsync();
+    }
+  }
+
+  /** Sends Ctrl/Shift/Alt/Win key-up on a daemon thread (the server's release_modifiers sweep). */
+  private void sweepModifiersAsync() {
+    final RemoteClient c = currentClient();
+    if (!c.isConfigured() || !connected) return;
+    final RemoteProtocol.Request sweep = RemoteProtocol.releaseModifiers();
+    Thread release =
+        new Thread(
+            () -> {
+              try {
+                c.execute(sweep);
+              } catch (RuntimeException ignored) {
+              }
+            });
+    release.setDaemon(true);
+    release.start();
   }
 
   /** Sends a left button-up on a daemon thread (survives pausing / the worker shutting down). */
@@ -456,6 +491,7 @@ public final class MainActivity extends Activity {
       }
     }
     if (r.code == 401) return Lang.t("err_unauthorized");
+    if (r.code == 429) return Lang.t("err_too_many");
     if (r.code == 404) return Lang.t("err_not_found");
     String body = RemoteProtocol.str(r.json(), "error");
     if ("unauthorized".equals(body)) return Lang.t("err_unauthorized");
@@ -485,11 +521,13 @@ public final class MainActivity extends Activity {
         lastErrorTag = null;
         changed = true;
       }
+      recordProfileStatus(true, null);
     } else {
       String tag;
       if (r == null) tag = "network";
       else if (r.transportError) tag = r.error == null ? "network" : r.error;
       else if (r.code == 401) tag = "unauthorized";
+      else if (r.code == 429) tag = "too_many";
       else tag = "http";
       if (!tag.equals(lastErrorTag)) {
         lastErrorTag = tag;
@@ -500,8 +538,46 @@ public final class MainActivity extends Activity {
         RemotePrefs.setConnected(this, false);
         changed = true;
       }
+      recordProfileStatus(false, tag);
     }
     return changed;
+  }
+
+  /** v0.0.4: remembers this PC's last success time / failure tag for the profile captions. */
+  private void recordProfileStatus(boolean ok, String tag) {
+    int port = RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT);
+    String host = RemoteLink.cleanHost(hostText);
+    if (!RemoteLink.isValidHost(host) || !RemoteLink.isValidPort(port)) return;
+    long now = System.currentTimeMillis();
+    ProfileStatus.Entry old = ProfileStatus.find(profileStatuses, host, port);
+    if (old != null && old.isOk() == ok && old.tag.equals(ok ? ProfileStatus.OK : ProfileStatus.cleanTag(tag))
+        && now >= old.lastMs && now - old.lastMs < 30000L) {
+      // Every trackpad move reply would otherwise rewrite the preference: about one update / 30 s.
+      return;
+    }
+    profileStatuses = ProfileStatus.record(profileStatuses, host, port, ok, tag, now);
+    RemotePrefs.saveProfileStatuses(this, profileStatuses);
+    refreshConnLast();
+  }
+
+  /** Caption under the connection status row: "마지막 성공: 3분 전" for the current host:port. */
+  private String connLastText() {
+    String host = RemoteLink.cleanHost(hostText);
+    int port = RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT);
+    ProfileStatus.Entry e = ProfileStatus.find(profileStatuses, host, port);
+    long now = System.currentTimeMillis();
+    if (e == null) return Lang.t("conn_last_never");
+    if (e.everConnected()) {
+      return Lang.f("conn_last_ok", ProfileStatus.ageText(now, e.lastOkMs));
+    }
+    if (e.lastMs > 0L) {
+      return Lang.f("conn_last_fail", ProfileStatus.ageText(now, e.lastMs));
+    }
+    return Lang.t("conn_last_never");
+  }
+
+  private void refreshConnLast() {
+    if (connLastView != null) connLastView.setText(connLastText());
   }
 
   private interface ReplyHandler {
@@ -566,6 +642,7 @@ public final class MainActivity extends Activity {
     if (badgePillView != null) badgePillView.setText(label);
     if (connPillView != null) connPillView.setText(label);
     if (badgeSubView != null) badgeSubView.setText(badgeSubtitle());
+    refreshConnLast();
     if (padView != null) {
       padView.setHint(Lang.t(connected ? "pad_hint_connected" : "pad_hint_disconnected"));
     }
@@ -713,6 +790,7 @@ public final class MainActivity extends Activity {
     rttMs = -1;
     hadConnection = false;
     userPausedConnection = true;
+    modifierLock = "";
     main.removeCallbacks(pingTask);
     RemotePrefs.setConnected(this, false);
     toast(Lang.t("conn_disconnected_toast"));
@@ -991,6 +1069,7 @@ public final class MainActivity extends Activity {
     badgePillView = null;
     badgeSubView = null;
     connPillView = null;
+    connLastView = null;
 
     LinearLayout shell = new LinearLayout(this);
     shell.setOrientation(LinearLayout.VERTICAL);
@@ -1099,6 +1178,11 @@ public final class MainActivity extends Activity {
         worker.execute(() -> c.execute(up));
       }
       dragLock = false;
+    }
+    // v0.0.4: leaving the keyboard tab disarms the modifier lock and sweeps the PC's modifiers.
+    if (!KeyLock.isEmpty(modifierLock)) {
+      modifierLock = "";
+      sweepModifiersAsync();
     }
     tab = target;
     scrollToTopNext = true;
@@ -1233,6 +1317,20 @@ public final class MainActivity extends Activity {
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f);
     p.setMargins(Views.dp(this, 3), Views.dp(this, 4), Views.dp(this, 3), Views.dp(this, 4));
     row.addView(b, p);
+    return b;
+  }
+
+  /** gridButton with a long-press hook (v0.0.4: long-press a key to pin it as a shortcut chip). */
+  private Button gridButton(
+      LinearLayout row, String label, boolean danger, Runnable action, Runnable onLongPress) {
+    Button b = gridButton(row, label, danger, action);
+    if (onLongPress != null) {
+      b.setOnLongClickListener(
+          v -> {
+            onLongPress.run();
+            return true;
+          });
+    }
     return b;
   }
 
@@ -1536,10 +1634,14 @@ public final class MainActivity extends Activity {
     // v0.0.3 compact playback presets for YouTube / Netflix (keyboard shortcuts the sites use).
     Views.caption(card, Lang.t("pb_sec_label"));
     LinearLayout pbRow = hrow(card, 0);
-    gridButton(pbRow, Lang.t("pb_back"), false, () -> keyTap("arrow_left", Lang.t("pb_back")));
-    gridButton(pbRow, Lang.t("pb_play"), false, () -> keyTap("space", Lang.t("pb_play")));
-    gridButton(pbRow, Lang.t("pb_fwd"), false, () -> keyTap("arrow_right", Lang.t("pb_fwd")));
-    gridButton(pbRow, Lang.t("pb_mute"), false, () -> keyTap("m", Lang.t("pb_mute")));
+    gridButton(pbRow, Lang.t("pb_back"), false, () -> keyTap("arrow_left", Lang.t("pb_back")),
+        () -> pinKeyChip("arrow_left", Lang.t("pb_back")));
+    gridButton(pbRow, Lang.t("pb_play"), false, () -> keyTap("space", Lang.t("pb_play")),
+        () -> pinKeyChip("space", Lang.t("pb_play")));
+    gridButton(pbRow, Lang.t("pb_fwd"), false, () -> keyTap("arrow_right", Lang.t("pb_fwd")),
+        () -> pinKeyChip("arrow_right", Lang.t("pb_fwd")));
+    gridButton(pbRow, Lang.t("pb_mute"), false, () -> keyTap("m", Lang.t("pb_mute")),
+        () -> pinKeyChip("m", Lang.t("pb_mute")));
     Views.caption(card, Lang.t("pb_caption"));
   }
 
@@ -1649,6 +1751,36 @@ public final class MainActivity extends Activity {
     Views.button(urlRow, Lang.t("clip_open_btn"), () -> openUrlOnPc(input.getText().toString()));
     LinearLayout getRow = Views.actions(card);
     Views.button(getRow, Lang.t("clip_get_btn"), this::fetchClipboard);
+
+    // ---- v0.0.4 quick URL chips (Unified Remote custom actions benchmark) ----
+    Views.divider(card);
+    Views.caption(card, Lang.t("chips_url_sec"));
+    List<QuickChips.Chip> urlChips = QuickChips.urls(chips);
+    if (urlChips.isEmpty()) {
+      Views.caption(card, Lang.t("chips_url_empty"));
+    } else {
+      for (int start = 0; start < urlChips.size(); start += 4) {
+        LinearLayout row = hrow(card, start == 0 ? 2 : 0);
+        int end = Math.min(start + 4, urlChips.size());
+        for (int i = start; i < end; i++) {
+          final QuickChips.Chip chip = urlChips.get(i);
+          Button cb = gridButton(row, chip.displayLabel(), false, () -> openUrlOnPc(chip.value));
+          cb.setContentDescription(Lang.f("a11y_chip_url", chip.displayLabel()));
+          cb.setOnLongClickListener(
+              v -> {
+                confirmDeleteChip(chip);
+                return true;
+              });
+        }
+        for (int i = end - start; i < 4; i++) addSpacer(row);
+      }
+      Views.caption(card, Lang.t("chips_url_hint"));
+    }
+    LinearLayout chipAddRow = Views.actions(card);
+    Views.button(
+        chipAddRow,
+        Lang.t("chips_url_add_btn"),
+        () -> saveUrlChipFromInput(input.getText() == null ? "" : input.getText().toString()));
 
     Views.divider(card);
     Views.caption(card, Lang.t("clip_history_title"));
@@ -1797,42 +1929,279 @@ public final class MainActivity extends Activity {
           send(RemoteProtocol.typeText(t), true, r -> toast(Lang.f("key_sent_toast", Lang.t("key_type_btn"))));
         });
 
+    // ---- v0.0.4 modifier lock: arm Ctrl / Shift / Alt / Win, then a key sends the combo ----
+    Views.caption(card, Lang.t("keylock_caption"));
+    LinearLayout modRow = hrow(card, 2);
+    final String canonMods = KeyLock.normalize(modifierLock);
+    for (final String mod : KeyLock.ORDER) {
+      final boolean on = modArmed(canonMods, mod);
+      Button mb = gridButton(modRow, modLabel(mod), false, () -> toggleModifier(mod));
+      styleModButton(mb, on);
+      mb.setContentDescription(
+          Lang.f("keylock_mod_a11y", modLabel(mod), Lang.t(on ? "pill_on" : "pill_off")));
+    }
+    Views.caption(card, modHintText());
+    if (!canonMods.isEmpty()) {
+      LinearLayout clearRow = Views.actions(card);
+      Views.button(clearRow, Lang.t("keylock_clear"), () -> clearModifierLock(true));
+    }
+
     LinearLayout r1 = hrow(card, 8);
-    gridButton(r1, Lang.t("key_enter"), false, () -> keyTap("enter", Lang.t("key_enter")));
-    gridButton(r1, Lang.t("key_esc"), false, () -> keyTap("esc", Lang.t("key_esc")));
-    gridButton(r1, Lang.t("key_backspace"), false, () -> keyTap("backspace", Lang.t("key_backspace")));
-    gridButton(r1, Lang.t("key_tab"), false, () -> keyTap("tab", Lang.t("key_tab")));
+    gridButton(r1, Lang.t("key_enter"), false, () -> keyTap("enter", Lang.t("key_enter")),
+        () -> pinKeyChip("enter", Lang.t("key_enter")));
+    gridButton(r1, Lang.t("key_esc"), false, () -> keyTap("esc", Lang.t("key_esc")),
+        () -> pinKeyChip("esc", Lang.t("key_esc")));
+    gridButton(r1, Lang.t("key_backspace"), false, () -> keyTap("backspace", Lang.t("key_backspace")),
+        () -> pinKeyChip("backspace", Lang.t("key_backspace")));
+    gridButton(r1, Lang.t("key_tab"), false, () -> keyTap("tab", Lang.t("key_tab")),
+        () -> pinKeyChip("tab", Lang.t("key_tab")));
     LinearLayout r2 = hrow(card, 0);
-    gridButton(r2, Lang.t("key_win"), false, () -> keyTap("win", Lang.t("key_win")));
-    gridButton(r2, Lang.t("key_alt_tab"), false, () -> keyTap("alt_tab", Lang.t("key_alt_tab")));
-    gridButton(r2, Lang.t("key_ctrl_c"), false, () -> keyTap("ctrl_c", Lang.t("key_ctrl_c")));
-    gridButton(r2, Lang.t("key_ctrl_v"), false, () -> keyTap("ctrl_v", Lang.t("key_ctrl_v")));
+    gridButton(r2, Lang.t("key_win"), false, () -> keyTap("win", Lang.t("key_win")),
+        () -> pinKeyChip("win", Lang.t("key_win")));
+    gridButton(r2, Lang.t("key_alt_tab"), false, () -> keyTap("alt_tab", Lang.t("key_alt_tab")),
+        () -> pinKeyChip("alt_tab", Lang.t("key_alt_tab")));
+    gridButton(r2, Lang.t("key_ctrl_c"), false, () -> keyTap("ctrl_c", Lang.t("key_ctrl_c")),
+        () -> pinKeyChip("ctrl_c", Lang.t("key_ctrl_c")));
+    gridButton(r2, Lang.t("key_ctrl_v"), false, () -> keyTap("ctrl_v", Lang.t("key_ctrl_v")),
+        () -> pinKeyChip("ctrl_v", Lang.t("key_ctrl_v")));
     LinearLayout r3 = hrow(card, 0);
-    gridButton(r3, Lang.t("key_ctrl_a"), false, () -> keyTap("ctrl_a", Lang.t("key_ctrl_a")));
-    gridButton(r3, Lang.t("key_ctrl_z"), false, () -> keyTap("ctrl_z", Lang.t("key_ctrl_z")));
-    gridButton(r3, Lang.t("key_left"), false, () -> keyTap("arrow_left", Lang.t("key_left")));
-    gridButton(r3, Lang.t("key_up"), false, () -> keyTap("arrow_up", Lang.t("key_up")));
+    gridButton(r3, Lang.t("key_ctrl_a"), false, () -> keyTap("ctrl_a", Lang.t("key_ctrl_a")),
+        () -> pinKeyChip("ctrl_a", Lang.t("key_ctrl_a")));
+    gridButton(r3, Lang.t("key_ctrl_z"), false, () -> keyTap("ctrl_z", Lang.t("key_ctrl_z")),
+        () -> pinKeyChip("ctrl_z", Lang.t("key_ctrl_z")));
+    gridButton(r3, Lang.t("key_left"), false, () -> keyTap("arrow_left", Lang.t("key_left")),
+        () -> pinKeyChip("arrow_left", Lang.t("key_left")));
+    gridButton(r3, Lang.t("key_up"), false, () -> keyTap("arrow_up", Lang.t("key_up")),
+        () -> pinKeyChip("arrow_up", Lang.t("key_up")));
     LinearLayout r4 = hrow(card, 0);
-    gridButton(r4, Lang.t("key_down"), false, () -> keyTap("arrow_down", Lang.t("key_down")));
-    gridButton(r4, Lang.t("key_right"), false, () -> keyTap("arrow_right", Lang.t("key_right")));
-    gridButton(r4, Lang.t("key_show_desktop"), false, () -> keyTap("show_desktop", Lang.t("key_show_desktop")));
-    gridButton(r4, Lang.t("key_f11"), false, () -> keyTap("f11", Lang.t("key_f11")));
+    gridButton(r4, Lang.t("key_down"), false, () -> keyTap("arrow_down", Lang.t("key_down")),
+        () -> pinKeyChip("arrow_down", Lang.t("key_down")));
+    gridButton(r4, Lang.t("key_right"), false, () -> keyTap("arrow_right", Lang.t("key_right")),
+        () -> pinKeyChip("arrow_right", Lang.t("key_right")));
+    gridButton(r4, Lang.t("key_show_desktop"), false, () -> keyTap("show_desktop", Lang.t("key_show_desktop")),
+        () -> pinKeyChip("show_desktop", Lang.t("key_show_desktop")));
+    gridButton(r4, Lang.t("key_f11"), false, () -> keyTap("f11", Lang.t("key_f11")),
+        () -> pinKeyChip("f11", Lang.t("key_f11")));
     LinearLayout r5 = hrow(card, 0);
-    gridButton(r5, Lang.t("key_ctrl_w"), false, () -> keyTap("ctrl_w", Lang.t("key_ctrl_w")));
-    gridButton(r5, Lang.t("key_ctrl_shift_t"), false, () -> keyTap("ctrl_shift_t", Lang.t("key_ctrl_shift_t")));
-    gridButton(r5, Lang.t("key_alt_f4"), false, () -> keyTap("alt_f4", Lang.t("key_alt_f4")));
-    addSpacer(r5);
+    gridButton(r5, Lang.t("key_ctrl_w"), false, () -> keyTap("ctrl_w", Lang.t("key_ctrl_w")),
+        () -> pinKeyChip("ctrl_w", Lang.t("key_ctrl_w")));
+    gridButton(r5, Lang.t("key_ctrl_shift_t"), false, () -> keyTap("ctrl_shift_t", Lang.t("key_ctrl_shift_t")),
+        () -> pinKeyChip("ctrl_shift_t", Lang.t("key_ctrl_shift_t")));
+    gridButton(r5, Lang.t("key_alt_f4"), false, () -> keyTap("alt_f4", Lang.t("key_alt_f4")),
+        () -> pinKeyChip("alt_f4", Lang.t("key_alt_f4")));
+    gridButton(r5, Lang.t("key_ctrl_s"), false, () -> keyTap("ctrl_s", Lang.t("key_ctrl_s")),
+        () -> pinKeyChip("ctrl_s", Lang.t("key_ctrl_s")));
+
+    // ---- v0.0.4 quick shortcut chips: long-press any key above to pin it here ----
+    Views.divider(card);
+    Views.caption(card, Lang.t("chips_key_sec"));
+    List<QuickChips.Chip> keyChips = QuickChips.keys(chips);
+    if (keyChips.isEmpty()) {
+      Views.caption(card, Lang.t("chips_key_empty"));
+    } else {
+      for (int start = 0; start < keyChips.size(); start += 4) {
+        LinearLayout row = hrow(card, start == 0 ? 2 : 0);
+        int end = Math.min(start + 4, keyChips.size());
+        for (int i = start; i < end; i++) {
+          final QuickChips.Chip chip = keyChips.get(i);
+          Button cb = gridButton(row, chip.displayLabel(), false, () -> keyTap(chip.value, chip.displayLabel()));
+          cb.setContentDescription(Lang.f("a11y_chip_key", chip.displayLabel()));
+          cb.setOnLongClickListener(
+              v -> {
+                confirmDeleteChip(chip);
+                return true;
+              });
+        }
+        for (int i = end - start; i < 4; i++) addSpacer(row);
+      }
+    }
+    Views.caption(card, Lang.t("chips_key_hint"));
+
+    // ---- v0.0.4 letters/digits for modifier combos (Ctrl+A, Shift+Tab…), collapsed by default ----
+    LinearLayout letters = Views.disclosure(card, Lang.t("keylock_letters"), "key_letters", false);
+    Views.caption(letters, Lang.t("keylock_letters_caption"));
+    final String[] letterKeys = letterKeys();
+    for (int start = 0; start < letterKeys.length; start += 6) {
+      LinearLayout row = hrow(letters, start == 0 ? 2 : 0);
+      int end = Math.min(start + 6, letterKeys.length);
+      for (int i = start; i < end; i++) {
+        final String key = letterKeys[i];
+        gridButton(row, key.toUpperCase(java.util.Locale.ROOT), false, () -> comboKeyTap(key));
+      }
+      for (int i = end - start; i < 6; i++) addSpacer(row);
+    }
   }
 
+  private static String[] letterKeys() {
+    String[] keys = new String[36];
+    for (int i = 0; i < 26; i++) keys[i] = String.valueOf((char) ('a' + i));
+    for (int d = 0; d < 10; d++) keys[26 + d] = String.valueOf(d);
+    return keys;
+  }
+
+  private static boolean modArmed(String canon, String mod) {
+    if (canon == null || canon.isEmpty()) return false;
+    for (String p : canon.split("\\+")) {
+      if (p.equals(mod)) return true;
+    }
+    return false;
+  }
+
+  private void styleModButton(Button b, boolean on) {
+    b.setTextColor(ink(on ? R.color.op_on_primary : R.color.op_on_primary_container));
+    b.setBackground(
+        new android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(0x33000000),
+            Views.rounded(this, ink(on ? R.color.op_primary : R.color.op_primary_container), 14),
+            null));
+  }
+
+  /**
+   * A grid key press. v0.0.4: when a modifier lock is armed (Ctrl/Shift/Alt/Win) a base key is
+   * sent as one combo request (Remote Mouse "Shortcut Bar" behaviour) and the lock clears itself;
+   * any other key sends normally. The PC never holds a modifier between requests.
+   */
   private void keyTap(String action, String label) {
     haptic(8);
-    RemoteProtocol.Request req = RemoteProtocol.key(action);
+    boolean locked = !KeyLock.isEmpty(modifierLock);
+    RemoteProtocol.Request req;
+    if (locked) {
+      String base = KeyLock.baseKeyForAction(action);
+      req = base != null ? RemoteProtocol.keyCombo(modifierLock, base) : RemoteProtocol.key(action);
+      modifierLock = "";
+    } else {
+      req = RemoteProtocol.key(action);
+    }
     if (req == null) return;
     if (!connected) {
       toast(Lang.t("pad_not_connected_toast"));
+      if (locked) render();
       return;
     }
     send(req, true, null);
+    if (locked) render();
+  }
+
+  /** Letter / digit key from the A–Z · 0–9 grid: combo with the armed modifier, else typed. */
+  private void comboKeyTap(String key) {
+    haptic(8);
+    boolean locked = !KeyLock.isEmpty(modifierLock);
+    RemoteProtocol.Request req;
+    if (locked) {
+      req = RemoteProtocol.keyCombo(modifierLock, key);
+      modifierLock = "";
+    } else {
+      req = RemoteProtocol.typeText(key);
+    }
+    if (req == null) return;
+    if (!connected) {
+      toast(Lang.t("pad_not_connected_toast"));
+      if (locked) render();
+      return;
+    }
+    send(req, true, null);
+    if (locked) render();
+  }
+
+  private static String modLabel(String mod) {
+    return KeyLock.CTRL.equals(mod)
+        ? "Ctrl"
+        : KeyLock.SHIFT.equals(mod) ? "Shift" : KeyLock.ALT.equals(mod) ? "Alt" : "Win";
+  }
+
+  private String modHintText() {
+    String canon = KeyLock.normalize(modifierLock);
+    return canon.isEmpty()
+        ? Lang.t("keylock_none")
+        : Lang.f("keylock_active", KeyLock.label(canon));
+  }
+
+  /** Tap a modifier to arm / disarm it; the whole row is redrawn so the armed look is clear. */
+  private void toggleModifier(String mod) {
+    modifierLock = KeyLock.toggle(modifierLock, mod);
+    haptic(8);
+    render();
+  }
+
+  /** Disarms the modifier lock and (optionally) sweeps Ctrl/Shift/Alt/Win up on the PC. */
+  private void clearModifierLock(boolean sweep) {
+    if (KeyLock.isEmpty(modifierLock)) return;
+    modifierLock = "";
+    if (sweep) sweepModifiersAsync();
+    toast(Lang.t("keylock_released_toast"));
+    render();
+  }
+
+  /** Long-press a key: pins it as a shortcut chip (validated by QuickChips.keyChip). */
+  private void pinKeyChip(String action, String label) {
+    QuickChips.Chip chip = QuickChips.keyChip(label, action);
+    if (chip == null) return;
+    if (QuickChips.contains(chips, chip)) {
+      toast(Lang.t("chips_key_dup_toast"));
+      return;
+    }
+    if (QuickChips.keys(chips).size() >= QuickChips.MAX) {
+      toast(Lang.t("chips_full_toast"));
+      return;
+    }
+    chips = QuickChips.add(chips, chip);
+    RemotePrefs.saveChips(this, chips);
+    haptic(12);
+    toast(Lang.f("chips_key_added_toast", chip.displayLabel()));
+    render();
+  }
+
+  /** Long-press a chip: delete it after an opaque confirmation dialog. */
+  private void confirmDeleteChip(final QuickChips.Chip chip) {
+    if (chip == null) return;
+    showGlassDialog(
+        Lang.t("chips_delete_title"),
+        Lang.f("chips_delete_body", chip.displayLabel()),
+        Lang.t("profile_delete_ok"),
+        Lang.t("power_cancel"),
+        () -> {
+          chips = QuickChips.remove(chips, chip);
+          RemotePrefs.saveChips(this, chips);
+          toast(Lang.f("chips_deleted_toast", chip.displayLabel()));
+          render();
+        },
+        null,
+        true);
+  }
+
+  /** Saves the clipboard field text as a URL chip (asks a label, opaque dialog). */
+  private void saveUrlChipFromInput(String text) {
+    final QuickChips.Chip chip = QuickChips.urlChip("", text);
+    if (chip == null) {
+      toast(Lang.t("chips_url_invalid_toast"));
+      return;
+    }
+    for (QuickChips.Chip c : QuickChips.urls(chips)) {
+      if (c.sameValue(chip)) {
+        toast(Lang.t("chips_url_dup_toast"));
+        return;
+      }
+    }
+    if (QuickChips.urls(chips).size() >= QuickChips.MAX) {
+      toast(Lang.t("chips_full_toast"));
+      return;
+    }
+    showNameDialog(
+        Lang.t("chips_url_label_title"),
+        Lang.t("chips_url_label_hint"),
+        Lang.t("profile_save_ok"),
+        QuickChips.hostOf(chip.value),
+        name -> {
+          QuickChips.Chip labeled = QuickChips.urlChip(name, chip.value);
+          if (labeled == null) {
+            toast(Lang.t("chips_url_invalid_toast"));
+            return;
+          }
+          chips = QuickChips.add(chips, labeled);
+          RemotePrefs.saveChips(this, chips);
+          toast(Lang.f("chips_url_added_toast", labeled.displayLabel()));
+          render();
+        });
   }
 
   private void buildPowerCard(LinearLayout page) {
@@ -1931,6 +2300,26 @@ public final class MainActivity extends Activity {
         }
       }
       Views.caption(card, Lang.t("profile_caption"));
+      // v0.0.4: each saved PC's last success / failure (stored newest first in profileStatuses).
+      long nowMs = System.currentTimeMillis();
+      for (PcProfiles.Profile p : profiles) {
+        ProfileStatus.Entry st = ProfileStatus.find(profileStatuses, p.host, p.port);
+        if (st == null) continue;
+        String text;
+        if (st.isOk() && st.everConnected()) {
+          text = Lang.f("profile_status_ok", ProfileStatus.ageText(nowMs, st.lastOkMs));
+        } else if (st.lastMs > 0L) {
+          text = Lang.f("profile_status_fail", ProfileStatus.ageText(nowMs, st.lastMs));
+          if (st.everConnected()) {
+            text = text + " · " + Lang.f("conn_last_ok", ProfileStatus.ageText(nowMs, st.lastOkMs));
+          }
+        } else {
+          continue;
+        }
+        TextView line = Views.caption(card, "• " + p.displayLabel() + " — " + text);
+        line.setSingleLine(true);
+        line.setEllipsize(TextUtils.TruncateAt.END);
+      }
     }
     LinearLayout profileRow = Views.actions(card);
     Views.button(profileRow, Lang.t("profile_save_btn"), this::saveCurrentProfile);
@@ -2042,6 +2431,13 @@ public final class MainActivity extends Activity {
     LinearLayout wolRow = Views.actions(card);
     Views.button(wolRow, Lang.t("wol_btn"), this::wakePc);
     Views.caption(card, Lang.t("wol_caption"));
+    if (wolNotice != null && !wolNotice.isEmpty()) {
+      Views.callout(
+          card,
+          wolNoticeError ? Views.Tone.WARNING : Views.Tone.SUCCESS,
+          Lang.t("wol_guide_title"),
+          wolNotice);
+    }
 
     LinearLayout statusRow = new LinearLayout(this);
     statusRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -2057,6 +2453,8 @@ public final class MainActivity extends Activity {
     LinearLayout.LayoutParams srp = new LinearLayout.LayoutParams(-1, -2);
     srp.setMargins(0, Views.dp(this, 10), 0, 0);
     card.addView(statusRow, srp);
+    // v0.0.4: "마지막 성공: 3분 전" for the host:port currently in the fields.
+    connLastView = Views.caption(card, connLastText());
 
     LinearLayout mainRow = Views.actions(card);
     Views.primaryButton(mainRow, Lang.t("conn_connect"), this::connectFromInputs);
@@ -2155,8 +2553,23 @@ public final class MainActivity extends Activity {
         });
   }
 
-  /** Small opaque dialog that asks for the profile label (defaults to the PC name / host). */
+  /** Small opaque dialog that asks for a profile label (defaults to the PC name / host). */
   private void showProfileNameDialog(String suggestion, final NameDone done) {
+    showNameDialog(
+        Lang.t("profile_save_title"),
+        Lang.t("profile_save_hint"),
+        Lang.t("profile_save_ok"),
+        suggestion,
+        done);
+  }
+
+  /** Generic small opaque dialog that asks for a short name (profile label, URL chip label…). */
+  private void showNameDialog(
+      String dialogTitle,
+      String hint,
+      String okLabel,
+      String suggestion,
+      final NameDone done) {
     final Dialog dialog = new Dialog(this);
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
     LinearLayout box = new LinearLayout(this);
@@ -2166,7 +2579,7 @@ public final class MainActivity extends Activity {
     box.setPadding(pad, pad, pad, pad);
 
     TextView title = new TextView(this);
-    title.setText(Lang.t("profile_save_title"));
+    title.setText(dialogTitle);
     title.setTextSize(Views.TITLE);
     title.setTypeface(Views.medium());
     title.setTextColor(ink(R.color.op_text));
@@ -2177,7 +2590,7 @@ public final class MainActivity extends Activity {
         editField(
             box,
             fallback,
-            Lang.t("profile_save_hint"),
+            hint,
             InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
             false,
             1);
@@ -2187,7 +2600,7 @@ public final class MainActivity extends Activity {
     Views.button(row, Lang.t("power_cancel"), () -> dialog.dismiss());
     Views.primaryButton(
         row,
-        Lang.t("profile_save_ok"),
+        okLabel,
         () -> {
           String value = name.getText() == null ? "" : name.getText().toString().trim();
           if (value.length() > PcProfiles.MAX_LABEL) value = value.substring(0, PcProfiles.MAX_LABEL);
@@ -2226,7 +2639,28 @@ public final class MainActivity extends Activity {
         true);
   }
 
-  /** Sends the Wake-on-LAN magic packet for the entered MAC on the worker thread. */
+  /** True when the phone is on Wi‑Fi or Ethernet — a UDP broadcast needs a LAN link. */
+  private boolean onWifi() {
+    try {
+      android.net.ConnectivityManager cm =
+          (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+      if (cm == null) return true; // unknown: never wrongly blame Wi‑Fi
+      android.net.Network n = cm.getActiveNetwork();
+      if (n == null) return false;
+      android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+      return caps != null
+          && (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+              || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET));
+    } catch (RuntimeException e) {
+      return true;
+    }
+  }
+
+  /**
+   * Sends the Wake-on-LAN magic packet for the entered MAC on the worker thread. v0.0.4: the
+   * result code drives a cause-specific guidance callout (not on Wi‑Fi / socket failed / packet
+   * sent — check BIOS WOL, wired LAN, Fast Startup) instead of a bare "failed" toast.
+   */
   private void wakePc() {
     final String mac = PcProfiles.normalizeMac(macText);
     if (mac == null) {
@@ -2236,17 +2670,23 @@ public final class MainActivity extends Activity {
     macText = mac;
     RemotePrefs.saveMac(this, mac);
     final String hint = RemoteLink.cleanHost(hostText);
+    final boolean wifi = onWifi();
     try {
       worker.execute(
           () -> {
-            final boolean sent = WakeOnLan.send(mac, hint);
+            final int result = WakeOnLan.sendResult(mac, hint);
+            final String guideKey = WakeOnLan.guidanceKey(result, wifi);
             main.post(
                 () -> {
                   if (!alive()) return;
-                  toast(Lang.t(sent ? "wol_sent_toast" : "wol_failed_toast"));
+                  final boolean ok = result == WakeOnLan.SEND_OK;
+                  toast(Lang.t(ok ? "wol_sent_toast" : "wol_failed_toast"));
+                  wolNotice = Lang.t(guideKey);
+                  wolNoticeError = !ok;
                   if (macField != null && !mac.equals(macField.getText().toString())) {
                     macField.setText(mac);
                   }
+                  render();
                 });
           });
     } catch (RuntimeException rejected) {

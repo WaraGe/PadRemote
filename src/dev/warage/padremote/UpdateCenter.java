@@ -399,6 +399,11 @@ final class UpdateCenter {
                 if (bytes == null || bytes.length == 0) {
                   reasonKey = "update_download_failed";
                   detail = "download failed";
+                } else if (AppUpdater.apkProblem(apk, bytes) != null) {
+                  // v0.0.4: a damaged / non-APK / truncated download is refused before anything is
+                  // written to cache/updates (the stored pending APK stays untouched).
+                  reasonKey = "update_apk_corrupt";
+                  detail = AppUpdater.apkProblem(apk, bytes);
                 } else {
                   // v1.1.2: use both SHA-256 sources. The API digest and the release's .sha256
                   // asset are independent; when both exist they must agree before anything is

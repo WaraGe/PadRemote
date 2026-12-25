@@ -34,12 +34,53 @@
   }
 
   var settings = Object.assign({}, DEFAULT_SETTINGS, loadJSON("settings", {}));
-  var conn = Object.assign({ host: "", port: 8765, token: "", connected: false, pcName: "" }, loadJSON("conn", {}));
+  var conn = Object.assign({ host: "", port: 8765, token: "", connected: false, pcName: "", lastOkAt: 0, lastFailAt: 0, lastFailTag: "" }, loadJSON("conn", {}));
   var history = loadJSON("history", []);
   if (!Array.isArray(history)) history = [];
   var volume = typeof loadJSON("volume", 50) === "number" ? loadJSON("volume", 50) : 50;
   var scrollMode = false;
   var dragLock = false;
+
+  // v0.0.4: modifier lock (Remote Mouse "Shortcut Bar" benchmark) and quick chips
+  // (Unified Remote custom actions benchmark). One combo is one self-contained request, so no
+  // key is ever left held on the PC; clearing the lock sends release_modifiers as a sweep.
+  var COMBO_MODIFIERS = ["ctrl", "shift", "alt", "win"];
+  var KEY_ACTIONS = ["enter", "esc", "backspace", "delete", "tab", "space", "win", "alt_tab", "ctrl_c", "ctrl_v", "ctrl_a", "ctrl_z", "ctrl_s", "arrow_left", "arrow_up", "arrow_down", "arrow_right", "show_desktop", "copy", "paste", "f11", "ctrl_w", "ctrl_shift_t", "alt_f4", "m"];
+  var KEY_LABELS = { enter: "Enter", esc: "Esc", backspace: "Backspace", delete: "Delete", tab: "Tab", space: "Space", win: "Win", alt_tab: "Alt+Tab", ctrl_c: "Ctrl+C", ctrl_v: "Ctrl+V", ctrl_a: "Ctrl+A", ctrl_z: "Ctrl+Z", ctrl_s: "Ctrl+S", arrow_left: "←", arrow_up: "↑", arrow_down: "↓", arrow_right: "→", show_desktop: "바탕 화면 (Win+D)", copy: "복사 (Ctrl+C)", paste: "붙여넣기 (Ctrl+V)", f11: "F11 전체화면", ctrl_w: "Ctrl+W", ctrl_shift_t: "Ctrl+Shift+T", alt_f4: "Alt+F4", m: "M 음소거" };
+  var BASE_KEY_BY_ACTION = { enter: "enter", esc: "esc", backspace: "backspace", delete: "delete", tab: "tab", space: "space", arrow_left: "left", arrow_right: "right", arrow_up: "up", arrow_down: "down", f11: "f11", m: "m" };
+  var activeMods = [];
+  var MAX_CHIPS = 8;
+  var urlChips = cleanUrlChips(loadJSON("urlChips", []));
+  var keyChips = cleanKeyChips(loadJSON("keyChips", []));
+
+  function cleanUrlChips(list) {
+    var out = [];
+    if (!Array.isArray(list)) return out;
+    list.forEach(function (c) {
+      if (!c || typeof c.label !== "string" || typeof c.url !== "string") return;
+      var url = normalizeOpenUrl(c.url);
+      if (!url || out.length >= MAX_CHIPS) return;
+      var label = c.label.trim().slice(0, 24) || hostOf(url);
+      out.push({ label: label, url: url });
+    });
+    return out;
+  }
+
+  function cleanKeyChips(list) {
+    var out = [];
+    if (!Array.isArray(list)) return out;
+    list.forEach(function (c) {
+      if (!c || typeof c.action !== "string" || KEY_ACTIONS.indexOf(c.action) < 0) return;
+      if (out.length >= MAX_CHIPS) return;
+      var label = (typeof c.label === "string" ? c.label.trim().slice(0, 24) : "") || KEY_LABELS[c.action] || c.action;
+      out.push({ label: label, action: c.action });
+    });
+    return out;
+  }
+
+  function hostOf(url) {
+    try { return new URL(url).hostname || url.slice(0, 24); } catch (e) { return url.slice(0, 24); }
+  }
   // Round-trip time of the last status ping (ms), -1 when unknown / disconnected.
   var rttMs = -1;
   var hadConnection = !!conn.connected;
@@ -143,7 +184,8 @@
     not_found: "PC 서버 버전이 다름",
     timeout: "PC 응답 시간 초과",
     network: "PC 서버에 연결할 수 없음",
-    unsupported_platform: "이 PC에서는 입력 제어를 지원하지 않아요"
+    unsupported_platform: "이 PC에서는 입력 제어를 지원하지 않아요",
+    too_many_attempts: "시도가 너무 많아요 — 잠시 후 다시 시도하세요"
   };
 
   function errorText(status, data, fallback) {
@@ -190,17 +232,55 @@
           : (state === "off" && configured() ? "다시 연결 시도 중…" : "눌러서 연결 설정 열기"));
     $("padBadgeSub").textContent = sub || "눌러서 연결 설정 열기";
     $("padHint").textContent = state === "on" ? "손가락으로 움직이세요" : "먼저 연결 · 설정에서 PC를 연결하세요";
+    renderConnLast();
+  }
+
+  // v0.0.4: "last successful connection" time (per saved PC) shown in the connection card.
+  function relTime(ts) {
+    if (!ts) return "";
+    var sec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+    if (sec < 60) return "방금 전";
+    var min = Math.round(sec / 60);
+    if (min < 60) return min + "분 전";
+    var hr = Math.round(min / 60);
+    if (hr < 24) return hr + "시간 전";
+    return Math.round(hr / 24) + "일 전";
+  }
+
+  function clockText(ts) {
+    try {
+      var d = new Date(ts);
+      return (d.getHours() < 10 ? "0" : "") + d.getHours() + ":" + (d.getMinutes() < 10 ? "0" : "") + d.getMinutes();
+    } catch (e) { return ""; }
+  }
+
+  function renderConnLast() {
+    var el = $("connLast");
+    if (!el) return;
+    if (conn.lastOkAt) {
+      el.textContent = "마지막 성공: " + relTime(conn.lastOkAt) + " (" + clockText(conn.lastOkAt) + ")";
+    } else if (conn.lastFailAt) {
+      el.textContent = "아직 성공 기록이 없어요. 마지막 시도 실패: " + relTime(conn.lastFailAt);
+    } else {
+      el.textContent = "아직 연결 기록이 없어요.";
+    }
   }
 
   function setConnState(ok, errorTag, pcName) {
     var changed = false;
     if (ok) {
       if (pcName && pcName !== conn.pcName) { conn.pcName = pcName; changed = true; }
-      if (!conn.connected) { conn.connected = true; changed = true; } else changed = changed || false;
+      if (!conn.connected) { conn.connected = true; changed = true; }
       if (conn.error) { conn.error = ""; changed = true; }
+      var now = Date.now();
+      if (!conn.lastOkAt || now - conn.lastOkAt >= 30000) { conn.lastOkAt = now; changed = true; }
+      else conn.lastOkAt = now;
+      if (conn.lastFailTag) { conn.lastFailTag = ""; changed = true; }
     } else {
       if (conn.error !== errorTag) { conn.error = errorTag; changed = true; }
       if (conn.connected) { conn.connected = false; changed = true; }
+      conn.lastFailAt = Date.now();
+      if (conn.lastFailTag !== errorTag) { conn.lastFailTag = errorTag; changed = true; }
     }
     if (changed) { saveConn(); renderConnUI(); }
   }
@@ -232,6 +312,9 @@
     if (body !== undefined) {
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(body);
+      // Keep the last small request (e.g. "release drag lock" when the tab is hidden) alive
+      // even if the page is being backgrounded right now.
+      if (opts.body.length < 60000) opts.keepalive = true;
     }
     return fetch(path, opts).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
@@ -311,8 +394,19 @@
   }
 
   document.addEventListener("visibilitychange", function () {
-    if (document.hidden) { stopPing(); return; }
+    if (document.hidden) {
+      // v0.0.4: leaving the screen must not leave the PC's left button held down (drag lock)
+      // or a modifier lock armed. Release both, then stop polling while hidden.
+      releaseDragLock(true);
+      clearMods(true);
+      stopPing();
+      return;
+    }
     if (configured()) { pingDelay = PING_MS; pingNow(); }
+  });
+  window.addEventListener("pagehide", function () {
+    releaseDragLock(true);
+    clearMods(true);
   });
 
   // ------------------------------------------------------------------ trackpad
@@ -519,6 +613,15 @@
   $("btnRight").addEventListener("click", function () { click("right", 1); });
   $("btnScroll").addEventListener("click", function () { haptic(10); setScrollMode(!scrollMode); });
 
+  /** Releases an active drag lock (and tells the PC to let go of the left button). */
+  function releaseDragLock(send) {
+    if (!dragLock) return;
+    dragLock = false;
+    var cb = $("dragLock");
+    if (cb) cb.checked = false;
+    if (send && connStatus() === "on") api("/api/mouse/button", { button: "left", state: "up" }, true);
+  }
+
   $("dragLock").addEventListener("change", function (e) {
     var on = e.target.checked;
     if (on && connStatus() !== "on") {
@@ -719,6 +822,73 @@
     });
   });
 
+  // ------------------------------------------------------------------ quick URL chips (v0.0.4)
+
+  function saveUrlChips() { saveJSON("urlChips", urlChips); }
+
+  function renderUrlChips() {
+    var box = $("urlChips");
+    if (!box) return;
+    box.innerHTML = "";
+    if (!urlChips.length) {
+      var empty = document.createElement("span");
+      empty.className = "chip-empty";
+      empty.textContent = "아직 URL 칩이 없어요.";
+      box.appendChild(empty);
+      return;
+    }
+    urlChips.forEach(function (chip) {
+      var wrap = document.createElement("span");
+      wrap.className = "chip";
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip-main";
+      b.textContent = chip.label;
+      b.title = chip.url;
+      b.setAttribute("aria-label", chip.label + " 열기 — " + chip.url);
+      b.addEventListener("click", function () { openUrlChip(chip); });
+      wrap.appendChild(b);
+      var x = document.createElement("button");
+      x.type = "button";
+      x.className = "chip-x";
+      x.textContent = "×";
+      x.setAttribute("aria-label", chip.label + " 칩 삭제");
+      x.addEventListener("click", function () {
+        urlChips = urlChips.filter(function (c) { return c.url !== chip.url; });
+        saveUrlChips();
+        renderUrlChips();
+        toast("칩을 삭제했어요: " + chip.label);
+      });
+      wrap.appendChild(x);
+      box.appendChild(wrap);
+    });
+  }
+
+  function openUrlChip(chip) {
+    api("/api/openurl", { url: chip.url }).then(function (r) {
+      if (r.ok) { remember(chip.url); toast("PC 기본 브라우저에서 열었어요: " + chip.label); }
+    });
+  }
+
+  if ($("urlChipAdd")) {
+    $("urlChipAdd").addEventListener("click", function () {
+      var url = normalizeOpenUrl($("clipInput").value);
+      if (!url) { toast("http:// 또는 https:// 주소만 칩으로 저장할 수 있어요."); return; }
+      if (urlChips.some(function (c) { return c.url === url; })) { toast("이미 저장된 주소예요."); return; }
+      if (urlChips.length >= MAX_CHIPS) { toast("URL 칩은 최대 " + MAX_CHIPS + "개까지 저장할 수 있어요."); return; }
+      var suggested = hostOf(url);
+      var label = null;
+      try { label = window.prompt("URL 칩 이름", suggested); } catch (e) { label = suggested; }
+      if (label === null) return;
+      var chip = cleanUrlChips([{ label: label || suggested, url: url }]);
+      if (!chip.length) { toast("http:// 또는 https:// 주소만 칩으로 저장할 수 있어요."); return; }
+      urlChips.push(chip[0]);
+      saveUrlChips();
+      renderUrlChips();
+      toast("URL 칩을 저장했어요: " + chip[0].label);
+    });
+  }
+
   // ------------------------------------------------------------------ keyboard
 
   $("keySend").addEventListener("click", function () {
@@ -728,13 +898,159 @@
       if (r.ok) toast("PC로 보냈어요: 텍스트 전송");
     });
   });
-  // Playback presets + key grid share the same [data-key] handler (v0.0.3 adds Space and M).
-  $$("[data-key]").forEach(function (b) {
+  // ------------------------------------------------------------------ modifier lock + key press (v0.0.4)
+
+  function modsLabel(mods) {
+    return mods.map(function (m) {
+      return m === "ctrl" ? "Ctrl" : m === "shift" ? "Shift" : m === "alt" ? "Alt" : "Win";
+    }).join("+");
+  }
+
+  function renderMods() {
+    $$("[data-mod]").forEach(function (b) {
+      var m = b.getAttribute("data-mod");
+      var on = activeMods.indexOf(m) >= 0;
+      b.classList.toggle("is-active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    var hint = $("modHint");
+    if (hint) hint.textContent = activeMods.length
+      ? modsLabel(activeMods) + " 잠금 — 다음 키와 함께 보내요"
+      : "수정 키 잠금 꺼짐";
+  }
+
+  function clearMods(sweep) {
+    if (!activeMods.length) return;
+    activeMods = [];
+    renderMods();
+    // Sweep: after the lock is released, make sure the PC has no modifier left down.
+    if (sweep && connStatus() === "on") api("/api/key", { action: "release_modifiers" }, true);
+  }
+
+  function comboAction(mods, key) { return "combo:" + mods.join("+") + "+" + key; }
+
+  function sendKeyAction(action) {
+    haptic(8);
+    if (activeMods.length) {
+      var base = BASE_KEY_BY_ACTION[action];
+      if (base) {
+        var mods = activeMods.slice();
+        clearMods(false);
+        api("/api/key", { action: comboAction(mods, base) });
+        return;
+      }
+      clearMods(false);
+    }
+    api("/api/key", { action: action });
+  }
+
+  function sendComboKey(key) {
+    haptic(8);
+    if (activeMods.length) {
+      var mods = activeMods.slice();
+      clearMods(false);
+      api("/api/key", { action: comboAction(mods, key) });
+    } else {
+      api("/api/key", { action: "type", text: key });
+    }
+  }
+
+  $$("[data-mod]").forEach(function (b) {
     b.addEventListener("click", function () {
+      var m = b.getAttribute("data-mod");
+      if (activeMods.indexOf(m) >= 0) activeMods = activeMods.filter(function (x) { return x !== m; });
+      else activeMods = COMBO_MODIFIERS.filter(function (x) { return x === m || activeMods.indexOf(x) >= 0; });
       haptic(8);
-      api("/api/key", { action: b.getAttribute("data-key") });
+      renderMods();
     });
   });
+
+  // Playback presets + key grid share the same [data-key] handler (v0.0.3 adds Space and M).
+  $$("[data-key]").forEach(function (b) {
+    b.addEventListener("click", function () { sendKeyAction(b.getAttribute("data-key")); });
+  });
+
+  // Letters/digits grid (built here so the HTML stays small): with a modifier lock armed it
+  // sends combo:ctrl+a; with no lock it types the character.
+  (function buildLetterGrid() {
+    var grid = $("letterGrid");
+    if (!grid) return;
+    var keys = [];
+    for (var i = 0; i < 26; i++) keys.push(String.fromCharCode(97 + i));
+    for (var d = 0; d < 10; d++) keys.push(String(d));
+    keys.forEach(function (k) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn key";
+      b.textContent = k.toUpperCase();
+      b.setAttribute("data-combo-key", k);
+      b.addEventListener("click", function () { sendComboKey(k); });
+      grid.appendChild(b);
+    });
+  })();
+
+  // ------------------------------------------------------------------ quick key chips (v0.0.4)
+
+  function saveKeyChips() { saveJSON("keyChips", keyChips); }
+
+  function renderKeyChips() {
+    var box = $("keyChips");
+    if (!box) return;
+    box.innerHTML = "";
+    if (!keyChips.length) {
+      var empty = document.createElement("span");
+      empty.className = "chip-empty";
+      empty.textContent = "아직 단축키 칩이 없어요.";
+      box.appendChild(empty);
+      return;
+    }
+    keyChips.forEach(function (chip) {
+      var wrap = document.createElement("span");
+      wrap.className = "chip";
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip-main";
+      b.textContent = chip.label;
+      b.setAttribute("aria-label", chip.label + " 전송");
+      b.addEventListener("click", function () { sendKeyAction(chip.action); });
+      wrap.appendChild(b);
+      var x = document.createElement("button");
+      x.type = "button";
+      x.className = "chip-x";
+      x.textContent = "×";
+      x.setAttribute("aria-label", chip.label + " 칩 삭제");
+      x.addEventListener("click", function () {
+        keyChips = keyChips.filter(function (c) { return c.action !== chip.action; });
+        saveKeyChips();
+        renderKeyChips();
+        toast("칩을 삭제했어요: " + chip.label);
+      });
+      wrap.appendChild(x);
+      box.appendChild(wrap);
+    });
+  }
+
+  (function buildKeyChipSelect() {
+    var sel = $("keyChipSelect");
+    if (!sel) return;
+    KEY_ACTIONS.forEach(function (a) {
+      var o = document.createElement("option");
+      o.value = a;
+      o.textContent = KEY_LABELS[a] || a;
+      sel.appendChild(o);
+    });
+    var add = $("keyChipAdd");
+    if (add) add.addEventListener("click", function () {
+      var action = sel.value;
+      if (KEY_ACTIONS.indexOf(action) < 0) return;
+      if (keyChips.some(function (c) { return c.action === action; })) { toast("이미 저장된 단축키예요."); return; }
+      if (keyChips.length >= MAX_CHIPS) { toast("단축키 칩은 최대 " + MAX_CHIPS + "개까지 저장할 수 있어요."); return; }
+      keyChips.push({ label: KEY_LABELS[action] || action, action: action });
+      saveKeyChips();
+      renderKeyChips();
+      toast("단축키 칩을 저장했어요: " + (KEY_LABELS[action] || action));
+    });
+  })();
 
   // ------------------------------------------------------------------ power + opaque confirm dialog
 
@@ -810,23 +1126,39 @@
     var slash = s.indexOf("/");
     if (slash >= 0) s = s.slice(0, slash);
     var port = -1;
-    var colon = s.lastIndexOf(":");
-    if (colon > 0 && s.indexOf(":") === colon && /^\d+$/.test(s.slice(colon + 1))) {
-      var p = Number(s.slice(colon + 1));
-      if (p >= 1 && p <= 65535) port = p;
-      s = s.slice(0, colon);
+    if (s.charAt(0) === "[") {
+      // v0.0.4: IPv6 literal with a port — [::1]:8765 (the old lastIndexOf(":") split failed).
+      var close = s.indexOf("]");
+      if (close > 0) {
+        var rest = s.slice(close + 1);
+        s = s.slice(0, close + 1);
+        if (rest.charAt(0) === ":" && /^\d+$/.test(rest.slice(1))) {
+          var p6 = Number(rest.slice(1));
+          if (p6 >= 1 && p6 <= 65535) port = p6;
+        }
+      }
+    } else {
+      var colon = s.lastIndexOf(":");
+      if (colon > 0 && s.indexOf(":") === colon && /^\d+$/.test(s.slice(colon + 1))) {
+        var p = Number(s.slice(colon + 1));
+        if (p >= 1 && p <= 65535) port = p;
+        s = s.slice(0, colon);
+      }
     }
     return { host: s.trim(), port: port, token: token };
   }
 
   function isLanHost(host) {
-    var h = (host || "").toLowerCase();
+    var h = (host || "").toLowerCase().trim();
     if (!h) return false;
-    if (h === "localhost" || h.slice(-6) === ".local") return true;
+    if (h === "localhost" || h.slice(-6) === ".local" || h.slice(-4) === ".lan") return true;
+    if (h.charAt(0) === "[" && h.slice(-1) === "]") h = h.slice(1, -1);
+    if (h === "::1" || h.slice(0, 5) === "fe80:" || h.slice(0, 2) === "fc" || h.slice(0, 2) === "fd") return true;
     var m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
     if (!m) return false;
     var a = Number(m[1]), b = Number(m[2]);
-    return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+    if (a > 255 || b > 255 || Number(m[3]) > 255 || Number(m[4]) > 255) return false;
+    return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
   }
 
   function fillConnInputs() {
@@ -889,11 +1221,8 @@
   });
 
   $("connDisconnect").addEventListener("click", function () {
-    if (dragLock) {
-      dragLock = false;
-      $("dragLock").checked = false;
-      if (connStatus() === "on") api("/api/mouse/button", { button: "left", state: "up" }, true);
-    }
+    releaseDragLock(true);
+    clearMods(true);
     conn.connected = false;
     conn.error = "";
     conn.pcName = "";
@@ -965,11 +1294,9 @@
 
   function selectTab(id) {
     if (TABS.indexOf(id) < 0) id = "pad";
-    if (dragLock && id !== "pad") {
-      dragLock = false;
-      $("dragLock").checked = false;
-      if (connStatus() === "on") api("/api/mouse/button", { button: "left", state: "up" }, true);
-    }
+    // Leaving a tab must not leave the PC's left button down (drag lock) or a modifier armed.
+    releaseDragLock(true);
+    clearMods(true);
     TABS.forEach(function (t, i) {
       $("page-" + t).hidden = t !== id;
       var tab = document.querySelector('.dock-tab[data-tab="' + t + '"]');
@@ -994,6 +1321,9 @@
     fillConnInputs();
     renderConnUI();
     renderHistory();
+    renderMods();
+    renderUrlChips();
+    renderKeyChips();
     selectTab("pad");
     // Quietly confirm a saved connection on launch, like the Android app, then poll RTT.
     if (configured()) {

@@ -118,7 +118,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertTrue(obj["ok"])
         self.assertEqual(obj["name"], "TEST-PC")
-        self.assertEqual(obj["version"], "0.0.3")
+        self.assertEqual(obj["version"], "0.0.4")
         self.assertEqual(self.b.calls, [])
 
     # ---- mouse ----
@@ -411,7 +411,7 @@ class V003CoreTests(unittest.TestCase):
         self.assertIn("m", core.KEY_ACTIONS)
         self.assertIn("m", win.KEY_ACTIONS)
         code, obj = core.dispatch(self.b, "GET", "/api/status", {core.TOKEN_HEADER: TOKEN}, None, TOKEN)
-        self.assertEqual(obj["version"], "0.0.3")
+        self.assertEqual(obj["version"], "0.0.4")
 
 
 class QrTests(unittest.TestCase):
@@ -647,7 +647,7 @@ class ServerHttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(self.backend.calls[-1], ("key", "alt_f4"))
         code, _, raw = self.request("GET", "/api/status", token=TOKEN)
-        self.assertEqual(json.loads(raw)["version"], "0.0.3")
+        self.assertEqual(json.loads(raw)["version"], "0.0.4")
 
         _, _, raw = self.request("GET", "/app.js")
         js = raw.decode("utf-8")
@@ -665,7 +665,7 @@ class ServerHttpTests(unittest.TestCase):
                   "touch-action: manipulation"):
             self.assertIn(s, css)
         _, _, raw = self.request("GET", "/sw.js")
-        self.assertIn("padremote-v0.0.3", raw.decode("utf-8"))
+        self.assertIn("padremote-v0.0.4", raw.decode("utf-8"))
 
 
 
@@ -771,13 +771,13 @@ class ServerHttpTests(unittest.TestCase):
     def test_v003_pwa_assets_and_playback_keys(self):
         _, _, raw = self.request("GET", "/sw.js")
         sw = raw.decode("utf-8")
-        self.assertIn("padremote-v0.0.3", sw)
+        self.assertIn("padremote-v0.0.4", sw)
         self.assertIn("Network-first", sw)
-        self.assertNotIn("padremote-v0.0.2", sw)
+        self.assertNotIn("padremote-v0.0.3", sw)
         _, _, raw = self.request("GET", "/app.js")
         js = raw.decode("utf-8")
-        for s in ("PING_MAX_MS", "scheduleNextPing(", "document.hidden) { stopPing()",
-                  "[data-key]", r's.indexOf("\\") >= 0', "u.password"):
+        for s in ("PING_MAX_MS", "scheduleNextPing(", "if (document.hidden) {",
+                  "releaseDragLock(true);", "[data-key]", r's.indexOf("\\") >= 0', "u.password"):
             self.assertIn(s, js)
         self.assertNotIn("setInterval(pingNow", js)
         _, _, raw = self.request("GET", "/")
@@ -795,6 +795,374 @@ class ServerHttpTests(unittest.TestCase):
             self.assertEqual(code, 200, action)
             self.assertEqual(self.backend.calls[-1], ("key", action))
 
+# ------------------------------------------------------------------ v0.0.4 core tests
+
+
+class V004CoreTests(unittest.TestCase):
+    def setUp(self):
+        global BACKEND
+        BACKEND = FakeBackend()
+        self.b = BACKEND
+
+    # ---- modifier combos ----
+    def test_combo_action_builder_and_validation(self):
+        self.assertEqual(core.combo_action("shift+ctrl", "T"), "combo:ctrl+shift+t")
+        self.assertEqual(core.combo_action("win", "left"), "combo:win+left")
+        self.assertEqual(core.combo_action("ctrl+shift+alt+win", "f12"), "combo:ctrl+shift+alt+win+f12")
+        self.assertEqual(core.combo_action("alt", "pagedown"), "combo:alt+pagedown")
+        self.assertIsNone(core.combo_action("", "a"))
+        self.assertIsNone(core.combo_action("hyper", "a"))
+        self.assertIsNone(core.combo_action("ctrl", "a+b"))
+        self.assertIsNone(core.combo_action("ctrl", "ctrl"))
+        self.assertIsNone(core.combo_action("ctrl", ""))
+        self.assertIsNone(core.combo_action(None, "a"))
+        self.assertEqual(core.parse_combo_action("combo:ctrl+shift+t"), ["control", "shift", "t"])
+        self.assertEqual(core.parse_combo_action("combo:win+d"), ["win", "d"])
+        self.assertEqual(core.parse_combo_action("combo:alt+left"), ["alt", "left"])
+        for bad in (
+            "combo:", "combo:a", "combo:ctrl", "combo:ctrl+", "combo:+a", "combo:ctrl+ctrl+a",
+            "combo:ctrl+shift+alt+win+ctrl+a", "combo:CTRL+a", "combo:ctrl+A", "combo:ctrl+altgr+a",
+            "combo:ctrl+a+b", "combo:ctrl+a ", " combo:ctrl+a", "ctrl+a", None, 5,
+            "combo:ctrl+home+x", "combo:ctrl+ctrl+ctrl+ctrl+ctrl+a",
+        ):
+            self.assertIsNone(core.parse_combo_action(bad), repr(bad))
+            self.assertFalse(core.is_valid_combo_action(bad), repr(bad))
+
+    def test_combo_keys_cover_expected_table(self):
+        for key in (
+            "a", "z", "0", "9", "tab", "enter", "esc", "backspace", "delete", "space",
+            "left", "right", "up", "down", "home", "end", "pageup", "pagedown",
+            "f4", "f5", "f11", "f12",
+        ):
+            self.assertIn(key, core.COMBO_KEYS)
+        self.assertEqual(core.combo_action("ctrl", "home"), "combo:ctrl+home")
+        self.assertEqual(core.parse_combo_action(core.combo_action("ctrl", "tab")), ["control", "tab"])
+
+    def test_combo_key_requests_and_release_modifiers(self):
+        for action in ("combo:ctrl+a", "combo:ctrl+shift+t", "combo:alt+left", "combo:win+d", "release_modifiers"):
+            code, obj = post("/api/key", body={"action": action})
+            self.assertEqual(code, 200, action)
+            self.assertEqual(self.b.calls[-1], ("key", action))
+        for bad in ("combo:ctrl+", "combo:hyper+a", "combo:ctrl+ctrl+a", "combo:a", 123, None, ["combo:ctrl+a"]):
+            code, obj = post("/api/key", body={"action": bad})
+            self.assertEqual(code, 400, repr(bad))
+            self.assertEqual(obj["error"], "bad_action")
+        self.assertIn("release_modifiers", core.KEY_ACTIONS)
+        code, obj = core.dispatch(self.b, "GET", "/api/status", {core.TOKEN_HEADER: TOKEN}, None, TOKEN)
+        self.assertIn("combos", obj["features"])
+        self.assertIn("release_modifiers", obj["features"])
+        # Non-string actions (JSON arrays/objects) used to raise TypeError and answer 500.
+        for path in ("/api/key", "/api/media", "/api/power"):
+            code, obj = post(path, body={"action": ["x"]})
+            self.assertEqual(code, 400, path)
+            self.assertEqual(obj["error"], "bad_action", path)
+            code, obj = post(path, body={"action": {"a": 1}})
+            self.assertEqual(code, 400, path)
+
+    # ---- clipboard size ----
+    def test_clipboard_get_truncates_large_text(self):
+        self.b.clipboard = "가" * (core.MAX_TEXT_CHARS + 10)
+        code, obj = post("/api/clipboard", body={"op": "get"})
+        self.assertEqual(code, 200)
+        self.assertEqual(len(obj["text"]), core.MAX_TEXT_CHARS)
+        self.assertTrue(obj["truncated"])
+        self.b.clipboard = "짧은 텍스트"
+        code, obj = post("/api/clipboard", body={"op": "get"})
+        self.assertEqual(obj["text"], "짧은 텍스트")
+        self.assertFalse(obj["truncated"])
+        self.b.clipboard = "x" * core.MAX_TEXT_CHARS
+        code, obj = post("/api/clipboard", body={"op": "get"})
+        self.assertFalse(obj["truncated"])
+        self.b.clipboard = None
+        code, obj = post("/api/clipboard", body={"op": "get"})
+        self.assertEqual(obj["text"], "")
+        self.assertFalse(obj["truncated"])
+        # set still accepts a large (200k) text and reports its length
+        code, obj = post("/api/clipboard", body={"op": "set", "text": "y" * core.MAX_TEXT_CHARS})
+        self.assertEqual(code, 200)
+        self.assertEqual(obj["length"], core.MAX_TEXT_CHARS)
+        code, obj = post("/api/clipboard", body={"op": "set", "text": "z" * (core.MAX_TEXT_CHARS + 1)})
+        self.assertEqual(code, 400)
+        self.assertEqual(obj["error"], "too_long")
+
+    # ---- IPv6 / bind host / LAN helpers ----
+    def test_ipv6_host_helpers_and_pairing_url(self):
+        self.assertTrue(core.is_ipv6_host("::1"))
+        self.assertTrue(core.is_ipv6_host("[::1]"))
+        self.assertTrue(core.is_ipv6_host("fe80::1%eth0"))
+        self.assertFalse(core.is_ipv6_host("192.168.0.5"))
+        self.assertFalse(core.is_ipv6_host("example.com"))
+        self.assertEqual(core.format_host_for_url("::1"), "[::1]")
+        self.assertEqual(core.format_host_for_url("[fd00::5]"), "[fd00::5]")
+        self.assertEqual(core.format_host_for_url("192.168.0.5"), "192.168.0.5")
+        self.assertEqual(server.pairing_url("::1", 8765, TOKEN), "http://[::1]:8765/?token=" + TOKEN)
+        self.assertEqual(server.pairing_url("fe80::1%12", 9000, TOKEN), "http://[fe80::1%12]:9000/?token=" + TOKEN)
+        self.assertEqual(server.pairing_url("192.168.0.2", 8765, TOKEN), "http://192.168.0.2:8765/?token=" + TOKEN)
+
+    def test_bind_host_validation(self):
+        for ok in ("0.0.0.0", "127.0.0.1", "::", "::1", "[::1]", "fe80::1%12", "localhost", "my-pc", "my-pc.local"):
+            self.assertTrue(core.is_valid_bind_host(ok), ok)
+        for bad in ("", "   ", "192.168.0.5:8765", "http://192.168.0.5", "a b", "host/path", "bad_host!", None, 7):
+            self.assertFalse(core.is_valid_bind_host(bad), repr(bad))
+
+    def test_lan_host_ipv6_forms(self):
+        for host in ("::1", "[::1]", "fe80::1", "fe80::1%en0", "fd00::5", "fc00::1", "::ffff:192.168.0.5", "my-pc.local"):
+            self.assertTrue(core.is_lan_host(host), host)
+        for host in ("2001:4860:4860::8888", "example.com", "::2"):
+            self.assertFalse(core.is_lan_host(host), host)
+
+    def test_server_class_for_ipv6_bind_and_timeout(self):
+        self.assertIs(server.server_class_for("127.0.0.1"), server.PadRemoteServer)
+        self.assertIs(server.server_class_for("0.0.0.0"), server.PadRemoteServer)
+        self.assertIs(server.server_class_for("::"), server.PadRemoteServerV6)
+        self.assertIs(server.server_class_for("::1"), server.PadRemoteServerV6)
+        self.assertEqual(server.PadRemoteServerV6.address_family, socket.AF_INET6)
+        self.assertEqual(server.Handler.timeout, server.CONNECTION_TIMEOUT_S)
+        self.assertEqual(server.CONNECTION_TIMEOUT_S, 30)
+
+    def test_sanitize_log_path_and_client_key(self):
+        self.assertEqual(server.sanitize_log_path("/api/status"), "/api/status")
+        self.assertNotIn("\x1b", server.sanitize_log_path("/x\x1b[31mred\x07"))
+        self.assertNotIn("\r", server.sanitize_log_path("/a\rb"))
+        self.assertEqual(server.sanitize_log_path("/a\nb"), "/a?b")
+        self.assertEqual(len(server.sanitize_log_path("/" + "a" * 500)), server.MAX_LOGGED_PATH + 1)
+        self.assertEqual(server.client_key("FE80::1%12"), "fe80::1")
+        self.assertEqual(server.client_key("::ffff:192.168.0.7"), "192.168.0.7")
+        self.assertEqual(server.client_key(" 127.0.0.1 "), "127.0.0.1")
+
+    def test_host_name_parsing_ipv6(self):
+        hn = server.Handler._host_name
+        self.assertEqual(hn("[::1]:8765"), "::1")
+        self.assertEqual(hn("[::1]"), "::1")
+        self.assertEqual(hn("[::1]junk"), "")
+        self.assertEqual(hn("[::1]:abc"), "")
+        self.assertEqual(hn("[::1]:8765x"), "")
+        self.assertEqual(hn("192.168.0.5:8765"), "192.168.0.5")
+        self.assertEqual(hn("192.168.0.5:abc"), "")
+        self.assertEqual(hn("evil.example:8765"), "evil.example")
+        self.assertEqual(hn("::1"), "")
+        self.assertFalse(server.Handler._is_allowed_host_name(hn("[::1]junk")))
+        self.assertTrue(server.Handler._is_allowed_host_name(hn("[::1]:8765")))
+
+    # ---- brute-force throttle ----
+    def test_auth_throttle_limits_repeated_failures(self):
+        now = [100.0]
+        t = core.AuthThrottle(
+            max_failures=5, window_s=60.0, lockout_s=30.0, max_lockout_s=120.0, clock=lambda: now[0]
+        )
+        self.assertEqual(t.check("phone"), 0.0)
+        for _ in range(4):
+            self.assertEqual(t.failure("phone"), 0.0)
+            self.assertEqual(t.check("phone"), 0.0)
+        self.assertEqual(t.failure("phone"), 30.0)  # 5th failure locks
+        self.assertAlmostEqual(t.check("phone"), 30.0)
+        self.assertEqual(t.check("other"), 0.0)  # other clients are unaffected
+        now[0] += 29.0
+        self.assertAlmostEqual(t.check("phone"), 1.0)
+        now[0] += 2.0
+        self.assertEqual(t.check("phone"), 0.0)  # lockout expired
+        for _ in range(5):
+            lock = t.failure("phone")
+        self.assertEqual(lock, 60.0)  # second lockout doubles
+        t.success("phone")  # a good token clears everything
+        self.assertEqual(t.check("phone"), 0.0)
+        self.assertEqual(t.failure("phone"), 0.0)  # count restarted
+
+    def test_auth_throttle_window_and_caps(self):
+        now = [0.0]
+        t = core.AuthThrottle(
+            max_failures=3, window_s=10.0, lockout_s=5.0, max_lockout_s=20.0, clock=lambda: now[0]
+        )
+        t.failure("a")
+        now[0] += 9.0
+        t.failure("a")
+        now[0] += 9.0
+        t.failure("a")  # spread over 18 s: the first is outside the window, no lock
+        self.assertEqual(t.check("a"), 0.0)
+        now[0] += 1.0
+        self.assertEqual(t.failure("a"), 0.0)  # [18, 19]
+        now[0] += 1.0
+        self.assertEqual(t.failure("a"), 5.0)  # [18, 19, 20] = 3 within 10 s → lock
+        now[0] += 100.0
+        self.assertEqual(t.check("a"), 0.0)
+        self.assertEqual(t.failure("a"), 0.0)
+        self.assertEqual(t.failure("a"), 0.0)
+        self.assertEqual(t.failure("a"), 10.0)  # second lockout doubles
+        now[0] += 100.0
+        for _ in range(3):
+            last = t.failure("a")
+        self.assertEqual(last, 20.0)  # capped at max_lockout_s
+        self.assertAlmostEqual(t.check("a"), 20.0)
+        # Memory bound: many fake clients never grow the tables past max_entries.
+        t2 = core.AuthThrottle(max_failures=2, max_entries=16, clock=lambda: 0.0)
+        for i in range(100):
+            t2.failure("c%d" % i)
+        self.assertLessEqual(len(t2._failures) + len(t2._locked), 16)
+
+    def test_main_rejects_bad_host_and_port(self):
+        self.assertEqual(server.main(["--host", "192.168.0.5:8765", "--port", "8765"]), 2)
+        self.assertEqual(server.main(["--host", "127.0.0.1", "--port", "70000"]), 2)
+        env = os.environ.get("PADREMOTE_PORT")
+        try:
+            os.environ["PADREMOTE_PORT"] = "not-a-port"
+            self.assertEqual(server._env_port(), core.DEFAULT_PORT)
+            os.environ["PADREMOTE_PORT"] = "9000"
+            self.assertEqual(server._env_port(), 9000)
+            os.environ["PADREMOTE_PORT"] = "99999"
+            self.assertEqual(server._env_port(), core.DEFAULT_PORT)
+        finally:
+            if env is None:
+                os.environ.pop("PADREMOTE_PORT", None)
+            else:
+                os.environ["PADREMOTE_PORT"] = env
+
+
+class V004HttpTests(unittest.TestCase):
+    """Own server so the brute-force lockout test never touches the shared ServerHttpTests one."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.backend = FakeBackend()
+        cls.srv = server.make_server("127.0.0.1", 0, TOKEN, cls.backend)
+        cls.port = cls.srv.server_address[1]
+        cls.srv.port = cls.port
+        cls.thread = threading.Thread(target=cls.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def request(self, method, path, body=None, token=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        hdrs = dict(headers or {})
+        if token is not None:
+            hdrs[core.TOKEN_HEADER] = token
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            hdrs["Content-Type"] = "application/json"
+        conn.request(method, path, body=data, headers=hdrs)
+        res = conn.getresponse()
+        raw = res.read()
+        out_headers = {k.lower(): v for k, v in res.getheaders()}
+        conn.close()
+        return res.status, out_headers, raw
+
+    def _raw(self, payload):
+        sock = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        try:
+            sock.sendall(payload)
+            chunks = []
+            while True:
+                try:
+                    part = sock.recv(4096)
+                except socket.timeout:
+                    break
+                if not part:
+                    break
+                chunks.append(part)
+            return b"".join(chunks)
+        finally:
+            sock.close()
+
+    def tearDown(self):
+        self.srv.auth_throttle.reset()
+
+    def test_v004_combo_keys_over_http(self):
+        self.backend.calls.clear()
+        code, _, raw = self.request("POST", "/api/key", {"action": "combo:ctrl+shift+t"}, token=TOKEN)
+        self.assertEqual(code, 200)
+        self.assertEqual(self.backend.calls[-1], ("key", "combo:ctrl+shift+t"))
+        code, _, raw = self.request("POST", "/api/key", {"action": "release_modifiers"}, token=TOKEN)
+        self.assertEqual(code, 200)
+        self.assertEqual(self.backend.calls[-1], ("key", "release_modifiers"))
+        code, _, raw = self.request("POST", "/api/key", {"action": "combo:hyper+a"}, token=TOKEN)
+        self.assertEqual(code, 400)
+        self.assertEqual(json.loads(raw)["error"], "bad_action")
+
+    def test_v004_brute_force_returns_429_with_retry_after(self):
+        self.backend.calls.clear()
+        codes = []
+        for _ in range(10):
+            code, _, _ = self.request("GET", "/api/status", headers={core.TOKEN_HEADER: "wrong"})
+            codes.append(code)
+        self.assertEqual(codes, [401] * 10)
+        code, headers, raw = self.request("GET", "/api/status", headers={core.TOKEN_HEADER: "wrong"})
+        self.assertEqual(code, 429)
+        self.assertEqual(json.loads(raw)["error"], "too_many_attempts")
+        retry_after = int(headers.get("retry-after", "0"))
+        self.assertGreaterEqual(retry_after, 1)
+        self.assertLessEqual(retry_after, 30)
+        # While locked out even the correct token is refused before any comparison.
+        code, _, raw = self.request("GET", "/api/status", token=TOKEN)
+        self.assertEqual(code, 429)
+        self.assertEqual(json.loads(raw)["error"], "too_many_attempts")
+        code, _, raw = self.request("POST", "/api/mouse/move", {"dx": 1, "dy": 1}, token=TOKEN)
+        self.assertEqual(code, 429)
+        self.assertEqual(self.backend.calls, [])
+        # After the throttle is cleared a good token works and resets the state.
+        self.srv.auth_throttle.reset()
+        code, _, _ = self.request("GET", "/api/status", token=TOKEN)
+        self.assertEqual(code, 200)
+
+    def test_v004_chunked_request_rejected_and_connection_closed(self):
+        self.backend.calls.clear()
+        head = (
+            "POST /api/clipboard HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-PadRemote-Token: %s\r\n"
+            "Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n" % (self.port, TOKEN)
+        )
+        body = b"\r\n".join([b"%x" % len(b'{"op":"get"}'), b'{"op":"get"}', b"0", b"", b""])
+        raw = self._raw(head.encode("ascii") + body)
+        self.assertTrue(raw.startswith(b"HTTP/1.1 400"), raw[:60])
+        self.assertIn(b"bad_request", raw)
+        # The leftover chunk data was NOT parsed as a second request: the socket is closed.
+        self.assertEqual(raw.count(b"HTTP/1.1"), 1)
+        self.assertEqual(self.backend.calls, [])
+        # The same request without Transfer-Encoding still works.
+        code, _, _ = self.request("POST", "/api/clipboard", {"op": "get"}, token=TOKEN)
+        self.assertEqual(code, 200)
+
+    def test_v004_static_path_traversal_extra_forms(self):
+        for path in (
+            "/web/..", "/web/../padremote_server.py", "/setup/../padremote_server.py",
+            "/index.html%00", "/./index.html", "/WEB/../x", "/%2e%2e/web/index.html",
+            "/..%5cweb/index.html", "/index.html/..", "/web/",
+        ):
+            code, _, _ = self.request("GET", path)
+            self.assertIn(code, (400, 404), path)
+        code, _, raw = self.request("GET", "/")
+        self.assertEqual(code, 200)
+        self.assertIn(b"PadRemote", raw)
+
+    def test_v004_pwa_assets(self):
+        _, _, raw = self.request("GET", "/sw.js")
+        sw = raw.decode("utf-8")
+        self.assertIn("padremote-v0.0.4", sw)
+        self.assertNotIn("padremote-v0.0.3", sw)
+        _, _, raw = self.request("GET", "/app.js")
+        js = raw.decode("utf-8")
+        for s in (
+            "COMBO_MODIFIERS", "combo:", "release_modifiers", "sendComboKey", "data-combo-key",
+            "urlChips", "keyChips", "connLast", "releaseDragLock", "too_many_attempts",
+            "keepalive = true", "pagehide",
+        ):
+            self.assertIn(s, js)
+        _, _, raw = self.request("GET", "/")
+        html = raw.decode("utf-8")
+        for s in (
+            'id="modRow"', 'data-mod="ctrl"', 'data-mod="shift"', 'data-mod="alt"', 'data-mod="win"',
+            'id="modHint"', 'id="letterGrid"', 'id="keyChips"', 'id="keyChipSelect"', 'id="keyChipAdd"',
+            'id="urlChips"', 'id="urlChipAdd"', 'id="connLast"',
+        ):
+            self.assertIn(s, html)
+        _, _, raw = self.request("GET", "/style.css")
+        css = raw.decode("utf-8")
+        for s in (".mod-row", ".chip-row", ".chip-main", "font-size: 16px"):
+            self.assertIn(s, css)
+
+
 # ------------------------------------------------------------------ Windows backend marshalling
 
 
@@ -805,6 +1173,12 @@ class FakeUser32:
         self.clipboard = None
         self.empty_ok = True
         self.set_ok = True
+        # v0.0.4 fault injection: SendInput starts failing from call number fail_from (1-based),
+        # and fail_mouse makes only mouse events come back short.
+        self.fail_from = None
+        self.fail_once_at = None
+        self.fail_mouse = False
+        self.send_count = 0
 
     def SendInput(self, n, arr, size):
         events = []
@@ -817,7 +1191,16 @@ class FakeUser32:
                 ki = inp.union.ki
                 events.append(("key", ki.wVk, ki.wScan, ki.dwFlags, size))
         self.calls.append(("send", n, size, events))
-        return n if self.send_ok else max(0, n - 1)
+        self.send_count += 1
+        if not self.send_ok:
+            return max(0, n - 1)
+        if self.fail_from is not None and self.send_count >= self.fail_from:
+            return 0
+        if self.fail_once_at is not None and self.send_count == self.fail_once_at:
+            return 0
+        if self.fail_mouse and any(e[0] == "mouse" for e in events):
+            return 0
+        return n
 
     def OpenClipboard(self, hwnd):
         self.calls.append(("open",))
@@ -877,6 +1260,10 @@ class FakeKernel32:
         self.freed.append(handle)
         self.handles.pop(handle, None)
         return 0
+
+    def GlobalSize(self, handle):
+        buf = self.handles.get(handle)
+        return len(buf) if buf is not None else 0
 
 
 class FakePowrprof:
@@ -1084,6 +1471,124 @@ class Win32MarshallingTests(unittest.TestCase):
         )
         with self.assertRaises(core.BackendError):
             self.backend.power("format")
+
+    # ---- v0.0.4: combos, stuck-modifier release, bounded clipboard ----
+    def test_v004_combo_key_events(self):
+        self.backend.key("combo:ctrl+shift+t")
+        self.assertEqual(
+            [(e[1], e[3]) for e in self.events()],
+            [(0x11, 0), (0x10, 0), (0x54, 0), (0x54, 2), (0x10, 2), (0x11, 2)],
+        )
+        self.u.calls.clear()
+        self.backend.key("combo:alt+left")
+        self.assertEqual([(e[1], e[3]) for e in self.events()], [(0x12, 0), (0x25, 0), (0x25, 2), (0x12, 2)])
+        self.u.calls.clear()
+        self.backend.key("combo:ctrl+a")
+        self.assertEqual([(e[1], e[3]) for e in self.events()], [(0x11, 0), (0x41, 0), (0x41, 2), (0x11, 2)])
+        self.u.calls.clear()
+        self.backend.key("combo:shift+5")
+        self.assertEqual([(e[1], e[3]) for e in self.events()], [(0x10, 0), (0x35, 0), (0x35, 2), (0x10, 2)])
+        self.u.calls.clear()
+        self.backend.key("combo:win+d")
+        self.assertEqual([(e[1], e[3]) for e in self.events()], [(0x5B, 0), (0x44, 0), (0x44, 2), (0x5B, 2)])
+        self.u.calls.clear()
+        self.backend.key("combo:alt+f4")
+        self.assertEqual([(e[1], e[3]) for e in self.events()], [(0x12, 0), (0x73, 0), (0x73, 2), (0x12, 2)])
+        self.u.calls.clear()
+        with self.assertRaises(core.BackendError):
+            self.backend.key("combo:ctrl+ctrl+a")
+        with self.assertRaises(core.BackendError):
+            self.backend.key("combo:ctrl+")
+        self.assertEqual(self.u.calls, [])
+
+    def test_v004_release_modifiers_sends_only_keyups(self):
+        self.backend.key("release_modifiers")
+        self.assertEqual(
+            [(e[1], e[3]) for e in self.events()],
+            [(0x10, win.KEYEVENTF_KEYUP), (0x11, win.KEYEVENTF_KEYUP), (0x12, win.KEYEVENTF_KEYUP), (0x5B, win.KEYEVENTF_KEYUP)],
+        )
+
+    def test_v004_failed_combo_releases_pressed_modifiers(self):
+        # Third SendInput (the 't' key-down) comes back short once → BackendError, but Shift and
+        # Ctrl are released in the finally block instead of staying stuck on the PC.
+        self.u.fail_once_at = 3
+        with self.assertRaises(core.BackendError):
+            self.backend.key("combo:ctrl+shift+t")
+        ev = [(e[1], e[3]) for e in self.events()]
+        self.assertEqual(ev[:2], [(0x11, 0), (0x10, 0)])
+        self.assertEqual(ev[-2:], [(0x10, 2), (0x11, 2)])
+        self.assertEqual(self.u.send_count, 5)
+        # A failure at the very first modifier leaves nothing pressed behind.
+        self.u.calls.clear()
+        self.u.send_count = 0
+        self.u.fail_once_at = 1
+        with self.assertRaises(core.BackendError):
+            self.backend.key("combo:ctrl+shift+t")
+        self.assertEqual(self.u.send_count, 1)
+        # A release that fails once is retried inside the finally block, so the combo still
+        # completes and every key gets a second key-up sweep (no exception).
+        self.u.calls.clear()
+        self.u.send_count = 0
+        self.u.fail_once_at = 4  # 3 presses ok, the first key-up fails once
+        self.backend.key("combo:ctrl+shift+t")
+        ev2 = [(e[1], e[3]) for e in self.events()]
+        self.assertEqual(self.u.send_count, 10)
+        for vk in (0x11, 0x10, 0x54):
+            ups = [e for e in ev2 if e[0] == vk and e[1] == win.KEYEVENTF_KEYUP]
+            self.assertGreaterEqual(len(ups), 2, hex(vk))
+
+    def test_v004_press_releases_key_when_keyup_fails(self):
+        self.u.fail_from = 2  # key-down ok, key-up fails once → one retry, then BackendError
+        with self.assertRaises(core.BackendError):
+            self.backend.key("enter")
+        ev = [(e[1], e[3]) for e in self.events()]
+        self.assertEqual(ev[0], (0x0D, 0))
+        self.assertEqual(ev[1], (0x0D, win.KEYEVENTF_KEYUP))
+        self.assertEqual(self.u.send_count, 3)
+
+    def test_v004_zoom_releases_ctrl_when_wheel_fails(self):
+        self.u.fail_mouse = True
+        with self.assertRaises(core.BackendError):
+            self.backend.zoom(2)
+        ev = self.events()
+        self.assertEqual(ev[0], ("key", 0x11, 0, 0, self.input_size()))
+        self.assertEqual(ev[-1], ("key", 0x11, 0, win.KEYEVENTF_KEYUP, self.input_size()))
+
+    def test_v004_volume_key_released_when_send_fails(self):
+        self.u.fail_from = 2
+        with self.assertRaises(core.BackendError):
+            self.backend.volume(80)
+        ev = [(e[1], e[3]) for e in self.events()]
+        self.assertEqual(ev[0], (0xAF, 0))
+        self.assertEqual(ev[1], (0xAF, win.KEYEVENTF_KEYUP))
+
+    def test_v004_clipboard_size_bound_and_surrogates(self):
+        text = "가" * core.MAX_TEXT_CHARS
+        self.backend.clipboard_set(text)
+        self.assertEqual(len(self.backend.clipboard_get()), core.MAX_TEXT_CHARS)
+        self.assertEqual(self.k.freed, [])
+        # read_utf16z stops at max_units even when no NUL is inside the scanned part.
+        buf = ctypes.create_string_buffer(64)
+        ctypes.memmove(buf, "ABCD".encode("utf-16-le"), 8)
+        ptr = ctypes.addressof(buf)
+        self.assertEqual(win.read_utf16z(ptr, 4), "ABCD")
+        self.assertEqual(win.read_utf16z(ptr, 2), "AB")
+        # A lone surrogate (JSON \ud800) becomes a replacement character, not invalid UTF-16.
+        self.backend.clipboard_set("a\ud800b")
+        got = self.backend.clipboard_get()
+        self.assertTrue(got.startswith("a") and got.endswith("b"))
+        self.assertNotIn("\ud800", got)
+
+    def test_v004_vk_table_covers_combo_keys(self):
+        for key in core.COMBO_KEYS.values():
+            self.assertIn(key, win.VK, key)
+        self.assertEqual(win.VK["m"], 0x4D)
+        self.assertEqual(win.VK["a"], 0x41)
+        self.assertEqual(win.VK["0"], 0x30)
+        self.assertEqual(win.VK["f12"], 0x7B)
+        self.assertEqual(win.VK["home"], 0x24)
+        self.assertEqual(win.VK["pagedown"], 0x22)
+        self.assertIn("release_modifiers", win.KEY_ACTIONS)
 
 
 if __name__ == "__main__":

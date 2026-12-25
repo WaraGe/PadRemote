@@ -11,7 +11,10 @@ The per-install pairing token is created once and kept in ``%APPDATA%\\PadRemote
 (``~/.config/PadRemote/config.json`` on macOS/Linux). Every ``/api/*`` call needs the
 ``X-PadRemote-Token`` header; the token is compared in constant time, cross-site Origin /
 Sec-Fetch-Site headers and non-LAN Host names (DNS rebinding) are refused with 403, and no
-CORS headers are ever sent. Bind to the LAN only — never forward the port on your router.
+CORS headers are ever sent. v0.0.4 adds per-client failed-token rate limiting (HTTP 429 with
+Retry-After after repeated wrong tokens), refuses chunked request bodies, bounds idle
+keep-alive connections with a 30 s timeout, and supports IPv6 listen addresses (``--host ::``).
+Bind to the LAN only — never forward the port on your router.
 """
 
 import argparse
@@ -60,6 +63,41 @@ SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
 }
 
+# v0.0.4: an idle keep-alive connection used to hold its worker thread forever (HTTP/1.1 keeps
+# the socket open after every reply). A 30 s socket timeout closes abandoned connections.
+CONNECTION_TIMEOUT_S = 30
+MAX_LOGGED_PATH = 160
+
+
+def sanitize_log_path(path):
+    """Path as it may appear in the console log: control characters (ESC, CR, NUL…) removed.
+
+    A request target can carry raw control bytes inside one request line; printing them
+    verbatim would let a client rewrite the previous log line or inject terminal escapes.
+    """
+    text = str(path or "")
+    out = []
+    for ch in text:
+        code = ord(ch)
+        if code < 0x20 or code == 0x7F or 0x80 <= code <= 0x9F:
+            out.append("?")
+        else:
+            out.append(ch)
+    clean = "".join(out)
+    if len(clean) > MAX_LOGGED_PATH:
+        clean = clean[:MAX_LOGGED_PATH] + "…"
+    return clean
+
+
+def client_key(address):
+    """Normalized client address used as the brute-force limiter key (no IPv6 zone id)."""
+    host = str(address or "").strip().lower()
+    if "%" in host:
+        host = host.split("%", 1)[0]
+    if host.startswith("::ffff:") and "." in host:
+        host = host[7:]
+    return host
+
 
 class PadRemoteServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
@@ -67,7 +105,7 @@ class PadRemoteServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     # Trackpad drags can arrive in short bursts after a stall: queue a few more than the 5 default.
     request_queue_size = 64
 
-    def __init__(self, addr, handler, token, backend, web_dir, port, lan_ip):
+    def __init__(self, addr, handler, token, backend, web_dir, port, lan_ip, throttle=None):
         super().__init__(addr, handler)
         self.token = token
         self.backend = backend
@@ -75,18 +113,32 @@ class PadRemoteServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.port = port
         self.lan_ip = lan_ip
         self.started = time.time()
+        # v0.0.4: per-client failed-token limiter (10 wrong tokens / 60 s → 429 + lockout).
+        self.auth_throttle = throttle if throttle is not None else core.AuthThrottle()
+
+
+class PadRemoteServerV6(PadRemoteServer):
+    """IPv6 listener (``--host ::`` / ``--host ::1``): same handler, AF_INET6 socket."""
+
+    address_family = socket.AF_INET6
+
+
+def server_class_for(host):
+    """PadRemoteServer (IPv4) or PadRemoteServerV6 when the bind host is an IPv6 literal."""
+    return PadRemoteServerV6 if core.is_ipv6_host(host) else PadRemoteServer
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "PadRemote/" + core.VERSION
     sys_version = ""
+    timeout = CONNECTION_TIMEOUT_S
 
     # ---- logging: never write the query string (it can carry ?token= for the page URL) ----
     def log_message(self, fmt, *args):
         try:
-            path = urllib.parse.urlsplit(self.path).path
-            cmd = getattr(self, "command", None) or "-"
+            path = sanitize_log_path(urllib.parse.urlsplit(self.path).path)
+            cmd = sanitize_log_path(getattr(self, "command", None) or "-")
             sys.stdout.write("%s %s %s\n" % (time.strftime("%H:%M:%S"), cmd, path))
             sys.stdout.flush()
         except Exception:
@@ -136,7 +188,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return parts.path, urllib.parse.parse_qs(parts.query)
 
     def _read_body(self):
-        """Returns (data, error_code): error_code is None, 400 (bad Content-Length) or 413."""
+        """Returns (data, error_code): error_code is None, 400 (bad Content-Length / chunked) or 413."""
+        # v0.0.4: a chunked body has no Content-Length, so it used to be read as 0 bytes while the
+        # chunk data stayed in the socket and was parsed as the NEXT request (keep-alive desync
+        # / request smuggling). This server only accepts a plain Content-Length body.
+        if core.header_get(self.headers, "Transfer-Encoding"):
+            return b"", 400
         try:
             raw = self.headers.get("Content-Length", "0")
             length = int(str(raw).strip() or "0")
@@ -146,7 +203,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return b"", 400
         if length > core.MAX_BODY_BYTES:
             return b"", 413
-        data = self.rfile.read(length) if length else b""
+        try:
+            data = self.rfile.read(length) if length else b""
+        except (TimeoutError, OSError):
+            # A client that stalls mid-body (keep-alive socket timeout above) is answered 400
+            # and disconnected instead of letting the timeout escape into a server traceback.
+            return b"", 400
         if len(data) != length:
             return b"", 400
         return data, None
@@ -155,11 +217,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     @staticmethod
     def _host_name(host_header):
-        """Host header → hostname without its port (IPv6 brackets stripped)."""
+        """Host header → hostname without its port (IPv6 brackets stripped), or "" if malformed."""
         h = (host_header or "").strip()
         if h.startswith("["):
             end = h.find("]")
-            return h[1:end] if end > 0 else ""
+            if end <= 1:
+                return ""
+            rest = h[end + 1:]
+            # v0.0.4: only "" or ":port" may follow the closing bracket ([::1]junk is refused).
+            if rest and not (rest.startswith(":") and rest[1:].isdigit()):
+                return ""
+            return h[1:end]
         if h.count(":") == 1:
             name, port = h.split(":", 1)
             return name if port.isdigit() else ""
@@ -298,6 +366,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self._send(405, json.dumps({"ok": False, "error": "method_not_allowed"}))
 
+    def _api_respond(self, method, path, body=None):
+        """Guards, throttles and dispatches one /api/* request (v0.0.4 adds the 429 gate)."""
+        denied = self._api_guard()
+        if denied is not None:
+            self._json(denied[0], {"ok": False, "error": denied[1]})
+            return
+        throttle = self.server.auth_throttle
+        who = client_key(self.client_address[0] if self.client_address else "")
+        retry = throttle.check(who)
+        if retry > 0:
+            # Brute-force gate: neither the token nor any backend action is reached while a
+            # client is locked out after repeated wrong tokens.
+            self._send(
+                429,
+                json.dumps({"ok": False, "error": "too_many_attempts"}),
+                extra={"Retry-After": str(max(1, int(retry + 0.999)))},
+            )
+            return
+        code, obj = core.dispatch(self.server.backend, method, path, self.headers, body, self.server.token)
+        if code == 401:
+            throttle.failure(who)
+        else:
+            throttle.success(who)
+        self._json(code, obj)
+
     def _handle(self, method):
         path, _query = self._split()
         head = method == "HEAD"
@@ -312,14 +405,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._serve_static("setup.css", head=head)
                 return
             if path.startswith("/api/"):
-                denied = self._api_guard()
-                if denied is not None:
-                    self._json(denied[0], {"ok": False, "error": denied[1]})
-                    return
-                code, obj = core.dispatch(
-                    self.server.backend, "GET", path, self.headers, None, self.server.token
-                )
-                self._json(code, obj)
+                self._api_respond("GET", path)
                 return
             self._serve_static(path, head=head)
             return
@@ -337,20 +423,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     {"ok": False, "error": "payload_too_large" if error == 413 else "bad_request"},
                 )
                 return
-            denied = self._api_guard()
-            if denied is not None:
-                self._json(denied[0], {"ok": False, "error": denied[1]})
-                return
-            code, obj = core.dispatch(
-                self.server.backend, "POST", path_only, self.headers, body, self.server.token
-            )
-            self._json(code, obj)
+            self._api_respond("POST", path_only, body)
             return
         self._send(405, json.dumps({"ok": False, "error": "method_not_allowed"}))
 
 
 def pairing_url(ip, port, token):
-    return "http://%s:%d/?token=%s" % (ip, port, token)
+    return "http://%s:%d/?token=%s" % (core.format_host_for_url(ip), port, token)
 
 
 def print_banner(ip, port, token, backend, show_qr=True):
@@ -382,13 +461,24 @@ def make_server(host, port, token, backend=None, web_dir=WEB_DIR):
     if backend is None:
         backend = win.make_backend()
     ip = win.local_ip()
-    srv = PadRemoteServer((host, port), Handler, token, backend, web_dir, port, ip)
+    cls = server_class_for(host)
+    srv = cls((host, port), Handler, token, backend, web_dir, port, ip)
     return srv
+
+
+def _env_port():
+    """PADREMOTE_PORT default: a non-numeric value falls back to DEFAULT_PORT instead of crashing."""
+    raw = (os.environ.get("PADREMOTE_PORT") or "").strip()
+    try:
+        port = int(raw, 10)
+    except ValueError:
+        return core.DEFAULT_PORT
+    return port if core.is_valid_port(port) else core.DEFAULT_PORT
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="PadRemote PC companion server")
-    parser.add_argument("--port", type=int, default=int(os.environ.get("PADREMOTE_PORT", core.DEFAULT_PORT)))
+    parser.add_argument("--port", type=int, default=_env_port())
     parser.add_argument("--host", default=os.environ.get("PADREMOTE_HOST", "0.0.0.0"))
     parser.add_argument("--token", default=None, help="override the saved per-install token (development only)")
     parser.add_argument("--config", default=core.default_config_path(), help="token config file path")
@@ -400,14 +490,21 @@ def main(argv=None):
         print(core.VERSION)
         return 0
     if not core.is_valid_port(args.port):
-        print("Invalid port: %s" % args.port, file=sys.stderr)
+        print("Invalid port: %s (expected 1-65535)" % args.port, file=sys.stderr)
+        return 2
+    if not core.is_valid_bind_host(args.host):
+        print(
+            "Invalid --host value: %r (use an IP such as 0.0.0.0 / :: or a host name, without :port)"
+            % args.host,
+            file=sys.stderr,
+        )
         return 2
     token = (args.token or "").strip() or core.load_or_create_token(args.config)
     backend = win.make_backend()
     try:
         srv = make_server(args.host, args.port, token, backend)
     except OSError as exc:
-        print("Could not start the server on port %d: %s" % (args.port, exc), file=sys.stderr)
+        print("Could not start the server on %s port %d: %s" % (args.host, args.port, exc), file=sys.stderr)
         print("Is another PadRemote server already running, or is the port in use?", file=sys.stderr)
         return 1
     ip = srv.lan_ip

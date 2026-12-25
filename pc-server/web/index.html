@@ -117,6 +117,10 @@
         <button class="btn full" id="clipOpen" type="button">PC에서 바로 열기(URL)</button>
         <button class="btn full" id="clipGet" type="button">PC 클립보드 가져오기</button>
         <div class="divider"></div>
+        <p class="caption">빠른 URL 칩 — 누르면 PC 브라우저에서 바로 열어요</p>
+        <div class="chip-row" id="urlChips"></div>
+        <button class="btn full" id="urlChipAdd" type="button">현재 입력을 URL 칩으로 저장</button>
+        <div class="divider"></div>
         <p class="caption">최근 보낸 항목</p>
         <ul class="history" id="clipHistory"></ul>
       </div>
@@ -127,6 +131,22 @@
         <p class="summary">텍스트를 입력하거나 자주 쓰는 키와 단축키를 보내요.</p>
         <input class="field" id="keyInput" type="text" placeholder="PC에 입력할 텍스트" autocomplete="off" autocapitalize="off" spellcheck="false">
         <button class="btn primary full" id="keySend" type="button">텍스트 전송</button>
+        <p class="caption">수정 키 잠금 — Ctrl·Shift·Alt·Win을 켠 뒤 키를 누르면 조합 단축키로 보내요 (한 번 보내면 자동 해제)</p>
+        <div class="mod-row" id="modRow">
+          <button class="btn key mod" data-mod="ctrl" type="button" aria-pressed="false">Ctrl</button>
+          <button class="btn key mod" data-mod="shift" type="button" aria-pressed="false">Shift</button>
+          <button class="btn key mod" data-mod="alt" type="button" aria-pressed="false">Alt</button>
+          <button class="btn key mod" data-mod="win" type="button" aria-pressed="false">Win</button>
+        </div>
+        <p class="caption" id="modHint">수정 키 잠금 꺼짐</p>
+        <div class="divider"></div>
+        <p class="caption">내 단축키 칩 — 자주 쓰는 단축키를 저장해 한 번에 보내요</p>
+        <div class="chip-row" id="keyChips"></div>
+        <div class="chip-add">
+          <select class="field" id="keyChipSelect" aria-label="단축키 칩으로 추가할 키"></select>
+          <button class="btn" id="keyChipAdd" type="button">칩 추가</button>
+        </div>
+        <div class="divider"></div>
         <div class="keygrid" id="keyGrid">
           <button class="btn key" data-key="enter" type="button">Enter</button>
           <button class="btn key" data-key="esc" type="button">Esc</button>
@@ -150,6 +170,10 @@
           <button class="btn key" data-key="space" type="button">Space</button>
           <button class="btn key" data-key="m" type="button">M</button>
         </div>
+        <details class="disclosure" id="letterPad">
+          <summary>문자 키 (A–Z · 0–9) — 수정 키 잠금과 함께 조합 단축키</summary>
+          <div class="keygrid" id="letterGrid"></div>
+        </details>
         <p class="caption">영상·웹툰 볼 때 유용한 단축키: F11 전체화면 · Ctrl+W 탭 닫기 · Ctrl+Shift+T 닫은 탭 복구 · Alt+F4 창 닫기 · 바탕 화면(Win+D)</p>
       </div>
 
@@ -187,6 +211,7 @@
         <label class="field-label" for="tokenInput">페어링 토큰</label>
         <input class="field" id="tokenInput" type="text" placeholder="페어링 토큰" autocomplete="off" autocapitalize="off" spellcheck="false">
         <div class="status-row"><span>상태</span><span class="pill" id="connBadgePill"><span class="dot"></span><span>미확인</span></span></div>
+        <p class="caption" id="connLast">아직 연결 기록이 없어요.</p>
         <div class="grid2">
           <button class="btn primary" id="connConnect" type="button">연결</button>
           <button class="btn" id="connDisconnect" type="button">해제</button>

@@ -14,10 +14,12 @@ import math
 import os
 import secrets
 import sys
+import threading
+import time
 import unicodedata
 import urllib.parse
 
-VERSION = "0.0.3"
+VERSION = "0.0.4"
 DEFAULT_PORT = 8765
 TOKEN_HEADER = "X-PadRemote-Token"
 MAX_BODY_BYTES = 1024 * 1024
@@ -33,12 +35,32 @@ KEY_ACTIONS = {
     "f11", "ctrl_w", "ctrl_shift_t", "alt_f4",
     # v0.0.3 playback presets: M toggles mute in YouTube/Netflix (Space + arrows were already here)
     "m",
+    # v0.0.4: releases Ctrl/Shift/Alt/Win on the PC (clears a modifier left down by a failed combo)
+    "release_modifiers",
 }
 MEDIA_ACTIONS = {"play_pause", "next", "prev", "stop", "mute", "vol_up", "vol_down"}
 POWER_ACTIONS = {"lock", "screen_off", "sleep", "restart", "shutdown"}
 DESTRUCTIVE_POWER = {"restart", "shutdown"}
-FEATURES = ["mouse", "keyboard", "media", "volume", "clipboard", "openurl", "power", "zoom", "shortcuts"]
+FEATURES = [
+    "mouse", "keyboard", "media", "volume", "clipboard", "openurl", "power", "zoom",
+    "shortcuts", "combos", "release_modifiers",
+]
 MAX_ZOOM_STEPS = 10
+
+# ---- v0.0.4 modifier combos (Remote Mouse "Shortcut Bar" benchmark) -------------------------
+# A combo is one self-contained request: the PC presses every modifier, taps the key and
+# releases everything again, so the phone never leaves a key held down between requests. The
+# action name is "combo:<mod>+<mod>+<key>", e.g. "combo:ctrl+shift+t" or "combo:alt+left".
+COMBO_MODIFIERS = ("ctrl", "shift", "alt", "win")
+COMBO_KEYS = {
+    **{chr(c): chr(c) for c in range(ord("a"), ord("z") + 1)},
+    **{str(d): str(d) for d in range(10)},
+    "tab": "tab", "enter": "enter", "esc": "esc", "backspace": "backspace", "delete": "delete",
+    "space": "space", "left": "left", "right": "right", "up": "up", "down": "down",
+    "home": "home", "end": "end", "pageup": "pageup", "pagedown": "pagedown",
+    "f4": "f4", "f5": "f5", "f11": "f11", "f12": "f12",
+}
+MAX_COMBO_LEN = 48
 
 
 class BackendUnavailable(RuntimeError):
@@ -47,6 +69,56 @@ class BackendUnavailable(RuntimeError):
 
 class BackendError(RuntimeError):
     """Raised when a Win32 call failed."""
+
+
+def combo_action(modifiers, key):
+    """Canonical combo action name for modifiers + a base key, or None when invalid.
+
+    ``modifiers`` is an iterable of ``ctrl``/``shift``/``alt``/``win`` (any order, duplicates
+    ignored); ``key`` is one of :data:`COMBO_KEYS`. At least one modifier is required, so a
+    plain key press can never be smuggled through the combo path.
+    """
+    if not isinstance(modifiers, str):
+        return None
+    mods = [m.strip().lower() for m in modifiers.replace("+", " ").split() if m.strip()]
+    ordered = []
+    for name in COMBO_MODIFIERS:
+        if name in mods:
+            ordered.append(name)
+    if not ordered or any(m not in COMBO_MODIFIERS for m in mods):
+        return None
+    k = str(key).lower() if isinstance(key, str) else ""
+    if k not in COMBO_KEYS:
+        return None
+    action = "combo:" + "+".join(ordered) + "+" + k
+    return action if len(action) <= MAX_COMBO_LEN else None
+
+
+def parse_combo_action(action):
+    """Validated key names for a combo action (e.g. ["control", "shift", "t"]), or None.
+
+    Mirrors :func:`combo_action`: lowercase only, unique modifiers from :data:`COMBO_MODIFIERS`,
+    one trailing key from :data:`COMBO_KEYS`, no empty parts and nothing before/after.
+    """
+    if not isinstance(action, str) or len(action) > MAX_COMBO_LEN or not action.startswith("combo:"):
+        return None
+    parts = action[6:].split("+")
+    if len(parts) < 2 or len(parts) > len(COMBO_MODIFIERS) + 1:
+        return None
+    mods, key = parts[:-1], parts[-1]
+    if len(set(mods)) != len(mods):
+        return None
+    if any(m not in COMBO_MODIFIERS for m in mods):
+        return None
+    if key not in COMBO_KEYS:
+        return None
+    names = ["control" if m == "ctrl" else m for m in mods]
+    names.append(COMBO_KEYS[key])
+    return names
+
+
+def is_valid_combo_action(action):
+    return parse_combo_action(action) is not None
 
 
 def token_matches(expected, provided):
@@ -84,6 +156,141 @@ def is_loopback_address(host):
 
 def is_valid_port(port):
     return isinstance(port, int) and 1 <= port <= 65535
+
+
+def _strip_host_brackets(host):
+    h = (host or "").strip()
+    if h.startswith("[") and h.endswith("]"):
+        return h[1:-1]
+    return h
+
+
+def is_ipv6_host(host):
+    """True when ``host`` is an IPv6 literal (brackets and a zone id are allowed)."""
+    h = _strip_host_brackets(host)
+    if "%" in h:
+        h = h.split("%", 1)[0]
+    try:
+        return isinstance(ipaddress.ip_address(h), ipaddress.IPv6Address)
+    except ValueError:
+        return False
+
+
+def format_host_for_url(host):
+    """Host as it must appear in a URL: IPv6 literals get [brackets] (``::1`` → ``[::1]``)."""
+    h = (host or "").strip()
+    if h.startswith("[") and h.endswith("]"):
+        return h
+    return "[" + h + "]" if is_ipv6_host(h) else h
+
+
+def is_valid_bind_host(host):
+    """True for a listen address: IPv4/IPv6 literal, ``localhost`` or a plain host name.
+
+    Refuses what a user might type by mistake — ``192.168.0.5:8765`` (a port glued to the
+    host), a URL with a scheme, a path or whitespace — so ``--host`` fails with a clear message
+    instead of an obscure gaierror.
+    """
+    if not isinstance(host, str):
+        return False
+    h = host.strip()
+    if not h or len(h) > 253 or any(ch.isspace() for ch in h):
+        return False
+    if h.startswith("[") and h.endswith("]"):
+        h = h[1:-1]
+    try:
+        ipaddress.ip_address(h.split("%", 1)[0] if "%" in h else h)
+        return True
+    except ValueError:
+        pass
+    if h.lower() == "localhost":
+        return True
+    if any(ch in h for ch in ":/@\\"):
+        return False
+    labels = h.rstrip(".").split(".")
+    return all(
+        label and len(label) <= 63 and all(ch.isalnum() or ch == "-" for ch in label)
+        for label in labels
+    )
+
+
+class AuthThrottle:
+    """Per-client failed-auth rate limiter for ``/api/*`` (v0.0.4 brute-force defence).
+
+    Every wrong pairing token counts as one failure. :meth:`max_failures` failures inside
+    :meth:`window_s` lock that client out for :meth:`lockout_s` seconds (doubling on every
+    further lockout up to :meth:`max_lockout_s`); the server then answers HTTP 429 with
+    ``Retry-After`` and never even compares the token. A good token clears the client's state.
+    The tables are bounded to :meth:`max_entries` clients so a flood of fake addresses cannot
+    grow memory without limit.
+    """
+
+    def __init__(
+        self,
+        max_failures=10,
+        window_s=60.0,
+        lockout_s=30.0,
+        max_lockout_s=300.0,
+        max_entries=512,
+        clock=None,
+    ):
+        self.max_failures = max(1, int(max_failures))
+        self.window_s = float(window_s)
+        self.lockout_s = float(lockout_s)
+        self.max_lockout_s = float(max_lockout_s)
+        self.max_entries = max(1, int(max_entries))
+        self._clock = clock or time.monotonic
+        self._lock = threading.Lock()
+        self._failures = {}
+        self._locked = {}
+
+    def check(self, client):
+        """Seconds ``client`` must still wait (0.0 means the request may proceed)."""
+        now = float(self._clock())
+        with self._lock:
+            until, _level = self._locked.get(client, (0.0, 0))
+            return until - now if until > now else 0.0
+
+    def failure(self, client):
+        """Records one failed auth for ``client``; returns the lockout seconds now in effect."""
+        now = float(self._clock())
+        with self._lock:
+            if client not in self._failures and len(self._failures) + len(self._locked) >= self.max_entries:
+                self._evict_locked(now)
+            times = [t for t in self._failures.get(client, ()) if now - t < self.window_s]
+            times.append(now)
+            if len(times) >= self.max_failures:
+                _until, level = self._locked.get(client, (0.0, 0))
+                level = level + 1
+                lockout = min(self.max_lockout_s, self.lockout_s * (2 ** (level - 1)))
+                self._locked[client] = (now + lockout, level)
+                self._failures.pop(client, None)
+                return lockout
+            self._failures[client] = times
+            return 0.0
+
+    def success(self, client):
+        """A good token: forget the client's failures and lockout level."""
+        with self._lock:
+            self._failures.pop(client, None)
+            self._locked.pop(client, None)
+
+    def reset(self):
+        with self._lock:
+            self._failures.clear()
+            self._locked.clear()
+
+    def _evict_locked(self, now):
+        """Drops expired lockouts first, then the least recently failed client."""
+        for key in [k for k, (until, _lvl) in self._locked.items() if until <= now]:
+            self._locked.pop(key, None)
+        while len(self._failures) + len(self._locked) >= self.max_entries:
+            candidates = list(self._failures) + [k for k in self._locked if k not in self._failures]
+            if not candidates:
+                break
+            victim = min(candidates, key=lambda k: max(self._failures.get(k, [0.0]) or [0.001]))
+            self._failures.pop(victim, None)
+            self._locked.pop(victim, None)
 
 
 def load_or_create_token(config_path):
@@ -323,13 +530,19 @@ def _dispatch_post(backend, route, data):
                 return _error(400, "bad_text")
             backend.type_text(text)
             return 200, {"ok": True}
-        if action not in KEY_ACTIONS:
+        # v0.0.4: modifier combos ("combo:ctrl+shift+t") are validated part by part instead of
+        # being listed one by one; anything outside the modifier / key tables is refused. A
+        # non-string action (e.g. a JSON array) is refused before the set membership test,
+        # which used to raise TypeError and answer 500 instead of 400 bad_action.
+        if not isinstance(action, str) or (
+            action not in KEY_ACTIONS and not is_valid_combo_action(action)
+        ):
             raise ValueError("bad_action")
         backend.key(action)
         return 200, {"ok": True}
     if route == "/api/media":
         action = data.get("action")
-        if action not in MEDIA_ACTIONS:
+        if not isinstance(action, str) or action not in MEDIA_ACTIONS:
             raise ValueError("bad_action")
         backend.media(action)
         return 200, {"ok": True}
@@ -352,7 +565,16 @@ def _dispatch_post(backend, route, data):
             backend.clipboard_set(text)
             return 200, {"ok": True, "length": len(text)}
         if op == "get":
-            return 200, {"ok": True, "text": backend.clipboard_get()}
+            # v0.0.4: a PC clipboard can hold megabytes (a copied log, a whole document). Cap the
+            # reply at MAX_TEXT_CHARS so one tap cannot push a huge JSON body at the phone, and
+            # tell the caller it was cut instead of silently returning a half-read reply.
+            text = backend.clipboard_get()
+            if not isinstance(text, str):
+                text = ""
+            truncated = len(text) > MAX_TEXT_CHARS
+            if truncated:
+                text = text[:MAX_TEXT_CHARS]
+            return 200, {"ok": True, "text": text, "truncated": truncated}
         raise ValueError("bad_op")
     if route == "/api/openurl":
         raw = data.get("url")
@@ -363,7 +585,7 @@ def _dispatch_post(backend, route, data):
         return 200, {"ok": True}
     if route == "/api/power":
         action = data.get("action")
-        if action not in POWER_ACTIONS:
+        if not isinstance(action, str) or action not in POWER_ACTIONS:
             raise ValueError("bad_action")
         # Strict boolean: only JSON true confirms. "true", 1, [1] and friends are all refused.
         confirm = data.get("confirm")
@@ -412,30 +634,29 @@ def header_get(headers, name):
 
 
 def is_lan_host(host):
-    """Private/LAN host check used to warn when the server binds beyond the local network."""
+    """True for loopback, private (RFC 1918 / IPv6 ULA), link-local or mDNS LAN names.
+
+    v0.0.4: uses :mod:`ipaddress` so IPv6 forms are classified too (``::1``, ``fe80::…``,
+    ``fd00::…``/``fc00::…`` ULA, IPv4-mapped ``::ffff:192.168.0.5``) instead of the four-octet
+    string split that answered False for every IPv6 address.
+    """
     if not host:
         return False
-    h = host.strip().lower()
-    if h in ("localhost", "::1") or h.startswith("127.") or h.startswith("fe80:"):
-        return True
-    parts = h.split(".")
-    if len(parts) != 4:
+    h = str(host).strip().lower()
+    if not h:
         return False
+    if h == "localhost" or h.endswith(".local") or h.endswith(".lan"):
+        return True
+    text = h[1:-1] if h.startswith("[") and h.endswith("]") else h
+    if "%" in text:
+        text = text.split("%", 1)[0]
     try:
-        nums = [int(p) for p in parts]
+        ip = ipaddress.ip_address(text)
     except ValueError:
         return False
-    if any(n < 0 or n > 255 for n in nums):
-        return False
-    if nums[0] == 10:
-        return True
-    if nums[0] == 192 and nums[1] == 168:
-        return True
-    if nums[0] == 172 and 16 <= nums[1] <= 31:
-        return True
-    if nums[0] == 169 and nums[1] == 254:
-        return True
-    return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return bool(ip.is_loopback or ip.is_private or ip.is_link_local)
 
 
 def default_config_path():

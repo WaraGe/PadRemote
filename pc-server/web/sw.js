@@ -4,9 +4,9 @@
  *
  * v0.0.3: network-first for the shell. A new PC server release is picked up on the next load
  * (cache-first could keep serving the old app.js until every client happened to clear it), while
- * the previous cache still answers when the PC is asleep. The cache name is bumped every release
- * and the old one is deleted on activate. */
-const CACHE = "padremote-v0.0.3";
+ * v0.0.4: cache bumped for the modifier-lock / quick-chip PWA build (network-first stays).
+ * The cache name is bumped every release and the old one is deleted on activate. */
+const CACHE = "padremote-v0.0.4";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

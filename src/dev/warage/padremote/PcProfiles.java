@@ -83,6 +83,11 @@ public final class PcProfiles {
     }
     String canonical = out.toString();
     if ("00:00:00:00:00:00".equals(canonical) || "FF:FF:FF:FF:FF:FF".equals(canonical)) return null;
+    // v0.0.4: the IEEE 802 group bit (LSB of the first octet) marks a multicast address, e.g.
+    // 01:00:5E:… or 01:23:45:67:89:AB. No network card listens on one, so a magic packet sent
+    // there can never wake the PC — refuse it instead of reporting a successful send.
+    int first = (Character.digit(canonical.charAt(0), 16) << 4) | Character.digit(canonical.charAt(1), 16);
+    if ((first & 0x01) != 0) return null;
     return canonical;
   }
 

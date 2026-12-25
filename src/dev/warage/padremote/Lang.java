@@ -27,6 +27,11 @@ public final class Lang {
   public static final String AUTO = "system";
   /** Fallback for device locales outside the six supported languages. */
   public static final String FALLBACK = "en";
+  /** v0.0.4: age-bucket Lang keys used by ProfileStatus and the "last success" captions. */
+  public static final String TIME_JUST = "time_just";
+  public static final String TIME_MIN = "time_min";
+  public static final String TIME_HOUR = "time_hour";
+  public static final String TIME_DAY = "time_day";
 
   /** Supported language codes in menu order. */
   public static final List<String> SUPPORTED =
@@ -730,6 +735,52 @@ public final class Lang {
     row("icon_summary", "런처 아이콘 5가지 중 하나를 고르면 바로 적용되고 앱 안 로고도 함께 바뀌어요.", "Pick one of five launcher icons — it applies at once and the in-app logo follows.", "从 5 个启动图标中选择一个，立即生效并同步应用内标志。", "5 つのランチャーアイコンから選ぶとすぐに適用され、アプリ内ロゴも変わります。", "Выберите один из пяти значков — он применится сразу, и логотип в приложении тоже сменится.", "เลือกไอคอนแอป 1 ใน 5 จะมีผลทันทีและโลโก้ในแอปเปลี่ยนตาม");
     row("update_title", "앱 업데이트", "App update", "应用更新", "アプリの更新", "Обновление приложения", "อัปเดตแอป");
     row("update_summary", "GitHub WaraGe/PadRemote의 새 버전을 확인하고 SHA-256 검증 후 설치해요.", "Checks GitHub WaraGe/PadRemote for a new version, verifies SHA-256, then installs.", "检查 GitHub WaraGe/PadRemote 的新版本，验证 SHA-256 后安装。", "GitHub WaraGe/PadRemote の新バージョンを確認し、SHA-256 を検証してからインストールします。", "Проверяет новые версии в GitHub WaraGe/PadRemote, сверяет SHA-256 и устанавливает.", "ตรวจเวอร์ชันใหม่ใน GitHub WaraGe/PadRemote ตรวจ SHA-256 แล้วติดตั้ง");
+
+    // ---- v0.0.4: modifier lock, quick chips, per profile last status, WOL guidance, 429 ----
+    row("time_just", "방금 전", "just now", "刚刚", "たった今", "только что", "เมื่อสักครู่");
+    row("time_min", "{1}분 전", "{1} min ago", "{1} 分钟前", "{1} 分前", "{1} мин назад", "{1} นาทีที่แล้ว");
+    row("time_hour", "{1}시간 전", "{1} h ago", "{1} 小时前", "{1} 時間前", "{1} ч назад", "{1} ชั่วโมงที่แล้ว");
+    row("time_day", "{1}일 전", "{1} d ago", "{1} 天前", "{1} 日前", "{1} дн. назад", "{1} วันที่แล้ว");
+    row("conn_last_ok", "마지막 성공: {1}", "Last success: {1}", "上次成功：{1}", "最後の成功: {1}", "Последний успех: {1}", "สำเร็จล่าสุด: {1}");
+    row("conn_last_never", "아직 연결 기록이 없어요.", "No connection recorded yet.", "尚无连接记录。", "まだ接続履歴がありません。", "Подключений ещё не было.", "ยังไม่มีประวัติการเชื่อมต่อ");
+    row("conn_last_fail", "아직 성공 기록이 없어요. 마지막 시도 실패: {1}", "Never connected yet. Last attempt failed: {1}", "尚无成功记录。上次尝试失败：{1}", "成功履歴がまだありません。最後の試行は失敗: {1}", "Успешных подключений ещё не было. Последняя попытка не удалась: {1}", "ยังไม่เคยสำเร็จ ครั้งล่าสุดล้มเหลว: {1}");
+    row("profile_status_ok", "{1} 연결됨", "{1} connected", "{1} 已连接", "{1} 接続済み", "{1} подключён", "{1} เชื่อมต่อแล้ว");
+    row("profile_status_fail", "{1} 연결 실패", "{1} connection failed", "{1} 连接失败", "{1} 接続失敗", "{1} не удалось подключиться", "{1} เชื่อมต่อไม่สำเร็จ");
+    row("err_too_many", "시도가 너무 많아요. 잠시 후 다시 시도하세요.", "Too many attempts. Try again in a moment.", "尝试次数过多，请稍后再试。", "試行回数が多すぎます。少し待ってから再試行してください。", "Слишком много попыток. Повторите чуть позже.", "พยายามหลายครั้งเกินไป โปรดลองอีกครั้งในภายหลัง");
+    row("keylock_caption", "수정 키 잠금 — Ctrl·Shift·Alt·Win을 켠 뒤 키를 누르면 조합 단축키로 보내요. 한 번 보내면 자동으로 풀려요.", "Modifier lock — turn on Ctrl, Shift, Alt or Win, then press a key to send that combo. It clears after one key.", "修饰键锁定——开启 Ctrl·Shift·Alt·Win 后按一个键，就会发送组合快捷键，发送一次后自动清除。", "修飾キーロック — Ctrl·Shift·Alt·Win をオンにしてからキーを押すと組み合わせショートカットとして送信します。1 回送ると自動で解除されます。", "Фиксация модификаторов — включите Ctrl, Shift, Alt или Win и нажмите клавишу, чтобы отправить сочетание. После одной отправки сбрасывается.", "ล็อกปุ่ม modifiers — เปิด Ctrl·Shift·Alt·Win แล้วกดปุ่มเพื่อส่งเป็นคีย์ลัด จะปลดเองหลังส่งหนึ่งครั้ง");
+    row("keylock_none", "수정 키 잠금 꺼짐", "Modifier lock off", "修饰键锁定关闭", "修飾キーロック オフ", "Фиксация модификаторов выкл.", "ล็อกปุ่ม modifiers ปิดอยู่");
+    row("keylock_active", "{1} 잠금 — 다음 키와 함께 보내요", "{1} armed — sent with the next key", "{1} 已锁定——与下一个键一起发送", "{1} をロック中 — 次のキーと一緒に送信", "{1} зафиксирован — отправится вместе со следующей клавишей", "ล็อก {1} อยู่ — จะส่งพร้อมปุ่มถัดไป");
+    row("keylock_clear", "잠금 해제", "Release", "解除锁定", "ロック解除", "Снять фиксацию", "ปลดล็อก");
+    row("keylock_released_toast", "수정 키 잠금을 풀고 PC의 고착 키를 해제했어요", "Modifier lock cleared and stuck keys on the PC were released", "已解除修饰键锁定并释放 PC 上卡住的按键", "修飾キーロックを解除し、PC に残った押しっぱなしのキーを解放しました", "Фиксация снята, зажатые клавиши на ПК отпущены", "ปลดล็อกแล้วและปล่อยปุ่มที่ค้างอยู่บน PC แล้ว");
+    row("keylock_mod_a11y", "{1} 잠금, {2}", "{1} modifier, {2}", "{1} 修饰键，{2}", "{1} 修飾キー、{2}", "Модификатор {1}, {2}", "ปุ่ม {1}, {2}");
+    row("keylock_letters", "문자 키 (A–Z · 0–9)", "Letter keys (A–Z · 0–9)", "字母键（A–Z · 0–9）", "文字キー (A–Z · 0–9)", "Буквенные клавиши (A–Z · 0–9)", "ปุ่มตัวอักษร (A–Z · 0–9)");
+    row("keylock_letters_caption", "잠금이 켜져 있으면 Ctrl+A 같은 조합으로, 꺼져 있으면 글자만 입력돼요.", "With a lock on, a key sends a combo like Ctrl+A; with it off, the character is typed.", "锁定时发送 Ctrl+A 之类的组合；未锁定时只输入字符。", "ロック中は Ctrl+A のような組み合わせ、オフなら文字だけを入力します。", "С фиксацией клавиша отправляет сочетание вроде Ctrl+A, без неё — просто символ.", "เมื่อล็อกจะส่งเป็นคีย์ลัดเช่น Ctrl+A ถ้าปิดจะพิมพ์ตัวอักษรอย่างเดียว");
+    row("key_ctrl_s", "Ctrl+S", "Ctrl+S", "Ctrl+S", "Ctrl+S", "Ctrl+S", "Ctrl+S");
+    row("a11y_chip_url", "{1} URL 칩, 눌러서 PC에서 열기, 길게 눌러 삭제", "{1} URL chip, tap to open on the PC, long-press to delete", "{1} URL 芯片，点按在 PC 上打开，长按删除", "{1} URL チップ、タップで PC で開く、長押しで削除", "URL-чип {1}, нажмите, чтобы открыть на ПК, удерживайте — удалить", "ชิป URL {1} แตะเพื่อเปิดบน PC กดค้างเพื่อลบ");
+    row("a11y_chip_key", "{1} 단축키 칩, 눌러서 전송, 길게 눌러 삭제", "{1} shortcut chip, tap to send, long-press to delete", "{1} 快捷键芯片，点按发送，长按删除", "{1} ショートカットチップ、タップで送信、長押しで削除", "Чип-сочетание {1}, нажмите для отправки, удерживайте — удалить", "ชิปคีย์ลัด {1} แตะเพื่อส่ง กดค้างเพื่อลบ");
+    row("chips_key_dup_toast", "이미 저장된 단축키예요", "That shortcut is already saved", "该快捷键已保存", "すでに保存されているショートカットです", "Это сочетание уже сохранено", "บันทึกคีย์ลัดนี้ไว้แล้ว");
+    row("chips_url_sec", "빠른 URL 칩", "Quick URL chips", "快捷 URL 芯片", "クイック URL チップ", "Быстрые URL-чипы", "ชิป URL ด่วน");
+    row("chips_url_empty", "아직 URL 칩이 없어요.", "No URL chips yet.", "还没有 URL 芯片。", "まだ URL チップがありません。", "URL-чипов пока нет.", "ยังไม่มีชิป URL");
+    row("chips_url_add_btn", "현재 입력을 URL 칩으로 저장", "Save input as URL chip", "将当前输入保存为 URL 芯片", "今の入力を URL チップとして保存", "Сохранить ввод как URL-чип", "บันทึกข้อความปัจจุบันเป็นชิป URL");
+    row("chips_url_label_title", "URL 칩 이름", "URL chip name", "URL 芯片名称", "URL チップ名", "Название URL-чипа", "ชื่อชิป URL");
+    row("chips_url_label_hint", "예: 유튜브, 회사 메일", "e.g. YouTube, Work mail", "例如：YouTube、公司邮箱", "例: YouTube、会社メール", "напр. YouTube, рабочая почта", "เช่น YouTube, อีเมลบริษัท");
+    row("chips_url_added_toast", "URL 칩을 저장했어요: {1}", "URL chip saved: {1}", "已保存 URL 芯片：{1}", "URL チップを保存しました: {1}", "URL-чип сохранён: {1}", "บันทึกชิป URL แล้ว: {1}");
+    row("chips_url_invalid_toast", "http:// 또는 https:// 주소만 칩으로 저장할 수 있어요", "Only http:// or https:// addresses can be saved as a chip", "只能将 http:// 或 https:// 地址保存为芯片", "http:// または https:// のアドレスだけチップに保存できます", "Чипом можно сохранить только адрес http:// или https://", "บันทึกเป็นชิปได้เฉพาะที่อยู่ http:// หรือ https:// เท่านั้น");
+    row("chips_url_dup_toast", "이미 저장된 주소예요", "That address is already saved", "该地址已保存", "すでに保存されているアドレスです", "Этот адрес уже сохранён", "บันทึกที่อยู่นี้ไว้แล้ว");
+    row("chips_full_toast", "칩은 최대 8개까지 저장할 수 있어요", "You can save up to 8 chips", "最多可保存 8 个芯片", "チップは最大 8 個まで保存できます", "Можно сохранить до 8 чипов", "บันทึกชิปได้สูงสุด 8 รายการ");
+    row("chips_deleted_toast", "칩을 삭제했어요: {1}", "Chip deleted: {1}", "已删除芯片：{1}", "チップを削除しました: {1}", "Чип удалён: {1}", "ลบชิปแล้ว: {1}");
+    row("chips_delete_title", "칩을 삭제할까요?", "Delete this chip?", "删除该芯片？", "チップを削除しますか？", "Удалить чип?", "ลบชิปนี้ไหม");
+    row("chips_delete_body", "'{1}' 칩을 삭제해요.", "The '{1}' chip will be removed.", "将删除“{1}”芯片。", "「{1}」チップを削除します。", "Чип «{1}» будет удалён.", "จะลบชิป '{1}'");
+    row("chips_key_sec", "내 단축키 칩", "My shortcut chips", "我的快捷键芯片", "マイショートカットチップ", "Мои чипы-сочетания", "ชิปคีย์ลัดของฉัน");
+    row("chips_key_empty", "아직 단축키 칩이 없어요. 키를 길게 누르면 추가돼요.", "No shortcut chips yet. Long-press a key to add one.", "还没有快捷键芯片。长按按键即可添加。", "まだショートカットチップがありません。キーを長押しで追加できます。", "Чипов-сочетаний пока нет. Удерживайте клавишу, чтобы добавить.", "ยังไม่มีชิปคีย์ลัด กดปุ่มค้างไว้เพื่อเพิ่ม");
+    row("chips_key_added_toast", "단축키 칩을 추가했어요: {1}", "Shortcut chip added: {1}", "已添加快捷键芯片：{1}", "ショートカットチップを追加しました: {1}", "Чип-сочетание добавлен: {1}", "เพิ่มชิปคีย์ลัดแล้ว: {1}");
+    row("chips_key_hint", "키를 길게 누르면 칩으로 추가되고, 칩을 길게 누르면 삭제돼요.", "Long-press a key to pin it as a chip; long-press a chip to delete it.", "长按按键可设为芯片，长按芯片可删除。", "キーを長押しでチップに追加、チップを長押しで削除です。", "Удерживайте клавишу, чтобы добавить её чипом, и чип — чтобы удалить.", "กดปุ่มค้างเพื่อเพิ่มเป็นชิป และกดชิปค้างเพื่อลบ");
+    row("chips_url_hint", "칩을 누르면 PC 브라우저에서 바로 열어요. 길게 누르면 삭제돼요.", "Tap a chip to open it in the PC browser; long-press to delete.", "点按芯片在 PC 浏览器中打开，长按删除。", "チップをタップすると PC のブラウザで開きます。長押しで削除。", "Нажмите на чип, чтобы открыть его в браузере ПК; удерживайте — удалить.", "แตะชิปเพื่อเปิดในเบราว์เซอร์ PC กดค้างเพื่อลบ");
+    row("wol_guide_title", "PC가 켜지지 않나요?", "PC not waking up?", "PC 没有开机？", "PC が起動しませんか？", "ПК не просыпается?", "PC ไม่ยอมเปิดไหม");
+    row("wol_guide_sent", "매직 패킷을 보냈어요. 그래도 켜지지 않으면 ① 같은 Wi‑Fi(PC는 유선 랜 권장) ② BIOS/UEFI의 Wake-on-LAN 활성화 ③ Windows 빠른 시작 끄기 ④ 공유기에서 절전 후 매직 패킷 전달 설정을 확인하세요.", "Magic packet sent. If the PC still stays off, check: 1) same Wi‑Fi (wired Ethernet on the PC is best) 2) Wake-on-LAN enabled in BIOS/UEFI 3) Windows Fast Startup off 4) the router forwards magic packets after sleep.", "已发送魔术包。若仍未开机，请检查：① 同一 Wi‑Fi（PC 建议有线）② BIOS/UEFI 开启 Wake-on-LAN ③ 关闭 Windows 快速启动 ④ 路由器睡眠后转发魔术包的设置。", "マジックパケットを送信しました。起動しない場合は ① 同じ Wi‑Fi（PC は有線 LAN 推奨）② BIOS/UEFI の Wake-on-LAN 有効化 ③ Windows の高速スタートアップ無効 ④ ルーターのスリープ後のマジックパケット転送 設定を確認してください。", "Магический пакет отправлен. Если ПК не просыпается, проверьте: ① та же Wi‑Fi (на ПК лучше проводная сеть) ② Wake-on-LAN включён в BIOS/UEFI ③ «Быстрый запуск» Windows выключен ④ роутер передаёт магические пакеты после сна.", "ส่งแพ็กเก็ตเวทมนตร์แล้ว หากยังไม่เปิด ให้ตรวจ ① Wi‑Fi เดียวกัน (PC ควรใช้สาย LAN) ② เปิด Wake-on-LAN ใน BIOS/UEFI ③ ปิด Fast Startup ของ Windows ④ การตั้งค่าเราเตอร์ให้ส่งแพ็กเก็ตหลังหลับ");
+    row("wol_guide_not_wifi", "같은 Wi‑Fi에 연결되어 있지 않아요. 휴대폰을 PC와 같은 Wi‑Fi에 연결한 뒤 다시 시도하세요 (UDP 브로드캐스트는 같은 네트워크 안에서만 전달돼요).", "You're not on Wi‑Fi right now. Connect the phone to the same Wi‑Fi as the PC and try again — UDP broadcasts only travel inside one network.", "当前未连接 Wi‑Fi。请将手机连到与 PC 相同的 Wi‑Fi 后重试——UDP 广播只会在同一网络内传输。", "Wi‑Fi に接続されていません。スマホを PC と同じ Wi‑Fi に接続して再試行してください（UDP ブロードキャストは同じネットワーク内だけに届きます）。", "Вы сейчас не в Wi‑Fi. Подключите телефон к той же Wi‑Fi, что и ПК, и повторите — UDP-броадкаст проходит только внутри одной сети.", "ตอนนี้ไม่ได้เชื่อมต่อ Wi‑Fi เชื่อมมือถือกับ Wi‑Fi เดียวกับ PC แล้วลองอีกครั้ง (UDP broadcast ไปได้เฉพาะในเครือข่ายเดียวกัน)");
+    row("wol_guide_socket", "네트워크 소켓을 열지 못해 매직 패킷을 보내지 못했어요. Wi‑Fi(VPN·비행기 모드 아님)를 확인하고 다시 시도하세요.", "Could not open a network socket, so no magic packet was sent. Check Wi‑Fi (no VPN / airplane mode) and try again.", "无法打开网络套接字，未发送魔术包。请检查 Wi‑Fi（非 VPN / 飞行模式）后重试。", "ネットワークソケットを開けず、マジックパケットを送れませんでした。Wi‑Fi（VPN・機内モードでないこと）を確認して再試行してください。", "Не удалось открыть сетевой сокет, магический пакет не отправлен. Проверьте Wi‑Fi (без VPN и авиарежима) и повторите.", "เปิดซ็อกเก็ตเครือข่ายไม่ได้ จึงไม่ได้ส่งแพ็กเก็ต ตรวจ Wi‑Fi (ไม่ใช่ VPN/โหมดเครื่องบิน) แล้วลองอีกครั้ง");
+    row("update_apk_corrupt", "받은 업데이트 파일이 손상되었거나 APK가 아니어서 설치를 중단했어요.", "The downloaded update is damaged or not an APK — installation stopped.", "下载的更新文件已损坏或不是 APK，已停止安装。", "ダウンロードした更新ファイルが破損しているか APK ではないため、インストールを中止しました。", "Загруженный файл обновления повреждён или не является APK — установка остановлена.", "ไฟล์อัปเดตที่ดาวน์โหลดมาเสียหายหรือไม่ใช่ APK จึงหยุดการติดตั้ง");
   }
 
   private Lang() {}

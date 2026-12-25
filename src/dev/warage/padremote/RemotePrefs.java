@@ -26,6 +26,10 @@ final class RemotePrefs {
   static final String KEY_PROFILES = "profiles";
   /** v0.0.3: MAC address of the current PC for Wake-on-LAN (empty when not set). */
   static final String KEY_MAC = "mac";
+  /** v0.0.4: saved quick chips (URL chips + shortcut chips) as one encoded string. */
+  static final String KEY_CHIPS = "chips";
+  /** v0.0.4: per-PC last connection status (host / port / last success / last tag). */
+  static final String KEY_PROFILE_STATUS = "profile_status";
 
   private RemotePrefs() {}
 
@@ -113,6 +117,26 @@ final class RemotePrefs {
     p(c).edit().putString(KEY_PROFILES, PcProfiles.encode(list)).apply();
   }
 
+  // ---- v0.0.4: quick chips (URL + shortcut) ----
+
+  static List<QuickChips.Chip> chips(Context c) {
+    return QuickChips.decode(getString(c, KEY_CHIPS, ""));
+  }
+
+  static void saveChips(Context c, List<QuickChips.Chip> list) {
+    p(c).edit().putString(KEY_CHIPS, QuickChips.encode(list)).apply();
+  }
+
+  // ---- v0.0.4: per-PC last connection status ----
+
+  static List<ProfileStatus.Entry> profileStatuses(Context c) {
+    return ProfileStatus.decode(getString(c, KEY_PROFILE_STATUS, ""));
+  }
+
+  static void saveProfileStatuses(Context c, List<ProfileStatus.Entry> list) {
+    p(c).edit().putString(KEY_PROFILE_STATUS, ProfileStatus.encode(list)).apply();
+  }
+
   static boolean connected(Context c) {
     try {
       return p(c).getBoolean(KEY_CONNECTED, false);
@@ -181,6 +205,15 @@ final class RemotePrefs {
   private static int getInt(Context c, String key, int def) {
     try {
       return p(c).getInt(key, def);
+    } catch (RuntimeException e) {
+      return def;
+    }
+  }
+
+  private static String getString(Context c, String key, String def) {
+    try {
+      String v = p(c).getString(key, def);
+      return v == null ? def : v;
     } catch (RuntimeException e) {
       return def;
     }

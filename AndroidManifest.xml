@@ -2,8 +2,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.warage.padremote"
-    android:versionCode="3"
-    android:versionName="0.0.3">
+    android:versionCode="4"
+    android:versionName="0.0.4">
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
 
   <!-- Exactly four permissions: local Wi-Fi control of the PC server (INTERNET +

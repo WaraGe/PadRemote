@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.0.3";
+  public static final String USER_AGENT = "PadRemote/0.0.4";
   /** Connect/read timeout for the release check. */
   public static final int TIMEOUT_MS = 8000;
   /** Download timeout for the APK (bytes can be slower than the JSON check). */
@@ -576,21 +576,46 @@ public final class AppUpdater {
 
   // ---------------------------------------------------------------- assets
 
-  /** Picks the PadRemote APK asset for a release, preferring the exact "PadRemote-<version>.apk". */
+  /**
+   * Picks the PadRemote APK asset for a release: only the exact "PadRemote-<version>.apk" name.
+   *
+   * <p>v0.0.4: the old fallback picked any other {@code PadRemote-*.apk} in the release. If a
+   * mis-uploaded APK of an older version was the only one there, it was saved under the new
+   * version's file name and offered as the update. A foreign version is never accepted now.
+   */
   public static Asset pickApkAsset(ReleaseInfo release, String version) {
     if (release == null) return null;
     String expected = apkFileName(version == null || version.isEmpty() ? release.version : version);
-    Asset fallback = null;
     for (Asset a : release.assets) {
-      if (a.name.equals(expected)) return a;
-      if (fallback == null
-          && a.name.startsWith(APK_PREFIX)
-          && a.name.endsWith(APK_SUFFIX)
-          && !a.url.isEmpty()) {
-        fallback = a;
+      if (a.name.equals(expected) && !a.url.isEmpty()) return a;
+    }
+    return null;
+  }
+
+  /**
+   * v0.0.4 corrupt-APK guard: checks the downloaded update bytes before anything is stored.
+   * Returns null when they look like a complete APK, otherwise a short problem tag:
+   * "empty", "size_mismatch" (the API reported a size and the download differs), "not_apk"
+   * (no ZIP signature at the start) or "truncated" (no end-of-central-directory record, e.g. a
+   * connection cut mid-file). UpdateCenter refuses such bytes with update_apk_corrupt.
+   */
+  public static String apkProblem(Asset apk, byte[] bytes) {
+    if (bytes == null || bytes.length == 0) return "empty";
+    if (apk != null && apk.size > 0 && bytes.length != apk.size) return "size_mismatch";
+    if (bytes.length < 22) return "not_apk";
+    boolean startZip = bytes[0] == 'P' && bytes[1] == 'K'
+        && ((bytes[2] == 3 && bytes[3] == 4) || (bytes[2] == 5 && bytes[3] == 6));
+    if (!startZip) return "not_apk";
+    // The ZIP end-of-central-directory record (PK\x05\x06) sits in the last 22 + 65535 bytes.
+    boolean eocd = false;
+    int floor = Math.max(0, bytes.length - 22 - 0xFFFF);
+    for (int i = bytes.length - 22; i >= floor; i--) {
+      if (bytes[i] == 'P' && bytes[i + 1] == 'K' && bytes[i + 2] == 5 && bytes[i + 3] == 6) {
+        eocd = true;
+        break;
       }
     }
-    return fallback != null && !fallback.url.isEmpty() ? fallback : null;
+    return eocd ? null : "truncated";
   }
 
   /** Picks the ".apk.sha256" companion asset, if the release includes one. */
@@ -985,6 +1010,9 @@ public final class AppUpdater {
       String target = url;
       for (int hop = 0; hop < 5; hop++) {
         URL u = new URL(target);
+        // v0.0.4: never follow a redirect down to plain http (a release asset is always https;
+        // loopback is allowed only so the desktop tests can serve one locally).
+        if (!"https".equalsIgnoreCase(u.getProtocol()) && !isLoopbackHost(u.getHost())) return null;
         conn = (HttpURLConnection) u.openConnection();
         conn.setConnectTimeout(TIMEOUT_MS);
         conn.setReadTimeout(DOWNLOAD_TIMEOUT_MS);
@@ -1021,6 +1049,12 @@ public final class AppUpdater {
     } finally {
       if (conn != null) conn.disconnect();
     }
+  }
+
+  private static boolean isLoopbackHost(String host) {
+    if (host == null) return false;
+    String h = host.trim().toLowerCase(Locale.ROOT);
+    return h.equals("localhost") || h.equals("127.0.0.1") || h.equals("::1") || h.equals("[::1]");
   }
 
   private static String readText(InputStream in) throws IOException {

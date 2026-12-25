@@ -23,7 +23,7 @@ import sys
 import time
 import webbrowser
 
-from padremote_core import BackendError, BackendUnavailable, is_valid_open_url
+from padremote_core import BackendError, BackendUnavailable, is_valid_open_url, parse_combo_action
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -37,17 +37,25 @@ VK = {
     "alt": 0x12,
     "esc": 0x1B,
     "space": 0x20,
+    "pageup": 0x21,
+    "pagedown": 0x22,
+    "end": 0x23,
+    "home": 0x24,
     "left": 0x25,
     "up": 0x26,
     "right": 0x27,
     "down": 0x28,
     "delete": 0x2E,
     "win": 0x5B,
-    "a": 0x41, "c": 0x43, "d": 0x44, "m": 0x4D, "s": 0x53, "t": 0x54, "v": 0x56, "w": 0x57, "z": 0x5A,
-    "f4": 0x73, "f11": 0x7A,
+    **{chr(c): 0x41 + (c - ord("a")) for c in range(ord("a"), ord("z") + 1)},
+    **{str(d): 0x30 + d for d in range(10)},
+    "f4": 0x73, "f5": 0x74, "f11": 0x7A, "f12": 0x7B,
     "mute": 0xAD, "vol_down": 0xAE, "vol_up": 0xAF,
     "next": 0xB0, "prev": 0xB1, "stop": 0xB2, "play_pause": 0xB3,
 }
+
+# v0.0.4: modifier key names released by the "release_modifiers" action (stuck-modifier cleanup).
+MODIFIER_NAMES = ("shift", "control", "alt", "win")
 
 KEY_ACTIONS = {
     "enter": ["enter"],
@@ -77,6 +85,8 @@ KEY_ACTIONS = {
     "alt_f4": ["alt", "f4"],
     # v0.0.3 playback preset: YouTube/Netflix M toggles mute (Space and arrows already mapped)
     "m": ["m"],
+    # v0.0.4: release every modifier key on the PC (clears Ctrl/Alt/Shift/Win left down)
+    "release_modifiers": list(MODIFIER_NAMES),
 }
 
 MOUSE_LEFT_DOWN = 0x0002
@@ -93,6 +103,10 @@ INPUT_KEYBOARD = 1
 WHEEL_DELTA = 120
 MAX_ZOOM_STEPS = 10
 MAX_INPUTS_PER_SEND = 64
+# Upper bound for one clipboard read (code units): the core layer caps replies at 200000 chars
+# anyway; this guard only stops a malformed (non-NUL-terminated) clipboard block from running
+# off the end of its memory.
+MAX_CLIPBOARD_UNITS = 400000
 
 CF_UNICODETEXT = 13
 GMEM_MOVEABLE = 0x0002
@@ -185,6 +199,8 @@ def _bind_win32():
     kernel32.GlobalUnlock.restype = wintypes.BOOL
     kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
     kernel32.GlobalFree.restype = ctypes.c_void_p
+    kernel32.GlobalSize.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalSize.restype = ctypes.c_size_t
 
     user32.OpenClipboard.argtypes = [ctypes.c_void_p]
     user32.OpenClipboard.restype = wintypes.BOOL
@@ -255,16 +271,21 @@ def utf16_units(text):
     return [raw[i] | (raw[i + 1] << 8) for i in range(0, len(raw), 2)]
 
 
-def read_utf16z(ptr):
+def read_utf16z(ptr, max_units=None):
     """Reads a NUL-terminated UTF-16LE string from the raw address ``ptr`` (GlobalLock memory).
 
     Reads 16-bit code units explicitly instead of ``ctypes.wstring_at`` so it does not depend on
     the host's ``wchar_t`` width (2 bytes on Windows, 4 bytes on Linux) and handles surrogate
     pairs (emoji) exactly as the Windows clipboard stores them.
+
+    v0.0.4: ``max_units`` bounds the scan. A handle whose text was not NUL-terminated (another
+    app writing a malformed CF_UNICODETEXT) used to make this loop walk past the end of the
+    block until it hit an unmapped page and crashed the server.
     """
     units = []
     i = 0
-    while True:
+    cap = MAX_CLIPBOARD_UNITS if max_units is None else max(0, int(max_units))
+    while i < cap:
         unit = ctypes.c_uint16.from_address(ptr + i * 2).value
         if unit == 0:
             break
@@ -338,18 +359,74 @@ class WindowsBackend(UnsupportedBackend):
     def _vk(self, vk, up=False):
         self._send([self._key_input(vk, 0, KEYEVENTF_KEYUP if up else 0)])
 
-    def _press(self, vk):
+    def _try_keyup(self, vk):
+        """Best-effort key-up that never raises (used while unwinding a failed combo)."""
+        try:
+            self._vk(vk, True)
+        except Exception:
+            pass
+
+    def _tap(self, vk):
+        """Press + release one key; a failed release is retried once so the key is not left down."""
         self._vk(vk, False)
-        time.sleep(0.01)
-        self._vk(vk, True)
+        try:
+            time.sleep(0.01)
+        except BaseException:
+            self._try_keyup(vk)
+            raise
+        try:
+            self._vk(vk, True)
+        except BackendError:
+            # The key-up itself failed (SendInput returned short): retry once, then re-raise.
+            self._try_keyup(vk)
+            raise
+
+    def _press(self, vk):
+        self._tap(vk)
 
     def _combo(self, names):
+        """Presses every key in order, taps the last one and releases everything again.
+
+        v0.0.4: the release loop runs in ``finally``. Before, a short SendInput mid-combo (e.g. a
+        foreground window that refuses input) raised before the reversed release loop, leaving
+        Ctrl / Alt / Shift held down on the PC until the user pressed and released them by hand.
+        """
         vks = [VK[n] for n in names]
-        for vk in vks:
-            self._vk(vk, False)
-        time.sleep(0.01)
-        for vk in reversed(vks):
-            self._vk(vk, True)
+        pressed = []
+        release_failed = False
+        try:
+            for vk in vks:
+                self._vk(vk, False)
+                pressed.append(vk)
+            time.sleep(0.01)
+        finally:
+            while pressed:
+                vk = pressed.pop()
+                try:
+                    self._vk(vk, True)
+                except BackendError:
+                    release_failed = True
+                    self._try_keyup(vk)
+            if release_failed:
+                # A release failed: sweep every key of the combo once more, best effort.
+                for vk in reversed(vks):
+                    self._try_keyup(vk)
+
+    def _hold(self, vk, body):
+        """Runs ``body`` with ``vk`` held down and always releases it afterwards."""
+        self._vk(vk, False)
+        try:
+            body()
+        finally:
+            try:
+                self._vk(vk, True)
+            except BackendError:
+                self._try_keyup(vk)
+
+    def release_modifiers(self):
+        """Sends key-up for Shift, Ctrl, Alt and Win (the PC-side stuck-modifier cleanup)."""
+        for name in MODIFIER_NAMES:
+            self._vk(VK[name], True)
 
     # ---- mouse --------------------------------------------------------------
 
@@ -395,18 +472,23 @@ class WindowsBackend(UnsupportedBackend):
         if steps == 0:
             return
         steps = max(-MAX_ZOOM_STEPS, min(MAX_ZOOM_STEPS, steps))
-        ctrl = VK["control"]
-        self._vk(ctrl, False)
-        try:
-            self._mouse(MOUSE_WHEEL, 0, 0, WHEEL_DELTA * steps)
-        finally:
-            self._vk(ctrl, True)
-
+        # Ctrl is always released, even when the wheel call raises (v0.0.4: retried + swallowed).
+        self._hold(VK["control"], lambda: self._mouse(MOUSE_WHEEL, 0, 0, WHEEL_DELTA * steps))
 
     # ---- keyboard -----------------------------------------------------------
 
     def key(self, action):
-        names = KEY_ACTIONS.get(action)
+        if action == "release_modifiers":
+            self.release_modifiers()
+            return
+        names = None
+        if isinstance(action, str) and action.startswith("combo:"):
+            # v0.0.4 modifier combos: "combo:ctrl+shift+t" → ["control", "shift", "t"].
+            names = parse_combo_action(action)
+            if not names:
+                raise BackendError("unknown key action")
+        if names is None:
+            names = KEY_ACTIONS.get(action)
         if not names:
             raise BackendError("unknown key action")
         if len(names) == 1:
@@ -456,8 +538,8 @@ class WindowsBackend(UnsupportedBackend):
                 presses = 1
             vk = VK["vol_up"] if diff > 0 else VK["vol_down"]
             for _ in range(min(presses, 50)):
-                self._vk(vk, False)
-                self._vk(vk, True)
+                # _tap guarantees the volume key-up even when the next SendInput fails.
+                self._tap(vk)
                 time.sleep(0.01)
         self._volume = v
 
@@ -483,7 +565,17 @@ class WindowsBackend(UnsupportedBackend):
             if not ptr:
                 return ""
             try:
-                return read_utf16z(ptr)
+                max_units = MAX_CLIPBOARD_UNITS
+                # v0.0.4: bound the NUL scan by the block size when the OS can report it.
+                size_fn = getattr(kernel32, "GlobalSize", None)
+                if size_fn is not None:
+                    try:
+                        size = int(size_fn(handle) or 0)
+                    except Exception:
+                        size = 0
+                    if size > 0:
+                        max_units = min(max_units, size // 2)
+                return read_utf16z(ptr, max_units)
             finally:
                 kernel32.GlobalUnlock(handle)
         finally:
@@ -492,7 +584,9 @@ class WindowsBackend(UnsupportedBackend):
     def clipboard_set(self, text):
         user32 = self._user32()
         kernel32 = self._kernel32()
-        data = (text or "").encode("utf-16-le", "surrogatepass") + b"\x00\x00"
+        # v0.0.4: "replace" instead of "surrogatepass": a lone surrogate (e.g. from a JSON \\ud800
+        # escape) must not be written as invalid UTF-16 into the PC clipboard.
+        data = (text or "").encode("utf-16-le", "replace") + b"\x00\x00"
         handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
         if not handle:
             raise BackendError("GlobalAlloc failed")

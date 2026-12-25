@@ -1,6 +1,33 @@
 # PadRemote CHANGELOG
 
-PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.3`부터 기록합니다.
+PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.4`부터 기록합니다.
+
+## 변경점 (v0.0.4) — 수정 키 잠금 · 단축키/URL 칩 · 프로필 상태 · 인증 브루트포스 방어
+
+**Remote Mouse·Unified Remote·KDE Connect 벤치마크에서 고른 실용 기능 3종과 PC 서버·Android·PWA 정밀 버그·보안 재감사.**
+
+### 1) 새 기능
+- **수정 키 잠금 (Ctrl · Shift · Alt · Win)** — 키보드 카드에 토글 4개. 켜고 다음 키(기본 키·문자 키 A–Z/0–9)를 누르면 `combo:ctrl+shift+t` 한 개의 요청으로 전송하고 잠금은 자동 해제. `잠금 해제`·탭 이동·`onPause` 시 `release_modifiers` 스윕. 서버 `POST /api/key` 는 `combo:<mods>+<key>`(소문자·중복 금지·키 표 제한)와 `release_modifiers` 를 받고 나머지는 400 `bad_action`. 순수 Java `KeyLock`(서버 표와 동일 규칙).
+- **내 단축키 칩** — 키보드·재생 키를 길게 누르면 칩으로 고정(최대 8), 탭=전송, 길게 누르면 삭제 확인. PWA는 드롭다운+추가·`×` 삭제.
+- **빠른 URL 칩** — 클립보드 카드에서 현재 입력을 http(s) URL 칩으로 저장(이름 다이얼로그, 최대 8), 탭하면 PC 브라우저에서 열기. 기존 URL 화이트리스트(`normalizeOpenUrl`)+서버 `/api/openurl` 검증 그대로. 순수 Java `QuickChips`.
+- **프로필별 마지막 연결 상태** — 저장된 PC 칩 아래 `3분 전 연결됨`/`1시간 전 연결 실패 · 마지막 성공: …`, 현재 PC 상태 줄 아래 `마지막 성공: …`. 순수 Java `ProfileStatus`(실패해도 마지막 성공 유지, 30초에 최대 1회 저장). PWA 연결 카드에도 `마지막 성공` 시각.
+- **Wake-on-LAN 원인별 안내** — 타깃별 매직 패킷 3회 전송(`WakeOnLan.SEND_REPEATS`), `sendResult`/`guidanceKey` 로 보냄(BIOS WOL·유선 랜·빠른 시작 체크리스트)/Wi‑Fi 아님/소켓 실패를 콜아웃으로 안내. 멀티캐스트 MAC(첫 옥텟 LSB=1) 거부, `0.0.0.0`·`127.x` 힌트의 /24 지향 브로드캐스트 생략.
+
+### 2) PC 서버 보안 감사 (`pc-server/`)
+- **인증 브루트포스 방어**: 클라이언트 주소별 실패 토큰 60초에 10번 → 30초 잠금(배증, 최대 5분). 잠금 중에는 토큰 비교 전에 429 `too_many_attempts` + `Retry-After`. 성공하면 기록 삭제, 테이블 512개 상한 (`AuthThrottle`).
+- **청크 본문(request smuggling) 수정**: `Transfer-Encoding: chunked` 본문을 0바이트로 읽고 남은 데이터를 다음 요청으로 파싱하던 문제 → 400 `bad_request` + 연결 종료.
+- **유휴 keep-alive 정리**: 소켓 타임아웃 30초, 본문 도중 멈춘 클라이언트도 400으로 정리.
+- **로그 제어문자 주입 방지**: 로그 경로의 C0/C1 제어문자 치환·160자 제한. IPv6 `Host` 말이 아닌 꾸리미(`[::1]junk`, `[::1]:abc`) 403.
+- **IPv6**: `--host ::`/`::1` → `PadRemoteServerV6`(AF_INET6), 페어링 URL `http://[::1]:8765/?token=…` 대괄호, `is_lan_host` ipaddress 기반. `--host 192.168.0.5:8765`·잘못된 `PADREMOTE_PORT` 는 명확한 오류로 거부.
+- **Win32 stuck modifier 수정**: `_combo` 해제 루프 `finally`, 해제 실패 시 전체 키 재시도, `_tap`/`_hold`(줌)·볼륨 키-업 재시도. VK 표를 조합 키 전체로 확장.
+- **클립보드 대용량**: get 응답 200,000자 상한+`truncated`, `read_utf16z` `GlobalSize` 한도(400,000 코드 유닛), 고립 서로게이트 `?` 치환.
+- 비문자열 `action` 이 500을 내던 것을 `/api/key`·`/api/media`·`/api/power` 모두 400 `bad_action` 으로. 경로 탐색 10형식 404 회귀 고정.
+
+### 3) Android · PWA
+- `RemoteLink` IPv6 대괄호 URL·`portInHostInput("[::1]:9000")`·`cleanHost`. `AppUpdater.apkProblem`(빈 파일·크기 불일치·ZIP 아님·EOCD 없음 → `update_apk_corrupt`), `pickApkAsset` 외부 버전 APK 폴백 제거, https만 리다이렉트 허용.
+- PWA: `sw.js` 캐시 `padremote-v0.0.4`, 수정 키 잠금 줄·문자 격자·단축키 칩·URL 칩·`마지막 성공`, `visibilitychange`/`pagehide` 에서 드래그 잠금·수정 키 잠금 해제(`keepalive`), 입력 글꼴 16px, `too_many_attempts`(429), IPv6 페어링 링크 파싱.
+- 버전: `0.0.4` · `versionCode 4` · `RemoteProtocol.VERSION 0.0.4` · `AppUpdater.USER_AGENT PadRemote/0.0.4` · 서버 `VERSION 0.0.4` · SW `padremote-v0.0.4`. 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.0.4.md` 동기화.
+- **JVM 1,710체크**(+549) · **Python 79테스트**(+26).
 
 ## 변경점 (v0.0.3) — 저장된 PC 프로필 · Wake-on-LAN · 보안 감사
 

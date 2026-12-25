@@ -4,10 +4,10 @@
 
 **仅用一个 Wi‑Fi，把 PC 当作触控板、遥控器和剪贴板/链接传输工具** — Windows PC 配套服务器（仅用 Python 标准库）、由 PC 直接托管的 iPhone 网页应用（PWA），以及与 PadFont、PadCTS 同一套液态玻璃框架的 Android 平板应用。
 
-- 最新版本：**v0.0.3**（`versionCode 3`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.3.apk`、`PadRemote-0.0.3.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.0.4**（`versionCode 4`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.4.apk`、`PadRemote-0.0.4.apk.sha256`、`PadRemote-pc-server.zip`
 - 签名证书指纹（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，仅 v3）
-- v0.0.3 变更：已保存的 PC 配置文件（一键切换）、Wake-on-LAN（纯 Java UDP 魔术包）、4 个播放操作键（← 后退 5 秒 · Space · → 前进 5 秒 · M 静音）、PC 服务器 Origin/Host 安全防护、URL 加固与 PWA 退避重连 — [CHANGELOG.md](CHANGELOG.md)
+- v0.0.4 变更：修饰键锁定（Ctrl/Shift/Alt/Win 组合）· 我的快捷键芯片 · 快捷 URL 芯片 · 每个配置文件的最后状态 · Wake-on-LAN 原因提示 · PC 服务器认证暴力破解防护（429）— [CHANGELOG.md](CHANGELOG.md)
 - 许可证：GPL-3.0-only
 
 ## 组成
@@ -16,7 +16,7 @@
 |---|---|---|
 | Windows PC 服务器 | `pc-server/` | 仅 Python 3.9+ 标准库（零第三方依赖）。通过 Win32 `ctypes` 实现真实的鼠标移动/点击/滚动、键盘、音量与媒体键、剪贴板读写、打开 URL、屏幕锁定/关闭/睡眠/重启/关机。在控制台与设置页面显示二维码和局域网 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一键启动。 |
 | iPhone 网页应用（PWA） | `pc-server/web/` | 直接由 PC 服务器托管。包含 `manifest.webmanifest`、iOS 添加到主屏幕、三个标签页（触控板 · 媒体/传输 · 连接/设置）、纯中性浅色/深色。 |
-| Android 平板应用 | `src/` → `PadRemote-0.0.3.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
+| Android 平板应用 | `src/` → `PadRemote-0.0.4.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
 
 ## 功能（三个标签页，分区清晰）
 
@@ -31,13 +31,16 @@
 - **媒体控制**：上一首 / 播放·暂停 / 下一首 + **4 个播放操作键**：后退 5 秒（`←`）· 播放/暂停（`Space`）· 前进 5 秒（`→`）· M 静音（`M`）（YouTube·Netflix）
 - **音量**：静音 / − / + / 滑块
 - **剪贴板 · 链接传输**：发送文本/链接到 PC、在 PC 上直接打开 URL、获取 PC 剪贴板、最近发送记录
+- **快捷 URL 芯片（v0.0.4）**：可保存最多 8 个 http(s) 地址，点按即在 PC 浏览器中打开（沿用同一 URL 白名单与服务器校验）
 - **键盘 · 快捷键**：发送文本，Enter / Esc / Backspace / Tab / Win / Alt+Tab / Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+Z / 方向键 / **显示桌面 · F11 全屏 · Ctrl+W 关闭标签页 · Ctrl+Shift+T 恢复标签页 · Alt+F4 关闭窗口**
+- **修饰键锁定 · 快捷键芯片（v0.0.4）**：开启 Ctrl / Shift / Alt / Win 后按下一个键（A–Z · 0–9 · 方向键 · Tab…），会作为一次组合请求发送（Ctrl+A、Shift+Tab…）。发送一次后自动解除，`解除锁定` 会释放 PC 上卡住的修饰键；长按任意键可固定为快捷键芯片
 - **PC 电源**：屏幕锁定 / 关闭屏幕 / 睡眠 / 重启 / 关机 — 重启和关机始终先弹出不透明确认对话框
 
 ### 3. 连接 · 设置
 - **已保存的 PC 配置文件**：最多保存 12 台 PC，点按芯片一键切换名称·主机·端口·令牌·MAC；`保存当前 PC`、删除、v0.0.2 单 PC 设置自动迁移
 - **PC 连接**：IP · 端口 · 令牌（可整段粘贴配对 URL）、连接 / 断开 / 测试连接、复制 PC 服务器运行命令
 - **Wake-on-LAN（可选）**：输入 MAC（`AA:BB:CC:DD:EE:FF` / `AA-BB-CC-DD-EE-FF`）后点按 **唤醒 PC（WOL）** — 纯 Java UDP 魔术包（102 字节，UDP 9），不新增权限
+- **Wake-on-LAN 提示改进（v0.0.4）**：每个目标发送 3 次魔术包，并按结果给出原因提示（未连同一 Wi‑Fi / 套接字失败 / 已发送——请检查 BIOS WOL、有线网卡、快速启动）
 - **触控板行为**：光标与滚动灵敏度（20–300%）、轻点点击、自然滚动、触感反馈
 - **显示 · 主题**：自动 / 浅色 / 深色
 - **液态玻璃**：底部栏（`dock_glass_pct`）与卡片（`card_glass_pct`）两个独立的 0–100% 滑块，100% 完全透明，**所有对话框始终不透明（`DIALOG_PERCENT=0`）**
@@ -56,7 +59,7 @@
 在 Safari 打开二维码/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 添加到主屏幕**。
 
 ### 3) Android（OPD2515 等）
-安装 `PadRemote-0.0.3.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
+安装 `PadRemote-0.0.4.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
 
 ## 安全
 
@@ -64,6 +67,7 @@
 - 默认绑定局域网（`0.0.0.0:8765`）。**仅在可信的家庭 Wi‑Fi 中使用**，切勿通过路由器端口转发暴露到互联网。
 - 显示二维码与令牌的 `/setup` 页面**仅本机（回环）可访问**（IPv4 `127.0.0.0/8`、IPv6 `::1`、IPv4 映射 `::ffff:127.0.0.1`，以 `ipaddress` 判定）。
 - **CSRF / Origin / DNS 重绑定防护**：`/api/*` 拒绝其他来源的 `Origin`（403 `forbidden_origin`）、`Sec-Fetch-Site: cross-site` 以及公网域名 `Host`（403 `forbidden_host`）；绝不发送 `Access-Control-Allow-Origin`，`OPTIONS` 返回 405。
+- **认证暴力破解防护（v0.0.4）**：同一设备 60 秒内输错令牌 10 次即锁定 30 秒（重复最多 5 分钟），返回 HTTP 429 `too_many_attempts` 与 `Retry-After`；令牌正确即清除记录。拒绝分块请求体（`Transfer-Encoding`）并关闭连接，空闲 keep-alive 连接 30 秒超时。
 - “在 PC 上打开 URL”**只允许 `http://` 与 `https://`** — `file://`、`cmd://`、`javascript:`、`data:` 等都会被应用与服务器双方拒绝。反斜杠（`http://host\@evil`）、零宽/双向等不可见 Unicode 格式字符、C1 控制字符和超出范围的端口同样拒绝。
 - 重启与关机在 API 层必须带 JSON 布尔值 `"confirm": true`（`"true"`、`1` 均无效），否则返回 400；应用/PWA 始终先显示不透明确认对话框。
 - Android 权限恰好四个：`INTERNET`、`ACCESS_NETWORK_STATE`、`VIBRATE`、`REQUEST_INSTALL_PACKAGES`。无 root、无钩子、无前台服务。
@@ -78,7 +82,7 @@
 | `POST /api/mouse/button` | `{"button":"left","state":"down\|up"}` | 按下/松开（拖动锁定） |
 | `POST /api/mouse/scroll` | `{"dx":0,"dy":120}` | 滚轮滚动 |
 | `POST /api/mouse/zoom` | `{"delta":2}` | 双指缩放 — Ctrl+滚轮，每格 1 档（限 ±10） |
-| `POST /api/key` | `{"action":"ctrl_c"}` 或 `{"action":"type","text":"..."}` | 白名单按键/快捷键、输入文本 |
+| `POST /api/key` | `{"action":"ctrl_c"}` 或 `{"action":"type","text":"..."}` | 白名单按键/快捷键、输入文本 · v0.0.4: `combo:ctrl+shift+t` / `release_modifiers` |
 | `POST /api/media` | `{"action":"play_pause"}` | 媒体键 |
 | `POST /api/volume` | `{"value":40}` | 音量（按步进按键） |
 | `POST /api/clipboard` | `{"op":"set","text":"..."}` / `{"op":"get"}` | 读写 PC 剪贴板 |
@@ -91,7 +95,7 @@
 # Android（JDK 17 + Android SDK 35 build-tools 35.0.0，不使用 Gradle）
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# 测试（JVM 1,161 项检查 + Python 53 个测试）
+# 测试（JVM 1,710 项检查 + Python 79 个测试）
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # 单独运行 PC 服务器（开发用；非 Windows 主机上输入控制返回 501）
@@ -100,7 +104,7 @@ python3 pc-server/padremote_server.py --port 8765 --no-browser
 
 ## 验证状态（如实记录）
 
-- **自动化测试通过**：JVM 1,161 项检查（协议序列化、URL 白名单、灵敏度/手势计算、中性背景/不透明对话框不变量、5 图标一致性、`AppUpdater` 403→302 回退、SHA-256、6 语言键；v0.0.3 `PcProfiles` MAC 校验、102 字节魔术包、序列化/迁移、`WakeOnLan.broadcastTargets`、`onConfigurationChanged` 手势取消/焦点恢复、新增 31 个键 × 6 语言、PWA 退避/SW/播放行）· Python 53 个测试（401/200、常量时间令牌、URL 协议、模拟剪贴板、命令分发、PWA 静态资源、manifest、纯中性 CSS、二维码编码器，v0.0.2 双指缩放/快捷键/40 字节 Win32 `INPUT` 模拟，v0.0.3 Origin · Sec-Fetch-Site · Host 防护 403、无 CORS 头、回环地址格式、负 Content-Length 400、深层嵌套 JSON 400、严格布尔 `confirm`、URL 加固、M/Space/方向键映射）。
+- **自动化测试通过**：JVM 1,710 项检查（协议序列化、URL 白名单、灵敏度/手势计算、中性背景/不透明对话框不变量、5 图标一致性、`AppUpdater` 403→302 回退、SHA-256、6 语言键；v0.0.3 `PcProfiles` MAC 校验、102 字节魔术包、序列化/迁移、`WakeOnLan.broadcastTargets`、`onConfigurationChanged` 手势取消/焦点恢复、新增 31 个键 × 6 语言、PWA 退避/SW/播放行）· Python 79 个测试（401/200、常量时间令牌、URL 协议、模拟剪贴板、命令分发、PWA 静态资源、manifest、纯中性 CSS、二维码编码器，v0.0.2 双指缩放/快捷键/40 字节 Win32 `INPUT` 模拟，v0.0.3 Origin · Sec-Fetch-Site · Host 防护 403、无 CORS 头、回环地址格式、负 Content-Length 400、深层嵌套 JSON 400、严格布尔 `confirm`、URL 加固、M/Space/方向键映射）。
 - **未在真机验证**：真实 Windows PC 上的鼠标/键盘/剪贴板注入、真实路由器/WOL 电脑上的 Wake-on-LAN 魔术包接收（仅魔术包字节与广播地址由 JVM 测试覆盖）、真实 iPhone Safari PWA 触摸手势/退避 ping/网络优先 SW、实体 OPD2515 上的配置文件切换·MAC 输入·焦点恢复·播放操作行。本构建环境没有 Windows、iPhone 或实体设备。
 
 ## 致谢 · 许可证
