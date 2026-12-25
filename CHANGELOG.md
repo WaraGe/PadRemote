@@ -1,6 +1,36 @@
 # PadRemote CHANGELOG
 
-PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.6`부터 기록합니다.
+PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
+
+## 변경점 (v0.0.8) — 연결 진단 복사·저장된 PC 요약 · 마감 회귀 감사
+
+**PC 연결 카드에서 연결 진단을 한 번에 복사하고(토큰은 생성기 파라미터에 없어 절대 미포함) 저장된 PC 요약 줄을 보여 주며, Android·PC 서버·Win32·PWA의 경계를 다시 감사·수정한 마감 릴리스.**
+
+### 1) 새 기능
+- **연결 진단 복사 (`연결 진단 복사`)**: PC 연결 카드의 `PC 서버 실행 명령 복사` 옆 버튼이 앱 버전, PC 라벨·주소:포트, 연결 상태(연결됨 / 연결 실패 (tag) / 확인 안 됨), PC 서버 버전과 호환 여부(호환 가능 / 구버전 / 확인 안 됨 · 최소 v0.0.6), 상태 배지 RTT·`GET /api/ping` 핑 RTT(ms), 마지막 성공·마지막 실패 시각을 평문 블록으로 클립보드에 복사해요. 순수 Java `ConnectionDiagnostics.build(...)`는 **토큰을 인자로조차 받지 않아** 복사문에 토큰이 들어갈 수 없고, 라벨·오류 태그의 개행·제어문자는 `oneLine`으로 지워 줄을 위조하지 못해요. 6개 언어 키 24개 + 요약 키 3개.
+- **저장된 PC 한 줄 요약**: 저장된 PC 칩 위에 `저장됨 N개 · 최근 연결: 집 PC (방금 전)` 또는 `저장됨 N개 · 최근 연결 없음`을 표시해요(`ProfileStatus.summary`). 저장 프로필 중 마지막 성공 시각이 가장 최근인 PC를 고르며, 실패 기록만 있는 PC는 최근 연결로 치지 않아요. 상태 갱신 때 그 자리에서 다시 계산해요.
+
+### 2) 심층 감사 · 수정 (재현 + 회귀 테스트 추가)
+- **`AppUpdater.readHtmlTag` canonical 우선**: 200 HTML 릴리스 페이지에서 `<link rel="canonical">` → `<meta property="og:url">` → `<meta name="twitter:url">` → 본문 첫 `/releases/tag/<tag>` 링크 순으로 태그를 골라요. `<head>` 종료를 추적해 메타데이터가 있으면 즉시 반환하고, 없으면 스트리밍 스캔을 이어가요. 대소문자·홑따옴표·속성 순서·`rel="alternate canonical"`·상대 경로·HTML 엔티티(`&amp;`)를 처리하고, 1~16KB 임의 컷·1바이트 컷에서도 같은 결과를 JVM 테스트로 고정했습니다. `tagFromReleasePage`도 같은 우선순위를 씁니다.
+- **`parseSha256File` 엄격 sha256sum 줄**: 줄 단위로 ① `<64 hex>`로 시작하고 선택적으로 파일명이 붙는 sha256sum/coreutils 줄(`*file` 바이너리 표식 포함), ② BSD `SHA256 (file) = <64 hex>`, ③ `sha256:<64 hex>`만 받아요. URL 경로·JSON 인용부호·`x_`·비ASCII 문자·`hash-file`·`file hash`·65/128자 hex처럼 다른 텍스트 속 64자리 hex는 거부하고, BOM·CRLF·앞의 깨진 줄은 허용해요.
+- **손상·오래된 대기 APK 정리**: `AppUpdater.apkFileIntact(File)`가 전체를 읽지 않고 ZIP 시작 서명과 꼬리 22+65,535바이트의 EOCD 구조로 파일 손상·잘림·뒤에 붙은 쓰레기를 판별해요. `pendingState(name, valid, exists, intact, current)`가 손상된 대기 APK를 지우고 `cleanupStaleApks(dir, keepName, current)`가 구버전·이름이 이상한 `PadRemote-*.apk`, 남은 `.part`, 고아 `.idsig`를 지워요(유용한 대기 APK와 그 `.idsig`, 무관한 파일·하위 폴더는 유지). `UpdateCenter.pendingApk`가 세 경우(사용/지움/없음) 모두에서 호출합니다.
+- **`RemoteBackup`**: 17·64·500·100,000중첩 JSON과 500중첩 객체를 `StackOverflowError` 없이 `null`로 거부함을 고정했어요. `quote()`는 짝 없는 서로게이트를 `\\uXXXX`로 내보내 UTF-8 인코딩·디코딩 왕복이 바이트까지 같고(이전에는 `?`로 바뀜), 유효한 서로게이트 쌍(이모지)은 그대로 둬요. `\u` 이스케이프는 정확히 4자리 hex만 받고 부호(`\u+123`)를 거부해요. 256 KiB 상한을 문자 수가 아닌 **UTF-8 바이트**(`utf8Length`)로도 검사해 한글 3바이트 문서가 상한을 넘고도 통과하던 구멍을 막았어요.
+- **`MainActivity`**:
+  - **테마 전환 시 열린 다이얼로그 팔레트 갱신**: 다이얼로그를 만들 때 배경·제목·본문·필드 라벨·입력칸(글자·힌트·채움·1dp 테두리)·버튼의 색 적용을 `dialogPaletteHooks`에 기록하고, `onConfigurationChanged`의 `render()` 뒤 `restyleActiveDialog()`가 그 훅을 다시 실행해요. 시스템 다크/라이트가 바뀌어도 열려 있는 확인/편집/이름 다이얼로그가 새 팔레트로 즉시 바뀝니다(`Views.applyButtonPalette` 추가, 두 색상 모두 기존 팔레트라 대비 유지).
+  - **회전·재생성 시 편집·복원 상태 유지**: 아직 저장하지 않은 연결 필드 `hostText`/`portText`/`tokenText`와 WOL 안내를 `onSaveInstanceState`에 추가 저장하고 `onCreate`에서 복원해, 테마 전환·프로세스 재생성 뒤에도 입력 중인 값이 사라지지 않아요(기존 백업 JSON/복원 결과/호환 안내 상태는 그대로 유지).
+  - **`onDestroy` 누수 차단**: 진행 중인 업데이트 다운로드/확인의 정적 완료 콜백이 파괴된 활동을 붙들지 않도록 `SingleFlight.forget()` + `UpdateCenter.abandonDownload()/abandonCheck()`를 `onDestroy`에서 호출하고, 다운로드 전달이 죽은 `cb`로 폴백하지 않게 했어요. 재생성된 화면은 기존처럼 `onCreate`에서 `adoptDownload`/`adoptCheck`로 이어받습니다.
+- **PC 서버 (`pc-server/`)**:
+  - **HEAD 무본문 경계 확장**: 401(토큰 오류)·403(Host 가드)·404(정적/알 수 없는 `/api`)·429(스로틀)·`/setup`·`/api/status`의 HEAD가 모두 GET과 같은 헤더(`Content-Length` 포함)를 보내고 본문은 비어 있음을 실제 HTTP로 고정했습니다. 429 HEAD는 `Retry-After`도 유지해요.
+  - **`GET /api/ping` 경계**: 쿼리 문자열이 붙어도 200, 토큰은 `X-PadRemote-Token` 헤더로만 받고 `?token=`은 401, `POST`는 405, `OPTIONS`는 405 + CORS 헤더 없음, `serverVersion`/`version` = `0.0.8`을 확인했습니다.
+  - **`AuthThrottle` 고수위 시계**: 반복 역행(2시간→1시간→1e6초→99999초) 후에도 논리 시계 `_now()`가 단조 비감소, 잠금 30초→(만료 후 재실패 4번)→60초 배증, 역행 중에도 `begin`/`cancel`/`finish` 슬롯 회계가 정확함을 테스트로 고정했습니다.
+  - **cp1252/ASCII 콘솔**: `encoding` 속성이 없는 엄격 ASCII 스트림에서도 `console_write/print/error_write/error_print`가 대체 문자로 안전하게 출력합니다.
+  - **`WindowsBackend._input_lock` 동시 부하**: 12스레드 × 30회 혼합(이동·우클릭·버튼·콤보·`release_modifiers`·CRLF/탭/이모지 타이핑·볼륨 2종·줌·스크롤·미디어) 무교착·무예외 스트레스 테스트와 볼륨 상태 일관성을 추가했습니다.
+  - `VERSION 0.0.8`. `/api/*` 경로·Origin/Host/토큰/`AuthThrottle` 경계 변화 없음.
+- **PWA**: `sw.js` 캐시 `padremote-v0.0.8`(네트워크 우선 유지), `MIN_SERVER_COMPAT`는 0.0.6 유지, 360px 규칙 유지. quickjs로 유니코드 라벨·짝 없는 서로게이트 이스케이프 백업 가져오기/내보내기 왕복을 검증했습니다.
+- **WCAG 대비**: 새 버튼·요약 캡션은 기존 팔레트(`op_text_muted`, `op_primary_container`/`op_on_primary_container`, `op_choice_stroke`)만 사용해 텍스트 4.5:1·테두리 3:1을 라이트/다크 JVM 테스트로 재확인했습니다.
+- **README 6개 언어**: v0.0.8 버전·파일명·변경점·새 기능·감사 항목·테스트 수치(3,161 / 137) 갱신, 한국어 기본 + 6개 언어 전환 링크 유지.
+- `RemoteProtocol.VERSION 0.0.8`, `USER_AGENT PadRemote/0.0.8`, manifest `versionCode 8`/`versionName 0.0.8`.
+- **JVM 3,161체크**(+562) · **Python 137테스트**(+9).
 
 ## 변경점 (v0.0.7) — 프로필 편집·복제 · 서버 버전/RTT 상태 표시 · 마감 회귀 감사
 

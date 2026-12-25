@@ -244,16 +244,42 @@ final class UpdateCenter {
   /** True when a verified APK is waiting in cache/updates to be installed. */
   static String pendingApk(Context c) {
     String name = prefs(c).getString(KEY_PENDING_APK, "");
+    File dir = UpdateProvider.updatesDir(c);
+    File file = UpdateProvider.isSafeName(name) ? new File(dir, name) : null;
     boolean safe = UpdateProvider.isSafeName(name);
-    boolean exists = safe && new File(UpdateProvider.updatesDir(c), name).isFile();
-    // v1.1.6: a recorded name whose file is gone (cache cleared, file deleted) or that is not a
-    // safe name is forgotten together with its SHA key — not only the stale installed version.
-    int state = AppUpdater.pendingState(name, safe, exists, currentVersion(c));
+    boolean exists = file != null && file.isFile();
+    // v0.0.8: a present-but-damaged pending APK (0 bytes, not a ZIP, truncated) is remembered
+    // no more than a missing one, and stale/partial files left in cache/updates are cleaned up.
+    boolean intact = exists && AppUpdater.apkFileIntact(file);
+    String current = currentVersion(c);
+    int state = AppUpdater.pendingState(name, safe, exists, intact, current);
     if (state == AppUpdater.PENDING_CLEAR) {
       prefs(c).edit().remove(KEY_PENDING_APK).remove(KEY_PENDING_SHA).apply();
+      AppUpdater.cleanupStaleApks(dir, "", current);
       return "";
     }
-    return state == AppUpdater.PENDING_USE ? name : "";
+    if (state == AppUpdater.PENDING_USE) {
+      AppUpdater.cleanupStaleApks(dir, name, current);
+      return name;
+    }
+    // Nothing pending: drop any orphaned older APK / .part left in the updates directory.
+    AppUpdater.cleanupStaleApks(dir, "", current);
+    return "";
+  }
+
+  /**
+   * v0.0.8: called from onDestroy() so an in-flight update download / check does not keep the
+   * destroyed activity reachable through its static completion callback. The flight itself keeps
+   * running and a recreated screen adopts it in onCreate().
+   */
+  static void abandonDownload() {
+    DOWNLOAD.forget();
+  }
+
+  static void abandonCheck() {
+    synchronized (CHECK_LOCK) {
+      CHECK.forget();
+    }
   }
 
   static String pendingSha(Context c) {
@@ -471,8 +497,9 @@ final class UpdateCenter {
         new Runnable() {
           @Override
           public void run() {
+            // v0.0.8: the callback is taken only from the flight; after abandonDownload() (a
+            // destroyed screen) nothing is delivered instead of falling back to the dead cb.
             DownloadCallback target = DOWNLOAD.take();
-            if (target == null) target = cb;
             if (target != null) target.onDownloaded(ok, fileName, sha, reasonKey, detail);
           }
         });

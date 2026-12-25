@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.0.7.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.0.8.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -42,7 +42,17 @@ A random 32-character token is created once per Windows user and stored in
 - **Throttle concurrency & expiry (v0.0.6)**: `AuthThrottle.begin()/finish()/cancel()` reserve an attempt slot atomically with the lockout check, so a burst of concurrent wrong-token requests is limited to `max_failures` token comparisons (the rest get 429 `too_many_attempts`). Eviction prunes expired lockouts and expired failure windows before dropping a live lockout, and a freshly locked client's recency is its real lockout start.
 - **Win32 input serialization (v0.0.6)**: `WindowsBackend._input_lock` (re-entrant lock) serializes combos, `release_modifiers`, key taps, typing, clicks/buttons/scrolls, zoom, volume and the fractional mouse accumulator across request threads, so a concurrent `release_modifiers` can no longer lift a modifier in the middle of a `combo:` sequence.
 - **Clock rollback, ports & lock hold time (v0.0.7)**: the throttle compensates a backwards clock step instead of keeping stale failures or stretching lockouts; `--port` / `PADREMOTE_PORT` refuse non-ASCII-digit values (`８０`, `8_765`, `+80`); stderr errors survive a cp1252/ASCII console; `type_text` and `volume` hold `_input_lock` per SendInput batch / per tap so other requests are not blocked for seconds.
+- **Final regression audit (v0.0.8)**: `HEAD` error replies (401/403/404/429) keep the GET headers but never write a body; `/api/ping` accepts query strings but only the `X-PadRemote-Token` header for the token; `AuthThrottle`'s high-water logical clock is exercised across repeated backwards steps; console helpers survive strict ASCII streams without an `encoding` attribute; the Win32 `_input_lock` is stress-tested with 12 mixed concurrent threads. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
+
+## v0.0.8 additions
+
+- **Connection diagnostics copy (Android)**: the PC 연결 card's `연결 진단 복사` button copies a plain-text block — app version, PC address:port, connection state, PC server version and compatibility verdict, status / `GET /api/ping` RTT and the last success / last failure times. The pairing token is not a parameter of the builder, so it can never appear in the copied text; profile labels and error tags are stripped of control characters and line breaks.
+- **Saved-PC summary line (Android)**: above the saved-PC chips, a one-line caption shows the saved count and the most recently connected saved PC (`저장됨 N개 · 최근 연결: <profile> (age)`).
+- **No API changes**: `GET /api/ping`, `GET /api/status` and every `/api/*` route keep the same Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` guards. Regression tests add HEAD error paths (401/403/404/429 without a body), `/api/ping` query strings and header-only token placement, repeated clock rollbacks on the throttle's high-water clock, strict ASCII console streams, a 12-thread Win32 mixed input load, and the PWA `padremote-v0.0.8` cache with a Unicode / lone-surrogate backup roundtrip.
+- **PWA v0.0.8** (`web/`): service worker cache `padremote-v0.0.8`; `MIN_SERVER_COMPAT` stays `0.0.6`; 360px rules unchanged.
+- **Server version**: `0.0.8` (`GET /api/status` → `version: "0.0.8"`, `GET /api/ping` → `serverVersion: "0.0.8"`).
+- **Clients**: Android `AppUpdater.readHtmlTag` reads `<link rel="canonical">` → `og:url` → `twitter:url` before any body link, `parseSha256File` accepts only strict sha256sum / BSD / `sha256:` lines, `apkFileIntact` / `pendingState` forget corrupt pending APKs and `cleanupStaleApks` removes stale APKs / `.part` / orphan `.idsig`, `RemoteBackup` caps UTF-8 bytes at 256 KiB and escapes unpaired surrogates, `MainActivity` restyles an open dialog when the system theme flips, keeps connection-field edits across a recreate and releases update callbacks in `onDestroy`.
 
 ## v0.0.7 additions
 

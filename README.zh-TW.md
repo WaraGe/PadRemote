@@ -4,10 +4,10 @@
 
 **只靠一個 Wi‑Fi，把 PC 當作觸控板、遙控器與剪貼簿/連結傳送工具** — Windows PC 搭配伺服器（只用 Python 標準函式庫）、由 PC 直接提供的 iPhone 網頁應用程式（PWA），以及與 PadFont、PadCTS 同一套液態玻璃框架的 Android 平板應用程式。
 
-- 最新版本：**v0.0.7**（`versionCode 7`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.7.apk`、`PadRemote-0.0.7.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.0.8**（`versionCode 8`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.0.8.apk`、`PadRemote-0.0.8.apk.sha256`、`PadRemote-pc-server.zip`
 - 簽署憑證指紋（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，僅 v3）
-- v0.0.7 變更：已儲存 PC 設定檔的編輯·複製按鈕，設定檔狀態說明中的 PC 伺服器版本與 `GET /api/ping` RTT（ms），收尾稽核（`readHtmlTag` 任意切分·重疊前綴·線性掃描，JSON 巢狀 64 限制，`AuthThrottle` 時鐘倒退與長期過期，嚴格連接埠解析，cp1252 錯誤主控台，`_input_lock` 依批次/按鍵加鎖，最大備份 43KB 往返驗證）— [CHANGELOG.md](CHANGELOG.md)
+- v0.0.8 變更：PC 連線卡片的 `複製連線診斷` 按鈕（應用程式/伺服器版本、相容性、RTT、上次成功·上次失敗，絕不含代碼）與已儲存 PC 摘要列（"已儲存 3 個 · 最近連線：家裡 PC（剛剛）"），收尾回歸稽核（`readHtmlTag` canonical→og:url→twitter:url 優先，嚴格 sha256sum 行解析，損壞/過期 APK 清理 `cleanupStaleApks`，備份巢狀 64 限制·孤立代理項·UTF-8 位元組上限，主題切換時更新已開啟對話框配色，重建後保留輸入狀態，`onDestroy` 回呼洩漏修正）— [CHANGELOG.md](CHANGELOG.md)
 - 授權：GPL-3.0-only
 
 ## 組成
@@ -16,7 +16,7 @@
 |---|---|---|
 | Windows PC 伺服器 | `pc-server/` | 僅使用 Python 3.9+ 標準函式庫（零第三方套件）。透過 Win32 `ctypes` 實際控制滑鼠移動/點擊/捲動、鍵盤、音量與媒體鍵、剪貼簿讀寫、開啟 URL、螢幕鎖定/關閉/睡眠/重新啟動/關機。在主控台與設定頁面顯示 QR 碼與區網 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一鍵啟動。 |
 | iPhone 網頁應用程式（PWA） | `pc-server/web/` | 直接由 PC 伺服器提供。含 `manifest.webmanifest`、iOS 加入主畫面、三個分頁（觸控板 · 媒體/傳送 · 連線/設定）、純中性淺色/深色。 |
-| Android 平板應用程式 | `src/` → `PadRemote-0.0.7.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
+| Android 平板應用程式 | `src/` → `PadRemote-0.0.8.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
 
 ## 功能（三個分頁，區塊分明）
 
@@ -44,6 +44,7 @@
 - **JSON 備份 · 還原（v0.0.5）**：在 PC 連線卡片中，`匯出備份` / `匯入備份` 將已儲存的 PC 設定檔（最多 12 個）、快速 URL 晶片、快速鍵晶片與觸控板設定（游標/捲動靈敏度、點按點擊、自然捲動、觸覺回饋）存成或還原自一個 JSON 檔案。`備份中包含代碼` 預設關閉（不會把配對代碼寫入檔案），不帶代碼匯入時同一 PC 的現有代碼會保留。Android 使用系統檔案選擇器（不新增儲存權限），PWA 透過檔案下載/選擇操作，兩者格式互通。
 - **還原結果摘要 · PC 伺服器相容提示（v0.0.6）**：匯入備份後，卡片顯示 PC 設定檔、URL 晶片、快速鍵晶片的新增/更新/略過數量及略過原因（無效項、重複、超出上限）。連線時讀取 `GET /api/ping` 的版本與功能旗標，PC 伺服器低於 v0.0.6 時顯示更新提示。
 - **設定檔編輯 · 複製 · 伺服器版本/RTT（v0.0.7）**：用目前設定檔的 `編輯` 在同一個視窗修改名稱、IP、連接埠（與其他設定檔相同的位址·連接埠會被拒絕），`複製` 產生新名稱的副本並可存成另一台 PC 的位址。設定檔狀態說明也會顯示從 `GET /api/ping` 取得的 PC 伺服器版本與往返延遲（ms）（例："• 家裡 PC — 剛剛已連線 · v0.0.7 · 12 ms"）。
+- **複製連線診斷 · 已儲存 PC 摘要（v0.0.8）**：按下 PC 連線卡片的 `複製連線診斷` 會一次複製應用程式版本、PC 位址:連接埠、連線狀態、PC 伺服器版本與相容性（最低 v0.0.6）、狀態/ ping RTT（ms）以及上次成功·上次失敗時間——**配對代碼連產生器參數都不是，因此絕不會包含在文字中**。已儲存 PC 晶片上方顯示一行摘要，例如"已儲存 3 個 · 最近連線：家裡 PC（剛剛）"。
 - **觸控板行為**：游標與捲動靈敏度（20–300%）、輕點點擊、自然捲動、觸覺回饋
 - **顯示 · 主題**：自動 / 淺色 / 深色
 - **液態玻璃**：底部列（`dock_glass_pct`）與卡片（`card_glass_pct`）兩個獨立的 0–100% 滑桿，100% 完全透明，**所有對話框一律不透明（`DIALOG_PERCENT=0`）**
@@ -62,7 +63,7 @@
 在 Safari 開啟 QR/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 加入主畫面**。
 
 ### 3) Android（OPD2515 等）
-安裝 `PadRemote-0.0.7.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
+安裝 `PadRemote-0.0.8.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
 
 ## 安全性
 
@@ -74,6 +75,7 @@
 - **安全複審（v0.0.5）**：用戶端位址依 IPv6 正規化（`::ffff:127.0.0.1`、`::ffff:7f00:1`、`0:0:0:0:0:0:0:1` → 同一鍵），切換位址族無法讓嘗試額度加倍；限流表以不重複用戶端數封頂，滿表時仍保留鎖定加倍等級。重複/非數字 `Content-Length`（正負號、底線、非 ASCII 數字）回傳 400；`/api/openurl` 拒絕 `%0a`、`%250a` 等編碼/雙重編碼控制字元與反斜線、含百分號的主機與全形連接埠；`/api/clipboard` 的非字串文字回傳 400 `bad_text`。Win32 的 `release_modifiers` 即使某一鍵釋放失敗仍會重試全部四個修飾鍵，`SendInput` 失敗會附上 Win32 錯誤碼。
 - **相容與訊框處理稽核（v0.0.6）**：`GET /api/ping`（需代碼）回傳 `serverVersion`、`apiVersion`、`capabilities`，`/api/status` 也包含相同欄位。`HEAD` 回應只送標頭不送正文；31 位以上（含 4,300 位以上）的 `Content-Length` 立即回傳 413 `payload_too_large`。接受無 charset 的 UTF-8 `Content-Type` 正文與 UTF-8 BOM；Win32 輸入序列（combo、`release_modifiers`、點擊、打字、音量）在執行緒間序列化；`AuthThrottle` 在並行請求下仍遵守嘗試上限，並先清理過期失敗記錄再驅逐有效鎖定。非 UTF-8 主控台也不再因橫幅崩潰。
 - **收尾稽核（v0.0.7）**：時鐘倒退（如 NTP 校時）時，`AuthThrottle` 以最高水位繼續計算經過時間，舊失敗紀錄不會永久殘留、鎖定時間也不會被拉長，長時間後會正常過期。`--port`、`PADREMOTE_PORT` 只接受 ASCII 數字（`８０`、`8_765`、`+80` 被拒絕，不會綁定到別的連接埠），錯誤訊息在 cp1252/ASCII stderr 下也不會崩潰。Win32 `_input_lock` 仍是唯一可重入的鎖，長文字輸入、音量改為依 SendInput 批次/按鍵加鎖。Android JSON 解析器限制巢狀 64 層（更深的輸入被忽略、不會堆疊溢位），`readHtmlTag` 在 1~N 位元組任意切分與重疊前綴下都回傳與整體掃描相同的標籤且為線性時間；最大備份（43,463 位元組）在 256 KiB 上限內往返完整。
+- **收尾回歸稽核（v0.0.8）**：200 發佈 HTML 現在優先讀取 `<link rel="canonical">` → `og:url` → `twitter:url`，不會被內文裡的其他發佈連結誤導（1 位元組切分、大小寫、單引號、實體與 `&amp;` 下結果一致）。`.sha256` 只接受真正的 sha256sum / BSD / `sha256:` 行，拒絕埋在 URL、JSON 或單字裡的 64 位十六進位串。損壞或過期的待安裝 APK 由 `apkFileIntact`/`pendingState` 偵測並刪除，`cleanupStaleApks` 清理舊 APK、`.part` 殘留與孤立 `.idsig`。備份安全拒絕 64 層與 10 萬層巢狀，孤立代理項以 `\uXXXX` 匯出使 UTF-8 往返逐位元組一致，256 KiB 上限按 UTF-8 位元組而非字元數檢查。系統深色/淺色切換時，已開啟對話框的背景、文字、輸入框與按鈕配色即時刷新，重建後未儲存的連線輸入仍保留。`onDestroy` 釋放進行中的更新回呼，避免活動洩漏。
 - 「在 PC 開啟 URL」**只允許 `http://` 與 `https://`** — `file://`、`cmd://`、`javascript:`、`data:` 等都會被應用程式與伺服器雙方拒絕。反斜線（`http://host\@evil`）、零寬/雙向等不可見 Unicode 格式字元、C1 控制字元和超出範圍的連接埠同樣拒絕。
 - 重新啟動與關機在 API 層必須帶 JSON 布林值 `"confirm": true`（`"true"`、`1` 均無效），否則回傳 400；應用程式/PWA 一律先顯示不透明確認對話框。
 - Android 權限恰好四個：`INTERNET`、`ACCESS_NETWORK_STATE`、`VIBRATE`、`REQUEST_INSTALL_PACKAGES`。無 root、無 hook、無前景服務。
@@ -102,7 +104,7 @@
 # Android（JDK 17 + Android SDK 35 build-tools 35.0.0，不使用 Gradle）
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# 測試（JVM 2,599 項檢查 + Python 128 個測試）
+# 測試（JVM 3,161 項檢查 + Python 137 個測試）
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # 單獨執行 PC 伺服器（開發用；非 Windows 主機上輸入控制回傳 501）
@@ -111,8 +113,8 @@ python3 pc-server/padremote_server.py --port 8765 --no-browser
 
 ## 驗證狀態（據實記錄）
 
-- **自動化測試通過**：JVM 2,599 項檢查（協定序列化、URL 白名單、靈敏度/手勢計算、中性背景/不透明對話框不變量、5 圖示一致性、`AppUpdater` 403→302 退回、SHA-256、6 語言鍵值；v0.0.3 `PcProfiles` MAC 驗證、102 位元組魔術封包、序列化/遷移、`WakeOnLan.broadcastTargets`、`onConfigurationChanged` 手勢取消/焦點還原、新增 31 個鍵 × 6 語言、PWA 退避/SW/播放列）· Python 128 個測試（401/200、定時比較代碼、URL 協定、模擬剪貼簿、命令分派、PWA 靜態資源、manifest、純中性 CSS、QR 編碼器，v0.0.2 雙指縮放/快速鍵/40 位元組 Win32 `INPUT` 模擬，v0.0.3 Origin · Sec-Fetch-Site · Host 防護 403、無 CORS 標頭、回送位址格式、負 Content-Length 400、深層巢狀 JSON 400、嚴格布林 `confirm`、URL 強化、M/Space/方向鍵對應；v0.0.5 IPv6 限流正規化、滿表鎖定加倍、重複 Content-Length 400、雙重編碼 URL 400、`RemoteBackup` 預設不含代碼/上限/合併、`QuickChips` 分隔字元逸出、4 種 MAC 寫法、WOL 失敗容錯、WCAG 對比、6 語言佔位符一致）。 v0.0.6：相容提示、還原摘要、HEAD 無正文、31 位 Content-Length 413、UTF-8 正文、Win32 輸入序列化、限流並行/過期、`readHtmlTag` 超 512KB HTML、`parseSha256File` 嚴格 64 位、拒絕 prerelease/draft、PWA 備份往返（quickjs）、WCAG 對比度。 v0.0.7：設定檔編輯/複製輔助與狀態說明版本/RTT、`readHtmlTag` 1~48 位元組切分/重疊前綴/300k 線性、JSON 巢狀 64 限制（10 萬深安全）、最大備份 43,463 B 往返與超限拒絕、`PcProfiles` 衝突/複製、6 語言鍵、WCAG 對比維持；Python：`AuthThrottle` 時鐘倒退與長期過期、`/api/ping` Origin/Host/Sec-Fetch-Site/代碼 HTTP 邊界、嚴格連接埠與 cp1252 錯誤主控台、`_input_lock` 混合負載與批次/按鍵加鎖、PWA 接受 0.0.7 伺服器。
-- **未在實機驗證**：真實 Windows PC 上的滑鼠/鍵盤/剪貼簿注入、真實路由器/WOL 電腦上的 Wake-on-LAN 魔術封包接收（僅封包位元組與廣播位址由 JVM 測試涵蓋）、真實 iPhone Safari PWA 觸控手勢/退避 ping/網路優先 SW、實體 OPD2515 上的設定檔切換·MAC 輸入·焦點還原·播放操作列，以及 v0.0.5 的 Android SAF 備份檔案選擇、PWA 備份檔案下載/匯入、360px 窄螢幕版面與實機色彩對比。此建置環境沒有 Windows、iPhone 或實體裝置。 v0.0.6：與真實舊版（0.0.5）PC 伺服器的相容提示、真實 Windows 上並行輸入序列化與非 UTF-8 主控台、實機 SAF 旋轉狀態保留、還原結果卡片與對話框去重。 v0.0.7：實機上的設定檔編輯對話框、複製流程與狀態說明的版本/RTT 顯示，真實 Windows PC 上長文字輸入時的滑鼠反應與 cp1252 stderr，真實環境中時鐘校正時的限流行為。
+- **自動化測試通過**：JVM 3,161 項檢查（協定序列化、URL 白名單、靈敏度/手勢計算、中性背景/不透明對話框不變量、5 圖示一致性、`AppUpdater` 403→302 退回、SHA-256、6 語言鍵值；v0.0.3 `PcProfiles` MAC 驗證、102 位元組魔術封包、序列化/遷移、`WakeOnLan.broadcastTargets`、`onConfigurationChanged` 手勢取消/焦點還原、新增 31 個鍵 × 6 語言、PWA 退避/SW/播放列）· Python 137 個測試（401/200、定時比較代碼、URL 協定、模擬剪貼簿、命令分派、PWA 靜態資源、manifest、純中性 CSS、QR 編碼器，v0.0.2 雙指縮放/快速鍵/40 位元組 Win32 `INPUT` 模擬，v0.0.3 Origin · Sec-Fetch-Site · Host 防護 403、無 CORS 標頭、回送位址格式、負 Content-Length 400、深層巢狀 JSON 400、嚴格布林 `confirm`、URL 強化、M/Space/方向鍵對應；v0.0.5 IPv6 限流正規化、滿表鎖定加倍、重複 Content-Length 400、雙重編碼 URL 400、`RemoteBackup` 預設不含代碼/上限/合併、`QuickChips` 分隔字元逸出、4 種 MAC 寫法、WOL 失敗容錯、WCAG 對比、6 語言佔位符一致）。 v0.0.6：相容提示、還原摘要、HEAD 無正文、31 位 Content-Length 413、UTF-8 正文、Win32 輸入序列化、限流並行/過期、`readHtmlTag` 超 512KB HTML、`parseSha256File` 嚴格 64 位、拒絕 prerelease/draft、PWA 備份往返（quickjs）、WCAG 對比度。 v0.0.7：設定檔編輯/複製輔助與狀態說明版本/RTT、`readHtmlTag` 1~48 位元組切分/重疊前綴/300k 線性、JSON 巢狀 64 限制（10 萬深安全）、最大備份 43,463 B 往返與超限拒絕、`PcProfiles` 衝突/複製、6 語言鍵、WCAG 對比維持；Python：`AuthThrottle` 時鐘倒退與長期過期、`/api/ping` Origin/Host/Sec-Fetch-Site/代碼 HTTP 邊界、嚴格連接埠與 cp1252 錯誤主控台、`_input_lock` 混合負載與批次/按鍵加鎖、PWA 接受 0.0.7 伺服器。 v0.0.8：連線診斷 6 語言·不含代碼·防換行注入，PC 設定摘要，`readHtmlTag` canonical/og:url/twitter:url 優先（8 種切分），嚴格 sha256sum 行，`apkFileIntact`/`cleanupStaleApks`，備份巢狀 64/10 萬安全·孤立代理項 `\uXXXX`·UTF-8 位元組上限，對話框配色鉤子·輸入狀態保留·`onDestroy` 回呼釋放，WCAG 對比維持；Python：HEAD 401/403/404/429 無正文、`/api/ping` 查詢與代碼位置、`AuthThrottle` 反覆時鐘回撥、ASCII 流主控台、Win32 12 執行緒混合負載、PWA `padremote-v0.0.8` 與 Unicode/代理項備份往返。
+- **未在實機驗證**：真實 Windows PC 上的滑鼠/鍵盤/剪貼簿注入、真實路由器/WOL 電腦上的 Wake-on-LAN 魔術封包接收（僅封包位元組與廣播位址由 JVM 測試涵蓋）、真實 iPhone Safari PWA 觸控手勢/退避 ping/網路優先 SW、實體 OPD2515 上的設定檔切換·MAC 輸入·焦點還原·播放操作列，以及 v0.0.5 的 Android SAF 備份檔案選擇、PWA 備份檔案下載/匯入、360px 窄螢幕版面與實機色彩對比。此建置環境沒有 Windows、iPhone 或實體裝置。 v0.0.6：與真實舊版（0.0.5）PC 伺服器的相容提示、真實 Windows 上並行輸入序列化與非 UTF-8 主控台、實機 SAF 旋轉狀態保留、還原結果卡片與對話框去重。 v0.0.7：實機上的設定檔編輯對話框、複製流程與狀態說明的版本/RTT 顯示，真實 Windows PC 上長文字輸入時的滑鼠反應與 cp1252 stderr，真實環境中時鐘校正時的限流行為。 v0.0.8：實機上的複製連線診斷與摘要列顯示、系統主題切換時已開啟對話框配色刷新與旋轉/重建後輸入框保留、真實 Windows PC 上 12 執行緒並行輸入與損壞待安裝 APK 清理。
 
 ## 致謝 · 授權
 

@@ -803,6 +803,34 @@ public final class Lang {
     row("backup_lost_toast", "백업 데이터를 찾지 못했어요. 다시 내보내기를 눌러 주세요.", "The backup data was lost. Please tap Export again.", "找不到备份数据。请再次点击导出。", "バックアップデータが見つかりません。もう一度書き出しを押してください。", "Данные копии потеряны. Нажмите «Экспорт» ещё раз.", "ไม่พบข้อมูลสำรอง กรุณากดส่งออกอีกครั้ง");
     row("server_outdated_title", "PC 서버 업데이트 필요", "PC server update needed", "需要更新 PC 服务器", "PC サーバーの更新が必要", "Нужно обновить сервер ПК", "ต้องอัปเดตเซิร์ฟเวอร์ PC");
     row("server_outdated_body", "PC 서버가 v{1}이에요. 이 앱은 v{2} 이상 서버의 기능 플래그(GET /api/ping)를 사용해요. PC에서 새 padremote-pc-server.zip으로 서버를 업데이트하세요.", "The PC server is v{1}. This app uses the capability flags of server v{2} or newer (GET /api/ping). Update the PC server with the new padremote-pc-server.zip.", "PC 服务器为 v{1}。本应用使用 v{2} 或更新服务器的功能标志（GET /api/ping）。请在 PC 上用新的 padremote-pc-server.zip 更新服务器。", "PC サーバーは v{1} です。このアプリは v{2} 以降のサーバーの機能フラグ（GET /api/ping）を使います。PC で新しい padremote-pc-server.zip に更新してください。", "Сервер ПК — v{1}. Приложению нужны флаги возможностей сервера v{2} или новее (GET /api/ping). Обновите сервер новым padremote-pc-server.zip.", "เซิร์ฟเวอร์ PC เป็น v{1} แอปนี้ใช้แฟล็กความสามารถของเซิร์ฟเวอร์ v{2} ขึ้นไป (GET /api/ping) กรุณาอัปเดตเซิร์ฟเวอร์บน PC ด้วย padremote-pc-server.zip ใหม่");
+    // ---- v0.0.8: connection diagnostics copy + saved-PC summary line ----
+    row("conn_diag_btn", "연결 진단 복사", "Copy connection diagnostics", "复制连接诊断", "接続診断をコピー", "Копировать диагностику подключения", "คัดลอกการวินิจฉัยการเชื่อมต่อ");
+    row("conn_diag_copied", "연결 진단을 복사했어요 (토큰 제외)", "Connection diagnostics copied (token excluded)", "已复制连接诊断（不含令牌）", "接続診断をコピーしました（トークンは含みません）", "Диагностика подключения скопирована (без токена)", "คัดลอกการวินิจฉัยการเชื่อมต่อแล้ว (ไม่รวมโทเคน)");
+    row("diag_title", "PadRemote 연결 진단", "PadRemote connection diagnostics", "PadRemote 连接诊断", "PadRemote 接続診断", "Диагностика подключения PadRemote", "การวินิจฉัยการเชื่อมต่อ PadRemote");
+    row("diag_app", "앱 버전: v{1}", "App version: v{1}", "应用版本：v{1}", "アプリ版: v{1}", "Версия приложения: v{1}", "เวอร์ชันแอป: v{1}");
+    row("diag_pc", "PC: {1} ({2})", "PC: {1} ({2})", "PC：{1}（{2}）", "PC: {1} ({2})", "ПК: {1} ({2})", "PC: {1} ({2})");
+    row("diag_pc_nolabel", "PC: {1}", "PC: {1}", "PC：{1}", "PC: {1}", "ПК: {1}", "PC: {1}");
+    row("diag_not_configured", "설정: PC 주소나 토큰이 비어 있어요", "Setup: PC address or token is empty", "设置：PC 地址或令牌为空", "設定: PC アドレスまたはトークンが空です", "Настройка: адрес ПК или токен не заполнены", "การตั้งค่า: ที่อยู่ PC หรือโทเคนว่างอยู่");
+    row("diag_state", "상태: {1}", "State: {1}", "状态：{1}", "状態: {1}", "Состояние: {1}", "สถานะ: {1}");
+    row("diag_state_connected", "연결됨", "Connected", "已连接", "接続済み", "Подключено", "เชื่อมต่อแล้ว");
+    row("diag_state_failed", "연결 실패 ({1})", "Connection failed ({1})", "连接失败（{1}）", "接続失敗 ({1})", "Ошибка подключения ({1})", "เชื่อมต่อไม่สำเร็จ ({1})");
+    row("diag_state_unknown", "확인 안 됨", "Not checked yet", "尚未确认", "未確認", "Пока не проверено", "ยังไม่ได้ตรวจสอบ");
+    row("diag_server", "PC 서버: v{1} · {2}", "PC server: v{1} · {2}", "PC 服务器：v{1} · {2}", "PC サーバー: v{1} · {2}", "Сервер ПК: v{1} · {2}", "เซิร์ฟเวอร์ PC: v{1} · {2}");
+    row("diag_server_none", "PC 서버: 버전 확인 안 됨 (최소 v{1} 필요)", "PC server: version unknown (needs v{1}+)", "PC 服务器：版本未知（需要 v{1} 以上）", "PC サーバー: バージョン未確認（v{1} 以上が必要）", "Сервер ПК: версия неизвестна (нужна v{1}+)", "เซิร์ฟเวอร์ PC: ไม่ทราบเวอร์ชัน (ต้องใช้ v{1} ขึ้นไป)");
+    row("diag_compat_ok", "호환 가능 (최소 v{1})", "Compatible (min v{1})", "兼容（最低 v{1}）", "互換（最低 v{1}）", "Совместимо (мин. v{1})", "เข้ากันได้ (ขั้นต่ำ v{1})");
+    row("diag_compat_outdated", "구버전 (최소 v{1} 필요)", "Outdated (needs v{1}+)", "版本过旧（需要 v{1} 以上）", "旧バージョン（v{1} 以上が必要）", "Устарел (нужна v{1}+)", "เวอร์ชันเก่า (ต้องใช้ v{1} ขึ้นไป)");
+    row("diag_compat_unknown", "호환 여부 확인 안 됨", "Compatibility unknown", "兼容性未知", "互換性未確認", "Совместимость неизвестна", "ไม่ทราบความเข้ากันได้");
+    row("diag_rtt_both", "RTT: 상태 {1}ms · 핑 {2}ms", "RTT: status {1} ms · ping {2} ms", "RTT：状态 {1}ms · ping {2}ms", "RTT: 状態 {1}ms · ping {2}ms", "RTT: статус {1} мс · пинг {2} мс", "RTT: สถานะ {1}ms · ping {2}ms");
+    row("diag_rtt_status", "RTT: 상태 {1}ms", "RTT: status {1} ms", "RTT：状态 {1}ms", "RTT: 状態 {1}ms", "RTT: статус {1} мс", "RTT: สถานะ {1}ms");
+    row("diag_rtt_ping", "RTT: 핑 {1}ms", "RTT: ping {1} ms", "RTT：ping {1}ms", "RTT: ping {1}ms", "RTT: пинг {1} мс", "RTT: ping {1}ms");
+    row("diag_rtt_none", "RTT: 확인 안 됨", "RTT: unknown", "RTT：未知", "RTT: 未確認", "RTT: неизвестно", "RTT: ไม่ทราบ");
+    row("diag_last_ok", "마지막 성공: {1}", "Last success: {1}", "上次成功：{1}", "最後の成功: {1}", "Последний успех: {1}", "สำเร็จล่าสุด: {1}");
+    row("diag_last_ok_never", "마지막 성공: 없음", "Last success: never", "上次成功：无", "最後の成功: なし", "Последний успех: нет", "สำเร็จล่าสุด: ไม่มี");
+    row("diag_last_fail", "마지막 시도: {1} · 실패 ({2})", "Last attempt: {1} · failed ({2})", "上次尝试：{1} · 失败（{2}）", "最後の試行: {1} · 失敗 ({2})", "Последняя попытка: {1} · ошибка ({2})", "พยายามล่าสุด: {1} · ไม่สำเร็จ ({2})");
+    row("diag_last_fail_none", "마지막 실패: 없음", "Last failure: none", "上次失败：无", "最後の失敗: なし", "Последняя ошибка: нет", "ล้มเหลวล่าสุด: ไม่มี");
+    row("profile_summary_count", "저장됨 {1}개", "Saved: {1}", "已保存 {1} 个", "保存済み {1} 件", "Сохранено: {1}", "บันทึกไว้ {1} รายการ");
+    row("profile_summary_recent", "저장됨 {1}개 · 최근 연결: {2} ({3})", "Saved: {1} · latest connection: {2} ({3})", "已保存 {1} 个 · 最近连接：{2}（{3}）", "保存済み {1} 件 · 最近の接続: {2} ({3})", "Сохранено: {1} · последнее подключение: {2} ({3})", "บันทึกไว้ {1} รายการ · เชื่อมต่อล่าสุด: {2} ({3})");
+    row("profile_summary_none", "저장됨 {1}개 · 최근 연결 없음", "Saved: {1} · no connection yet", "已保存 {1} 个 · 暂无连接", "保存済み {1} 件 · 接続履歴なし", "Сохранено: {1} · подключений не было", "บันทึกไว้ {1} รายการ · ยังไม่เคยเชื่อมต่อ");
   }
 
   private Lang() {}

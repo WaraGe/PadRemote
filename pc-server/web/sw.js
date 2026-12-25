@@ -8,8 +8,9 @@
  * v0.0.5: cache bumped for the JSON backup / WCAG contrast PWA build (network-first stays).
  * v0.0.6: cache bumped for the server compatibility notice / restore summary PWA build.
  * v0.0.7: cache bumped for the server 0.0.7 build (profile status caption / server audit fixes).
+ * v0.0.8: cache bumped for the server 0.0.8 build (connection diagnostics copy / final audit).
  * The cache name is bumped every release and the old one is deleted on activate. */
-const CACHE = "padremote-v0.0.7";
+const CACHE = "padremote-v0.0.8";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

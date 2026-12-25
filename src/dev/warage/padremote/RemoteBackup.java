@@ -37,7 +37,11 @@ public final class RemoteBackup {
   public static final int FORMAT_VERSION = 1;
   /** Maximum size of a backup file read or written. */
   public static final int MAX_BYTES = 262144;
-  /** Maximum JSON nesting depth accepted while parsing. */
+  /**
+   * Maximum JSON nesting depth accepted while parsing (a backup document is only 3 levels deep;
+   * v0.0.8 regression tests pin that 17+ levels — including 64-level and 100,000-level input —
+   * are refused cleanly as null without a StackOverflowError).
+   */
   public static final int MAX_DEPTH = 16;
 
   private RemoteBackup() {}
@@ -210,12 +214,15 @@ public final class RemoteBackup {
     if (json == null) return null;
     String text = json.trim();
     if (text.length() > MAX_BYTES) return null;
+    // v0.0.8: MAX_BYTES is a byte cap (the SAF/PWA readers cap the file bytes). Counting only
+    // Java chars let a multi-byte document several times over 256 KiB pass the in-memory parse.
+    if (utf8Length(text) > MAX_BYTES) return null;
     if (text.startsWith("\uFEFF")) text = text.substring(1).trim();
     if (text.isEmpty() || text.charAt(0) != '{') return null;
     Object root;
     try {
       root = new Parser(text, MAX_DEPTH).parse();
-    } catch (RuntimeException e) {
+    } catch (RuntimeException | StackOverflowError e) {
       return null;
     }
     if (!(root instanceof Map)) return null;
@@ -476,13 +483,51 @@ public final class RemoteBackup {
 
   // ---------------------------------------------------------------- tiny JSON writer/parser
 
-  /** JSON string literal with every control character escaped (safe to store U+0000–U+001F). */
+  /**
+   * v0.0.8: UTF-8 encoded length of a Java string (surrogate pairs 4 bytes, unpaired surrogate 3
+   * bytes like the encoder's replacement character). Stops early once over {@link #MAX_BYTES}.
+   */
+  static int utf8Length(String s) {
+    int bytes = 0;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c < 0x80) bytes += 1;
+      else if (c < 0x800) bytes += 2;
+      else if (Character.isHighSurrogate(c) && i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+        bytes += 4;
+        i++;
+      } else bytes += 3;
+      if (bytes > MAX_BYTES) return bytes;
+    }
+    return bytes;
+  }
+
+  /**
+   * JSON string literal with every control character escaped (safe to store U+0000–U+001F).
+   * v0.0.8: an unpaired surrogate (escaped in from a parsed file, or from any label/URL text)
+   * is written as a {@code \\uXXXX} escape instead of a raw char, so the exported text is valid
+   * UTF-8 that survives a UTF-8 encode/decode roundtrip byte-for-byte (the encoder used to turn
+   * a lone surrogate into '?' and silently change the value). Valid surrogate pairs stay raw.
+   */
   public static String quote(String s) {
     if (s == null) return "\"\"";
     StringBuilder out = new StringBuilder(s.length() + 16);
     out.append('"');
     for (int i = 0; i < s.length(); i++) {
       char ch = s.charAt(i);
+      if (Character.isHighSurrogate(ch)) {
+        if (i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+          out.append(ch).append(s.charAt(i + 1));
+          i++;
+        } else {
+          out.append(String.format(Locale.ROOT, "\\u%04x", (int) ch));
+        }
+        continue;
+      }
+      if (Character.isLowSurrogate(ch)) {
+        out.append(String.format(Locale.ROOT, "\\u%04x", (int) ch));
+        continue;
+      }
       switch (ch) {
         case '"':
           out.append("\\\"");
@@ -664,7 +709,13 @@ public final class RemoteBackup {
             break;
           case 'u':
             if (i + 4 > s.length()) throw new IllegalArgumentException("unicode");
-            int code = Integer.parseInt(s.substring(i, i + 4), 16);
+            // v0.0.8: exactly four hex digits (Integer.parseInt alone also accepted a sign).
+            int code = 0;
+            for (int k = 0; k < 4; k++) {
+              int d = Character.digit(s.charAt(i + k), 16);
+              if (d < 0) throw new IllegalArgumentException("unicode");
+              code = (code << 4) | d;
+            }
             out.append((char) code);
             i += 4;
             break;

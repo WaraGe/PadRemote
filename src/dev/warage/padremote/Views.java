@@ -319,6 +319,22 @@ final class Views {
         l, title, action, color(c, R.color.op_danger_container), color(c, R.color.op_danger));
   }
 
+  /**
+   * v0.0.8: re-applies a button's theme colors from the current resources. Used by the open
+   * dialog palette refresh when the system dark/light mode flips while a dialog is showing.
+   */
+  static void applyButtonPalette(Button b, Context c, int fillRes, int textRes) {
+    if (b == null || c == null) return;
+    int fill = color(c, fillRes);
+    int textColor = color(c, textRes);
+    b.setTextColor(textColor);
+    b.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf((textColor & 0x00ffffff) | 0x33000000),
+            rounded(c, fill, 16),
+            null));
+  }
+
   private static Button styledButton(
       LinearLayout l, String title, Runnable action, int fill, int textColor) {
     Context c = l.getContext();
@@ -327,9 +343,9 @@ final class Views {
     b.setAllCaps(false);
     b.setTextSize(BODY);
     b.setTypeface(medium());
-    b.setTextColor(textColor);
     b.setStateListAnimator(null);
     b.setBackgroundTintList(null);
+    b.setTextColor(textColor);
     b.setBackground(
         new RippleDrawable(
             ColorStateList.valueOf((textColor & 0x00ffffff) | 0x33000000),

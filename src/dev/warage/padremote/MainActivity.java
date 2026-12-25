@@ -57,7 +57,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.0.7 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.0.8 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -72,9 +72,10 @@ import java.util.concurrent.Executors;
  *   <li><b>연결 · 설정</b> — PC 연결 (saved PC profiles for 1-tap switching with each PC's last
  *       connection status, server version and ping RTT; v0.0.7 edit / duplicate buttons; host /
  *       port / token / MAC; Wake-on-LAN button with cause-specific guidance; connect /
- *       disconnect / test, copy the PC server command; v0.0.5 JSON backup export / import with
- *       tokens excluded by default), 트랙패드 동작, 화면 · 테마, 리퀴드 글래스 (2 sliders, dialogs
- *       opaque), 언어, 앱 아이콘 (5 choices), 앱 업데이트.
+ *       disconnect / test, copy the PC server command, v0.0.8 copy connection diagnostics
+ *       (token never included); v0.0.5 JSON backup export / import with tokens excluded by
+ *       default), 트랙패드 동작, 화면 · 테마, 리퀴드 글래스 (2 sliders, dialogs opaque), 언어,
+ *       앱 아이콘 (5 choices), 앱 업데이트.
  * </ol>
  * No root, no hooks, minimal permissions (INTERNET, ACCESS_NETWORK_STATE, VIBRATE,
  * REQUEST_INSTALL_PACKAGES).
@@ -146,6 +147,10 @@ public final class MainActivity extends Activity {
   private String serverCompatState = "";
   private String serverCompatVersion = "";
   private Dialog activeDialog;
+  // v0.0.8: stylers for the views of the tracked dialog, re-run when the light/dark theme
+  // changes while a dialog is still open (Auto theme flipping at sunset, system dark mode…).
+  private final List<Runnable> dialogPaletteHooks = new ArrayList<>();
+  private TextView profileSummaryView;
   private TrackpadView padView;
   private String lastBadgeText = "";
   private TextView badgePillView;
@@ -234,6 +239,13 @@ public final class MainActivity extends Activity {
       pendingScrollY = state.getInt("scrollY", 0);
       pcName = state.getString("pcName", "");
       lastErrorTag = state.getString("lastErrorTag");
+      // v0.0.8: unsaved edits in the connection fields survive a recreate (theme toggle, process
+      // death) instead of snapping back to the last saved preferences.
+      hostText = state.getString("hostText", hostText);
+      portText = state.getString("portText", portText);
+      tokenText = state.getString("tokenText", tokenText);
+      wolNotice = state.getString("wolNotice");
+      wolNoticeError = state.getBoolean("wolNoticeError", false);
       clipText = state.getString("clipText", "");
       keyText = state.getString("keyText", "");
       macText = state.getString("macText", macText);
@@ -281,6 +293,11 @@ public final class MainActivity extends Activity {
     out.putInt("scrollY", currentScrollY());
     out.putString("pcName", pcName);
     out.putString("lastErrorTag", lastErrorTag);
+    out.putString("hostText", hostText);
+    out.putString("portText", portText);
+    out.putString("tokenText", tokenText);
+    if (wolNotice != null) out.putString("wolNotice", wolNotice);
+    out.putBoolean("wolNoticeError", wolNoticeError);
     out.putString("clipText", clipText);
     out.putString("keyText", keyText);
     out.putString("macText", macText);
@@ -377,6 +394,11 @@ public final class MainActivity extends Activity {
   protected void onDestroy() {
     super.onDestroy();
     dismissActiveDialog();
+    // v0.0.8: drop the static update callbacks that still point at this activity so a long
+    // download / check does not leak the destroyed screen (a recreated one adopts them in
+    // onCreate).
+    UpdateCenter.abandonDownload();
+    UpdateCenter.abandonCheck();
     main.removeCallbacksAndMessages(null);
     // Never leave the PC's left button held down by an active drag lock.
     if (dragLock) {
@@ -413,6 +435,8 @@ public final class MainActivity extends Activity {
     if (padView != null) padView.cancelGesture();
     render();
     restoreFocus(focusTag);
+    // v0.0.8: a dialog that was open across the light/dark switch gets the new palette too.
+    restyleActiveDialog();
   }
 
   private String configSignature(int widthDp) {
@@ -700,6 +724,7 @@ public final class MainActivity extends Activity {
     if (connPillView != null) connPillView.setText(label);
     if (badgeSubView != null) badgeSubView.setText(badgeSubtitle());
     refreshConnLast();
+    refreshProfileSummary();
     if (padView != null) {
       padView.setHint(Lang.t(connected ? "pad_hint_connected" : "pad_hint_disconnected"));
     }
@@ -936,6 +961,47 @@ public final class MainActivity extends Activity {
     int port = RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT);
     String cmd = RemoteLink.serverCommand(port);
     copyText(cmd, Lang.f("conn_cmd_copied", cmd));
+  }
+
+  /**
+   * v0.0.8: copies the plain-text connection diagnostics (app version, PC endpoint, state, PC
+   * server version + compatibility verdict, status / ping RTT and the last success / attempt
+   * times). The pairing token is never passed to the builder, so it cannot be in the text.
+   */
+  private void copyConnectionDiagnostics() {
+    saveInputs();
+    String host = RemoteLink.cleanHost(hostText);
+    int port = RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT);
+    PcProfiles.Profile active = matchingProfile();
+    ProfileStatus.Entry stat = ProfileStatus.find(profileStatuses, host, port);
+    boolean configured = RemoteLink.isValidHost(host) && !tokenText.trim().isEmpty();
+    String text =
+        ConnectionDiagnostics.build(
+            UpdateCenter.currentVersion(this),
+            active == null ? "" : active.displayLabel(),
+            host,
+            port,
+            configured,
+            connected,
+            lastErrorTag,
+            serverCompatVersion,
+            serverCompatState,
+            rttMs,
+            stat,
+            System.currentTimeMillis());
+    copyText(text, Lang.t("conn_diag_copied"));
+  }
+
+  /** Refreshes the saved-PC summary caption in place ("저장됨 N개 · 최근 연결: …"). */
+  private void refreshProfileSummary() {
+    if (profileSummaryView == null) return;
+    if (profiles.isEmpty()) {
+      profileSummaryView.setVisibility(View.GONE);
+      return;
+    }
+    profileSummaryView.setVisibility(View.VISIBLE);
+    profileSummaryView.setText(
+        ProfileStatus.summary(profiles, profileStatuses, System.currentTimeMillis()));
   }
 
   // ---------------------------------------------------------------- trackpad sending
@@ -1214,7 +1280,10 @@ public final class MainActivity extends Activity {
     activeDialog = dialog;
     dialog.setOnDismissListener(
         d -> {
-          if (activeDialog == dialog) activeDialog = null;
+          if (activeDialog == dialog) {
+            activeDialog = null;
+            dialogPaletteHooks.clear();
+          }
         });
     if (previous != null && previous != dialog) {
       try {
@@ -1232,11 +1301,86 @@ public final class MainActivity extends Activity {
   private void dismissActiveDialog() {
     Dialog d = activeDialog;
     activeDialog = null;
+    dialogPaletteHooks.clear();
     if (d != null) {
       try {
         d.dismiss();
       } catch (RuntimeException ignored) {
       }
+    }
+  }
+
+  // ------------------------------------------------ v0.0.8 dialog palette refresh helpers
+
+  /** Clears the palette stylers of the dialog being built (called before its views are made). */
+  private void resetDialogPaletteHooks() {
+    dialogPaletteHooks.clear();
+  }
+
+  /** Sets a dialog text color from the current theme and records how to re-apply it. */
+  private TextView trackDialogText(TextView v, int colorRes) {
+    if (v != null) {
+      v.setTextColor(ink(colorRes));
+      dialogPaletteHooks.add(() -> v.setTextColor(ink(colorRes)));
+    }
+    return v;
+  }
+
+  /** Sets the opaque dialog surface from the current theme and records how to re-apply it. */
+  private void trackDialogBackground(View box) {
+    if (box == null) return;
+    box.setBackground(LiquidGlassDrawable.dialog(this));
+    dialogPaletteHooks.add(() -> box.setBackground(LiquidGlassDrawable.dialog(this)));
+  }
+
+  /** Re-applies the theme colors of a dialog input field (text, hint, fill and 1dp border). */
+  private void applyDialogFieldPalette(EditText e) {
+    if (e == null) return;
+    android.graphics.drawable.GradientDrawable fieldBg =
+        Views.rounded(this, ink(R.color.op_surface_high), 12);
+    fieldBg.setStroke(Math.max(1, Views.dp(this, 1)), ink(R.color.op_choice_stroke));
+    e.setBackground(fieldBg);
+    e.setHintTextColor(ink(R.color.op_text_muted));
+    e.setTextColor(ink(R.color.op_text));
+  }
+
+  /** Tracks a dialog EditText so its palette follows a live theme switch. */
+  private EditText trackDialogField(EditText e) {
+    if (e != null) {
+      applyDialogFieldPalette(e);
+      dialogPaletteHooks.add(() -> applyDialogFieldPalette(e));
+    }
+    return e;
+  }
+
+  /** Dialog button (same Views style) whose colors follow a live theme switch. */
+  private Button dialogButton(
+      LinearLayout row, String label, boolean primary, Runnable action) {
+    final int fill = primary ? R.color.op_primary : R.color.op_primary_container;
+    final int text = primary ? R.color.op_on_primary : R.color.op_on_primary_container;
+    Button b =
+        primary ? Views.primaryButton(row, label, action) : Views.button(row, label, action);
+    dialogPaletteHooks.add(() -> Views.applyButtonPalette(b, this, fill, text));
+    return b;
+  }
+
+  /**
+   * v0.0.8: re-applies the light/dark palette to the dialog that is still showing after the
+   * system theme flipped (onConfigurationChanged → render). Opaque dialog background, title /
+   * body / label text, input fields and buttons are all refreshed in place.
+   */
+  private void restyleActiveDialog() {
+    if (activeDialog == null) return;
+    for (Runnable hook : new ArrayList<>(dialogPaletteHooks)) {
+      try {
+        hook.run();
+      } catch (RuntimeException ignored) {
+      }
+    }
+    try {
+      Window w = activeDialog.getWindow();
+      if (w != null) w.getDecorView().invalidate();
+    } catch (RuntimeException ignored) {
     }
   }
 
@@ -1260,6 +1404,7 @@ public final class MainActivity extends Activity {
     badgeSubView = null;
     connPillView = null;
     connLastView = null;
+    profileSummaryView = null;
 
     LinearLayout shell = new LinearLayout(this);
     shell.setOrientation(LinearLayout.VERTICAL);
@@ -2471,6 +2616,10 @@ public final class MainActivity extends Activity {
     if (profiles.isEmpty()) {
       Views.body(card, Lang.t("profile_empty"));
     } else {
+      // v0.0.8: one-line summary — "저장됨 3개 · 최근 연결: 집 PC (방금 전)".
+      profileSummaryView =
+          Views.caption(
+              card, ProfileStatus.summary(profiles, profileStatuses, System.currentTimeMillis()));
       final int cols =
           NarrowLayout.languageColumns(getResources().getConfiguration().screenWidthDp);
       for (int start = 0; start < profiles.size(); start += cols) {
@@ -2666,6 +2815,8 @@ public final class MainActivity extends Activity {
     Views.button(testRow, Lang.t("conn_test"), () -> verifyConnection(true, null));
     LinearLayout cmdRow = Views.actions(card);
     Views.button(cmdRow, Lang.t("conn_copy_cmd"), this::copyServerCommand);
+    // v0.0.8: plain-text connection diagnostics (no token) for sharing / troubleshooting.
+    Views.button(cmdRow, Lang.t("conn_diag_btn"), this::copyConnectionDiagnostics);
 
     // ---- v0.0.5 JSON backup: PC profiles + quick chips + trackpad settings (tokens opt-in) ----
     Views.divider(card);
@@ -2990,7 +3141,8 @@ public final class MainActivity extends Activity {
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(LinearLayout.VERTICAL);
-    box.setBackground(LiquidGlassDrawable.dialog(this));
+    resetDialogPaletteHooks();
+    trackDialogBackground(box);
     int pad = Views.dp(this, 26);
     box.setPadding(pad, pad, pad, pad);
 
@@ -2998,25 +3150,27 @@ public final class MainActivity extends Activity {
     title.setText(dialogTitle);
     title.setTextSize(Views.TITLE);
     title.setTypeface(Views.medium());
-    title.setTextColor(ink(R.color.op_text));
+    trackDialogText(title, R.color.op_text);
     box.addView(title);
 
     final String fallback = suggestion == null ? "" : suggestion.trim();
     final EditText name =
-        editField(
-            box,
-            fallback,
-            hint,
-            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-            false,
-            1);
+        trackDialogField(
+            editField(
+                box,
+                fallback,
+                hint,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                false,
+                1));
     name.setSelection(name.getText() == null ? 0 : name.getText().length());
 
     LinearLayout row = Views.actions(box);
-    Views.button(row, Lang.t("power_cancel"), () -> dialog.dismiss());
-    Views.primaryButton(
+    dialogButton(row, Lang.t("power_cancel"), false, () -> dialog.dismiss());
+    dialogButton(
         row,
         okLabel,
+        true,
         () -> {
           String value = name.getText() == null ? "" : name.getText().toString().trim();
           if (value.length() > PcProfiles.MAX_LABEL) value = value.substring(0, PcProfiles.MAX_LABEL);
@@ -3049,7 +3203,8 @@ public final class MainActivity extends Activity {
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(LinearLayout.VERTICAL);
-    box.setBackground(LiquidGlassDrawable.dialog(this));
+    resetDialogPaletteHooks();
+    trackDialogBackground(box);
     int pad = Views.dp(this, 26);
     box.setPadding(pad, pad, pad, pad);
 
@@ -3057,44 +3212,48 @@ public final class MainActivity extends Activity {
     title.setText(Lang.t("profile_edit_title"));
     title.setTextSize(Views.TITLE);
     title.setTypeface(Views.medium());
-    title.setTextColor(ink(R.color.op_text));
+    trackDialogText(title, R.color.op_text);
     box.addView(title);
 
-    fieldLabel(box, Lang.t("profile_save_title"));
+    trackDialogText(fieldLabel(box, Lang.t("profile_save_title")), R.color.op_text_secondary);
     final EditText nameF =
-        editField(
-            box,
-            asCopy ? PcProfiles.copyLabel(source, Lang.t("profile_copy_suffix")) : source.label,
-            Lang.t("profile_save_hint"),
-            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-            false,
-            1);
-    fieldLabel(box, "IP");
+        trackDialogField(
+            editField(
+                box,
+                asCopy ? PcProfiles.copyLabel(source, Lang.t("profile_copy_suffix")) : source.label,
+                Lang.t("profile_save_hint"),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                false,
+                1));
+    trackDialogText(fieldLabel(box, "IP"), R.color.op_text_secondary);
     final EditText hostF =
-        editField(
-            box,
-            source.host,
-            Lang.t("conn_host_hint"),
-            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-            false,
-            1);
+        trackDialogField(
+            editField(
+                box,
+                source.host,
+                Lang.t("conn_host_hint"),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                false,
+                1));
     hostF.setContentDescription(Lang.t("conn_host_hint"));
-    fieldLabel(box, Lang.t("conn_port_hint"));
+    trackDialogText(fieldLabel(box, Lang.t("conn_port_hint")), R.color.op_text_secondary);
     final EditText portF =
-        editField(
-            box,
-            String.valueOf(source.port),
-            Lang.t("conn_port_hint"),
-            InputType.TYPE_CLASS_NUMBER,
-            false,
-            1);
+        trackDialogField(
+            editField(
+                box,
+                String.valueOf(source.port),
+                Lang.t("conn_port_hint"),
+                InputType.TYPE_CLASS_NUMBER,
+                false,
+                1));
     portF.setContentDescription(Lang.t("conn_port_hint"));
 
     LinearLayout row = Views.actions(box);
-    Views.button(row, Lang.t("power_cancel"), () -> dialog.dismiss());
-    Views.primaryButton(
+    dialogButton(row, Lang.t("power_cancel"), false, () -> dialog.dismiss());
+    dialogButton(
         row,
         Lang.t("profile_save_ok"),
+        true,
         () -> {
           String rawHost = hostF.getText() == null ? "" : hostF.getText().toString().trim();
           String host = RemoteLink.cleanHost(rawHost);
@@ -3753,7 +3912,8 @@ public final class MainActivity extends Activity {
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(LinearLayout.VERTICAL);
-    box.setBackground(LiquidGlassDrawable.dialog(this));
+    resetDialogPaletteHooks();
+    trackDialogBackground(box);
     int pad = Views.dp(this, 28);
     box.setPadding(pad, pad, pad, pad);
 
@@ -3761,30 +3921,32 @@ public final class MainActivity extends Activity {
     t.setText(title);
     t.setTextSize(Views.TITLE);
     t.setTypeface(Views.medium());
-    t.setTextColor(ink(R.color.op_text));
+    trackDialogText(t, R.color.op_text);
     box.addView(t);
 
     TextView m = new TextView(this);
     m.setText(message);
     m.setTextSize(Views.BODY);
-    m.setTextColor(ink(R.color.op_text_secondary));
+    trackDialogText(m, R.color.op_text_secondary);
     m.setLineSpacing(0f, 1.18f);
     LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
     mp.setMargins(0, Views.dp(this, 10), 0, 0);
     box.addView(m, mp);
 
     LinearLayout row = alwaysColumn ? Views.buttonColumn(box) : Views.actions(box);
-    Views.button(
+    dialogButton(
         row,
         negativeLabel,
+        false,
         () -> {
           dialog.dismiss();
           if (onNegative != null) onNegative.run();
           if (alive()) render();
         });
-    Views.primaryButton(
+    dialogButton(
         row,
         positiveLabel,
+        true,
         () -> {
           dialog.dismiss();
           if (onPositive != null) onPositive.run();

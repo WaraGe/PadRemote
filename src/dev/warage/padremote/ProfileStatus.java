@@ -266,6 +266,34 @@ public final class ProfileStatus {
     return text;
   }
 
+  /**
+   * v0.0.8: one-line summary of the saved PCs for the top of the PC 연결 card, e.g.
+   * "저장됨 3개 · 최근 연결: 집 PC (방금 전)" or "저장됨 3개 · 최근 연결 없음". The most recent
+   * successful connection among the saved profiles wins (ties keep the earlier profile).
+   * Returns "" when no profile is saved.
+   */
+  public static String summary(
+      List<PcProfiles.Profile> profiles, List<Entry> statuses, long nowMs) {
+    if (profiles == null || profiles.isEmpty()) return "";
+    PcProfiles.Profile best = null;
+    Entry bestEntry = null;
+    for (PcProfiles.Profile p : profiles) {
+      if (p == null) continue;
+      Entry e = find(statuses, p.host, p.port);
+      if (e == null || !e.everConnected()) continue;
+      if (bestEntry == null || e.lastOkMs > bestEntry.lastOkMs) {
+        best = p;
+        bestEntry = e;
+      }
+    }
+    if (best == null) return Lang.f("profile_summary_none", profiles.size());
+    return Lang.f(
+        "profile_summary_recent",
+        profiles.size(),
+        best.displayLabel(),
+        ageText(nowMs, bestEntry.lastOkMs));
+  }
+
   /** Normalizes an error tag to a short lowercase token ("unauthorized", "timeout"…). */
   public static String cleanTag(String tag) {
     if (tag == null) return "";

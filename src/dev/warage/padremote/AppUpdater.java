@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
@@ -15,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -44,7 +46,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.0.7";
+  public static final String USER_AGENT = "PadRemote/0.0.8";
   /** Connect/read timeout for the release check. */
   public static final int TIMEOUT_MS = 8000;
   /** Download timeout for the APK (bytes can be slower than the JSON check). */
@@ -304,10 +306,106 @@ public final class AppUpdater {
    */
   public static int pendingState(
       String pendingFileName, boolean validName, boolean fileExists, String currentVersion) {
+    return pendingState(pendingFileName, validName, fileExists, true, currentVersion);
+  }
+
+  /**
+   * v0.0.8: same decision with a separate "file is intact" flag. A recorded pending APK whose
+   * file is present but damaged (0 bytes, not a ZIP, truncated before the EOCD record — e.g. a
+   * cache write cut short or a file edited by another tool) must be forgotten and deleted just
+   * like a missing or already-installed one, instead of being offered to the system installer
+   * where it fails with a cryptic parse error.
+   */
+  public static int pendingState(
+      String pendingFileName,
+      boolean validName,
+      boolean fileExists,
+      boolean fileIntact,
+      String currentVersion) {
     if (pendingFileName == null || pendingFileName.isEmpty()) return PENDING_NONE;
-    if (!validName || !fileExists) return PENDING_CLEAR;
+    if (!validName || !fileExists || !fileIntact) return PENDING_CLEAR;
     if (!pendingStillUseful(pendingFileName, currentVersion)) return PENDING_CLEAR;
     return PENDING_USE;
+  }
+
+  /**
+   * v0.0.8: cheap structural check of a cached APK file on disk (no full read): size, ZIP local
+   * header signature and a valid end-of-central-directory record in the last 22 + 65,535 bytes.
+   * Returns false for missing files, directories, empty files and truncated/corrupt archives.
+   */
+  public static boolean apkFileIntact(File file) {
+    if (file == null || !file.isFile()) return false;
+    long length = file.length();
+    if (length < 22L) return false;
+    try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
+      byte[] head = new byte[4];
+      raf.readFully(head);
+      boolean startZip = head[0] == 'P' && head[1] == 'K'
+          && ((head[2] == 3 && head[3] == 4) || (head[2] == 5 && head[3] == 6));
+      if (!startZip) return false;
+      int tailLen = (int) Math.min(length, 22L + 0xFFFFL);
+      byte[] tail = new byte[tailLen];
+      raf.seek(length - tailLen);
+      raf.readFully(tail);
+      long base = length - tailLen;
+      for (int i = tailLen - 22; i >= 0; i--) {
+        if (tail[i] == 'P' && tail[i + 1] == 'K' && tail[i + 2] == 5 && tail[i + 3] == 6) {
+          if (validEocdAt(tail, i, base, length)) return true;
+        }
+      }
+      return false;
+    } catch (IOException e) {
+      return false;
+    }
+  }
+
+  /** EOCD check for a window that starts at absolute offset {@code base} of a file of {@code total} bytes. */
+  private static boolean validEocdAt(byte[] b, int pos, long base, long total) {
+    if (pos < 0 || pos + 22 > b.length) return false;
+    int disk = le16(b, pos + 4);
+    int cdDisk = le16(b, pos + 6);
+    int entriesDisk = le16(b, pos + 8);
+    int entries = le16(b, pos + 10);
+    long cdSize = le32(b, pos + 12);
+    long cdOffset = le32(b, pos + 16);
+    int commentLen = le16(b, pos + 20);
+    if (disk != 0 || cdDisk != 0) return false;
+    if (entriesDisk != entries) return false;
+    long absPos = base + pos;
+    if (absPos + 22L + commentLen != total) return false;
+    if (cdOffset + cdSize > absPos) return false;
+    return true;
+  }
+
+  /**
+   * v0.0.8: removes stale update files from the app-private cache/updates directory.
+   *
+   * <p>Keeps only {@code keepName} when it is a safe name whose version is still newer than the
+   * installed app (the pending APK the install card is offering). Every other {@code
+   * PadRemote-*.apk} (already installed / older / oddly named), every leftover {@code *.part}
+   * write and every orphan {@code *.apk.idsig} companion is deleted. Unrelated files and
+   * subdirectories are left alone. Returns how many files were removed.
+   */
+  public static int cleanupStaleApks(File dir, String keepName, String currentVersion) {
+    if (dir == null || !dir.isDirectory()) return 0;
+    File[] files = dir.listFiles();
+    if (files == null) return 0;
+    boolean keep =
+        keepName != null
+            && isSafeApkName(keepName)
+            && pendingStillUseful(keepName, currentVersion);
+    int removed = 0;
+    for (File f : files) {
+      if (f == null || !f.isFile()) continue;
+      String n = f.getName();
+      boolean part = n.endsWith(".part");
+      boolean apk = n.startsWith(APK_PREFIX) && n.endsWith(APK_SUFFIX);
+      boolean idsig = n.endsWith(APK_SUFFIX + ".idsig");
+      if (!part && !apk && !idsig) continue;
+      if (keep && (n.equals(keepName) || n.equals(keepName + ".idsig"))) continue;
+      if (f.delete()) removed++;
+    }
+    return removed;
   }
 
   /**
@@ -707,40 +805,49 @@ public final class AppUpdater {
     return null;
   }
 
+  /** One strict sha256sum line: the 64-hex digest first, optionally followed by a file name. */
+  private static final Pattern SHA256SUM_LINE =
+      Pattern.compile("^([0-9A-Fa-f]{64})(?:[ \\t]+\\*?\\S.*)?$");
+  /** BSD style: {@code SHA256 (file.apk) = <64 hex>}. */
+  private static final Pattern SHA256_BSD_LINE =
+      Pattern.compile("(?i)^sha256[ \\t]*\\([^)]*\\)[ \\t]*=[ \\t]*([0-9A-Fa-f]{64})$");
+  /** OpenSSL style digest value: {@code sha256:<64 hex>}. */
+  private static final Pattern SHA256_PREFIX_LINE =
+      Pattern.compile("(?i)^sha256[ \\t]*:[ \\t]*([0-9A-Fa-f]{64})$");
+
   /**
-   * v0.0.6: extracts a SHA-256 hex digest from a {@code .sha256} file body (or a digest value),
-   * lower-cased. The hex run must be <b>exactly 64 characters</b> and stand alone: a 65+ hex run
-   * (for example a SHA-512 digest) or a 64-hex substring inside a longer alphanumeric token is
-   * refused instead of being truncated to 64 characters and accepted as a SHA-256 value.
+   * v0.0.6/v0.0.8: extracts a SHA-256 hex digest from a {@code .sha256} file body (or a digest
+   * value), lower-cased.
+   *
+   * <p>v0.0.8 tightens this to a real sha256sum format check, line by line: a line is accepted
+   * only when it is (a) {@code <64 hex>} at the start of the line, optionally followed by white
+   * space and a file name (the sha256sum / coreutils output, including the {@code *file} binary
+   * marker), (b) the BSD form {@code SHA256 (file) = <64 hex>} or (c) {@code sha256:<64 hex>}.
+   * A 64-hex run buried in a longer token, a URL, a quoted JSON value or any other prose is
+   * refused instead of being picked out of arbitrary text; 65+ hex runs (SHA-512) never match.
    */
   public static String parseSha256File(String content) {
     if (content == null) return null;
-    String t = content.trim();
-    int start = -1;
-    int run = 0;
-    for (int i = 0; i <= t.length(); i++) {
-      char ch = i < t.length() ? t.charAt(i) : '\0';
-      boolean hex =
-          (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
-      if (hex) {
-        if (run == 0) start = i;
-        run++;
-      } else {
-        if (run == 64) {
-          boolean leftOk = start == 0 || !isAsciiAlphaNumeric(t.charAt(start - 1));
-          boolean rightOk = i >= t.length() || !isAsciiAlphaNumeric(ch);
-          if (leftOk && rightOk) return t.substring(start, start + 64).toLowerCase(Locale.ROOT);
-        }
-        run = 0;
-      }
+    String text = content;
+    if (text.startsWith("\uFEFF")) text = text.substring(1);
+    for (String rawLine : text.split("\\r?\\n|\\r", -1)) {
+      String line = rawLine.trim();
+      if (line.isEmpty()) continue;
+      String hex = sha256LineDigest(line);
+      if (hex != null) return hex.toLowerCase(Locale.ROOT);
     }
     return null;
   }
 
-  private static boolean isAsciiAlphaNumeric(char ch) {
-    return (ch >= '0' && ch <= '9')
-        || (ch >= 'a' && ch <= 'z')
-        || (ch >= 'A' && ch <= 'Z');
+  /** Digest hex when {@code line} (trimmed) is exactly one of the accepted sha256 sum formats. */
+  private static String sha256LineDigest(String line) {
+    Matcher m = SHA256SUM_LINE.matcher(line);
+    if (m.matches()) return m.group(1);
+    m = SHA256_BSD_LINE.matcher(line);
+    if (m.matches()) return m.group(1);
+    m = SHA256_PREFIX_LINE.matcher(line);
+    if (m.matches()) return m.group(1);
+    return null;
   }
 
   /**
@@ -801,6 +908,9 @@ public final class AppUpdater {
    */
   public static String tagFromReleasePage(String body) {
     if (body == null) return null;
+    byte[] bytes = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    String priority = extractPriorityTag(bytes, bytes.length);
+    if (priority != null) return priority;
     String needle = "/releases/tag/";
     int from = 0;
     while (true) {
@@ -841,9 +951,23 @@ public final class AppUpdater {
     // resume[0] = next marker search position (or the marker of an open tag run),
     // resume[1] = scan position inside that open tag run (-1 when none is open).
     int[] resume = new int[] {0, -1};
+    // v0.0.8: the page <head> is read first so metadata tags win over arbitrary links.
+    // headEnd is the index just past </head> (-1 while the head is still open); headFrom is
+    // where the next case-insensitive </head search resumes (keeps the scan linear).
+    int headEnd = -1;
+    int headFrom = 0;
+    boolean genericScan = false;
     while (true) {
       int n = in.read(buf);
-      if (n < 0) return scanHtmlTagBytes(data, len, resume, true);
+      if (n < 0) {
+        if (!genericScan) {
+          // No </head> was seen: prefer the page's own metadata over any body link.
+          String priority = extractPriorityTag(data, len);
+          if (priority != null) return priority;
+          return scanHtmlTagBytes(data, len, new int[] {0, -1}, true);
+        }
+        return scanHtmlTagBytes(data, len, resume, true);
+      }
       if (n == 0) continue;
       total += n;
       if (total > cap) throw new IOException("response too large");
@@ -855,9 +979,234 @@ public final class AppUpdater {
       }
       System.arraycopy(buf, 0, data, len, n);
       len += n;
-      String tag = scanHtmlTagBytes(data, len, resume, false);
-      if (tag != null) return tag;
+      if (!genericScan) {
+        if (headEnd < 0) {
+          int closeAt = indexOfHeadClose(data, len, headFrom);
+          if (closeAt < 0) {
+            headFrom = Math.max(headFrom, len - 7);
+          } else {
+            int gt = closeAt;
+            while (gt < len && data[gt] != '>') gt++;
+            if (gt < len) {
+              headEnd = gt + 1;
+            } else {
+              headFrom = closeAt;
+            }
+          }
+        }
+        if (headEnd >= 0) {
+          // <head> is complete: <link rel="canonical"> → og:url → twitter:url, in that order.
+          String priority = extractPriorityTag(data, headEnd);
+          if (priority != null) return priority;
+          // No metadata tag in the head: scan on for the first /releases/tag/<tag> link.
+          genericScan = true;
+          resume[0] = 0;
+          resume[1] = -1;
+          String tag = scanHtmlTagBytes(data, len, resume, false);
+          if (tag != null) return tag;
+        }
+      } else {
+        String tag = scanHtmlTagBytes(data, len, resume, false);
+        if (tag != null) return tag;
+      }
     }
+  }
+
+  /** Index of the start of a case-insensitive {@code </head} tag (followed by '>' or space), or -1. */
+  private static int indexOfHeadClose(byte[] data, int len, int from) {
+    int i = Math.max(0, from);
+    int last = len - 6;
+    for (; i <= last; i++) {
+      if (data[i] != '<' || data[i + 1] != '/') continue;
+      if (lowerAscii(data[i + 2]) != 'h' || lowerAscii(data[i + 3]) != 'e'
+          || lowerAscii(data[i + 4]) != 'a' || lowerAscii(data[i + 5]) != 'd') {
+        continue;
+      }
+      if (i + 6 < len) {
+        byte b = data[i + 6];
+        if (b == '>' || isHtmlSpace(b)) return i;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * v0.0.8: scans an HTML byte range for the release's own metadata URL and returns its tag.
+   * Priority: {@code <link rel="canonical" href>}, then {@code <meta property="og:url">}
+   * (or name), then {@code <meta name="twitter:url">} / {@code property}. Tag and attribute
+   * names are case-insensitive, attributes may be in any order and quoted with " or ', and the
+   * URL may be absolute, relative or contain HTML entities. Returns null when none of the three
+   * carries a valid {@code /releases/tag/<tag>}.
+   */
+  static String extractPriorityTag(byte[] data, int len) {
+    String canonical = null;
+    String og = null;
+    String twitter = null;
+    int i = 0;
+    while (i < len) {
+      if (data[i] != '<') {
+        i++;
+        continue;
+      }
+      int j = i + 1;
+      int nameStart = j;
+      while (j < len && isAsciiLetter(data[j])) j++;
+      int nameLen = j - nameStart;
+      if (nameLen <= 0) {
+        i++;
+        continue;
+      }
+      String tagName = new String(data, nameStart, nameLen, java.nio.charset.StandardCharsets.US_ASCII)
+          .toLowerCase(Locale.ROOT);
+      boolean link = tagName.equals("link");
+      boolean meta = tagName.equals("meta");
+      if (!link && !meta) {
+        i++;
+        continue;
+      }
+      if (j < len && !(isHtmlSpace(data[j]) || data[j] == '>' || data[j] == '/')) {
+        i++;
+        continue;
+      }
+      int tagEnd = findTagEnd(data, j, len);
+      if (tagEnd < 0) break; // incomplete tag at the end of the buffered data
+      String attrs = new String(data, j, tagEnd - j, java.nio.charset.StandardCharsets.ISO_8859_1);
+      if (link) {
+        if (canonical == null) {
+          String rel = attrValue(attrs, "rel");
+          if (rel != null && hasRelToken(rel, "canonical")) {
+            String t = tagFromMetaUrl(attrValue(attrs, "href"));
+            if (t != null) canonical = t;
+          }
+        }
+      } else {
+        String key = attrValue(attrs, "property");
+        if (key == null || key.trim().isEmpty()) key = attrValue(attrs, "name");
+        if (key != null) {
+          String k = key.trim().toLowerCase(Locale.ROOT);
+          if (og == null && k.equals("og:url")) {
+            String t = tagFromMetaUrl(attrValue(attrs, "content"));
+            if (t != null) og = t;
+          } else if (twitter == null && k.equals("twitter:url")) {
+            String t = tagFromMetaUrl(attrValue(attrs, "content"));
+            if (t != null) twitter = t;
+          }
+        }
+      }
+      i = tagEnd + 1;
+    }
+    if (canonical != null) return canonical;
+    if (og != null) return og;
+    return twitter;
+  }
+
+  private static boolean isAsciiLetter(byte b) {
+    int c = b & 0xff;
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+  }
+
+  private static byte lowerAscii(byte b) {
+    int c = b & 0xff;
+    return (byte) ((c >= 'A' && c <= 'Z') ? c + 32 : c);
+  }
+
+  private static boolean isHtmlSpace(byte b) {
+    int c = b & 0xff;
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+  }
+
+  /** Index of the closing '>' of a tag, skipping quoted attribute values, or -1 if cut off. */
+  private static int findTagEnd(byte[] data, int from, int len) {
+    int quote = 0;
+    for (int i = from; i < len; i++) {
+      int c = data[i] & 0xff;
+      if (quote != 0) {
+        if (c == quote) quote = 0;
+      } else if (c == '"' || c == '\'') {
+        quote = c;
+      } else if (c == '>') {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  private static final Pattern HTML_ATTR =
+      Pattern.compile("([A-Za-z_:][A-Za-z0-9_:.\\-]*)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+))");
+
+  /** First value of attribute {@code name} (case-insensitive) in a tag's attribute text, or null. */
+  private static String attrValue(String attrs, String name) {
+    Matcher m = HTML_ATTR.matcher(attrs);
+    while (m.find()) {
+      if (!m.group(1).equalsIgnoreCase(name)) continue;
+      String v = m.group(2) != null ? m.group(2) : (m.group(3) != null ? m.group(3) : m.group(4));
+      return decodeHtmlEntities(v);
+    }
+    return null;
+  }
+
+  private static boolean hasRelToken(String rel, String token) {
+    String[] parts = rel.trim().split("[ \\t\\n\\r\\f]+");
+    for (String part : parts) {
+      if (part.equalsIgnoreCase(token)) return true;
+    }
+    return false;
+  }
+
+  /** Tag of a metadata URL value (absolute, relative or entity-encoded), or null. */
+  private static String tagFromMetaUrl(String value) {
+    if (value == null) return null;
+    String v = decodeHtmlEntities(value).trim();
+    if (v.isEmpty()) return null;
+    String tag = tagFromReleaseLocation(v);
+    if (tag == null && !v.startsWith("/")) tag = tagFromReleaseLocation("/" + v);
+    return tag;
+  }
+
+  /** Decodes the handful of HTML character references a URL attribute can carry. */
+  private static String decodeHtmlEntities(String s) {
+    if (s.indexOf('&') < 0) return s;
+    StringBuilder out = new StringBuilder(s.length());
+    int i = 0;
+    while (i < s.length()) {
+      char ch = s.charAt(i);
+      if (ch != '&') {
+        out.append(ch);
+        i++;
+        continue;
+      }
+      int semi = s.indexOf(';', i + 1);
+      if (semi > i + 1 && semi - i <= 10) {
+        String ref = s.substring(i + 1, semi);
+        String rep = null;
+        if (ref.equalsIgnoreCase("amp")) rep = "&";
+        else if (ref.equalsIgnoreCase("quot")) rep = "\"";
+        else if (ref.equalsIgnoreCase("apos") || ref.equals("#39")) rep = "'";
+        else if (ref.equalsIgnoreCase("lt")) rep = "<";
+        else if (ref.equalsIgnoreCase("gt")) rep = ">";
+        else if (ref.startsWith("#x") || ref.startsWith("#X")) {
+          try {
+            int cp = Integer.parseInt(ref.substring(2), 16);
+            if (cp > 0 && cp <= 0x10FFFF) rep = new String(Character.toChars(cp));
+          } catch (NumberFormatException ignored) {
+          }
+        } else if (ref.startsWith("#")) {
+          try {
+            int cp = Integer.parseInt(ref.substring(1), 10);
+            if (cp > 0 && cp <= 0x10FFFF) rep = new String(Character.toChars(cp));
+          } catch (NumberFormatException ignored) {
+          }
+        }
+        if (rep != null) {
+          out.append(rep);
+          i = semi + 1;
+          continue;
+        }
+      }
+      out.append(ch);
+      i++;
+    }
+    return out.toString();
   }
 
   /** Scans buffered bytes for a complete {@code /releases/tag/<tag>} candidate (v0.0.6, v0.0.7). */

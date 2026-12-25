@@ -32,6 +32,7 @@ mkdir -p build/test-classes
   src/dev/warage/padremote/KeyLock.java \
   src/dev/warage/padremote/QuickChips.java \
   src/dev/warage/padremote/ProfileStatus.java \
+  src/dev/warage/padremote/ConnectionDiagnostics.java \
   src/dev/warage/padremote/RemoteBackup.java \
   tests/dev/warage/padremote/PadRemoteTest.java
 

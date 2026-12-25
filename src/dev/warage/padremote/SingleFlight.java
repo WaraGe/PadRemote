@@ -75,6 +75,15 @@ public final class SingleFlight<T> {
     return cb;
   }
 
+  /**
+   * v0.0.8: drops the stored callback while the flight stays active. A screen destroyed for good
+   * (not recreated) calls this so a long download / check no longer keeps the destroyed activity
+   * reachable; a recreated screen can still {@link #adopt} a fresh callback before delivery.
+   */
+  public synchronized void forget() {
+    callback = null;
+  }
+
   /** Forgets any active flight (nothing is delivered). */
   public synchronized void reset() {
     state = IDLE;
