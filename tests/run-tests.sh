@@ -34,6 +34,7 @@ mkdir -p build/test-classes
   src/dev/warage/padremote/ProfileStatus.java \
   src/dev/warage/padremote/ConnectionDiagnostics.java \
   src/dev/warage/padremote/RemoteBackup.java \
+  src/dev/warage/padremote/SafePrefs.java \
   src/dev/warage/padremote/AppFacts.java \
   tests/dev/warage/padremote/PadRemoteTest.java
 

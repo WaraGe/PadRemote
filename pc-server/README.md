@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.1.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.2.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,13 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.2 additions
+
+- **Token re-issue boundary (`load_or_create_token`)**: a `config.json` that holds valid JSON of another shape (`[]`, a bare string/number, `null`) used to raise `AttributeError` and stop the server, and a numeric token was reused as-is. Now only a JSON object whose `token` is a string of 16+ characters is reused; anything else re-issues a fresh 32-hex token. The new file is written to a per-process temp name (`config.json.<pid>.<rand>.tmp`) with mode 600 and atomically moved into place, so two first-run servers cannot interleave writes. An unwritable token folder is reported by `main()` as a clear error (exit 1) instead of a traceback.
+- **IPv6 pairing URLs everywhere**: the `/setup` page and the console banner bracket IPv6 LAN addresses (`http://[fe80::1]:8765/?token=…`, `[fe80::1] : 8765`) the same way `pairing_url()` already did. The Origin / Host / Sec-Fetch-Site guards and the absence of CORS headers are re-checked over HTTP with an IPv6 `Host: [::1]:port` and `Origin: http://[::1]:port`.
+- **PWA v0.1.2** (`web/`): service worker cache `padremote-v0.1.2`; `APP_VERSION = "0.1.2"`; `MIN_SERVER_COMPAT` stays `0.0.6`. The status pill shows **토큰 확인 필요** (Check token) on 401 instead of the generic disconnected label. A token saved by another tab / new pairing link is adopted when the tab becomes visible again (`adoptStoredConnection`). A screen rotation while dragging re-anchors the next touchmove instead of sending the swap distance as a cursor jump, and hiding the tab / window blur drops an in-progress gesture.
+- **Server version**: `0.1.2` (`GET /api/status` → `version: "0.1.2"`, `GET /api/ping` → `serverVersion: "0.1.2"`). No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
 
 ## v0.1.1 additions
 

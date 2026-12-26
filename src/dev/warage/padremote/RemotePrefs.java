@@ -37,9 +37,22 @@ final class RemotePrefs {
     return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
   }
 
+  /**
+   * v0.1.2: type-safe snapshot of the connection prefs (see SafePrefs). Every getter here reads
+   * through it, so a key stored under another type (corrupt/edited prefs, restored backup) falls
+   * back to its default instead of throwing ClassCastException.
+   */
+  private static SafePrefs snap(Context c) {
+    try {
+      return SafePrefs.of(p(c).getAll());
+    } catch (RuntimeException e) {
+      return SafePrefs.of(null);
+    }
+  }
+
   static String host(Context c) {
     try {
-      return RemoteLink.cleanHost(p(c).getString(KEY_HOST, ""));
+      return RemoteLink.cleanHost(snap(c).getString(KEY_HOST, ""));
     } catch (RuntimeException e) {
       return "";
     }
@@ -47,7 +60,7 @@ final class RemotePrefs {
 
   static int port(Context c) {
     try {
-      return RemoteLink.parsePort(p(c).getString(KEY_PORT, String.valueOf(RemoteProtocol.DEFAULT_PORT)), RemoteProtocol.DEFAULT_PORT);
+      return RemoteLink.parsePort(snap(c).getString(KEY_PORT, String.valueOf(RemoteProtocol.DEFAULT_PORT)), RemoteProtocol.DEFAULT_PORT);
     } catch (RuntimeException e) {
       return RemoteProtocol.DEFAULT_PORT;
     }
@@ -55,8 +68,7 @@ final class RemotePrefs {
 
   static String token(Context c) {
     try {
-      String t = p(c).getString(KEY_TOKEN, "");
-      return t == null ? "" : t.trim();
+      return snap(c).getString(KEY_TOKEN, "").trim();
     } catch (RuntimeException e) {
       return "";
     }
@@ -81,8 +93,7 @@ final class RemotePrefs {
 
   static String mac(Context c) {
     try {
-      String m = p(c).getString(KEY_MAC, "");
-      return m == null ? "" : m.trim();
+      return snap(c).getString(KEY_MAC, "").trim();
     } catch (RuntimeException e) {
       return "";
     }
@@ -98,7 +109,7 @@ final class RemotePrefs {
    */
   static List<PcProfiles.Profile> profiles(Context c) {
     try {
-      List<PcProfiles.Profile> list = PcProfiles.decode(p(c).getString(KEY_PROFILES, ""));
+      List<PcProfiles.Profile> list = PcProfiles.decode(snap(c).getString(KEY_PROFILES, ""));
       if (list.isEmpty()) {
         List<PcProfiles.Profile> migrated =
             PcProfiles.migrate(list, host(c), port(c), token(c), mac(c));
@@ -139,7 +150,7 @@ final class RemotePrefs {
 
   static boolean connected(Context c) {
     try {
-      return p(c).getBoolean(KEY_CONNECTED, false);
+      return snap(c).getBoolean(KEY_CONNECTED, false);
     } catch (RuntimeException e) {
       return false;
     }
@@ -191,8 +202,7 @@ final class RemotePrefs {
 
   static String historyRaw(Context c) {
     try {
-      String s = p(c).getString(KEY_HISTORY, "");
-      return s == null ? "" : s;
+      return snap(c).getString(KEY_HISTORY, "");
     } catch (RuntimeException e) {
       return "";
     }
@@ -203,27 +213,14 @@ final class RemotePrefs {
   }
 
   private static int getInt(Context c, String key, int def) {
-    try {
-      return p(c).getInt(key, def);
-    } catch (RuntimeException e) {
-      return def;
-    }
+    return snap(c).getInt(key, def);
   }
 
   private static String getString(Context c, String key, String def) {
-    try {
-      String v = p(c).getString(key, def);
-      return v == null ? def : v;
-    } catch (RuntimeException e) {
-      return def;
-    }
+    return snap(c).getString(key, def);
   }
 
   private static boolean getBool(Context c, String key, boolean def) {
-    try {
-      return p(c).getBoolean(key, def);
-    } catch (RuntimeException e) {
-      return def;
-    }
+    return snap(c).getBoolean(key, def);
   }
 }

@@ -46,7 +46,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.1";
+  public static final String USER_AGENT = "PadRemote/0.1.2";
   /** Connect/read timeout for the release check. */
   public static final int TIMEOUT_MS = 8000;
   /** Download timeout for the APK (bytes can be slower than the JSON check). */
@@ -952,7 +952,7 @@ public final class AppUpdater {
     if (priority != null) return priority;
     // v0.1.0: the fallback uses the same byte scanner as readHtmlTag, so a commented-out or
     // declared link is skipped here too.
-    return scanHtmlTagBytes(bytes, bytes.length, new int[] {0, -1, 0}, true);
+    return scanHtmlTagBytes(bytes, bytes.length, new int[] {0, -1, 0, 0}, true);
   }
 
   private static final byte[] RELEASE_TAG_MARKER = "/releases/tag/".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
@@ -983,8 +983,9 @@ public final class AppUpdater {
     //   st[3] where the '>' search of that </head resumes,
     //   st[4] 1 once the canonical/og/twitter priority pass has run,
     //   st[5] next byte to inspect, st[6] open tag-run scan position (-1 none),
-    //   st[7] scanner mode (0 normal, 1 comment, 2 declaration/instruction).
-    int[] st = new int[] {-1, 0, -1, 0, 0, 0, -1, 0};
+    //   st[7] scanner mode (0 normal, 1 comment, 2 bogus/declaration, 3 DOCTYPE, 4 CDATA),
+    //   st[8] sub-state of that mode (comment state, DOCTYPE quote, CDATA ']' count).
+    int[] st = new int[] {-1, 0, -1, 0, 0, 0, -1, 0, 0};
     while (true) {
       int n = in.read(buf);
       if (n < 0) {
@@ -995,7 +996,7 @@ public final class AppUpdater {
           // No </head> in the whole document: metadata first, then the first link.
           String priority = extractPriorityTag(data, len);
           if (priority != null) return priority;
-          return scanHtmlTagBytes(data, len, new int[] {0, -1, 0}, true);
+          return scanHtmlTagBytes(data, len, new int[] {0, -1, 0, 0}, true);
         }
         return null;
       }
@@ -1027,7 +1028,7 @@ public final class AppUpdater {
         if (st[0] < 0 && st[4] == 0) {
           String priority = extractPriorityTag(data, len);
           if (priority != null) return priority;
-          tag = scanHtmlTagBytes(data, len, new int[] {0, -1, 0}, false);
+          tag = scanHtmlTagBytes(data, len, new int[] {0, -1, 0, 0}, false);
           if (tag != null) return tag;
         }
         throw new IOException("response too large");
@@ -1075,14 +1076,16 @@ public final class AppUpdater {
       st[5] = 0;
       st[6] = -1;
       st[7] = 0;
+      st[8] = 0;
       if (priority != null) return priority;
       // No metadata tag in the head: scan on for the first /releases/tag/<tag> link.
     }
-    int[] r = new int[] {st[5], st[6], st[7]};
+    int[] r = new int[] {st[5], st[6], st[7], st[8]};
     String tag = scanHtmlTagBytes(data, len, r, streamEnd);
     st[5] = r[0];
     st[6] = r[1];
     st[7] = r[2];
+    st[8] = r[3];
     return tag;
   }
 
@@ -1118,6 +1121,13 @@ public final class AppUpdater {
    * is searched outside quoted attribute values ({@code title="a>b"}), and attributes are read
    * with a linear byte scanner instead of a backtracking regex (the old regex re-read a long
    * attribute body from every start position, which is quadratic on a hostile page).
+   *
+   * <p>v0.1.2 audit: comment ends follow the HTML5 tokenizer — the empty abrupt comments
+   * {@code <!-->} and {@code <!--->} close immediately, and {@code --!>} also ends a comment
+   * (it used to hide the real canonical link up to the end of the page). A CDATA section is
+   * skipped to {@code ]]>}, a DOCTYPE only ends at a '>' outside quotes, and any other
+   * {@code <!…} / {@code <?…} is a bogus comment ending at the first '>' (so a stray quote in
+   * it can no longer swallow the canonical link that follows).
    */
   static String extractPriorityTag(byte[] data, int len) {
     String canonical = null;
@@ -1135,8 +1145,14 @@ public final class AppUpdater {
         i = end;
         continue;
       }
-      if (i + 1 < len && (data[i + 1] == '!' || data[i + 1] == '?')) {
-        int end = findDeclarationEnd(data, i + 2, len);
+      if (i + 1 < len && data[i + 1] == '!') {
+        int end = indexOfDeclarationSkip(data, len, i);
+        if (end < 0) break;
+        i = end;
+        continue;
+      }
+      if (i + 1 < len && data[i + 1] == '?') {
+        int end = indexOfBogusEnd(data, len, i + 2);
         if (end < 0) break;
         i = end;
         continue;
@@ -1216,17 +1232,124 @@ public final class AppUpdater {
         && data[at + 3] == '-';
   }
 
-  /** Index just past the "-->" that ends a comment starting the search at {@code from}, or -1. */
+  /**
+   * v0.1.2: index just past the '>' that closes an HTML5 comment whose opener {@code <!--} ends
+   * at {@code from - 4}, or -1 when the comment is still open at {@code len}.
+   *
+   * <p>States: 0 right after {@code <!--} (a '>' closes an abrupt empty comment, a '-' starts the
+   * dash run); 1 right after {@code <!-- -} ('>' closes {@code <!--->}); 2 content; 3 one '-' in
+   * content; 4 comment end state (two dashes seen: '>' / '--!>' close); 5 comment end bang state
+   * (after {@code --!}). This is the same machine the incremental scanner uses in mode 1, so a
+   * chunk boundary anywhere in a comment gives the same result as one whole-buffer pass.
+   */
   private static int indexOfCommentEnd(byte[] data, int len, int from) {
-    for (int i = Math.max(0, from); i + 2 < len; i++) {
-      if (data[i] == '-' && data[i + 1] == '-' && data[i + 2] == '>') return i + 3;
+    int i = Math.max(0, from);
+    int cs = 0;
+    while (i < len) {
+      int c = data[i] & 0xff;
+      if (cs == 0) {
+        if (c == '-') {
+          cs = 1;
+        } else if (c == '>') {
+          return i + 1;
+        } else {
+          cs = 2;
+        }
+      } else if (cs == 1) {
+        if (c == '-') {
+          cs = 4;
+        } else if (c == '>') {
+          return i + 1;
+        } else {
+          cs = 2;
+        }
+      } else if (cs == 2) {
+        if (c == '-') cs = 3;
+      } else if (cs == 3) {
+        cs = (c == '-') ? 4 : 2;
+      } else if (cs == 4) {
+        if (c == '>') return i + 1;
+        if (c == '!') cs = 5;
+        else if (c != '-') cs = 2;
+      } else {
+        if (c == '>') return i + 1;
+        cs = (c == '-') ? 3 : 2;
+      }
+      i++;
     }
     return -1;
   }
 
   /**
-   * Index just past the '>' that ends a declaration ({@code <!DOCTYPE …>}) or processing
-   * instruction ({@code <?…?>}), skipping quoted text, or -1 when it is not complete yet.
+   * v0.1.2: index just past a non-element section that starts at {@code data[at] == '<'} with
+   * {@code data[at + 1] == '!'}, or -1 when the section is incomplete at {@code len}.
+   *
+   * <ul>
+   *   <li>{@code <!--} → an HTML5 comment (see {@link #indexOfCommentEnd}).
+   *   <li>{@code <![CDATA[} → a CDATA section, skipped to {@code ]]>}.
+   *   <li>{@code <!DOCTYPE} (ASCII case-insensitive, followed by whitespace or '>') → skipped to
+   *       a '>' outside quotes.
+   *   <li>anything else ({@code <!foo>}, {@code <![if IE]>}) → an HTML5 bogus comment ending at the
+   *       first '>' (quotes are plain text there).
+   * </ul>
+   */
+  private static int indexOfDeclarationSkip(byte[] data, int len, int at) {
+    int from = at + 2;
+    if (from >= len) return -1;
+    int c2 = data[from] & 0xff;
+    if (c2 == '-') {
+      if (from + 1 >= len) return -1;
+      if ((data[from + 1] & 0xff) == '-') return indexOfCommentEnd(data, len, from + 2);
+      return indexOfBogusEnd(data, len, from);
+    }
+    int cdata = matchAscii(data, len, from, "[CDATA[", false);
+    if (cdata == 1) return indexOfCdataEnd(data, len, from + 7);
+    if (cdata < 0) return -1;
+    int doctype = matchAscii(data, len, from, "doctype", true);
+    if (doctype == 1) {
+      int after = from + 7;
+      if (after >= len) return -1;
+      int next = data[after] & 0xff;
+      if (next == '>' || isHtmlSpace((byte) next)) return findDeclarationEnd(data, after, len);
+    } else if (doctype < 0) {
+      return -1;
+    }
+    return indexOfBogusEnd(data, len, from);
+  }
+
+  /**
+   * Compares {@code data[at..]} with {@code literal}: 1 = full match, 0 = mismatch, -1 = the
+   * buffer ended while the bytes seen so far still matched (caller waits for the next chunk).
+   */
+  private static int matchAscii(byte[] data, int len, int at, String literal, boolean ignoreCase) {
+    for (int k = 0; k < literal.length(); k++) {
+      if (at + k >= len) return -1;
+      int c = data[at + k] & 0xff;
+      if (ignoreCase && c >= 'A' && c <= 'Z') c += 32;
+      if (c != literal.charAt(k)) return 0;
+    }
+    return 1;
+  }
+
+  /** Index just past the first '>' at or after {@code from} (HTML5 bogus comment end), or -1. */
+  private static int indexOfBogusEnd(byte[] data, int len, int from) {
+    for (int i = Math.max(0, from); i < len; i++) {
+      if (data[i] == '>') return i + 1;
+    }
+    return -1;
+  }
+
+  /** Index just past the {@code ]]>} closing a CDATA section searched from {@code from}, or -1. */
+  private static int indexOfCdataEnd(byte[] data, int len, int from) {
+    for (int i = Math.max(0, from); i + 2 < len; i++) {
+      if (data[i] == ']' && data[i + 1] == ']' && data[i + 2] == '>') return i + 3;
+    }
+    return -1;
+  }
+
+  /**
+   * Index just past the '>' that ends a DOCTYPE, skipping quoted text, or -1 when it is not
+   * complete yet. (Only DOCTYPE is quote-aware: its public/system identifiers may hold '>'.)
    */
   private static int findDeclarationEnd(byte[] data, int from, int len) {
     int quote = 0;
@@ -1411,42 +1534,173 @@ public final class AppUpdater {
    * <p>v0.1.0 audit: HTML comments ({@code <!-- … -->}) and declarations / processing
    * instructions ({@code <!DOCTYPE …>}, {@code <?…?>}) are skipped, so a commented-out link
    * {@code <!-- <a href="/releases/tag/v0.0.1"> -->} no longer becomes the fallback tag when
-   * the page has no canonical element. {@code st[2]} carries the scanner mode (0 normal,
-   * 1 comment, 2 declaration/instruction) across chunks so the skip stays linear. Every byte
-   * is visited a bounded number of times: the next '<' is searched from the last position, the
-   * marker search is bounded by it, and an open tag run resumes at {@code st[1]}.
+   * the page has no canonical element. Every byte is visited a bounded number of times: the
+   * next '<' is searched from the last position, the marker search is bounded by it, and an
+   * open tag run resumes at {@code st[1]}.
+   *
+   * <p>v0.1.2 audit: the skip modes are resumable byte-by-byte states stored in {@code st[2]}
+   * (mode) and {@code st[3]} (sub-state), so any chunk cut gives the same answer as one pass:
+   * <ul>
+   *   <li>mode 1 — HTML5 comment: abrupt {@code <!-->} / {@code <!--->} close immediately,
+   *       {@code -->} and {@code --!>} close, {@code <!--!>} does not (sub-states 0 start,
+   *       1 start dash, 2 content, 3 one dash, 4 end, 5 end bang);
+   *   <li>mode 2 — bogus comment ({@code <?…}, {@code <!foo>}): ends at the first '>', quotes are
+   *       plain text as in the HTML5 tokenizer;
+   *   <li>mode 3 — DOCTYPE: ends at a '>' outside quotes (sub-state = open quote byte or 0);
+   *   <li>mode 4 — CDATA section: ends at {@code ]]>} (sub-state = number of trailing ']' 0..2).
+   * </ul>
    */
   private static String scanHtmlTagBytes(byte[] data, int len, int[] st, boolean eof) {
     final int markerLen = RELEASE_TAG_MARKER.length;
+    if (st.length < 4) st = java.util.Arrays.copyOf(st, 4);
     int mode = st[2];
     while (true) {
       if (mode == 1) {
-        int from = st[0];
-        int end = indexOfCommentEnd(data, len, from);
-        if (end < 0) {
-          st[0] = Math.max(from, len - 2); // keep the split "-->" tail
+        // HTML5 comment (see indexOfCommentEnd for the same state machine in one pass).
+        int i = st[0];
+        int cs = st[3];
+        while (i < len) {
+          int c = data[i] & 0xff;
+          if (cs == 0) {
+            if (c == '-') cs = 1;
+            else if (c == '>') {
+              i++;
+              st[0] = i;
+              st[1] = -1;
+              st[2] = 0;
+              st[3] = 0;
+              mode = 0;
+              break;
+            } else cs = 2;
+          } else if (cs == 1) {
+            if (c == '-') cs = 4;
+            else if (c == '>') {
+              i++;
+              st[0] = i;
+              st[1] = -1;
+              st[2] = 0;
+              st[3] = 0;
+              mode = 0;
+              break;
+            } else cs = 2;
+          } else if (cs == 2) {
+            if (c == '-') cs = 3;
+          } else if (cs == 3) {
+            cs = (c == '-') ? 4 : 2;
+          } else if (cs == 4) {
+            if (c == '>') {
+              i++;
+              st[0] = i;
+              st[1] = -1;
+              st[2] = 0;
+              st[3] = 0;
+              mode = 0;
+              break;
+            }
+            if (c == '!') cs = 5;
+            else if (c != '-') cs = 2;
+          } else {
+            if (c == '>') {
+              i++;
+              st[0] = i;
+              st[1] = -1;
+              st[2] = 0;
+              st[3] = 0;
+              mode = 0;
+              break;
+            }
+            cs = (c == '-') ? 3 : 2;
+          }
+          i++;
+        }
+        if (mode == 1) {
+          st[0] = i;
           st[1] = -1;
           st[2] = 1;
+          st[3] = cs;
           return null;
         }
-        st[0] = end;
-        st[1] = -1;
-        st[2] = 0;
-        mode = 0;
         continue;
       }
       if (mode == 2) {
+        // Bogus comment / processing instruction: the HTML5 tokenizer ends it at the first '>'.
         int i = st[0];
         while (i < len && data[i] != '>') i++;
         if (i >= len) {
           st[0] = len;
           st[1] = -1;
           st[2] = 2;
+          st[3] = 0;
           return null;
         }
         st[0] = i + 1;
         st[1] = -1;
         st[2] = 0;
+        st[3] = 0;
+        mode = 0;
+        continue;
+      }
+      if (mode == 3) {
+        // DOCTYPE: its quoted public/system identifiers may contain '>'.
+        int i = st[0];
+        int quote = st[3];
+        boolean closed = false;
+        while (i < len) {
+          int c = data[i] & 0xff;
+          if (quote != 0) {
+            if (c == quote) quote = 0;
+          } else if (c == '"' || c == '\'') {
+            quote = c;
+          } else if (c == '>') {
+            i++;
+            closed = true;
+            break;
+          }
+          i++;
+        }
+        if (!closed) {
+          st[0] = i;
+          st[1] = -1;
+          st[2] = 3;
+          st[3] = quote;
+          return null;
+        }
+        st[0] = i;
+        st[1] = -1;
+        st[2] = 0;
+        st[3] = 0;
+        mode = 0;
+        continue;
+      }
+      if (mode == 4) {
+        // CDATA section: skipped up to and including "]]>".
+        int i = st[0];
+        int brackets = st[3];
+        boolean closed = false;
+        while (i < len) {
+          int c = data[i] & 0xff;
+          if (c == ']') {
+            if (brackets < 2) brackets++;
+          } else if (c == '>' && brackets == 2) {
+            i++;
+            closed = true;
+            break;
+          } else {
+            brackets = 0;
+          }
+          i++;
+        }
+        if (!closed) {
+          st[0] = i;
+          st[1] = -1;
+          st[2] = 4;
+          st[3] = brackets;
+          return null;
+        }
+        st[0] = i;
+        st[1] = -1;
+        st[2] = 0;
+        st[3] = 0;
         mode = 0;
         continue;
       }
@@ -1504,13 +1758,64 @@ public final class AppUpdater {
               st[0] = lt + 4;
               st[1] = -1;
               st[2] = 1;
+              st[3] = 0;
               mode = 1;
               continue;
+            }
+            st[0] = lt + 2;
+            st[1] = -1;
+            st[2] = 2;
+            st[3] = 0;
+            mode = 2;
+            continue;
+          }
+          if (b2 == '[') {
+            int r = matchAscii(data, len, lt + 2, "[CDATA[", false);
+            if (r == 1) {
+              st[0] = lt + 9;
+              st[1] = -1;
+              st[2] = 4;
+              st[3] = 0;
+              mode = 4;
+              continue;
+            }
+            if (r < 0) {
+              // Not enough bytes yet to tell "<![CDATA[" from another bogus comment.
+              st[0] = eof ? len : lt;
+              st[1] = -1;
+              st[2] = 0;
+              return null;
+            }
+          } else {
+            int r = matchAscii(data, len, lt + 2, "doctype", true);
+            if (r == 1) {
+              if (lt + 9 >= len) {
+                // The keyword matched but the delimiter after it has not arrived yet.
+                st[0] = eof ? len : lt;
+                st[1] = -1;
+                st[2] = 0;
+                return null;
+              }
+              int next = data[lt + 9] & 0xff;
+              if (next == '>' || isHtmlSpace((byte) next)) {
+                st[0] = lt + 9;
+                st[1] = -1;
+                st[2] = 3;
+                st[3] = 0;
+                mode = 3;
+                continue;
+              }
+            } else if (r < 0) {
+              st[0] = eof ? len : lt;
+              st[1] = -1;
+              st[2] = 0;
+              return null;
             }
           }
           st[0] = lt + 2;
           st[1] = -1;
           st[2] = 2;
+          st[3] = 0;
           mode = 2;
           continue;
         }
@@ -1518,6 +1823,7 @@ public final class AppUpdater {
           st[0] = lt + 2;
           st[1] = -1;
           st[2] = 2;
+          st[3] = 0;
           mode = 2;
           continue;
         }

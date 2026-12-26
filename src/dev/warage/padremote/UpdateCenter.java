@@ -130,26 +130,39 @@ final class UpdateCenter {
     return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
   }
 
+  /**
+   * v0.1.2: type-safe snapshot of the updater prefs. SharedPreferences.get* throws
+   * ClassCastException when a key holds another type (corrupt/edited prefs); getAll() never
+   * casts, so a mismatched value simply reads as its default.
+   */
+  private static SafePrefs state(Context c) {
+    try {
+      return SafePrefs.of(prefs(c).getAll());
+    } catch (RuntimeException e) {
+      return SafePrefs.of(null);
+    }
+  }
+
   // ---------------------------------------------------------------- state
 
   static long lastCheckedMs(Context c) {
-    return prefs(c).getLong(KEY_LAST_CHECK, 0L);
+    return state(c).getLong(KEY_LAST_CHECK, 0L);
   }
 
   static String latestVersion(Context c) {
-    return prefs(c).getString(KEY_LATEST_VERSION, "");
+    return state(c).getString(KEY_LATEST_VERSION, "");
   }
 
   static String latestName(Context c) {
-    return prefs(c).getString(KEY_LATEST_NAME, "");
+    return state(c).getString(KEY_LATEST_NAME, "");
   }
 
   static String latestBody(Context c) {
-    return prefs(c).getString(KEY_LATEST_BODY, "");
+    return state(c).getString(KEY_LATEST_BODY, "");
   }
 
   static String latestUrl(Context c) {
-    return prefs(c).getString(KEY_LATEST_URL, "");
+    return state(c).getString(KEY_LATEST_URL, "");
   }
 
   /**
@@ -158,7 +171,7 @@ final class UpdateCenter {
    * "new version v1.1.2 available (current v1.1.2)" until the next daily check (up to 24h).
    */
   static boolean available(Context c) {
-    if (!prefs(c).getBoolean(KEY_AVAILABLE, false)) return false;
+    if (!state(c).getBoolean(KEY_AVAILABLE, false)) return false;
     String latest = latestVersion(c);
     if (latest.isEmpty()) return false;
     if (!AppUpdater.isNewer(currentVersion(c), latest)) {
@@ -170,7 +183,7 @@ final class UpdateCenter {
 
   /** True while the user went to the install-permission settings and the install continues on return. */
   static boolean waitingInstallPermission(Context c) {
-    return prefs(c).getBoolean(KEY_WAIT_INSTALL, false);
+    return state(c).getBoolean(KEY_WAIT_INSTALL, false);
   }
 
   /** Persisted so returning from Settings still continues the install after the activity was recreated. */
@@ -179,11 +192,11 @@ final class UpdateCenter {
   }
 
   static String lastError(Context c) {
-    return prefs(c).getString(KEY_LAST_ERROR, "");
+    return state(c).getString(KEY_LAST_ERROR, "");
   }
 
   static String snoozedVersion(Context c) {
-    return prefs(c).getString(KEY_SNOOZE_VERSION, "");
+    return state(c).getString(KEY_SNOOZE_VERSION, "");
   }
 
   /** [나중에]: holds back the automatic prompt for this version for 24 hours. */
@@ -196,30 +209,31 @@ final class UpdateCenter {
   }
 
   static boolean isSnoozed(Context c, String version) {
+    SafePrefs state = state(c);
     return AppUpdater.snoozeActive(
         version,
-        prefs(c).getString(KEY_SNOOZE_VERSION, ""),
-        prefs(c).getLong(KEY_SNOOZE_UNTIL, 0L),
+        state.getString(KEY_SNOOZE_VERSION, ""),
+        state.getLong(KEY_SNOOZE_UNTIL, 0L),
         System.currentTimeMillis());
   }
 
   static boolean shouldAutoCheck(Context c) {
+    SafePrefs state = state(c);
     return AppUpdater.shouldAutoCheck(
-        lastCheckedMs(c),
-        prefs(c).getBoolean(KEY_LAST_OK, true),
+        state.getLong(KEY_LAST_CHECK, 0L),
+        state.getBoolean(KEY_LAST_OK, true),
         System.currentTimeMillis());
   }
 
   /** Whether the last recorded release check succeeded (defaults to true before any check). */
   static boolean lastCheckOk(Context c) {
-    return prefs(c).getBoolean(KEY_LAST_OK, true);
+    return state(c).getBoolean(KEY_LAST_OK, true);
   }
 
   /** v1.2: the "update popup on launch" toggle (stored under UpdatePopup.KEY_ENABLED, default ON). */
   static boolean popupEnabled(Context c) {
-    // getAll() is type-safe: a stray non-string value can never throw ClassCastException here.
-    Object value = prefs(c).getAll().get(UpdatePopup.KEY_ENABLED);
-    return UpdatePopup.enabled(value == null ? null : String.valueOf(value));
+    // v0.1.2: SafePrefs reads through getAll(); a stray non-string value reads as null (default ON).
+    return UpdatePopup.enabled(state(c).getString(UpdatePopup.KEY_ENABLED, null));
   }
 
   static void setPopupEnabled(Context c, boolean enabled) {
@@ -243,7 +257,7 @@ final class UpdateCenter {
 
   /** True when a verified APK is waiting in cache/updates to be installed. */
   static String pendingApk(Context c) {
-    String name = prefs(c).getString(KEY_PENDING_APK, "");
+    String name = state(c).getString(KEY_PENDING_APK, "");
     File dir = UpdateProvider.updatesDir(c);
     File file = UpdateProvider.isSafeName(name) ? new File(dir, name) : null;
     boolean safe = UpdateProvider.isSafeName(name);
@@ -284,7 +298,7 @@ final class UpdateCenter {
 
   static String pendingSha(Context c) {
     if (pendingApk(c).isEmpty()) return "";
-    return prefs(c).getString(KEY_PENDING_SHA, "");
+    return state(c).getString(KEY_PENDING_SHA, "");
   }
 
   // ---------------------------------------------------------------- check

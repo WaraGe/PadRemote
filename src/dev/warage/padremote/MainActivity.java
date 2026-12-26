@@ -58,7 +58,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.1 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.2 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -719,6 +719,9 @@ public final class MainActivity extends Activity {
           ? Lang.f("conn_status_on_ms", String.valueOf(rttMs))
           : Lang.t("conn_status_on");
     }
+    // v0.1.2: a rejected token (e.g. the PC server was re-issued a new token) is named in the
+    // badge itself — "끊김" hid the one fix the user has to make.
+    if ("unauthorized".equals(lastErrorTag)) return Lang.t("conn_status_unauthorized");
     if (lastErrorTag != null) return Lang.t("conn_status_off");
     return Lang.t("conn_status_unknown");
   }
@@ -735,7 +738,8 @@ public final class MainActivity extends Activity {
       String base = pcName.isEmpty() ? addr : Lang.f("pad_pc_name", pcName) + " · " + addr;
       return rttMs >= 0 ? base + " · " + Lang.f("pad_ping_ms", String.valueOf(rttMs)) : base;
     }
-    if (configured() && lastErrorTag != null && !"unauthorized".equals(lastErrorTag)) {
+    if ("unauthorized".equals(lastErrorTag)) return Lang.t("pad_unauthorized_hint");
+    if (configured() && lastErrorTag != null) {
       return Lang.t("pad_auto_reconnecting");
     }
     return Lang.t("pad_tap_to_settings");

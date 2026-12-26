@@ -2,6 +2,44 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.2) — HTML5 빈 주석·타입 안전·토큰 재발급 경계 감사 (12번째 릴리스)
+
+**앱 업데이터의 HTML 스캐너가 HTML5 빈 주석(`<!-->`·`<!--->`)과 `--!>`·CDATA를 바로 처리하도록 고치고, `SharedPreferences`의 잘못된 타입 값으로 인한 `ClassCastException`을 `getAll()` 기반 `SafePrefs`로 막았으며, PC 서버 토큰 파일 재발급 경계(비객체 JSON·숫자 토큰·동시 첫 실행)와 IPv6 페어링 URL 대괄호를 보강한 심층 감사 릴리스입니다. 상태 배지가 401에서 '토큰 확인 필요'를 표시하고, 다른 탭이 저장한 새 토큰을 자동 반영하며, PWA는 화면 회전 중 커서 점프와 백그라운드 복귀 시 남은 제스처를 정리합니다. `versionCode 12`·`versionName 0.1.2`.**
+
+### 1) 실용 개선 — 상태 배지 '토큰 확인 필요' · 다른 탭 토큰 자동 반영 · 회전 안전
+- **Android 상태 배지**: `lastErrorTag`가 `unauthorized`이면 상태 텍스트가 '끊김' 대신 `conn_status_unauthorized`("토큰 확인 필요")를 표시하고, 부제가 `pad_unauthorized_hint`("토큰이 올바르지 않음 — 눌러서 연결 설정 열기")로 원인을 설명합니다(6개 언어 추가).
+- **PWA 상태 배지**: `statusLabel()`이 `conn.error === "unauthorized"`에서 "토큰 확인 필요"를 반환합니다. 부제는 기존 "토큰이 올바르지 않음 — 눌러서 연결 설정 열기"와 같은 문구입니다.
+- **토큰 재발급 뒤 다른 탭/재페어링 자동 반영 (PWA)**: PC 서버 토큰이 새로 발급돼 다른 탭이나 새 페어링 링크(`?token=새 토큰`)가 `localStorage`의 `conn`을 갱신했다면, 탭이 다시 보일 때 `adoptStoredConnection()`이 token/host/port를 읽어 401 상태를 풀고 새 토큰으로 즉시 핑합니다. 연결 필드 UI도 함께 갱신됩니다.
+- **화면 회전 중 커서 점프 방지 (PWA)**: 드래그 중 뷰포트 가로/세로 방향이 바뀌면(`resize`/`orientationchange`) 다음 `touchmove`는 이동을 보내지 않고 새 좌표로 앵커만 다시 잡습니다(`gesture.reanchor`). 같은 방향의 주소창 높이 변화는 무시합니다. 두 손가락 거리/배율 누적도 초기화합니다.
+- **백그라운드·포커스 이탈 정리 (PWA)**: 탭이 숨겨지거나 `pagehide`될 때 `resetPointerGesture()`로 진행 중 제스처와 마우스 드래그를 버려, 터치취소가 오지 않은 경우의 다음 탭 오작동/허공 클릭을 막습니다. 데스크톱 폴백은 창 `blur`에서 `mouseDown`을 해제합니다.
+
+### 2) 심층 감사 · 수정 (재현 + 회귀 테스트)
+
+#### `AppUpdater` (Android) — HTML5 주석·CDATA·DOCTYPE·PI
+- **HTML5 빈 주석 `<!-->`·`<!--->`**: `<!-->`는 여는 즉시(`>`에서) 닫힌 HTML5의 abrupt empty comment이고 `<!--->`도 즉시 닫힙니다. 이전 `indexOfCommentEnd`/폴백 스캐너는 `--` 다음 `>`만 찾아 이 주석들을 문서 끝까지(또는 다음 `-->`까지) 열린 주석으로 삼켜, 뒤의 진짜 canonical 링크나 `/releases/tag/` 링크를 놓쳤습니다. 이제 전체 버퍼 스캔(`extractPriorityTag`)과 청크 스캐너(`scanHtmlTagBytes`, 모드 1)가 같은 6상태 기계(시작·시작 대시·내용·대시 1개·끝 `--`·끝 `--!`)를 써서 청크 경계와 무관하게 같은 결과를 냅니다.
+- **`--!>` 종료와 `<!--!>` 비종료**: HTML5 comment end bang 상태(`--!>`)도 주석을 닫고, `<!--!>`·`--!->`는 닫지 않는 규칙을 그대로 따릅니다.
+- **CDATA 섹션**: `<![CDATA[ … ]]>`는 `]]>`까지 건너뜁니다. 이전에는 선언 스캐너가 따옴표를 추적해 CDATA 안의 `'`(예: `it's`) 하나로 끝을 찾지 못하고 뒤 canonical을 잃거나, `>`가 든 CDATA 내용 뒤의 가짜 링크를 요소로 읽었습니다.
+- **DOCTYPE·PI·기타 선언**: `<!DOCTYPE`(ASCII 대소문자 무시, 다음이 공백/`>`일 때)만 따옴표 밖 `>`까지이고, 그 밖의 `<!…`와 `<?…`는 HTML5 bogus comment처럼 첫 `>`까지 건너뜁니다. PI 안의 따옴표나 선언 안의 따옴표 하나가 뒤의 canonical 링크를 삼키지 않습니다.
+- 회귀: 19개 축약 HTML 케이스를 1~24바이트 컷마다 전체 스트림과 같은 결과로 고정(가짜 주석 안 링크·`<svg>` CDATA·DOCTYPE `>`·bogus 선언·`<head><!-- </head> -->`), `tagFromReleasePage` 경로와 `<!-->` 2만 개를 3바이트씩 읽는 선형 시간(<2초)을 확인했습니다.
+
+#### `SharedPreferences` 타입 안전성 — `SafePrefs`
+- `SharedPreferences.getInt/getString/getBoolean/getLong`은 저장된 값이 다른 타입이면 `ClassCastException`을 던집니다(손상된 prefs XML, 복원/편집된 파일, 타입이 바뀐 키). `SafePrefs`는 `getAll()` 스냅샷을 받아 `instanceof`로 확인하고 타입이 다르면 기본값을 돌려주는 순수 Java 클래스입니다.
+- 적용: `UpdateCenter`의 모든 업데이터 상태 읽기(`state(c)` — `prefs(c).get*` 직접 호출 제거), `RemotePrefs`의 연결·프로필·칩·상태·감도 읽기(`snap(c)`), `Views.disclosure`의 접기 상태(`open.<key>`), `LiquidGlassDrawable.uiPrefs`는 `getAll()` 예외 시 null(기본 투명도). `ThemePreference`·`Languages`·`LauncherIcons`의 기존 `RuntimeException` 가드는 유지됨을 소스 테스트로 확인했습니다.
+- 회귀: `SafePrefs`에서 문자열↔정수↔불리언↔롱 타입 불일치 모두 기본값 반환, null 스냅샷/키·null 값 안전을 JVM 테스트로 고정했습니다.
+
+#### PC 서버 (`pc-server/`)
+- **토큰 파일 재발급 경계 (`load_or_create_token`)**: `config.json`이 `[]`·`"token"`·`42`·`null`처럼 유효한 JSON이지만 객체가 아니면 `AttributeError`로 서버가 시작조차 못 했고, 숫자 토큰은 그대로 토큰으로 받아들였습니다. 이제 JSON 객체의 문자열 `token`(16자 이상, 앞뒤 공백 제거)만 재사용하고 나머지는 새 32자 hex 토큰을 발급합니다. 새 파일은 프로세스별 임시 이름(`config.json.<pid>.<rand>.tmp`, 0600)으로 쓰고 원자적으로 교체해 동시 첫 실행의 쓰기 경합을 막으며, 실패 시 `.tmp`를 지웁니다. 쓰기 불가 폴더는 `main()`이 경로와 함께 오류(exit 1)로 안내합니다.
+- **IPv6 페어링 URL**: `/setup` 페이지의 PAIRING URL·HOST/PORT와 콘솔 배너가 IPv6 LAN 주소를 `[fe80::1]`처럼 대괄호로 표시합니다(`format_host_for_url`). 이전에는 `http://fe80::1:8765/?token=…`로 잘못된 URL이었습니다.
+- **IPv6/CORS 재점검**: `Host: [::1]:port` + `Origin: http://[::1]:port` 200, 다른 IPv6 포트/`https` Origin/cross-site 403, CORS 헤더 부재를 실제 HTTP로 다시 고정했습니다. `/api/*` Origin/Host/Sec-Fetch-Site/token/`AuthThrottle` 경계는 변경 없습니다.
+- `VERSION = "0.1.2"`.
+
+#### PWA (`pc-server/web/`)
+- `APP_VERSION = "0.1.2"`, `sw.js` 캐시 `padremote-v0.1.2`(네트워크 우선 유지, 이전 캐시 삭제). `MIN_SERVER_COMPAT 0.0.6` 유지.
+
+### 3) 버전·문서
+- `RemoteProtocol.VERSION 0.1.2`, `AppUpdater.USER_AGENT PadRemote/0.1.2`, manifest `versionCode 12`/`versionName 0.1.2`, `padremote_core.py VERSION 0.1.2`, `sw.js` 캐시 `padremote-v0.1.2`, `APP_VERSION 0.1.2`.
+- 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.1.2.md` 갱신.
+
 ## 변경점 (v0.1.1) — 스크롤 정수 노치 캐리 · 드래그 잠금 끊김 안전 · 서버·PWA·업데이터 심층 감사 (11번째 릴리스)
 
 **느린 스크롤이 PC의 반올림에 사라지던 문제를 정수 노치 캐리로 고치고(Android·PWA), 드래그 잠금 해제가 끊김 중 실패해도 재연결 순간 PC 왼쪽 버튼을 자동으로 놓으며, 원격 열기 URL의 4중 이상 인코딩 우회·요청 밀수·Win32 수정 키 미해제·업데이터 `.part`/심볼릭 링크 경계를 재현·수정한 심층 감사 릴리스입니다. `versionCode 11`·`versionName 0.1.1`.**

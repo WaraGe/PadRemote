@@ -237,10 +237,15 @@ public final class LiquidGlassDrawable extends Drawable {
   // ---------------------------------------------------------------- transparency preferences
 
   private static Map<String, ?> uiPrefs(Context c) {
-    SharedPreferences p =
-        c.getApplicationContext().getSharedPreferences(GlassOpacity.PREFS, Context.MODE_PRIVATE);
-    // getAll() is type-safe: a value stored under the wrong type never throws ClassCastException.
-    return p.getAll();
+    try {
+      SharedPreferences p =
+          c.getApplicationContext().getSharedPreferences(GlassOpacity.PREFS, Context.MODE_PRIVATE);
+      // getAll() is type-safe: a value stored under the wrong type never throws ClassCastException.
+      return p.getAll();
+    } catch (RuntimeException e) {
+      // v0.1.2: a broken prefs store falls back to the default transparency instead of crashing.
+      return null;
+    }
   }
 
   private static String text(Map<String, ?> all, String key) {

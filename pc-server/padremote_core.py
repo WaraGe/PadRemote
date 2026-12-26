@@ -19,7 +19,7 @@ import time
 import unicodedata
 import urllib.parse
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 # v0.0.6: wire API level reported by GET /api/ping and GET /api/status. An older PC server
 # (0.0.5 and earlier) answers /api/ping with 405 and has no serverVersion/capabilities fields,
 # so the Android app and the PWA can tell the user to update the PC server.
@@ -488,30 +488,46 @@ def load_or_create_token(config_path):
 
     The token is 32 lowercase hex characters from ``secrets.token_hex(16)``. The file is written
     with owner-only permissions where the OS supports it. This function never prints the token.
+
+    v0.1.2 (token re-issue boundary): only a JSON object whose ``token`` is a string of 16+
+    characters is reused. A config file that holds valid JSON of another shape (``[]``, a bare
+    string/number, ``null``) used to raise AttributeError and stop the server from starting, and
+    a numeric token was accepted as-is; both now count as "no usable token" and a fresh one is
+    issued. The new file is written to a per-process temporary name and then atomically moved
+    into place, so two servers starting at once cannot interleave writes in one shared ``.tmp``.
     """
     try:
         with open(config_path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        token = str(data.get("token", "")).strip()
-        if len(token) >= 16:
-            return token
-    except (OSError, ValueError):
+        if isinstance(data, dict):
+            token = data.get("token")
+            if isinstance(token, str):
+                token = token.strip()
+                if len(token) >= 16:
+                    return token
+    except (OSError, ValueError, TypeError):
         pass
     token = secrets.token_hex(16)
     folder = os.path.dirname(os.path.abspath(config_path))
     if folder:
         os.makedirs(folder, exist_ok=True)
-    tmp = config_path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"token": token, "version": VERSION}, f)
+    tmp = "%s.%d.%s.tmp" % (config_path, os.getpid(), secrets.token_hex(4))
     try:
-        os.replace(tmp, config_path)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"token": token, "version": VERSION}, f)
         try:
-            os.chmod(config_path, 0o600)
+            os.chmod(tmp, 0o600)
         except OSError:
             pass
+        os.replace(tmp, config_path)
     except OSError:
-        pass
+        # Never leave a half-written temp file behind; the OSError itself propagates so the
+        # server can tell the user why it could not save the token.
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     return token
 
 

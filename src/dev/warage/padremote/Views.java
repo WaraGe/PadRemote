@@ -1057,7 +1057,13 @@ final class Views {
     row.addView(chevron);
     LinearLayout content = new LinearLayout(c);
     content.setOrientation(LinearLayout.VERTICAL);
-    boolean open = prefs.getBoolean(pref, openByDefault);
+    // v0.1.2: read through getAll() + SafePrefs so a wrong-typed stored value falls back to
+    // the default instead of throwing ClassCastException while building the page.
+    boolean open = openByDefault;
+    try {
+      open = SafePrefs.of(prefs.getAll()).getBoolean(pref, openByDefault);
+    } catch (RuntimeException ignored) {
+    }
     content.setVisibility(open ? View.VISIBLE : View.GONE);
     chevron.setRotation(open ? 180 : 0);
     row.setContentDescription(

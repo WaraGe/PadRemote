@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.1";
+  var APP_VERSION = "0.1.2";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -115,6 +115,31 @@
     } catch (e) {}
   })();
 
+  /**
+   * v0.1.2: a newly issued PC server token (the config was regenerated, or the user opened the
+   * new pairing link in another tab) is written to localStorage by that tab. This tab adopts
+   * token/host/port when it becomes visible again, so the old tab does not stay stuck on 401.
+   */
+  function adoptStoredConnection() {
+    try {
+      var raw = localStorage.getItem(LS + "conn");
+      if (!raw) return;
+      var stored = JSON.parse(raw);
+      if (!stored || typeof stored !== "object") return;
+      var t = typeof stored.token === "string" ? stored.token : conn.token;
+      var h = typeof stored.host === "string" ? stored.host : conn.host;
+      var p = Number(stored.port);
+      if (!(p >= 1 && p <= 65535)) p = conn.port;
+      if (t !== conn.token || h !== conn.host || p !== conn.port) {
+        conn.token = t;
+        conn.host = h;
+        conn.port = p;
+        conn.error = "";
+        fillConnInputs();
+      }
+    } catch (e) {}
+  }
+
   // ------------------------------------------------------------------ theme + glass
 
   var media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
@@ -209,6 +234,9 @@
   function statusLabel() {
     var s = connStatus();
     if (s === "on") return rttMs >= 0 ? "연결됨 · " + rttMs + "ms" : "연결됨";
+    // v0.1.2: a rejected token (e.g. the PC server was re-issued a new token) is named in the
+    // badge itself, like the Android app, instead of the generic disconnected text.
+    if (s === "off" && conn.error === "unauthorized") return "토큰 확인 필요";
     return s === "off" ? "연결 안 됨" : "미확인";
   }
 
@@ -467,16 +495,23 @@
     if (document.hidden) {
       // v0.0.4: leaving the screen must not leave the PC's left button held down (drag lock)
       // or a modifier lock armed. Release both, then stop polling while hidden.
+      // v0.1.2: also drop an in-progress finger/mouse gesture — if the browser did not deliver
+      // touchcancel/mouseup before hiding, the stale anchor would turn the next move into a jump.
       releaseDragLock(true);
       clearMods(true);
+      resetPointerGesture();
       stopPing();
       return;
     }
+    // v0.1.2: adopt connection details another tab / a re-pairing link wrote while hidden
+    // (e.g. a newly issued PC server token) before the resume ping.
+    adoptStoredConnection();
     if (configured()) { pingDelay = PING_MS; pingNow(); }
   });
   window.addEventListener("pagehide", function () {
     releaseDragLock(true);
     clearMods(true);
+    resetPointerGesture();
   });
 
   // ------------------------------------------------------------------ trackpad
@@ -605,6 +640,22 @@
     e.preventDefault();
     if (!gesture) return;
     var n = e.touches.length;
+    if (gesture.reanchor) {
+      // v0.1.2: first move after a screen rotation — take this finger position as the new
+      // anchor without sending the old-to-new coordinate jump as cursor movement.
+      gesture.reanchor = false;
+      if (n >= 2) {
+        var c0 = centroid(e.touches);
+        gesture.x = c0.x; gesture.y = c0.y;
+        gesture.dist = fingerDistance(e.touches);
+        gesture.zoomAcc = 0;
+      } else if (n === 1) {
+        var t0 = e.touches[0];
+        gesture.x = t0.clientX; gesture.y = t0.clientY;
+        gesture.dist = 0;
+      }
+      return;
+    }
     if (n >= 2) {
       var c = centroid(e.touches);
       var dx = c.x - gesture.x, dy = c.y - gesture.y;
@@ -679,6 +730,32 @@
     mx = e.clientX; my = e.clientY;
   });
   window.addEventListener("mouseup", function () { mouseDown = false; });
+  // v0.1.2: alt-tab / window blur while dragging never delivers mouseup — drop the drag.
+  window.addEventListener("blur", function () { mouseDown = false; });
+
+  /** v0.1.2: drops a gesture in progress (backgrounded tab, bfcache pagehide). */
+  function resetPointerGesture() {
+    gesture = null;
+    mouseDown = false;
+  }
+
+  // v0.1.2: a rotation swaps the viewport aspect while a finger or mouse drag is active; the
+  // next touchmove arrives in the new coordinate space. Re-anchor it instead of sending the
+  // whole swap distance as one huge cursor jump. Address-bar resizes (same aspect) are ignored.
+  var viewportW = window.innerWidth || 0;
+  var viewportH = window.innerHeight || 0;
+  function reanchorOnRotation() {
+    var w = window.innerWidth || 0, h = window.innerHeight || 0;
+    var rotated = viewportW > 0 && viewportH > 0 && w > 0 && h > 0 && (w > h) !== (viewportW > viewportH);
+    viewportW = w;
+    viewportH = h;
+    if (!rotated) return;
+    mouseDown = false;
+    pendMove.dx = 0; pendMove.dy = 0;
+    if (gesture) { gesture.reanchor = true; gesture.zoomAcc = 0; gesture.dist = 0; }
+  }
+  window.addEventListener("resize", reanchorOnRotation);
+  window.addEventListener("orientationchange", reanchorOnRotation);
 
   function setScrollMode(on) {
     scrollMode = on;

@@ -421,7 +421,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _setup_html(self):
         srv = self.server
         host_hint = srv.lan_ip or "127.0.0.1"
-        pairing = "http://%s:%d/?token=%s" % (host_hint, srv.port, srv.token)
+        # v0.1.2: an IPv6 LAN address is bracketed in the pairing URL / Host value
+        # (http://[fe80::1]:8765/?token=… — the old %s:port form was not a valid URL).
+        host_for_url = core.format_host_for_url(host_hint)
+        pairing = "http://%s:%d/?token=%s" % (host_for_url, srv.port, srv.token)
         svg = qr.qr_svg(pairing)
         esc = html.escape
         backend_note = ""
@@ -463,7 +466,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "name": esc(srv.backend.name),
             "svg": svg,
             "pairing": esc(pairing),
-            "host": esc(host_hint),
+            "host": esc(host_for_url),
             "port": srv.port,
             "token": esc(srv.token),
             "backend_note": backend_note,
@@ -573,16 +576,18 @@ def pairing_url(ip, port, token):
 
 def print_banner(ip, port, token, backend, show_qr=True):
     url = pairing_url(ip, port, token)
+    # v0.1.2: bracket IPv6 literals everywhere the address appears (URL and host column).
+    host_for_url = core.format_host_for_url(ip)
     lines = [
         "",
         "  PadRemote PC server v%s" % core.VERSION,
         "  PC name : %s" % backend.name,
-        "  Listening: http://%s:%d  (LAN only — trusted Wi-Fi, never port-forward)" % (ip, port),
+        "  Listening: http://%s:%d  (LAN only — trusted Wi-Fi, never port-forward)" % (host_for_url, port),
         "",
         "  Pairing URL (open on iPhone Safari, or type host/port/token in the Android app):",
         "    %s" % url,
         "  Host / Port / Token:",
-        "    %s  /  %d  /  %s" % (ip, port, token),
+        "    %s  /  %d  /  %s" % (host_for_url, port, token),
         "",
         "  First-run check (v0.0.6):",
         "    1. If Windows Firewall asks, allow Python on Private networks (home Wi-Fi).",
@@ -644,7 +649,13 @@ def main(argv=None):
             % args.host
         )
         return 2
-    token = (args.token or "").strip() or core.load_or_create_token(args.config)
+    try:
+        token = (args.token or "").strip() or core.load_or_create_token(args.config)
+    except OSError as exc:
+        # v0.1.2: an unwritable token folder is reported instead of ending in a traceback.
+        console_error_print("Could not save the pairing token to %s: %s" % (args.config, exc))
+        console_error_print("Make sure that folder is writable, or pass --config with a writable path.")
+        return 1
     backend = win.make_backend()
     try:
         srv = make_server(args.host, args.port, token, backend)
