@@ -46,7 +46,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.0";
+  public static final String USER_AGENT = "PadRemote/0.1.1";
   /** Connect/read timeout for the release check. */
   public static final int TIMEOUT_MS = 8000;
   /** Download timeout for the APK (bytes can be slower than the JSON check). */
@@ -334,7 +334,10 @@ public final class AppUpdater {
    * Returns false for missing files, directories, empty files and truncated/corrupt archives.
    */
   public static boolean apkFileIntact(File file) {
-    if (file == null || !file.isFile()) return false;
+    // v0.1.1: a symbolic link is never a verified pending APK. Files.isFile() follows the link,
+    // so a link planted at cache/updates/PadRemote-<v>.apk used to pass the structure check on
+    // whatever file it points at (and UpdateProvider.resolveApk then refuses the canonical path).
+    if (file == null || isSymlink(file) || !file.isFile()) return false;
     long length = file.length();
     if (length < 22L) return false;
     try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
@@ -389,6 +392,19 @@ public final class AppUpdater {
    * PadRemote- prefix instead of matching any file with that suffix). Returns how many files
    * were removed.
    */
+  /**
+   * v0.1.1: true when {@code f} itself is a symbolic link (checked without following it).
+   * {@link java.nio.file.Files#isSymbolicLink} is available from Android API 26 (minSdk 28).
+   */
+  static boolean isSymlink(File f) {
+    if (f == null) return false;
+    try {
+      return java.nio.file.Files.isSymbolicLink(f.toPath());
+    } catch (RuntimeException | Error e) {
+      return false;
+    }
+  }
+
   public static int cleanupStaleApks(File dir, String keepName, String currentVersion) {
     if (dir == null || !dir.isDirectory()) return 0;
     File[] files = dir.listFiles();
@@ -399,8 +415,13 @@ public final class AppUpdater {
             && pendingStillUseful(keepName, currentVersion);
     int removed = 0;
     for (File f : files) {
-      if (f == null || !f.isFile()) continue;
+      if (f == null) continue;
       String n = f.getName();
+      // v0.1.1: symbolic links are judged by their own name and only the LINK is unlinked
+      // (File.delete() never follows it), including a dangling link that isFile() reports as
+      // false and left behind forever. A real subdirectory is never touched.
+      boolean link = isSymlink(f);
+      if (!link && !f.isFile()) continue;
       boolean prefixed = n.startsWith(APK_PREFIX);
       boolean part = prefixed && n.endsWith(APK_SUFFIX + ".part");
       boolean apk = prefixed && n.endsWith(APK_SUFFIX);
@@ -1685,6 +1706,14 @@ public final class AppUpdater {
     if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cache dir");
     File tmp = new File(dir, fileName + ".part");
     File dest = new File(dir, fileName);
+    // v0.1.1: never open/write through a symbolic link planted at the .part path (it would
+    // truncate the link's target outside the update directory). Remove the link itself first.
+    if (isSymlink(tmp) && !tmp.delete()) throw new IOException("unsafe part file");
+    if (isSymlink(dest)) {
+      // The rename below replaces the link itself, never its target, but make sure a dangling
+      // link cannot linger when the fallback path runs.
+      if (!dest.delete() && isSymlink(dest)) throw new IOException("unsafe dest file");
+    }
     try {
       try (FileOutputStream out = opener.open(tmp)) {
         out.write(bytes);
@@ -1717,11 +1746,18 @@ public final class AppUpdater {
     File[] old = dir.listFiles();
     if (old != null) {
       for (File f : old) {
+        if (f == null) continue;
         String n = f.getName();
         if (n.equals(fileName)) continue;
-        boolean oldApk = n.startsWith(APK_PREFIX) && n.endsWith(APK_SUFFIX);
-        boolean stalePart = n.endsWith(".part");
-        if (oldApk || stalePart) {
+        boolean link = isSymlink(f);
+        if (!link && !f.isFile()) continue; // keep real subdirectories
+        // v0.1.1: same PadRemote- prefix scope as cleanupStaleApks. The old `endsWith(".part")`
+        // deleted every .part file in the directory, including files that are not ours.
+        boolean prefixed = n.startsWith(APK_PREFIX);
+        boolean oldApk = prefixed && n.endsWith(APK_SUFFIX);
+        boolean stalePart = prefixed && n.endsWith(APK_SUFFIX + ".part");
+        boolean orphanIdsig = prefixed && n.endsWith(APK_SUFFIX + ".idsig");
+        if (oldApk || stalePart || orphanIdsig) {
           //noinspection ResultOfMethodCallIgnored
           f.delete();
         }

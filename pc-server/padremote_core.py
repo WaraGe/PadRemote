@@ -19,7 +19,7 @@ import time
 import unicodedata
 import urllib.parse
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 # v0.0.6: wire API level reported by GET /api/ping and GET /api/status. An older PC server
 # (0.0.5 and earlier) answers /api/ping with 405 and has no serverVersion/capabilities fields,
 # so the Android app and the PWA can tell the user to update the PC server.
@@ -551,17 +551,26 @@ def _has_unsafe_url_char(text):
     return False
 
 
+MAX_DECODE_ROUNDS = 8
+
+
 def _decodes_to_control(url):
     """True when one or more rounds of percent-decoding reveal a control char, format char
-    or backslash (v0.0.5).
+    or backslash (v0.0.5; v0.1.1 fail-closed on very deep chains).
 
     Catches encoded and double/triple-encoded bypass sequences such as ``%0a``, ``%0d%0a``,
     ``%09``, ``%00``, ``%5c``, ``%e2%80%8b`` and ``%250a`` / ``%25250a`` without rejecting a
     legitimate ``%20`` space in a path or query. The loop stops when decoding no longer
-    changes the text (cap 4 rounds) so a long chain cannot spin.
+    changes the text so a long chain cannot spin.
+
+    v0.1.1: the old cap of 4 rounds returned False when the cap was reached even though the
+    text was still changing, so ``%252525250a`` (a 4x-encoded newline: round 4 leaves ``%0a``)
+    and anything deeper passed as "safe". Now up to :data:`MAX_DECODE_ROUNDS` rounds are
+    decoded, and a URL that is STILL changing after the cap (9+ layers of percent-encoding,
+    which no legitimate link needs) is reported unsafe instead of being waved through.
     """
     current = url
-    for _ in range(4):
+    for _ in range(MAX_DECODE_ROUNDS):
         try:
             decoded = urllib.parse.unquote(current, errors="replace")
         except Exception:
@@ -575,7 +584,7 @@ def _decodes_to_control(url):
         if decoded == current:
             return False
         current = decoded
-    return False
+    return True
 
 
 def _valid_url_host(hostname):

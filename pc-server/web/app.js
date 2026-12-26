@@ -6,8 +6,8 @@
   "use strict";
 
   var LS = "padremote.";
-  // v0.1.0: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.0";
+  // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
+  var APP_VERSION = "0.1.1";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -393,6 +393,9 @@
         }
         setConnState(true, "", data.name || "");
         if (path === "/api/status" || path === "/api/ping") noteServerVersion(data);
+        // v0.1.1: a drag-lock release that failed while the PC was unreachable is retried now
+        // that a request got through again (the button-up request itself never recurses).
+        if (buttonUpPending && !dragLock && path !== "/api/mouse/button") sendButtonUp(true);
         // Any successful call proves the PC is awake: reset the backoff and keep the ping chain
         // alive (e.g. right after the user fixed the token and pressed Connect).
         pingDelay = PING_MS;
@@ -518,19 +521,28 @@
     flushScroll();
   }
 
+  // v0.1.1: take whole wheel notches out of the accumulator and leave the fraction behind.
+  // The PC server turns a delta into int(round(dy)), so sending every tiny touchmove delta as
+  // it was dropped anything under 0.5 — a slow drag at low scroll sensitivity scrolled nothing.
+  function takeWheel() {
+    var dx = Math.round(pendScroll.dx), dy = Math.round(pendScroll.dy);
+    pendScroll.dx -= dx; pendScroll.dy -= dy;
+    return { dx: dx, dy: dy };
+  }
+
   function flushScroll() {
     if (scrollBusy) return;
-    if (Math.abs(pendScroll.dx) < 0.01 && Math.abs(pendScroll.dy) < 0.01) return;
+    var first = takeWheel();
+    if (!first.dx && !first.dy) return;
     scrollBusy = true;
-    (function step() {
-      var dx = pendScroll.dx, dy = pendScroll.dy;
-      pendScroll.dx = 0; pendScroll.dy = 0;
-      if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) { scrollBusy = false; return; }
-      api("/api/mouse/scroll", { dx: round2(dx), dy: round2(dy) }, true).then(function (r) {
+    (function step(w) {
+      api("/api/mouse/scroll", { dx: w.dx, dy: w.dy }, true).then(function (r) {
         if (!r.ok) { pendScroll.dx = 0; pendScroll.dy = 0; scrollBusy = false; return; }
-        step();
+        var next = takeWheel();
+        if (!next.dx && !next.dy) { scrollBusy = false; return; }
+        step(next);
       });
-    })();
+    })(first);
   }
 
   function click(button, count) {
@@ -680,13 +692,30 @@
   $("btnRight").addEventListener("click", function () { click("right", 1); });
   $("btnScroll").addEventListener("click", function () { haptic(10); setScrollMode(!scrollMode); });
 
+  // v0.1.1: set when a left-button-up could not be delivered (the connection dropped while the
+  // drag lock was on). The next successful request lifts it, so the PC's left button is never
+  // left held down after a reconnect.
+  var buttonUpPending = false;
+
+  /** Tells the PC to let go of the left button whenever a PC is configured. */
+  function sendButtonUp(silent) {
+    if (!configured()) return;
+    api("/api/mouse/button", { button: "left", state: "up" }, silent).then(function (r) {
+      buttonUpPending = !r.ok;
+    });
+  }
+
   /** Releases an active drag lock (and tells the PC to let go of the left button). */
   function releaseDragLock(send) {
     if (!dragLock) return;
     dragLock = false;
     var cb = $("dragLock");
     if (cb) cb.checked = false;
-    if (send && connStatus() === "on") api("/api/mouse/button", { button: "left", state: "up" }, true);
+    // v0.1.1: send whenever a PC is configured, not only while the last status looked reachable.
+    // A transient timeout while dragging used to leave the PC's left button held down: hiding
+    // the tab / switching tabs saw connStatus() !== "on" and skipped the release (Android sends
+    // it either way), and a reconnect never sent one either.
+    if (send && configured()) sendButtonUp(true);
   }
 
   $("dragLock").addEventListener("change", function (e) {
@@ -698,7 +727,10 @@
     }
     dragLock = on;
     haptic(14);
-    api("/api/mouse/button", { button: "left", state: on ? "down" : "up" });
+    if (on) buttonUpPending = false;
+    api("/api/mouse/button", { button: "left", state: on ? "down" : "up" }).then(function (r) {
+      if (!on) buttonUpPending = !r.ok;
+    });
     toast(on ? "드래그 잠금 켜짐 — 왼쪽 버튼을 누른 상태예요." : "드래그 잠금 꺼짐 — 왼쪽 버튼을 놓았어요.");
   });
 
@@ -817,14 +849,18 @@
   function hasEncodedUnsafe(s) {
     if (s.indexOf("%") < 0) return false;
     var cur = s;
-    for (var round = 0; round < 4; round++) {
+    // v0.1.1: 8 decode rounds and FAIL CLOSED. With 4 rounds the loop fell out and returned
+    // false while the text was still changing, so a 4x-encoded newline (%252525250a) and
+    // anything deeper passed (the Python core returned false there too). A chain that is still
+    // changing after 8 rounds is treated as unsafe.
+    for (var round = 0; round < 8; round++) {
       var dec;
       try { dec = decodeURIComponent(cur); } catch (e) { return true; }
       if (/[\u0000-\u001f\u007f-\u009f\u00ad\\\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/.test(dec)) return true;
       if (dec === cur) return false;
       cur = dec;
     }
-    return false;
+    return true;
   }
 
   function hasSchemeColon(text) {

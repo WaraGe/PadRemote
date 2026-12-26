@@ -58,7 +58,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.0 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.1 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -178,6 +178,9 @@ public final class MainActivity extends Activity {
   // Trackpad state.
   private boolean scrollMode;
   private boolean dragLock;
+  // v0.1.1: a drag-lock left-button-up that could not be delivered (connection dropped while
+  // dragging) is lifted again on the next reconnect. Written from the release thread.
+  private volatile boolean dragReleasePending;
   private boolean suppressToggle;
   private Button scrollBtn;
 
@@ -200,6 +203,10 @@ public final class MainActivity extends Activity {
   private final Object scrollLock = new Object();
   private double wheelDx;
   private double wheelDy;
+  // v0.1.1: sub-notch wheel remainder carried between requests (TrackpadMath.carryWheel), so a
+  // slow drag at low scroll sensitivity is not rounded away to 0 on the PC.
+  private double wheelRemX;
+  private double wheelRemY;
   private boolean scrollFlushing;
 
   // ---------------------------------------------------------------- lifecycle
@@ -392,10 +399,14 @@ public final class MainActivity extends Activity {
     Thread release =
         new Thread(
             () -> {
+              boolean ok = false;
               try {
-                c.execute(up);
+                ok = c.execute(up).ok();
               } catch (RuntimeException ignored) {
               }
+              // v0.1.1: a release that could not be delivered (the connection dropped while the
+              // drag lock was on) is remembered and lifted again on the next reconnect.
+              dragReleasePending = !ok && !dragLock;
             });
     release.setDaemon(true);
     release.start();
@@ -596,6 +607,8 @@ public final class MainActivity extends Activity {
         hadConnection = true;
         RemotePrefs.setConnected(this, true);
         changed = true;
+        // v0.1.1: a drag-lock button-up that failed while the PC was unreachable is sent now.
+        if (dragReleasePending && !dragLock) releaseButtonAsync();
       }
       if (lastErrorTag != null) {
         lastErrorTag = null;
@@ -1098,8 +1111,14 @@ public final class MainActivity extends Activity {
     final double dx;
     final double dy;
     synchronized (scrollLock) {
-      dx = wheelDx;
-      dy = wheelDy;
+      // v0.1.1: send whole notches only and carry the fraction to the next move. The PC turns
+      // the delta into int(round(dy)), so sending 0.3 directly used to scroll nothing at all.
+      double[] wx = TrackpadMath.carryWheel(wheelRemX, wheelDx);
+      double[] wy = TrackpadMath.carryWheel(wheelRemY, wheelDy);
+      dx = wx[0];
+      dy = wy[0];
+      wheelRemX = wx[1];
+      wheelRemY = wy[1];
       wheelDx = 0;
       wheelDy = 0;
     }
@@ -1133,6 +1152,8 @@ public final class MainActivity extends Activity {
                   synchronized (scrollLock) {
                     wheelDx = 0;
                     wheelDy = 0;
+                    wheelRemX = 0;
+                    wheelRemY = 0;
                     scrollFlushing = false;
                   }
                   render();
@@ -1177,6 +1198,13 @@ public final class MainActivity extends Activity {
     RemoteClient client = currentClient();
     dragLock = on;
     haptic(14);
+    if (on) {
+      dragReleasePending = false;
+    } else if (client.isConfigured() && !connected) {
+      // v0.1.1: the connection dropped while dragging, so the PC may still hold the left
+      // button: send the button-up as soon as the connection is back.
+      dragReleasePending = true;
+    }
     if (client.isConfigured()) {
       final RemoteProtocol.Request req = RemoteProtocol.button("left", on);
       if (connected) {
@@ -1186,6 +1214,8 @@ public final class MainActivity extends Activity {
               deliver(
                   () -> {
                     if (!alive()) return;
+                    // v0.1.1: the button-up did not reach the PC — retry it after reconnecting.
+                    if (!on) dragReleasePending = !r.ok();
                     boolean changed = applyConnectionState(r);
                     if (changed) render();
                   });

@@ -316,6 +316,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # ---- v0.0.3 CSRF / DNS-rebinding guard for /api/* -----------------------------
 
+    def _request_has_body(self):
+        """True when the request carries a body we are not going to read (v0.1.1).
+
+        Used on GET/HEAD/OPTIONS: those replies never consume a body, so a connection that
+        still has one queued on it must not be kept alive (the leftover bytes would be parsed
+        as the next request line on this keep-alive socket — request smuggling).
+        """
+        try:
+            if core.header_get(self.headers, "Transfer-Encoding"):
+                return True
+            raw = str(self.headers.get("Content-Length", "0") or "0").strip()
+            return raw not in ("", "0")
+        except Exception:
+            return True
+
     @staticmethod
     def _host_name(host_header):
         """Host header → hostname without its port (IPv6 brackets stripped), or "" if malformed."""
@@ -326,12 +341,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return ""
             rest = h[end + 1:]
             # v0.0.4: only "" or ":port" may follow the closing bracket ([::1]junk is refused).
-            if rest and not (rest.startswith(":") and rest[1:].isdigit()):
+            # v0.1.1: the port digits must be ASCII (str.isdigit() also accepts '８７６５').
+            if rest and not (rest.startswith(":") and rest[1:].isascii() and rest[1:].isdigit()):
                 return ""
             return h[1:end]
         if h.count(":") == 1:
             name, port = h.split(":", 1)
-            return name if port.isdigit() else ""
+            return name if port.isascii() and port.isdigit() else ""
         if ":" in h:
             return ""
         return h
@@ -465,6 +481,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._handle("POST")
 
     def do_OPTIONS(self):
+        # v0.1.1: OPTIONS is refused with 405 and no CORS headers. Its body is never read, so a
+        # request that carries one closes the connection instead of leaving the body on the
+        # keep-alive socket to be parsed as the next request.
+        if self._request_has_body():
+            self.close_connection = True
         self._send(405, json.dumps({"ok": False, "error": "method_not_allowed"}))
 
     def _api_respond(self, method, path, body=None, head=False):
@@ -505,6 +526,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path, _query = self._split()
         head = method == "HEAD"
         if method == "GET" or head:
+            # v0.1.1: GET/HEAD never read a body; a request that sent one closes the connection
+            # after this reply so its leftover bytes cannot pose as the next request.
+            if self._request_has_body():
+                self.close_connection = True
             if path == "/setup" or path == "/setup.html":
                 if not self._is_loopback():
                     self._send(403, "loopback only", "text/plain; charset=utf-8", head=head)
@@ -522,6 +547,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if method == "POST":
             path_only = path
             if not path_only.startswith("/api/"):
+                # v0.1.1: this 404 does not read the POST body, so the connection cannot be
+                # reused — otherwise the unread body becomes the "next request" on the
+                # keep-alive socket (request smuggling). _send adds Connection: close.
+                self.close_connection = True
                 self._send(404, json.dumps({"ok": False, "error": "not_found"}))
                 return
             body, error = self._read_body()

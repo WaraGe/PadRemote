@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.0.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.1.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,15 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.1 additions
+
+- **Open-URL percent-decoding fails closed**: `_decodes_to_control` now unwraps up to 8 layers (`MAX_DECODE_ROUNDS`) and treats a chain that is still changing at the cap as unsafe. Before, the 4-round cap returned `False` on exhaustion, so a 4x-encoded newline (`%252525250a`) and anything deeper passed. The PWA `hasEncodedUnsafe` uses the same 8-round fail-closed rule.
+- **Unread bodies close the connection**: a POST to a non-`/api` path (404), an OPTIONS carrying a body, and a GET/HEAD carrying a body are answered without reading the body, so the connection is closed (`Connection: close`) instead of leaving those bytes to be parsed as the next request on the keep-alive socket (request smuggling). Body-less keep-alive traffic is unchanged.
+- **Host port digits are ASCII-only**: `Host: localhost:８７６５` / `[::1]:８７６５` (full-width digits, which `str.isdigit()` accepted) are refused with 403 `forbidden_host`.
+- **Win32 modifier release is exception-safe**: `_combo`, `_hold`, `_tap` and `release_modifiers` catch any `Exception` (not only `BackendError`), so an `OSError` / ctypes error during a key-up still lets go of every key pressed earlier in the combo.
+- **PWA v0.1.1** (`web/`): service worker cache `padremote-v0.1.1`; `APP_VERSION = "0.1.1"`; `MIN_SERVER_COMPAT` stays `0.0.6`. Whole-notch scroll carry (`takeWheel`) keeps the fraction of a wheel delta for the next move instead of letting the PC's `round()` drop slow scrolling; a drag-lock release that failed while disconnected is sent again on the next successful request.
+- **Server version**: `0.1.1` (`GET /api/status` → `version: "0.1.1"`, `GET /api/ping` → `serverVersion: "0.1.1"`). No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
 
 ## v0.1.0 additions
 

@@ -84,6 +84,27 @@ public final class TrackpadMath {
   }
 
   /**
+   * v0.1.1: turns fractional wheel deltas into whole wheel notches while carrying the remainder.
+   *
+   * <p>The PC server converts a wheel delta with {@code int(round(dy))}, so a delta under 0.5
+   * (a slow drag at low scroll sensitivity: 0.3 wheel per touch move) used to be rounded to 0
+   * and lost completely. The caller keeps the returned remainder and passes it in with the next
+   * delta: adding 0.3 five times sends 1 and 2 sends 1 (0.3+0.3=0.6 → 1, remainder -0.4; -0.4+0.3
+   * = -0.1 → 0; …). Negative deltas round the same way (Math.round(-0.6) = -1).
+   *
+   * @return {@code double[] {whole, remainder}} — {@code whole} is what to send now (0 when the
+   *     accumulated movement is still under half a notch) and {@code remainder} is kept for the
+   *     next call. NaN / infinite input resets both to 0.
+   */
+  public static double[] carryWheel(double remainder, double delta) {
+    double total = remainder + delta;
+    if (Double.isNaN(total) || Double.isInfinite(total)) return new double[] {0.0, 0.0};
+    double whole = Math.round(total);
+    if (whole == 0.0) return new double[] {0.0, total};
+    return new double[] {whole, total - whole};
+  }
+
+  /**
    * True when a gesture qualifies as a tap: one pointer, travel within {@code tapSlopDp} and
    * duration within {@link #TAP_MAX_MS}. A {@code null} or zero slop falls back to
    * {@link #TAP_SLOP_DP}.

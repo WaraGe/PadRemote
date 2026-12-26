@@ -406,8 +406,10 @@ class WindowsBackend(UnsupportedBackend):
             raise
         try:
             self._vk(vk, True)
-        except BackendError:
-            # The key-up itself failed (SendInput returned short): retry once, then re-raise.
+        except Exception:
+            # The key-up itself failed (SendInput came back short or the call raised): retry
+            # once with the never-raising helper, then re-raise (v0.1.1: any Exception, not
+            # only BackendError, so an OSError / ctypes error cannot leave the key down).
             self._try_keyup(vk)
             raise
 
@@ -420,6 +422,10 @@ class WindowsBackend(UnsupportedBackend):
         v0.0.4: the release loop runs in ``finally``. Before, a short SendInput mid-combo (e.g. a
         foreground window that refuses input) raised before the reversed release loop, leaving
         Ctrl / Alt / Shift held down on the PC until the user pressed and released them by hand.
+        v0.1.1: every key-up is attempted even when one of them raises something other than
+        BackendError (an OSError from ctypes, a BackendUnavailable, …). The old loop caught only
+        BackendError, so such an exception escaped the finally and skipped the release of the
+        modifiers still held.
         """
         vks = [VK[n] for n in names]
         pressed = []
@@ -434,7 +440,7 @@ class WindowsBackend(UnsupportedBackend):
                 vk = pressed.pop()
                 try:
                     self._vk(vk, True)
-                except BackendError:
+                except Exception:
                     release_failed = True
                     self._try_keyup(vk)
             if release_failed:
@@ -450,7 +456,8 @@ class WindowsBackend(UnsupportedBackend):
         finally:
             try:
                 self._vk(vk, True)
-            except BackendError:
+            except Exception:
+                # v0.1.1: any Exception (not only BackendError) still gets the best-effort retry.
                 self._try_keyup(vk)
 
     def release_modifiers(self):
@@ -458,21 +465,27 @@ class WindowsBackend(UnsupportedBackend):
 
         v0.0.5: every modifier gets its key-up attempt (with one retry) even when an earlier
         release fails; the first failure used to abort the loop and leave the remaining
-        modifiers held down. BackendError is raised after all four have been tried.
+        modifiers held down. v0.1.1: a failure is any Exception (not only BackendError), so an
+        OSError / ctypes error on Shift no longer skips Ctrl, Alt and Win; the first error text
+        is included in the BackendError raised after all four have been tried.
         """
         failed = []
+        first_error = None
         with self._input_lock:
             for name in MODIFIER_NAMES:
                 vk = VK[name]
                 try:
                     self._vk(vk, True)
-                except BackendError:
+                except Exception as exc:
+                    if first_error is None:
+                        first_error = exc
                     try:
                         self._vk(vk, True)
-                    except BackendError:
+                    except Exception:
                         failed.append(name)
         if failed:
-            raise BackendError("release_modifiers failed: " + ",".join(failed))
+            detail = ": %s" % first_error if first_error is not None else ""
+            raise BackendError("release_modifiers failed: " + ",".join(failed) + detail)
 
     # ---- mouse --------------------------------------------------------------
 

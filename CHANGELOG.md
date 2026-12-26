@@ -2,6 +2,30 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.1) — 스크롤 정수 노치 캐리 · 드래그 잠금 끊김 안전 · 서버·PWA·업데이터 심층 감사 (11번째 릴리스)
+
+**느린 스크롤이 PC의 반올림에 사라지던 문제를 정수 노치 캐리로 고치고(Android·PWA), 드래그 잠금 해제가 끊김 중 실패해도 재연결 순간 PC 왼쪽 버튼을 자동으로 놓으며, 원격 열기 URL의 4중 이상 인코딩 우회·요청 밀수·Win32 수정 키 미해제·업데이터 `.part`/심볼릭 링크 경계를 재현·수정한 심층 감사 릴리스입니다. `versionCode 11`·`versionName 0.1.1`.**
+
+### 1) 실용 개선 — 스크롤 정수 노치 캐리
+- PC 서버의 `WindowsBackend.scroll`은 휠 델타를 `int(round(dy))`로 바꾸므로 0.5 미만의 델타(낮은 스크롤 감도에서 천천히 미는 0.3 노치 등)가 0으로 반올림되어 사라졌습니다.
+- Android `TrackpadMath.carryWheel(remainder, delta)` → `{whole, remainder}`를 추가하고 `MainActivity.flushScroll()`가 정수 노치만 보내며 나머지를 `wheelRemX/Y`에 이월합니다(합 불변: 12×0.1 → 1노치·나머지 0.2).
+- PWA `flushScroll()`도 `takeWheel()`로 정수 노치만 보내고 나머지를 `pendScroll`에 남깁니다(10×0.45 → 노치 1+4, 합 5; 이전에는 `round2(0.45)`가 PC에서 0으로 반올림).
+
+### 2) 끊김 안전 — 드래그 잠금 해제 재시도
+- PWA `releaseDragLock(send)`는 `connStatus() === "on"`일 때만 버튼 업을 보내, 타임아웃으로 연결이 "끊김"으로 바뀐 뒤 탭을 숨기거나 탭을 옮기면 PC 왼쪽 버튼을 누른 채 남았습니다. 이제 PC가 설정돼 있으면 항상 버튼 업을 보내고, 그 요청이 실패하면 `buttonUpPending`을 세워 다음 성공 요청(재연결 핑 포함) 때 자동으로 다시 보냅니다.
+- Android도 `dragReleasePending`을 두어 `releaseButtonAsync()`의 버튼 업이 실패하면 `applyConnectionState`의 재연결 성공 시 자동으로 다시 놓습니다.
+
+### 3) 심층 감사 · 수정 (재현 + 회귀 테스트)
+- **원격 열기 URL 4중 인코딩 우회 (PC 서버 + PWA)**: `_decodes_to_control`의 4회 캡이 소진 시 `False`를 돌려줘 `%252525250a`(4중 인코딩 개행) 이상이 통과했습니다. `MAX_DECODE_ROUNDS = 8`까지 풀고, 상한에서도 계속 변하면 `True`(불안전, fail-closed)를 돌려줍니다. PWA `hasEncodedUnsafe`도 8회 fail-closed. 1~12중 인코딩 `%0a`·`%5c`·`\u200b` 등 거부, 7중 이하 정상 공백(`%20`)은 허용.
+- **PC 서버 요청 밀수/경계**: ① 비-`/api` POST 404는 본문을 읽지 않으므로 `close_connection = True`(Connection: close)로 닫아 본문이 다음 요청으로 해석되지 않게 했습니다. ② 본문이 있는 OPTIONS(405)·GET/HEAD(정상 응답)도 연결을 닫습니다(`_request_has_body`). ③ `Host` 포트는 ASCII 숫자만 허용해 `localhost:８７６５`·`[::1]:８７６５`가 403 `forbidden_host`가 됩니다. ④ 20만 중첩 JSON은 400 `invalid_json` 후에도 서버가 정상 응답함을 HTTP로 고정했습니다.
+- **Win32 수정 키 해제 예외 안전**: `_combo`의 해제 루프·`_hold`·`_tap`·`release_modifiers`가 `BackendError`만 잡아, Shift 키업에서 `OSError`가 나면 finally가 중단되어 Ctrl이 눌린 채 남았습니다(재현: 콤보 `ctrl+shift+t`에서 Ctrl 키업 0회). 이제 모든 `Exception`을 잡아 실패한 키는 한 번 더 시도하고 나머지 키를 전부 놓습니다.
+- **AppUpdater `.part` 정리 범위**: `storeVerifiedApk`의 사후 정리가 `endsWith(".part")`라 다른 앱·무관한 `notes.part`까지 지웠습니다. `PadRemote-` 접두의 `.apk`·`.apk.part`·`.apk.idsig`만 지우고 하위 폴더·무관 파일을 보존합니다.
+- **AppUpdater 심볼릭 링크**: `apkFileIntact`는 `Files.isSymbolicLink`면 false(링크는 대기 APK가 아님). `cleanupStaleApks`는 `PadRemote-` 이름의 링크(끊긴 링크·디렉터리 링크 포함)를 링크 자체만 해제하고 대상은 건드리지 않습니다. `storeVerifiedApk`는 `.part`/대상 자리에 심링크가 있으면 쓰기 전에 링크를 제거해 링크 대상을 덮어쓰지 않습니다.
+- **열린 다이얼로그 테마 재색칠 재확인**: `onConfigurationChanged`가 `render()` 뒤 `restyleActiveDialog()`를 호출하고, 세 다이얼로그 빌더의 모든 색 적용이 `trackDialogText/Field/Background`·`dialogButton` 훅을 거쳐 야간/주간 전환 즉시 재색칠됨을 소스 테스트로 고정했습니다.
+- **PC 서버 재확인**: `/api/*` Origin/Host/Sec-Fetch-Site·`AuthThrottle` 경계는 그대로이며, HEAD 무본문·고수위 시계·`parse_port_arg`·cp1252 콘솔 회귀 테스트가 계속 통과합니다.
+- `RemoteProtocol.VERSION 0.1.1`, `AppUpdater.USER_AGENT PadRemote/0.1.1`, manifest `versionCode 11`/`versionName 0.1.1`, `padremote_core.py VERSION 0.1.1`, `sw.js` 캐시 `padremote-v0.1.1`, `APP_VERSION 0.1.1`.
+- 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.1.1.md` 갱신.
+
 ## 변경점 (v0.1.0) — 앱 정보 카드·내보내기 결과 수치 · 최종 회귀 감사 (10번째 릴리스)
 
 **연결 · 설정 맨 아래 `앱 정보` 카드(버전·권한 4개 칩·PC 서버 최소 호환·저장 PC 배지)와 백업 내보내기 결과의 PC/칩 수 표시를 추가하고, 0.0.x 시리즈를 마감하는 최종 회귀 감사(HTML 주석·DOCTYPE·PI 건너뛰기, 인용 속성 `>`, 선형 스캔, 예산 중단 조각 태그 차단, `\u` ASCII hex)를 마쳤습니다. 사용자 버전 규칙에 따른 10번째 릴리스로 `versionCode 10`·`versionName 0.1.0`입니다.**
