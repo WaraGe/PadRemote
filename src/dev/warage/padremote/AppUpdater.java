@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.7";
+  public static final String USER_AGENT = "PadRemote/0.1.8";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -1362,6 +1362,12 @@ public final class AppUpdater {
         }
         if (b1 == '/') {
           if (i + 2 >= len) break;
+          if (data[i + 2] == '>') {
+            // v0.1.8: HTML5 `</>` emits nothing (not a bogus comment that would eat the next
+            // tag's '>' and lose a canonical link after it).
+            i += 3;
+            continue;
+          }
           if (!isAsciiLetter(data[i + 2])) {
             i += 2;
             state = 2;
@@ -1505,9 +1511,15 @@ public final class AppUpdater {
             i++;
           }
           if (i >= len) break;
-          if (st[14] == 1 && headTagNameIs(st, "head")) {
-            int b = data[i] & 0xff;
-            if (b == '>' || isHtmlSpace(data[i]) || b == '/') st[14] = 2;
+          int b = data[i] & 0xff;
+          boolean delimiter = b == '>' || isHtmlSpace(data[i]) || b == '/';
+          if (st[14] == 1 && delimiter && headTagNameIs(st, "head")) {
+            st[14] = 2;
+          } else if (st[14] == 0 && !delimiter) {
+            // v0.1.8: HTML5 keeps reading the tag name past '<', digits and other bytes
+            // (<script<x> is a tag named "script<x", not a raw-text <script>; <head<link> is
+            // not </head>). Mark it so no raw-text / head rule is applied to this tag.
+            st[14] = 3;
           }
           sub = 0;
           // fall through: the attribute state re-examines the current byte
@@ -1749,22 +1761,45 @@ public final class AppUpdater {
         i = end;
         continue;
       }
-      int j = i + 1;
-      int nameStart = j;
-      while (j < len && isAsciiLetter(data[j])) j++;
+      if (i + 1 >= len) break; // a lone '<' at the end of the buffered data
+      int b1 = data[i + 1] & 0xff;
+      if (b1 == '/') {
+        // v0.1.8: an end tag is not an element. HTML5 reads `</` + ASCII letter as an end tag
+        // (skip it whole — a `<link>` spelled inside its attributes is just an attribute),
+        // `</>` as nothing, and any other `</…` as a bogus comment up to the first '>'.
+        if (i + 2 >= len) break;
+        if (isAsciiLetter(data[i + 2])) {
+          int tagEnd = findTagEnd(data, i + 2, len);
+          if (tagEnd < 0) break;
+          i = tagEnd + 1;
+          continue;
+        }
+        if (data[i + 2] == '>') {
+          i += 3;
+          continue;
+        }
+        int end = indexOfBogusEnd(data, len, i + 2);
+        if (end < 0) break;
+        i = end;
+        continue;
+      }
+      if (!isAsciiLetter(data[i + 1])) {
+        // v0.1.8: HTML5 opens a tag only on `<` + ASCII letter. `<3 <link …>` is the text
+        // "<3" followed by a real <link> element, so scanning resumes just after this '<'.
+        i++;
+        continue;
+      }
+      int nameStart = i + 1;
+      int j = nameStart;
+      // v0.1.8: an HTML5 tag name runs until whitespace, '/' or '>' and may contain '<', digits
+      // and anything else: <link<link rel="canonical" …> is one tag named "link<link", not a
+      // <link> element, and <link2 <link …> is a <link2> element. The WHOLE name range is read
+      // and compared, so a fake link nested in a longer tag name can never beat the real one.
+      while (j < len && !isHtmlSpace(data[j]) && data[j] != '/' && data[j] != '>') j++;
+      if (j >= len) break; // incomplete tag at the end of the buffered data
       int nameLen = j - nameStart;
-      if (nameLen <= 0) {
-        i++;
-        continue;
-      }
-      String tagName = new String(data, nameStart, nameLen, java.nio.charset.StandardCharsets.US_ASCII)
-          .toLowerCase(Locale.ROOT);
-      boolean link = tagName.equals("link");
-      boolean meta = tagName.equals("meta");
-      if (j < len && !(isHtmlSpace(data[j]) || data[j] == '>' || data[j] == '/')) {
-        i++;
-        continue;
-      }
+      boolean link = equalsAsciiIgnoreCase(data, nameStart, j, "link");
+      boolean meta = equalsAsciiIgnoreCase(data, nameStart, j, "meta");
       int tagEnd = findTagEnd(data, j, len);
       if (tagEnd < 0) break; // incomplete tag at the end of the buffered data
       if (!link && !meta) {
@@ -1774,10 +1809,13 @@ public final class AppUpdater {
         // href='/releases/tag/v9.9.9'>") or inside a script string is text, not an element, so
         // it can no longer beat the page's real canonical link.
         i = tagEnd + 1;
-        if (isRawTextName(tagName)) {
-          int rawEnd = indexOfRawTextEnd(data, i, len, tagName);
-          if (rawEnd < 0) break; // unclosed raw text runs to the end of the document
-          i = rawEnd;
+        if (nameLen <= 9) {
+          String tagName = asciiLowerName(data, nameStart, j);
+          if (isRawTextName(tagName)) {
+            int rawEnd = indexOfRawTextEnd(data, i, len, tagName);
+            if (rawEnd < 0) break; // unclosed raw text runs to the end of the document
+            i = rawEnd;
+          }
         }
         continue;
       }
@@ -1790,11 +1828,11 @@ public final class AppUpdater {
         String key = elementAttr(data, j, tagEnd, "property");
         if (key == null || key.trim().isEmpty()) key = elementAttr(data, j, tagEnd, "name");
         if (key != null) {
-          String k = key.trim().toLowerCase(Locale.ROOT);
-          if (og == null && k.equals("og:url")) {
+          String k = key.trim();
+          if (og == null && asciiEqualsIgnoreCase(k, "og:url")) {
             String t = tagFromMetaUrl(elementAttr(data, j, tagEnd, "content"));
             if (t != null) og = t;
-          } else if (twitter == null && k.equals("twitter:url")) {
+          } else if (twitter == null && asciiEqualsIgnoreCase(k, "twitter:url")) {
             String t = tagFromMetaUrl(elementAttr(data, j, tagEnd, "content"));
             if (t != null) twitter = t;
           }
@@ -1817,9 +1855,44 @@ public final class AppUpdater {
     return (byte) ((c >= 'A' && c <= 'Z') ? c + 32 : c);
   }
 
+  /**
+   * v0.1.8: HTML5 whitespace is TAB (0x09), LF (0x0A), FF (0x0C), CR (0x0D) and space only —
+   * the vertical tab (0x0B) is NOT a space character in the HTML5 tokenizer (`<link\vrel=…>` is
+   * a tag named "link\vrel=…", never a <link>).
+   */
   private static boolean isHtmlSpace(byte b) {
     int c = b & 0xff;
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == 0x0B;
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+  }
+
+  /** v0.1.8: the same HTML5 whitespace set for an already-decoded Java string (no VT, NBSP…). */
+  private static boolean isHtmlSpaceChar(char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+  }
+
+  /**
+   * v0.1.8: ASCII-only case-insensitive equality (A–Z / a–z). String.equalsIgnoreCase folds
+   * Unicode per char: the Kelvin sign U+212A equals 'k', the Turkish dotless i U+0131 and the
+   * dotted I U+0130 equal 'i', so `canonıcal` / `CANONİCAL` used to pass as the rel token
+   * "canonical". HTML5 keyword matching is ASCII case-insensitive only.
+   */
+  static boolean asciiEqualsIgnoreCase(String a, String b) {
+    if (a == null || b == null || a.length() != b.length()) return false;
+    for (int i = 0; i < a.length(); i++) {
+      char x = a.charAt(i);
+      char y = b.charAt(i);
+      if (x >= 'A' && x <= 'Z') x = (char) (x + 32);
+      if (y >= 'A' && y <= 'Z') y = (char) (y + 32);
+      if (x != y) return false;
+    }
+    return true;
+  }
+
+  /** v0.1.8: ASCII-lower-cased tag name from a byte range (ISO-8859-1 keeps 1:1 char mapping). */
+  private static String asciiLowerName(byte[] data, int from, int to) {
+    byte[] b = new byte[Math.max(0, to - from)];
+    for (int k = 0; k < b.length; k++) b[k] = lowerAscii(data[from + k]);
+    return new String(b, java.nio.charset.StandardCharsets.ISO_8859_1);
   }
 
   /** True when data[at..] is the start of an HTML comment ({@code <!--}). */
@@ -2103,10 +2176,22 @@ public final class AppUpdater {
     return true;
   }
 
+  /**
+   * v0.1.8: splits the rel value on HTML5 whitespace only and compares each token with ASCII
+   * case folding. Before, rel.trim().split(...) + String.equalsIgnoreCase accepted a control
+   * byte at either end (String.trim strips every char <= U+0020, vertical tab included, so
+   * "canonical\v" became "canonical") and Unicode case folds (dotless i U+0131 / dotted I
+   * U+0130 → i, Kelvin sign → k). HTML5 splits rel on ASCII whitespace and matches ASCII only.
+   */
   private static boolean hasRelToken(String rel, String token) {
-    String[] parts = rel.trim().split("[ \t\n\r\f]+");
-    for (String part : parts) {
-      if (part.equalsIgnoreCase(token)) return true;
+    if (rel == null) return false;
+    int i = 0;
+    int n = rel.length();
+    while (i < n) {
+      while (i < n && isHtmlSpaceChar(rel.charAt(i))) i++;
+      int start = i;
+      while (i < n && !isHtmlSpaceChar(rel.charAt(i))) i++;
+      if (i > start && asciiEqualsIgnoreCase(rel.substring(start, i), token)) return true;
     }
     return false;
   }
@@ -2137,11 +2222,11 @@ public final class AppUpdater {
       if (semi > i + 1 && semi - i <= 10) {
         String ref = s.substring(i + 1, semi);
         String rep = null;
-        if (ref.equalsIgnoreCase("amp")) rep = "&";
-        else if (ref.equalsIgnoreCase("quot")) rep = "\"";
-        else if (ref.equalsIgnoreCase("apos") || ref.equals("#39")) rep = "'";
-        else if (ref.equalsIgnoreCase("lt")) rep = "<";
-        else if (ref.equalsIgnoreCase("gt")) rep = ">";
+        if (asciiEqualsIgnoreCase(ref, "amp")) rep = "&";
+        else if (asciiEqualsIgnoreCase(ref, "quot")) rep = "\"";
+        else if (asciiEqualsIgnoreCase(ref, "apos") || ref.equals("#39")) rep = "'";
+        else if (asciiEqualsIgnoreCase(ref, "lt")) rep = "<";
+        else if (asciiEqualsIgnoreCase(ref, "gt")) rep = ">";
         else if (ref.startsWith("#x") || ref.startsWith("#X")) {
           // v0.1.0: only plain hex digits (no sign, no non-ASCII digits).
           String digits = ref.substring(2);
@@ -2606,17 +2691,46 @@ public final class AppUpdater {
         // v0.1.6: an ordinary start/end tag enters mode 5, which skips the tag header
         // quote-aware (a comment/CDATA opener inside a quoted attribute value is text) while
         // still reading a marker inside an attribute value (href="…/releases/tag/…").
-        if (b1 == '/' && lt + 2 >= len) {
-          if (!eof) {
-            st[0] = lt;
+        // v0.1.8: HTML5 end-tag open state — `</` + ASCII letter is an end tag (mode 5), `</>`
+        // emits nothing, and any other `</…` is a bogus comment that runs to the first '>'.
+        // The old code treated `</3 <a href="/releases/tag/v9">` as text and picked the link
+        // out of what a browser reads as one comment.
+        if (b1 == '/') {
+          if (lt + 2 >= len) {
+            if (!eof) {
+              st[0] = lt;
+              st[1] = -1;
+              st[2] = 0;
+              return null;
+            }
+            st[0] = len;
             st[1] = -1;
             st[2] = 0;
             return null;
           }
+          int b2 = data[lt + 2] & 0xff;
+          if (b2 == '>') {
+            st[0] = lt + 3;
+            st[1] = -1;
+            st[2] = 0;
+            continue;
+          }
+          if (isAsciiLetter(data[lt + 2])) {
+            st[0] = lt + 1;
+            st[1] = -1;
+            st[2] = 5;
+            st[3] = 0;
+            mode = 5;
+            continue;
+          }
+          st[0] = lt + 2;
+          st[1] = -1;
+          st[2] = 2;
+          st[3] = 0;
+          mode = 2;
+          continue;
         }
-        boolean tagStart = isAsciiLetter((byte) b1);
-        boolean tagEndName = b1 == '/' && lt + 2 < len && isAsciiLetter(data[lt + 2]);
-        if (tagStart || tagEndName) {
+        if (isAsciiLetter((byte) b1)) {
           st[0] = lt + 1;
           st[1] = -1;
           st[2] = 5;
@@ -2701,8 +2815,7 @@ public final class AppUpdater {
         || c == '\t'
         || c == '\n'
         || c == '\r'
-        || c == '\f'
-        || c == 0x0B;
+        || c == '\f';
   }
 
   /**

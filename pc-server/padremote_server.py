@@ -188,7 +188,9 @@ def parse_port_arg(text):
     digits ('８０' == 80), silently binding a different port than the user typed. Only
     ASCII digits are accepted now.
     """
-    raw = "" if text is None else str(text).strip()
+    # v0.1.8: strip HTTP OWS (space / tab) only — str.strip() also removes Unicode spaces
+    # (U+00A0, U+3000, U+0085…), so "\u00a08765" used to pass as 8765.
+    raw = "" if text is None else str(text).strip(" \t")
     if not raw or len(raw) > 5 or not (raw.isascii() and raw.isdigit()):
         return None
     port = int(raw, 10)
@@ -470,6 +472,33 @@ def server_class_for(host):
     return PadRemoteServerV6 if core.is_ipv6_host(host) else PadRemoteServer
 
 
+def _strip_ows(value):
+    """HTTP optional whitespace (SP / HTAB) only (v0.1.8).
+
+    str.strip() removes every Unicode whitespace character, so a Host or Origin header with a
+    trailing U+00A0 / U+0085 / U+3000 / vertical tab was silently trimmed and accepted. RFC 9110
+    field values are only trimmed of SP and HTAB around the value.
+    """
+    return str(value if value is not None else "").strip(" \t")
+
+
+def _ascii_lower(text):
+    """Lower-case A-Z only (v0.1.8): str.lower() folds U+212A KELVIN SIGN to 'k', which could
+    make a non-ASCII Host/Origin compare equal to an ASCII one."""
+    return "".join(chr(ord(ch) + 32) if "A" <= ch <= "Z" else ch for ch in text)
+
+
+def _valid_port_text(port):
+    """Host/Origin port text: 1-5 ASCII digits with value 1..65535 (v0.1.8).
+
+    Rejects non-ASCII digits ('８７６５' — str.isdigit() accepts them), fullwidth punctuation,
+    signs, tabs and absurdly long digit runs ('99999999999999999999999').
+    """
+    if not (1 <= len(port) <= 5 and port.isascii() and port.isdigit()):
+        return False
+    return 1 <= int(port, 10) <= 65535
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "PadRemote/" + core.VERSION
@@ -645,7 +674,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     @staticmethod
     def _host_name(host_header):
         """Host header → hostname without its port (IPv6 brackets stripped), or "" if malformed."""
-        h = (host_header or "").strip()
+        h = _strip_ows(host_header)
         if h.startswith("["):
             end = h.find("]")
             if end <= 1:
@@ -653,12 +682,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             rest = h[end + 1:]
             # v0.0.4: only "" or ":port" may follow the closing bracket ([::1]junk is refused).
             # v0.1.1: the port digits must be ASCII (str.isdigit() also accepts '８７６５').
-            if rest and not (rest.startswith(":") and rest[1:].isascii() and rest[1:].isdigit()):
+            # v0.1.8: a port is 1-5 ASCII digits in 1..65535 (no fullwidth, no 0, no 20+ digits).
+            if rest and not (rest.startswith(":") and _valid_port_text(rest[1:])):
                 return ""
             return h[1:end]
         if h.count(":") == 1:
             name, port = h.split(":", 1)
-            return name if port.isascii() and port.isdigit() else ""
+            return name if _valid_port_text(port) else ""
         if ":" in h:
             return ""
         return h
@@ -677,10 +707,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return True
         except ValueError:
             pass
-        n = name.lower().rstrip(".")
+        # v0.1.8: ASCII-only host name. str.lower() folds the Kelvin sign to 'k' and
+        # str.isalnum() accepts fullwidth / Unicode letters, and rstrip(".") removed any number
+        # of trailing dots ("localhost.." passed as "localhost"). One trailing dot is the DNS
+        # root form; everything else is judged on ASCII A-Z, a-z, 0-9 and '-'.
+        n = _ascii_lower(name)
+        if n.endswith("."):
+            n = n[:-1]
+        if not n or not all(("a" <= c <= "z") or ("0" <= c <= "9") or c in ".-" for c in n):
+            return False
+        if n.startswith(".") or ".." in n:
+            return False  # empty DNS label ("pc..local" / ".local")
         if n == "localhost" or n.endswith(".local") or n.endswith(".lan") or n.endswith(".home.arpa"):
             return True
-        return "." not in n and all(c.isalnum() or c == "-" for c in n)
+        return "." not in n and all(("a" <= c <= "z") or ("0" <= c <= "9") or c == "-" for c in n)
 
     def _api_guard(self):
         """Blocks cross-site browser requests and DNS-rebinding Host headers on /api/*.
@@ -694,18 +734,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if len(host_values) > 1:
             # v0.1.3: two Host lines let a proxy and this server disagree on the authority.
             return 403, "forbidden_host"
-        host_header = (host_values[0] if host_values else "").strip()
+        host_header = _strip_ows(host_values[0] if host_values else "")
         if not self._is_allowed_host_name(self._host_name(host_header)):
             return 403, "forbidden_host"
         origin_values = _header_values(self.headers, "Origin")
         if len(origin_values) > 1:
             return 403, "forbidden_origin"
-        origin = (origin_values[0] if origin_values else "").strip()
+        origin = _strip_ows(origin_values[0] if origin_values else "")
         if origin:
-            expected = "http://" + host_header.lower()
-            if origin.rstrip("/").lower() != expected:
+            # v0.1.8: ASCII-only lower-casing and at most ONE trailing slash ("Origin: …//"
+            # is not a valid origin and no longer equals "http://host").
+            expected = "http://" + _ascii_lower(host_header)
+            o = _ascii_lower(origin)
+            if o.endswith("/"):
+                o = o[:-1]
+            if o != expected:
                 return 403, "forbidden_origin"
-        fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        fetch_site = _ascii_lower(_strip_ows(self.headers.get("Sec-Fetch-Site")))
         if fetch_site == "cross-site":
             return 403, "forbidden_origin"
         return None

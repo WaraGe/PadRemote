@@ -118,7 +118,7 @@
         <button class="btn full" id="clipGet" type="button">PC 클립보드 가져오기</button>
         <div class="divider"></div>
         <p class="caption">빠른 URL 칩 — 누르면 PC 브라우저에서 바로 열어요</p>
-        <div class="chip-row" id="urlChips"></div>
+        <div class="chip-row" id="urlChips" role="group" aria-label="빠른 URL 칩"></div>
         <button class="btn full" id="urlChipAdd" type="button">현재 입력을 URL 칩으로 저장</button>
         <div class="divider"></div>
         <p class="caption">최근 보낸 항목</p>
@@ -141,7 +141,7 @@
         <p class="caption" id="modHint">수정 키 잠금 꺼짐</p>
         <div class="divider"></div>
         <p class="caption">내 단축키 칩 — 자주 쓰는 단축키를 저장해 한 번에 보내요</p>
-        <div class="chip-row" id="keyChips"></div>
+        <div class="chip-row" id="keyChips" role="group" aria-label="빠른 단축키 칩"></div>
         <div class="chip-add">
           <select class="field" id="keyChipSelect" aria-label="단축키 칩으로 추가할 키"></select>
           <button class="btn" id="keyChipAdd" type="button">칩 추가</button>
@@ -269,11 +269,11 @@
         <p class="overline">THEME</p>
         <h2>화면 · 테마</h2>
         <p class="summary">밝은 화면, 어두운 화면, 또는 기기 설정을 따라가요.</p>
-        <div class="choice-row" id="themeChoices">
-          <button class="choice" data-theme-choice="dark" type="button">다크</button>
-          <button class="choice" data-theme-choice="light" type="button">라이트</button>
+        <div class="choice-row" id="themeChoices" role="group" aria-label="테마 선택">
+          <button class="choice" data-theme-choice="dark" type="button" aria-pressed="false">다크</button>
+          <button class="choice" data-theme-choice="light" type="button" aria-pressed="false">라이트</button>
         </div>
-        <button class="choice wide" data-theme-choice="system" type="button">자동 (기기 설정)</button>
+        <button class="choice wide" data-theme-choice="system" type="button" aria-pressed="false">자동 (기기 설정)</button>
         <p class="caption">자동은 기기의 다크 모드 설정을 그대로 따라가요.</p>
       </div>
 

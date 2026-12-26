@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.7.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.8.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,16 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.8 additions
+
+- **Host / Origin OWS only**: `_strip_ows()` trims only SP and HTAB around `Host`, `Origin` and `Sec-Fetch-Site`; `str.strip()` used to remove Unicode whitespace too, so `Host: 127.0.0.1:8765\xa0` or `Origin: http://…\x85` was accepted with 200 and is now refused with 403 `forbidden_host` / `forbidden_origin`.
+- **Host port and ASCII host names**: `_valid_port_text()` accepts 1–5 ASCII digits in 1..65535 only (fullwidth digits `８７６５`, `0`, 20-digit runs, `+8765` and spaces are refused). `_is_allowed_host_name()` uses `_ascii_lower()` and an ASCII-only character set, and strips at most ONE trailing dot (`localhost..` and empty `.local` labels, fullwidth letters and U+212A Kelvin are refused). `Origin` compares `http://` + ASCII-lower `Host` and allows at most one trailing slash (`…//` is 403).
+- **`parse_port_arg`**: strips SP/HTAB only (`" 8765 "` still accepted, `\u00a08765` / `\u30008765` refused).
+- **`AuthThrottle._now` monotonic under a bad clock**: non-finite clock readings (NaN / ±inf) fall back to the last good high-water time. NaN used to prune every failure on each call (no lockout ever) and +inf made `until - now` NaN so `check()`/`begin()` always returned 0.0; finite rollback handling is unchanged. 64 concurrent `begin()+finish(True)` threads still cap at the attempt budget.
+- **Unchanged boundaries re-checked**: the 0.25 s shared drain deadline, non-blocking 503 over 64 connections, single slot release in `shutdown_request`, config symlink/atomic write and C1 log-path sanitising.
+- **PWA v0.1.8** (`web/`): service worker cache `padremote-v0.1.8`; `APP_VERSION = "0.1.8"`; `MIN_SERVER_COMPAT` stays `0.0.6`. Theme choice buttons expose `aria-pressed` (set in `applyTheme`, initial `false` in `index.html` with `role="group" aria-label="테마 선택"`) and the URL / shortcut chip rows are labelled `role="group"` containers.
+- **Server version**: `0.1.8` (`GET /api/status` → `version: "0.1.8"`, `GET /api/ping` → `serverVersion: "0.1.8"`). No `/api/*` route or token boundary changed.
 
 ## v0.1.7 additions
 

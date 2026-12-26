@@ -690,6 +690,10 @@ final class Views {
             rounded(c, 0xffffffff, 14)));
     cell.setClickable(true);
     cell.setFocusable(true);
+    // v0.1.8: the selected flag is exposed to accessibility services (AccessibilityNodeInfo
+    // .isSelected → TalkBack says "선택됨" for the active saved PC / theme / language cell)
+    // alongside the "(선택됨)" wording in the content description.
+    cell.setSelected(selected);
     cell.setOnClickListener(v -> onClick.run());
     cell.setContentDescription(
         selected

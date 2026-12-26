@@ -58,7 +58,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.7 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.8 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -1676,6 +1676,9 @@ public final class MainActivity extends Activity {
       cell.setGravity(Gravity.CENTER);
       cell.setClickable(true);
       cell.setFocusable(true);
+      // v0.1.8: also expose the selected state itself (AccessibilityNodeInfo.isSelected) so
+      // TalkBack / Switch Access announce the current tab as selected, not only the label.
+      cell.setSelected(selected);
       cell.setContentDescription(
           Lang.f(selected ? "a11y_tab_selected" : "a11y_tab_unselected", label));
       cell.setForeground(
@@ -2406,6 +2409,8 @@ public final class MainActivity extends Activity {
       final boolean on = modArmed(canonMods, mod);
       Button mb = gridButton(modRow, modLabel(mod), false, () -> toggleModifier(mod));
       styleModButton(mb, on);
+      // v0.1.8: armed modifier buttons also carry the selected state for TalkBack.
+      mb.setSelected(on);
       mb.setContentDescription(
           Lang.f("keylock_mod_a11y", modLabel(mod), Lang.t(on ? "pill_on" : "pill_off")));
     }

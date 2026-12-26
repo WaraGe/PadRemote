@@ -2,6 +2,37 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.8) — HTML5 태그 열기·전체 태그 이름·ASCII rel 폴딩·Host/Origin OWS·선택 상태 접근성 감사 (18번째 릴리스)
+
+**앱 업데이터의 HTML 링크 스캐너가 이제 HTML5 토크나이저처럼 태그를 엽니다 — `<` 뒤에 ASCII 영문자가 와야 태그이고(`<3 <link …>`의 `<3`은 글자), 태그 이름은 공백·`/`·`>`까지의 전체 범위를 비교해(`<link<link …>`·`<link2 <link …>`·`</link <link …>`·`<script<x>`) 이름이 더 긴 가짜 `<link>`가 canonical을 가로채지 못하며, `</3 …>`는 첫 `>`까지의 보그스 주석, `</>`는 아무것도 아닌 것으로 건너뜁니다.** `rel` 토큰은 ASCII 화이트스페이스로만 나누고 **`asciiEqualsIgnoreCase`**로 접어 터키어 `ı`/`İ`·켈빈 기호 `K`(U+212A)의 유니코드 폴딩과 끝의 세로 탭·C0 제어문자 제거를 막았고, HTML5 공백에서 세로 탭(U+000B)을 뺐습니다. **PC 서버는 `Host`/`Origin`의 SP·HTAB만 OWS로 다듬고(`U+00A0`·`U+0085`·`U+000B` 거부), `Host` 포트는 1~5자리 ASCII 숫자 1~65535만 받으며, 허용 호스트 이름은 ASCII만·점 하나까지만 허용하고, `AuthThrottle`은 NaN/무한대 시계에도 잠금을 유지합니다.** 실용 개선으로 **선택 상태 접근성**(Android `setSelected` + TalkBack `(선택됨)`, PWA 테마 `aria-pressed`·칩 그룹)을 보강했습니다. `versionCode 18`·`versionName 0.1.8`.**
+
+### 1) 실용 개선 — 선택 상태 접근성 (Android · PWA)
+- **Android**: `Views.langChoiceCell`(저장된 PC 프로필·테마·언어 선택 칸), `MainActivity.bottomNav`의 현재 탭, 켜진 수정 키 잠금 버튼(`mb.setSelected(on)`)에 `setSelected(selected)`를 실어 `AccessibilityNodeInfo.isSelected`로 선택 상태가 전달됩니다. 기존 콘텐츠 설명의 `(선택됨)`(6개 언어 `a11y_*_selected`)과 함께 TalkBack·Switch Access가 활성 항목을 선택된 것으로 읽어요.
+- **PWA**: `applyTheme`이 `#themeChoices .choice`와 `자동 (기기 설정)` 버튼에 `aria-pressed="true|false"`를 설정하고, `index.html`의 테마 버튼은 초기 `aria-pressed="false"`와 `role="group" aria-label="테마 선택"`을 가집니다. URL·단축키 칩 줄은 `role="group"` + `aria-label`(빠른 URL 칩 / 빠른 단축키 칩)로 이름 붙였어요.
+
+### 2) 심층 감사 · 수정 (재현 + 회귀 테스트)
+
+#### `AppUpdater` — HTML5 태그 열기·전체 태그 이름·보그스 주석·`</>`·ASCII rel 폴딩
+- **HTML5 태그 열기**: `extractPriorityTag`가 `<` 뒤 ASCII 영문자일 때만 시작 태그를 읽습니다. `<3 <link rel="canonical" …>`는 `<3`을 글자로 두고 뒤의 `<link>`를 canonical로 인정하고(이전에도 맞았지만 전체 태그 이름 수정과 함께 전 컷 고정), `<` 뒤 비영문자는 이전처럼 `i++`로 다시 스캔합니다. `scanHtmlTagBytes`의 폴백 스캐너도 `</` 뒤 영문자가 아닌 `</3 …>`를 HTML5 보그스 주석으로 처리해 첫 `>`까지 건너뜁니다(이전에는 `</3 <a href="/releases/tag/v9.9.9">`의 링크를 읽어 실제로 canonical을 빼앗을 수 있었음 — 재현·수정). `</>`는 아무것도 내지 않고 다음 링크를 유지합니다.
+- **전체 태그 이름 범위**: `extractPriorityTag`는 태그 이름을 공백·`/`·`>`까지 읽어 전체 범위를 `equalsAsciiIgnoreCase`로 비교합니다. 이전에는 영문자만 이름으로 보고 다음 문자가 구분자가 아니면 `i++`로 다시 스캔해, `<link<link rel="canonical" href="/releases/tag/v9.9.9">`의 안쪽 `<link`를 진짜 `<link>`로 오인했고 `<link2 <link …>`도 같았습니다(재현·수정). 이제 `findTagEnd`로 태그 전체를 건너뛰고, 원시 텍스트 이름(`script`·`style` 등)은 이름 뒤 구분자가 있을 때만 적용합니다. 끝 태그 `</link <link rel="canonical" …>`는 `findTagEnd`로 통째로 건너뛰어 속성 안의 `<link>`를 요소로 보지 않습니다.
+- **헤드 토크나이저**: `scanHeadClose`의 `</>`(HTML5는 무시)와 태그 이름 뒤 비구분자(`<script<x>`는 이름이 `script<x`인 보통 요소로 원시 텍스트가 아님, `st[14] = 3`)를 처리합니다. 1바이트 컷부터 전 구간이 한 번에 읽은 결과와 같습니다.
+- **`asciiEqualsIgnoreCase`**: `hasRelToken`이 `rel.trim().split("[ \t\n\r\f]+")` + `String.equalsIgnoreCase`를 쓰던 것을 ASCII 화이트스페이스 분할 + `asciiEqualsIgnoreCase`로 바꿨습니다. `String.trim()`은 U+0020 이하를 모두 지워 끝의 세로 탭/제어문자(`canonical\u000B`, `\u0001canonical`)를 없앴고, `equalsIgnoreCase`는 `canonıcal`(U+0131)·`CANONİCAL`(U+0130)·켈빈 기호 U+212A를 `i`/`k`로 접었습니다(모두 재현·수정). `decodeHtmlEntities`의 엔티티 이름 비교와 `<meta property>` 키 비교도 ASCII 전용입니다.
+- **HTML5 공백에서 세로 탭 제외**: `isHtmlSpace`·`isTagDelimiter`에서 U+000B를 뺐습니다. `<link\vrel="canonical" …>`는 이름이 `link\vrel=…`인 태그이지 `<link>`가 아니고, URL 태그 런 뒤의 세로 탭은 구분자가 아닙니다. 폼피드(0x0C)·탭·개행은 계속 HTML5 공백입니다.
+
+#### PC 서버 (`pc-server/padremote_server.py`) · 코어 (`padremote_core.py`)
+- **Host/Origin OWS만 다듬기**: `_strip_ows`가 SP·HTAB만 지웁니다. `str.strip()`은 U+00A0(NBSP)·U+0085(NEL)·U+000B·U+3000 같은 유니코드 공백까지 지워 `Host: 127.0.0.1:8765\xa0`·`Origin: http://…\x85`가 200으로 통과하던 것을 실제 소켓으로 재현·수정(403 `forbidden_host`/`forbidden_origin`). `Sec-Fetch-Site`도 같은 규칙입니다.
+- **Host 포트·호스트 이름**: `_valid_port_text`가 1~5자리 ASCII 숫자 1~65535만 받습니다(전각 숫자 `８７６５`, `0`, 20자리 숫자 런, `+8765`, 공백 포함 거부). `_is_allowed_host_name`은 `_ascii_lower`와 ASCII 문자 집합만 쓰고, 끝점은 하나까지만 벗깁니다 — `localhost..`(이전 `rstrip(".")`로 `localhost`가 됨)·`.local`(빈 레이블)·전각/켈빈 호스트를 거부합니다. Origin 비교는 `http://host` 소문자 ASCII 비교에 슬래시 꼬리는 최대 하나만 허용합니다(`…//` 403).
+- **`parse_port_arg`**: `str.strip(" \t")`로 바꿔 `\u00a08765`·`\u30008765` 같은 유니코드 공백을 거부하고, 기존 `" 8765 "` 허용은 유지합니다.
+- **`AuthThrottle._now` 단조성**: NaN/±inf 시계 판독을 마지막 정상 시각으로 대체합니다. NaN은 `now - t < window`를 항상 거짓으로 만들어 실패 기록이 매번 지워지고 잠금이 절대 걸리지 않았으며, +inf는 `until - now`가 NaN이 되어 `check()`/`begin()`이 계속 0.0을 돌려줬습니다(재현·수정). 유한 시계의 고수위 오프셋·역행 보정은 그대로이고, 64스레드 동시 `begin()+finish(True)`에서 시도 한도 5가 지켜짐을 다시 고정했습니다.
+- **`_drain_leftover`·`_reject_busy` 재확인**: 0.25초 한 기한 공유, 비차단 503, 64 상한, `shutdown_request` 단일 슬롯 반환은 그대로입니다.
+
+#### Android / PWA — `RestoreDelta`·`MAX_AT_MS`·`backupSignature`·C1·회전 재확인
+- `MAX_AT_MS = 253402250399999`(UTC+14 `9999-12-31 23:59`, UTC `09:59`), `clampAtMs` 경계, `backupSignature` 토큰 무관·라벨 변경 감지, `PcProfiles`/`QuickChips`의 C1 정리, `RemoteBackup.quote`의 C1/U+2028·U+2029 `\uXXXX`, `RestoreDelta`의 동일/내용 변경 문장과 `backupNotice` 회전 보존을 JVM 테스트로 다시 고정했습니다. PWA `restoreDeltaText`·`BACKUP_MAX_AT_MS`·캐시 `padremote-v0.1.8`도 확인했습니다.
+
+### 3) 버전·문서
+- `RemoteProtocol.VERSION 0.1.8`, `AppUpdater.USER_AGENT PadRemote/0.1.8`, manifest `versionCode 18`/`versionName 0.1.8`, `padremote_core.py VERSION 0.1.8`, `sw.js` 캐시 `padremote-v0.1.8`, `APP_VERSION 0.1.8`.
+- 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.1.8.md` 갱신. 권한 4개 유지.
+
 ## 변경점 (v0.1.7) — TOCTOU 방어·MAX_AT_MS·C1 제어문자·복원 차이 요약 감사 (17번째 릴리스)
 
 **업데이트 APK를 내어 주는 `UpdateProvider.openFile`이 경로를 다시 열어 심볼릭 링크를 따라가던 TOCTOU를 `O_NOFOLLOW` + `fstat` `S_ISREG` + `ParcelFileDescriptor.dup`으로 없앴고, `storeVerifiedApk`는 남아 있던 `.part`(다른 파일과 하드 링크된 `.part` 포함)를 먼저 지우고 새 파일로 만든 뒤 연 직후 다시 확인하며, `apkFileIntact`는 `NOFOLLOW_LINKS` `FileChannel` 한 번 열기로 같은 채널에서 읽습니다.** 백업 JSON의 `exportedAt`에는 **`MAX_AT_MS` 시각 상한**(UTC+14에서도 9999년·16자)과 **C1 제어문자(U+0080–U+009F)** 정리·이스케이프를 넣었고, PC 서버의 잔여 바이트 드레인은 **0.25초 한 기한**을 공유하며 64개 초과 연결의 503 거절은 **비차단**으로 보냅니다. 실용 개선으로 **백업 복원 완료 요약**(복원 전 이 기기와 달라진 점)을 Android·PWA에 더했습니다. `versionCode 17`·`versionName 0.1.7`.**

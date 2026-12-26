@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.7";
+  var APP_VERSION = "0.1.8";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -207,9 +207,15 @@
     $$("#themeChoices .choice").forEach(function (b) {
       var on = b.getAttribute("data-theme-choice") === settings.theme;
       b.classList.toggle("is-selected", on);
+      // v0.1.8: the visual .is-selected fill alone was invisible to screen readers; the
+      // pressed state is now exposed as aria-pressed (VoiceOver / TalkBack "선택됨").
+      b.setAttribute("aria-pressed", on ? "true" : "false");
     });
     var auto = document.querySelector('.choice[data-theme-choice="system"]');
-    if (auto) auto.classList.toggle("is-selected", settings.theme === "system");
+    if (auto) {
+      auto.classList.toggle("is-selected", settings.theme === "system");
+      auto.setAttribute("aria-pressed", settings.theme === "system" ? "true" : "false");
+    }
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", dark ? "#0E1014" : "#F5F6F8");
   }

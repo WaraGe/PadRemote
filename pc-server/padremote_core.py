@@ -19,7 +19,7 @@ import time
 import unicodedata
 import urllib.parse
 
-VERSION = "0.1.7"
+VERSION = "0.1.8"
 # v0.0.6: wire API level reported by GET /api/ping and GET /api/status. An older PC server
 # (0.0.5 and earlier) answers /api/ping with 405 and has no serverVersion/capabilities fields,
 # so the Android app and the PWA can tell the user to update the PC server.
@@ -309,10 +309,21 @@ class AuthThrottle:
         keeps counting from the high-water mark; stored timestamps are never rewritten.
         """
         raw = float(self._clock())
+        # v0.1.8: a non-finite clock reading (NaN / +inf) cannot be allowed to poison the
+        # monotonic high-water mark. NaN made every ``now - t < window_s`` comparison false,
+        # so failures were pruned on each call and the client was never locked out; +inf made
+        # ``until - now`` NaN so check()/begin() reported 0.0 forever. Keep the last good time.
+        if not math.isfinite(raw):
+            raw = self._last if self._last is not None else 0.0
         t = raw + self._offset
+        if not math.isfinite(t):
+            t = self._last if self._last is not None else 0.0
+            self._offset = t - raw
         if self._last is not None and t < self._last:
             self._offset += self._last - t
             t = self._last
+        if not math.isfinite(self._offset):
+            self._offset = 0.0
         self._last = t
         return t
 
