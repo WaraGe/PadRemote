@@ -94,6 +94,11 @@ final class UpdateCenter {
         boolean ok, String fileName, String sha256, String reasonKey, String detail);
   }
 
+  /** v0.1.10: download progress callback ({@code total} is -1 when Content-Length is unknown); posted to the main thread. */
+  interface ProgressCallback {
+    void onProgress(long done, long total);
+  }
+
   /** True while a download+verify is running in this process (v1.1.5). */
   static boolean isDownloadInFlight() {
     return DOWNLOAD.isBusy();
@@ -412,6 +417,20 @@ final class UpdateCenter {
    */
   static void downloadAndVerify(
       final Context c, final AppUpdater.ReleaseInfo release, final String version, final DownloadCallback cb) {
+    downloadAndVerify(c, release, version, cb, null);
+  }
+
+  /**
+   * v0.1.10: streaming download into a {@code .part} file with progress. The file is verified
+   * (size, SHA-256, APK structure) BEFORE any existing APK is replaced; on any failure only the
+   * .part file is removed and the previously verified APK stays intact and installable.
+   */
+  static void downloadAndVerify(
+      final Context c,
+      final AppUpdater.ReleaseInfo release,
+      final String version,
+      final DownloadCallback cb,
+      final ProgressCallback progress) {
     final Context app = c.getApplicationContext();
     // v1.1.5: record the in-flight download before the background work starts, so a screen
     // recreated while it runs can adopt the completion callback (see adoptDownload).
@@ -441,59 +460,115 @@ final class UpdateCenter {
                 reasonKey = "update_download_failed";
                 detail = "APK asset not found";
               } else {
-                final byte[] bytes = AppUpdater.downloadBytes(apk.url);
-                if (bytes == null || bytes.length == 0) {
-                  reasonKey = "update_download_failed";
-                  detail = "download failed";
-                } else if (AppUpdater.apkProblem(apk, bytes) != null) {
-                  // v0.0.4: a damaged / non-APK / truncated download is refused before anything is
-                  // written to cache/updates (the stored pending APK stays untouched).
-                  reasonKey = "update_apk_corrupt";
-                  detail = AppUpdater.apkProblem(apk, bytes);
-                } else {
-                  // v1.1.2: use both SHA-256 sources. The API digest and the release's .sha256
-                  // asset are independent; when both exist they must agree before anything is
-                  // installed (parity with PadFont v1.1.1). The fallback path has no API digest,
-                  // so the .sha256 asset is its only source.
-                  String apiDigest = AppUpdater.expectedSha(apk, null);
-                  String shaFileText = null;
-                  AppUpdater.Asset shaAsset = AppUpdater.pickShaAsset(release, apk);
-                  if (shaAsset != null && !shaAsset.url.isEmpty()) {
-                    byte[] shaBytes = AppUpdater.downloadBytes(shaAsset.url);
-                    if (shaBytes != null) {
-                      shaFileText =
-                          new String(shaBytes, java.nio.charset.Charset.forName("UTF-8"));
-                    }
+                // v1.1.2: use both SHA-256 sources. The API digest and the release's .sha256
+                // asset are independent; when both exist they must agree before anything is
+                // installed (parity with PadFont v1.1.1). The fallback path has no API digest,
+                // so the .sha256 asset is its only source.
+                String apiDigest = AppUpdater.expectedSha(apk, null);
+                String shaFileText = null;
+                AppUpdater.Asset shaAsset = AppUpdater.pickShaAsset(release, apk);
+                if (shaAsset != null && !shaAsset.url.isEmpty()) {
+                  byte[] shaBytes = AppUpdater.downloadBytes(shaAsset.url);
+                  if (shaBytes != null) {
+                    shaFileText =
+                        new String(shaBytes, java.nio.charset.Charset.forName("UTF-8"));
                   }
-                  String expected = AppUpdater.reconcileSha(apiDigest, shaFileText);
-                  if (expected == null) {
-                    reasonKey = "update_sha_failed";
-                    detail = "no usable SHA-256 (missing or sources disagree)";
-                  } else if (!AppUpdater.verifySha256(bytes, expected)) {
-                    reasonKey = "update_sha_failed";
-                    detail = "SHA-256 mismatch";
+                }
+                String expected = AppUpdater.reconcileSha(apiDigest, shaFileText);
+                if (expected == null) {
+                  reasonKey = "update_sha_failed";
+                  detail = "no usable SHA-256 (missing or sources disagree)";
+                } else {
+                  final String fileName =
+                      AppUpdater.apkFileName(version.isEmpty() ? release.version : version);
+                  // v0.1.4: a linked / escaping updates directory is refused before the store
+                  // step (storeVerifiedApk checks it again).
+                  final File updateDir = UpdateProvider.safeUpdatesDir(app);
+                  if (updateDir == null) {
+                    reasonKey = "update_download_failed";
+                    detail = "unsafe updates dir";
+                  } else if (!updateDir.isDirectory() && !updateDir.mkdirs()) {
+                    reasonKey = "update_download_failed";
+                    detail = "cache dir";
+                  } else if (!AppUpdater.updatesDirSafe(updateDir)) {
+                    reasonKey = "update_download_failed";
+                    detail = "unsafe updates dir";
                   } else {
-                    final String fileName =
-                        AppUpdater.apkFileName(version.isEmpty() ? release.version : version);
-                    // v0.1.4: a linked / escaping updates directory is refused before the store
-                    // step (storeVerifiedApk checks it again).
-                    final File updateDir = UpdateProvider.safeUpdatesDir(app);
-                    if (updateDir == null) {
+                    final File partFile = new File(updateDir, fileName + ".part");
+                    // v0.1.10: stream into the .part file and report progress (throttled to a
+                    // changed percent or 150 ms) on the main thread.
+                    final int[] lastPct = {-1};
+                    final long[] lastTime = {0L};
+                    AppUpdater.ProgressListener listener =
+                        progress == null
+                            ? null
+                            : new AppUpdater.ProgressListener() {
+                              @Override
+                              public void onProgress(final long done, final long total) {
+                                long now = System.currentTimeMillis();
+                                int pct =
+                                    total > 0L
+                                        ? (int) Math.min(100L, (done * 100L) / Math.max(1L, total))
+                                        : -1;
+                                if (pct == lastPct[0] && now - lastTime[0] < 150L) return;
+                                lastPct[0] = pct;
+                                lastTime[0] = now;
+                                MAIN.post(
+                                    new Runnable() {
+                                      @Override
+                                      public void run() {
+                                        if (progress != null) progress.onProgress(done, total);
+                                      }
+                                    });
+                              }
+                            };
+                    AppUpdater.DownloadOutcome dl =
+                        AppUpdater.downloadToPartFile(apk.url, partFile, listener);
+                    if (!dl.ok) {
                       reasonKey = "update_download_failed";
-                      detail = "unsafe updates dir";
+                      detail = dl.error == null ? "download failed" : dl.error;
                     } else {
-                      // v1.1.4: atomic commit (tmp .part -> rename -> then drop older downloads).
-                      // A failed write keeps the previously verified pending APK that the install
-                      // screen may still be using, and leaves no partial file behind.
-                      AppUpdater.storeVerifiedApk(updateDir, fileName, bytes);
-                      prefs(app)
-                          .edit()
-                          .putString(KEY_PENDING_APK, fileName)
-                          .putString(KEY_PENDING_SHA, expected)
-                          .apply();
-                      ok = true;
-                      outFile = fileName;
-                      sha = expected;
+                      // v0.0.4/v0.1.10: structural corrupt-APK guard on the downloaded file,
+                      // before it can replace any existing APK.
+                      byte[] bytes = readFileBounded(partFile, AppUpdater.MAX_APK_BYTES);
+                      String problem = bytes == null ? "unreadable" : AppUpdater.apkProblem(apk, bytes);
+                      if (problem != null) {
+                        //noinspection ResultOfMethodCallIgnored
+                        partFile.delete();
+                        reasonKey = "update_apk_corrupt";
+                        detail = problem;
+                      } else {
+                        // v0.1.10: verify size + SHA-256 from the .part file itself, then one
+                        // atomic rename. Older PadRemote files are cleaned only after success.
+                        long expectedBytes = apk.size > 0L ? apk.size : dl.total;
+                        String commitError =
+                            AppUpdater.commitVerifiedPart(
+                                updateDir, fileName, expected, expectedBytes);
+                        if (commitError != null) {
+                          if ("sha_mismatch".equals(commitError)) {
+                            reasonKey = "update_sha_failed";
+                            detail = "SHA-256 mismatch";
+                          } else if ("size_mismatch".equals(commitError)) {
+                            reasonKey = "update_apk_corrupt";
+                            detail = "size_mismatch";
+                          } else if ("not_apk".equals(commitError)) {
+                            reasonKey = "update_apk_corrupt";
+                            detail = "not_apk";
+                          } else {
+                            reasonKey = "update_download_failed";
+                            detail = commitError;
+                          }
+                        } else {
+                          prefs(app)
+                              .edit()
+                              .putString(KEY_PENDING_APK, fileName)
+                              .putString(KEY_PENDING_SHA, expected)
+                              .apply();
+                          ok = true;
+                          outFile = fileName;
+                          sha = expected;
+                        }
+                      }
                     }
                   }
                 }
@@ -508,6 +583,34 @@ final class UpdateCenter {
             deliver(cb, ok, outFile, sha, reasonKey, detail);
           }
         });
+  }
+
+  /** Reads a plain file up to {@code cap} bytes (null when missing / linked / larger / unreadable). */
+  private static byte[] readFileBounded(File file, int cap) {
+    if (file == null || AppUpdater.isSymlink(file) || !file.isFile()) return null;
+    long len = file.length();
+    if (len <= 0L || len > cap) return null;
+    java.io.FileInputStream in = null;
+    try {
+      in = new java.io.FileInputStream(file);
+      byte[] out = new byte[(int) len];
+      int off = 0;
+      while (off < out.length) {
+        int n = in.read(out, off, out.length - off);
+        if (n <= 0) return null;
+        off += n;
+      }
+      return out;
+    } catch (Exception e) {
+      return null;
+    } finally {
+      if (in != null) {
+        try {
+          in.close();
+        } catch (java.io.IOException ignored) {
+        }
+      }
+    }
   }
 
   private static void deliver(

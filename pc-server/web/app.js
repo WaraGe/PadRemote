@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.9";
+  var APP_VERSION = "0.1.10";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -130,6 +130,12 @@
   // Round-trip time of the last status ping (ms), -1 when unknown / disconnected.
   var rttMs = -1;
   var hadConnection = !!conn.connected;
+  // v0.1.10: the pairing token is masked by default; one-tap recovery clears a stale error and
+  // re-probes /api/ping + /api/status, then picks the clearest next step.
+  var tokenRevealed = false;
+  var recoveryStep = 0;
+  var recoveryBusy = false;
+  var REC_STEP_NONE = 0, REC_STEP_TOKEN = 1, REC_STEP_NETWORK = 2, REC_STEP_RETRY = 3, REC_STEP_OK = 4;
 
   function saveSettings() { saveJSON("settings", settings); renderBackupLast(); }
   function saveConn() { saveJSON("conn", conn); }
@@ -223,6 +229,7 @@
     for (var mi = 0; mi < metas.length; mi++) {
       metas[mi].setAttribute("content", dark ? "#0E1014" : "#F5F6F8");
     }
+    updateSettingsSubtitles();
   }
 
   function applyGlass() {
@@ -235,6 +242,7 @@
     $("cardGlass").value = settings.cardGlass;
     updateRangeFill($("dockGlass"));
     updateRangeFill($("cardGlass"));
+    updateSettingsSubtitles();
   }
 
   function updateRangeFill(el) {
@@ -320,8 +328,11 @@
     $("padBadgeSub").textContent = sub || "눌러서 연결 설정 열기";
     $("padHint").textContent = state === "on" ? "손가락으로 움직이세요" : "먼저 연결 · 설정에서 PC를 연결하세요";
     renderConnLast();
+    renderLastConnected();
+    renderRecovery();
     renderServerCompat();
     renderBackupLast();
+    updateSettingsSubtitles();
   }
 
   // ------------------------------------------------------------------ server compatibility (v0.0.6)
@@ -421,6 +432,162 @@
     }
   }
 
+  // ------------------------------------------------------------------ last connection + one-tap recovery (v0.1.10)
+
+  /** Clean last-success stamp: "마지막 연결 · 오늘 01:20" / "어제 23:10" / "12월 25일 01:20" / "연결 기록 없음". */
+  function lastConnectedText(nowMs, lastOkMs) {
+    if (!(lastOkMs > 0)) return "연결 기록 없음";
+    var now = new Date(nowMs);
+    var then = new Date(lastOkMs);
+    if (!isFinite(then.getTime()) || !isFinite(now.getTime())) return "연결 기록 없음";
+    function p2(n) { return (n < 10 ? "0" : "") + n; }
+    function hm(d) { return p2(d.getHours()) + ":" + p2(d.getMinutes()); }
+    var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var day = new Date(then.getFullYear(), then.getMonth(), then.getDate());
+    var diff = Math.round((today.getTime() - day.getTime()) / 86400000);
+    if (diff === 0) return "마지막 연결 · 오늘 " + hm(then);
+    if (diff === 1) return "마지막 연결 · 어제 " + hm(then);
+    return "마지막 연결 · " + (then.getMonth() + 1) + "월 " + then.getDate() + "일 " + hm(then);
+  }
+
+  function renderLastConnected() {
+    var el = $("connLastConnected");
+    if (!el) return;
+    el.textContent = lastConnectedText(Date.now(), conn.lastOkAt || 0);
+  }
+
+  /** Same outcomes as Android's ConnectionRecovery: token / network (same Wi‑Fi · firewall) / retry. */
+  function recoveryPlan(errorTag, step) {
+    var tag = String(errorTag || "").toLowerCase();
+    var s = (step && step !== REC_STEP_NONE)
+      ? step
+      : (tag === "unauthorized" ? REC_STEP_TOKEN
+        : (tag === "http" || tag === "too_many" || tag.indexOf("http_") === 0 ? REC_STEP_RETRY : REC_STEP_NETWORK));
+    if (s === REC_STEP_TOKEN) {
+      return {
+        step: s,
+        title: "토큰 확인 필요",
+        body: "PC 서버 토큰이 바뀌었어요. PC 서버 화면의 새 토큰을 붙여넣고 원터치 복구를 다시 눌러 주세요."
+      };
+    }
+    if (s === REC_STEP_RETRY) {
+      return {
+        step: s,
+        title: "서버 응답 이상",
+        body: "PC 서버가 응답했지만 오류를 돌려줬어요. 잠시 후 원터치 복구를 다시 시도하세요."
+      };
+    }
+    return {
+      step: s,
+      title: "같은 Wi‑Fi · 방화벽 확인",
+      body: "PC가 켜져 있고 휴대폰과 같은 Wi‑Fi인지 확인하세요. Windows 방화벽에서 개인 네트워크의 서버 포트를 허용해야 해요."
+    };
+  }
+
+  function renderRecovery() {
+    var box = $("recoveryBox");
+    if (!box) return;
+    var show = recoveryBusy || (!conn.connected && !!conn.error && configured());
+    if (!show) { box.hidden = true; return; }
+    var plan = recoveryPlan(conn.error || conn.lastFailTag || "", recoveryStep);
+    $("recoveryTitle").textContent = plan.title;
+    $("recoveryBody").textContent = plan.body;
+    var btn = $("oneTapRecover");
+    btn.textContent = recoveryBusy ? "복구 확인 중…" : "원터치 복구";
+    btn.disabled = recoveryBusy;
+    // PWA stores no MAC, so Wake-on-LAN is the Android app's job (the text still names same Wi‑Fi/firewall).
+    if ($("recoveryWol")) $("recoveryWol").hidden = true;
+    box.hidden = false;
+  }
+
+  /** One raw probe (/api/ping or /api/status) that never changes connection state by itself. */
+  function recoveryProbe(path, token) {
+    return new Promise(function (resolve) {
+      var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 3500) : null;
+      function finish(r) { if (timer) clearTimeout(timer); resolve(r); }
+      try {
+        fetch(path, { headers: { "X-PadRemote-Token": token }, cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
+          .then(function (res) {
+            return res.json().catch(function () { return {}; }).then(function (d) {
+              finish({ status: res.status, data: d || {}, ok: !!res.ok });
+            });
+          })
+          .catch(function (err) {
+            finish({ status: 0, data: {}, ok: false, transport: true, tag: (err && err.name === "AbortError") ? "timeout" : "network" });
+          });
+      } catch (e) {
+        finish({ status: 0, data: {}, ok: false, transport: true, tag: "network" });
+      }
+    });
+  }
+
+  /**
+   * v0.1.10 원터치 복구: clears the stale transient error and retry backoff, checks
+   * GET /api/ping then GET /api/status, and presents the clearest next step.
+   */
+  function runOneTapRecovery() {
+    if (recoveryBusy) return;
+    var t = readConnInputs();
+    if (!t.host) { toast("PC IP 주소를 확인하세요."); return; }
+    if (!t.token) { toast("페어링 토큰을 입력하세요. PC 서버 화면에서 확인할 수 있어요."); return; }
+    conn.host = t.host; conn.port = t.port; conn.token = t.token;
+    conn.error = ""; conn.lastFailTag = "";
+    saveConn();
+    fillConnInputs();
+    // Clear the stale transient error / retry backoff and stop background polling while probing.
+    pingDelay = PING_MS;
+    stopPing();
+    pingSeq++;
+    pingBusy = false;
+    recoveryBusy = true;
+    recoveryStep = REC_STEP_NONE;
+    renderRecovery();
+    var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
+    recoveryProbe("/api/ping", conn.token).then(function (p) {
+      return recoveryProbe("/api/status", conn.token).then(function (s) {
+        return { ping: p, status: s };
+      });
+    }).then(function (res) {
+      var ping = res.ping;
+      var status = res.status;
+      recoveryBusy = false;
+      var statusOk = !!(status.ok && status.data && status.data.ok);
+      var step;
+      if (statusOk) step = REC_STEP_OK;
+      else if (!status.transport && status.status === 401) step = REC_STEP_TOKEN;
+      else if (!status.transport && status.status >= 400) step = REC_STEP_RETRY;
+      else step = REC_STEP_NETWORK;
+      recoveryStep = step;
+      if (step === REC_STEP_OK) {
+        setConnState(true, "", status.data.name || "");
+        noteServerVersion(status.data);
+        probeServerCompat();
+        rttMs = Math.max(0, Math.round(((window.performance && performance.now) ? performance.now() : Date.now()) - t0));
+        pingDelay = PING_MS;
+        hadConnection = true;
+        toast("다시 연결됐어요");
+        renderConnUI();
+        if (!document.hidden) scheduleNextPing(PING_MS);
+        return;
+      }
+      var tag;
+      if (status.transport) tag = status.tag || "network";
+      else if (status.status === 401) tag = "unauthorized";
+      else tag = (status.data && status.data.error) || ("http_" + status.status);
+      setConnState(false, tag);
+      rttMs = -1;
+      renderConnUI();
+      if (step === REC_STEP_TOKEN) {
+        toast("토큰 확인 필요");
+        var ti = $("tokenInput");
+        if (ti) { try { ti.focus(); } catch (e) {} }
+      } else {
+        toast("아직 연결되지 않았어요 — 안내를 확인하세요");
+      }
+    });
+  }
+
   function setConnState(ok, errorTag, pcName) {
     var changed = false;
     if (ok) {
@@ -431,6 +598,8 @@
       if (!conn.lastOkAt || now - conn.lastOkAt >= 30000) { conn.lastOkAt = now; changed = true; }
       else conn.lastOkAt = now;
       if (conn.lastFailTag) { conn.lastFailTag = ""; changed = true; }
+      // v0.1.10: a successful round trip is the recovery outcome — clear the failure plan.
+      if (recoveryStep !== REC_STEP_NONE) { recoveryStep = REC_STEP_NONE; changed = true; }
     } else {
       if (conn.error !== errorTag) { conn.error = errorTag; changed = true; }
       if (conn.connected) { conn.connected = false; changed = true; }
@@ -920,6 +1089,7 @@
       r1.value = v; r2.value = v;
       $(valId).textContent = v + "%"; $(valId2).textContent = v + "%";
       updateRangeFill(r1); updateRangeFill(r2);
+      updateSettingsSubtitles();
     }
     r1.addEventListener("input", function () { sync(r1); });
     r2.addEventListener("input", function () { sync(r2); });
@@ -936,6 +1106,7 @@
     el.addEventListener("change", function () {
       settings[key] = el.checked;
       saveSettings();
+      updateSettingsSubtitles();
       if (key === "haptics" && el.checked) haptic(12);
     });
   }
@@ -1249,6 +1420,7 @@
         return;
       }
       clearMods(false);
+      toast("이 키는 수정 키 조합 대상이 아니어서 잠금을 해제했어요");
     }
     api("/api/key", { action: action });
   }
@@ -1475,6 +1647,54 @@
     $("hostInput").value = conn.host || "";
     $("portInput").value = conn.port || 8765;
     $("tokenInput").value = conn.token || "";
+    renderTokenField();
+  }
+
+  // ------------------------------------------------------------------ token masking (v0.1.10)
+
+  /** Same rule as Android's SecretMask: ab••••yz (8+), a•••• (4-7), •••• (shorter), "" (none). */
+  function maskToken(token) {
+    var t = String(token === null || token === undefined ? "" : token).trim();
+    if (!t) return "";
+    if (t.length >= 8) return t.slice(0, 2) + "••••" + t.slice(-2);
+    if (t.length >= 4) return t.slice(0, 1) + "••••";
+    return "••••";
+  }
+
+  function tokenPreviewValue(raw) {
+    var t = String(raw === null || raw === undefined ? "" : raw).trim();
+    if (!t) return "토큰 없음";
+    return "토큰 미리보기: " + (tokenRevealed ? t : maskToken(t));
+  }
+
+  /** Applies the masked/revealed state to the token input, the 보기/숨기기 button and the preview. */
+  function renderTokenField() {
+    var input = $("tokenInput");
+    if (input) input.type = tokenRevealed ? "text" : "password";
+    var toggle = $("tokenToggle");
+    if (toggle) {
+      toggle.textContent = tokenRevealed ? "숨기기" : "보기";
+      toggle.setAttribute("aria-pressed", tokenRevealed ? "true" : "false");
+    }
+    var preview = $("tokenPreview");
+    if (preview) preview.textContent = tokenPreviewValue(input ? input.value : conn.token);
+  }
+
+  /**
+   * v0.1.10: a pasted pairing URL holds the raw token in the host field. Move the token into the
+   * masked token field and keep only host / port in the host field (pairing preview never leaves
+   * the secret visible).
+   */
+  function adoptPairingFromHostInput() {
+    var raw = $("hostInput").value.trim();
+    if (!raw) return;
+    var parsed = parsePairingLink(raw);
+    if (!parsed.token) return;
+    $("hostInput").value = parsed.host;
+    if (parsed.port > 0) $("portInput").value = String(parsed.port);
+    $("tokenInput").value = parsed.token;
+    tokenRevealed = false;
+    renderTokenField();
   }
 
   function readConnInputs() {
@@ -1491,6 +1711,7 @@
     var t = readConnInputs();
     if (!t.host) { toast("PC IP 주소를 확인하세요."); return; }
     if (!t.token) { toast("페어링 토큰을 입력하세요. PC 서버 화면에서 확인할 수 있어요."); return; }
+    recoveryStep = REC_STEP_NONE;
     conn.host = t.host; conn.port = t.port; conn.token = t.token;
     saveConn();
     fillConnInputs();
@@ -1515,6 +1736,7 @@
     var t = readConnInputs();
     if (!t.host) { toast("PC IP 주소를 확인하세요."); return; }
     if (!t.token) { toast("페어링 토큰을 입력하세요. PC 서버 화면에서 확인할 수 있어요."); return; }
+    recoveryStep = REC_STEP_NONE;
     conn.host = t.host; conn.port = t.port; conn.token = t.token;
     conn.connected = true; conn.error = "";
     rttMs = -1;
@@ -1537,6 +1759,7 @@
   $("connDisconnect").addEventListener("click", function () {
     releaseDragLock(true);
     clearMods(true);
+    recoveryStep = REC_STEP_NONE;
     conn.connected = false;
     conn.error = "";
     conn.pcName = "";
@@ -1550,6 +1773,31 @@
   });
 
   $("connTest").addEventListener("click", function () { testConnection(true); });
+
+  // v0.1.10: token 보기/숨기기 + 복사, pairing-URL extraction and one-tap recovery wiring.
+  if ($("tokenToggle")) {
+    $("tokenToggle").addEventListener("click", function () {
+      tokenRevealed = !tokenRevealed;
+      renderTokenField();
+    });
+  }
+  if ($("tokenCopy")) {
+    $("tokenCopy").addEventListener("click", function () {
+      var token = String($("tokenInput").value || conn.token || "").trim();
+      if (!token) { toast("토큰 없음"); return; }
+      copyFromButton($("tokenCopy"), token, "토큰을 복사했어요");
+    });
+  }
+  if ($("tokenInput")) {
+    $("tokenInput").addEventListener("input", function () { renderTokenField(); });
+  }
+  if ($("hostInput")) {
+    $("hostInput").addEventListener("blur", adoptPairingFromHostInput);
+    $("hostInput").addEventListener("change", adoptPairingFromHostInput);
+  }
+  if ($("oneTapRecover")) {
+    $("oneTapRecover").addEventListener("click", function () { runOneTapRecovery(); });
+  }
 
   $("connCopyCmd").addEventListener("click", function () {
     var port = Number(($("portInput").value || "8765").trim()) || 8765;
@@ -1927,6 +2175,123 @@
     return Object.prototype.hasOwnProperty.call(obj, key);
   }
 
+  // ------------------------------------------------------------------ v0.1.10 strict backup validation
+
+  /**
+   * Validates a parsed backup object strictly before anything is applied: explicit schema /
+   * version check, strict types for every structural member and every settings member. Returns
+   * {ok, field, reason} naming the exact invalid field — nothing is touched on failure.
+   */
+  function validateBackupObject(obj) {
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+      return { ok: false, code: "not_object", field: "root", reason: "JSON 최상위가 객체가 아니에요" };
+    }
+    if (!backupOwn(obj, "app") || obj.app !== BACKUP_APP) {
+      return { ok: false, code: "wrong_app", field: "app", reason: "PadRemote 백업이 아니에요 (app 값이 PadRemote가 아님)" };
+    }
+    if (!backupOwn(obj, "version") || typeof obj.version !== "number" || !isFinite(obj.version)
+        || Math.floor(obj.version) !== obj.version || obj.version < 1) {
+      return { ok: false, code: "bad_version", field: "version", reason: "version이 1이 아니에요" };
+    }
+    if (obj.version > BACKUP_VERSION) {
+      return { ok: false, code: "version_too_new", field: "version", reason: "이 앱보다 새 버전(" + obj.version + ")의 백업이라 열 수 없어요" };
+    }
+    if (backupOwn(obj, "schema")) {
+      if (typeof obj.schema !== "string") {
+        return { ok: false, code: "invalid_type", field: "schema", reason: "형식(타입)이 올바르지 않아요: schema" };
+      }
+      if (obj.schema !== BACKUP_SCHEMA) {
+        return { ok: false, code: "bad_schema", field: "schema", reason: "schema 값이 PadRemote.backup.v1이 아니에요" };
+      }
+    }
+    if (backupOwn(obj, "exportedAt")) {
+      var e = obj.exportedAt;
+      if (typeof e !== "number" || !isFinite(e) || Math.floor(e) !== e) {
+        return { ok: false, code: "invalid_type", field: "exportedAt", reason: "형식(타입)이 올바르지 않아요: exportedAt" };
+      }
+      if (e < 0 || e > BACKUP_MAX_AT_MS) {
+        return { ok: false, code: "out_of_range", field: "exportedAt", reason: "값이 허용 범위를 벗어났어요: exportedAt" };
+      }
+    }
+    if (backupOwn(obj, "includeTokens") && typeof obj.includeTokens !== "boolean") {
+      return { ok: false, code: "invalid_type", field: "includeTokens", reason: "형식(타입)이 올바르지 않아요: includeTokens" };
+    }
+    var arrFields = ["profiles", "urlChips", "keyChips"];
+    for (var i = 0; i < arrFields.length; i++) {
+      var f = arrFields[i];
+      if (backupOwn(obj, f) && !Array.isArray(obj[f])) {
+        return { ok: false, code: "invalid_type", field: f, reason: "형식(타입)이 올바르지 않아요: " + f };
+      }
+    }
+    if (backupOwn(obj, "settings")) {
+      var st = obj.settings;
+      if (!st || typeof st !== "object" || Array.isArray(st)) {
+        return { ok: false, code: "invalid_type", field: "settings", reason: "형식(타입)이 올바르지 않아요: settings" };
+      }
+      var nums = ["cursorSens", "scrollSens"];
+      for (var n = 0; n < nums.length; n++) {
+        var nk = nums[n];
+        if (backupOwn(st, nk) && (typeof st[nk] !== "number" || !isFinite(st[nk]))) {
+          return { ok: false, code: "invalid_type", field: "settings." + nk, reason: "형식(타입)이 올바르지 않아요: settings." + nk };
+        }
+      }
+      var bools = ["tapClick", "naturalScroll", "haptics"];
+      for (var b = 0; b < bools.length; b++) {
+        var bk = bools[b];
+        if (backupOwn(st, bk) && typeof st[bk] !== "boolean") {
+          return { ok: false, code: "invalid_type", field: "settings." + bk, reason: "형식(타입)이 올바르지 않아요: settings." + bk };
+        }
+      }
+    }
+    return { ok: true };
+  }
+
+  /** Full text validation (size cap, depth cap, JSON syntax, object shape) with a clear reason. */
+  function validateBackupText(text) {
+    if (typeof text !== "string") {
+      return { ok: false, code: "empty", field: "document", reason: "파일이 비어 있어요" };
+    }
+    var s = text;
+    if (s.charCodeAt(0) === 0xfeff) s = s.slice(1);
+    s = s.trim();
+    if (!s) return { ok: false, code: "empty", field: "document", reason: "파일이 비어 있어요" };
+    if (s.length > BACKUP_MAX_BYTES || backupUtf8Bytes(s, BACKUP_MAX_BYTES) > BACKUP_MAX_BYTES) {
+      return { ok: false, code: "too_large", field: "document", reason: "파일이 너무 커요 (최대 256 KB)" };
+    }
+    if (s.charAt(0) !== "{") {
+      return { ok: false, code: "not_object", field: "root", reason: "JSON 최상위가 객체가 아니에요" };
+    }
+    if (backupNestingExceeds(s, BACKUP_MAX_DEPTH)) {
+      return { ok: false, code: "too_deep", field: "root", reason: "JSON 중첩이 너무 깊어요 (최대 64단계)" };
+    }
+    var obj;
+    try {
+      obj = JSON.parse(s);
+    } catch (e) {
+      return { ok: false, code: "invalid_json", field: "document", reason: "JSON 형식이 올바르지 않아요" };
+    }
+    var shape = validateBackupObject(obj);
+    if (!shape.ok) return shape;
+    return { ok: true, obj: obj };
+  }
+
+  /** Two-line human-readable rejection: exact invalid field + reason. */
+  function backupRejectText(detail) {
+    var field = detail && detail.field && detail.field !== "document" ? detail.field : "문서 전체";
+    var reason = detail && detail.reason ? detail.reason : "JSON 형식이 올바르지 않아요";
+    return "문제 항목: " + field + "\n이유: " + reason;
+  }
+
+  /** Shows a validation rejection without touching any local profile / chip / setting. */
+  function showBackupReject(detail) {
+    var resultEl = $("backupResult");
+    if (resultEl) {
+      resultEl.textContent = backupRejectText(detail);
+      resultEl.hidden = false;
+    }
+    toast("백업 파일을 적용하지 않았어요: " + ((detail && detail.reason) ? detail.reason : ""), 3200);
+  }
+
   /**
    * Applies a parsed backup object (same shape as the Android RemoteBackup export) and returns
    * the restore summary, or null when the file is not a PadRemote backup (v0.0.6).
@@ -2118,8 +2483,11 @@
       var reader = new FileReader();
       reader.onload = function () {
         input.value = "";
-        var obj = parseBackupText(String(reader.result || ""));
-        var summary = applyBackupObject(obj);
+        // v0.1.10: validate BEFORE applying — a rejected file changes nothing (zero partial overwrite)
+        // and the result note names the exact invalid field and reason.
+        var detail = validateBackupText(String(reader.result || ""));
+        if (!detail.ok) { showBackupReject(detail); return; }
+        var summary = applyBackupObject(detail.obj);
         if (summary === null) { toast("백업 파일을 읽을 수 없어요. PadRemote 백업 JSON인지 확인하세요.", 3200); return; }
         var resultEl = $("backupResult");
         if (resultEl) { resultEl.textContent = backupSummaryText(summary) + (summary.delta ? "\n\n" + summary.delta : ""); resultEl.hidden = false; }
@@ -2130,6 +2498,155 @@
       };
       reader.onerror = function () { input.value = ""; toast("백업 파일을 열지 못했어요."); };
       reader.readAsText(file, "utf-8");
+    });
+  }
+
+  // ------------------------------------------------------------------ redacted diagnostic report (v0.1.10)
+
+  /** Masks a host for a shareable report: IPv4 keeps first two octets (192.168.•.•), IPv6 its first group. */
+  function reportMaskHost(host) {
+    var h = String(host === null || host === undefined ? "" : host).trim();
+    if (!h) return "";
+    var scheme = h.indexOf("://");
+    if (scheme >= 0) h = h.slice(scheme + 3);
+    var cut = h.indexOf("/");
+    if (cut >= 0) h = h.slice(0, cut);
+    cut = h.indexOf("?");
+    if (cut >= 0) h = h.slice(0, cut);
+    cut = h.indexOf("#");
+    if (cut >= 0) h = h.slice(0, cut);
+    var at = h.lastIndexOf("@");
+    if (at >= 0) h = h.slice(at + 1);
+    if (h.charAt(0) === "[") {
+      var close = h.indexOf("]");
+      h = close > 0 ? h.slice(1, close) : h.slice(1);
+    } else if (h.indexOf(":") >= 0 && h.indexOf("::") < 0) {
+      var c = h.lastIndexOf(":");
+      if (/^\d{1,5}$/.test(h.slice(c + 1))) h = h.slice(0, c);
+    }
+    if (!h) return "?";
+    if (h.indexOf(":") >= 0) {
+      var first = h.charAt(0) === ":" ? "" : h.slice(0, h.indexOf(":"));
+      return first ? first + ":••••" : "••••";
+    }
+    var oct = h.split(".");
+    if (oct.length === 4) {
+      var ok = true;
+      for (var i = 0; i < 4; i++) {
+        if (!/^\d{1,3}$/.test(oct[i]) || Number(oct[i]) > 255) ok = false;
+      }
+      if (ok) return oct[0] + "." + oct[1] + ".•.•";
+    }
+    var clean = h.replace(/[^0-9A-Za-z._-]/g, "");
+    return clean || "?";
+  }
+
+  /** Masks a MAC: keeps the first three octets (AA:BB:CC:••:••:••). */
+  function reportMaskMac(mac) {
+    var raw = String(mac === null || mac === undefined ? "" : mac).trim();
+    if (!raw) return "";
+    var hex = "";
+    for (var i = 0; i < raw.length && hex.length < 12; i++) {
+      if (/[0-9a-fA-F]/.test(raw.charAt(i))) hex += raw.charAt(i);
+    }
+    if (hex.length !== 12) return "••••";
+    hex = hex.toUpperCase();
+    return hex.slice(0, 2) + ":" + hex.slice(2, 4) + ":" + hex.slice(4, 6) + ":••:••:••";
+  }
+
+  /** Removes tokens, URL secrets, auth-header values and token-like runs; masks MACs and IPv4s. */
+  function reportRedactSecrets(text) {
+    var s = String(text === null || text === undefined ? "" : text);
+    if (!s) return "";
+    s = s.replace(/\b(bearer)\s+([A-Za-z0-9._~+/=-]{6,})/gi, "$1 [REDACTED]");
+    s = s.replace(/([?&](?:token|key|secret|auth|password|passwd|pwd)=)([^&#\s]+)/gi, "$1[REDACTED]");
+    s = s.replace(/\b(token|secret|password|passwd|pwd|auth|authorization|x-padremote-token|api[_-]?key)(\s*[:=]\s*)([^\s,;]+)/gi, "$1$2[REDACTED]");
+    s = s.replace(/[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(\.[A-Za-z0-9_-]{4,})?/g, "[REDACTED]");
+    s = s.replace(/\b[0-9a-fA-F]{24,}\b/g, "[REDACTED]");
+    s = s.replace(/[A-Za-z0-9+/=_-]{24,}/g, function (run) {
+      if (run === "REDACTED") return run;
+      return (/[0-9]/.test(run) && /[A-Za-z]/.test(run)) ? "[REDACTED]" : run;
+    });
+    s = s.replace(/\b(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b/g, function (m) { return reportMaskMac(m); });
+    s = s.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, function (ip) {
+      var p = ip.split(".");
+      for (var i = 0; i < p.length; i++) if (Number(p[i]) > 255) return ip;
+      return reportMaskHost(ip);
+    });
+    return s;
+  }
+
+  function reportNetText() {
+    try {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return "연결 없음";
+      var c = (typeof navigator !== "undefined" && navigator.connection) || null;
+      if (c && (c.type === "wifi" || c.type === "ethernet")) return "Wi‑Fi";
+      if (c && c.type === "cellular") return "모바일 데이터";
+    } catch (e) {}
+    return "확인 안 됨";
+  }
+
+  /** Structured, redacted report — app/server version, ping RTT, last error code, network, counts only. */
+  function buildDiagnosticReport(d) {
+    var lines = ["PadRemote 진단 보고서 (민감 정보 마스킹)"];
+    lines.push("앱 버전: v" + diagOneLine(d.appVersion, 24) + " (PWA)");
+    var host = diagOneLine(d.host, 253);
+    var port = Number(d.port);
+    if (!(port >= 1 && port <= 65535) || Math.round(port) !== port) port = 8765;
+    var endpoint = (host ? reportMaskHost(host) : "?") + ":" + port;
+    var label = diagOneLine(reportRedactSecrets(d.label), 64);
+    lines.push(label ? "PC: " + label + " (" + endpoint + ")" : "PC: " + endpoint);
+    var err = diagOneLine(d.lastErrorTag, 24).toLowerCase().replace(/[^a-z0-9_-]/g, "");
+    var state;
+    if (d.connected) state = "연결됨";
+    else state = err ? "연결 실패 (" + err + ")" : "확인 안 됨";
+    lines.push("상태: " + state);
+    var ver = diagVersion(d.serverVersion);
+    var compatText;
+    if (d.compatState === "ok") compatText = "호환 가능 (최소 v" + DIAG_MIN_COMPAT + ")";
+    else if (d.compatState === "outdated") compatText = "구버전 (최소 v" + DIAG_MIN_COMPAT + " 필요)";
+    else compatText = "호환 여부 확인 안 됨";
+    lines.push(ver ? "PC 서버: v" + ver + " · " + compatText : "PC 서버: 확인 안 됨");
+    var ms = Number(d.rttMs);
+    if (!isFinite(ms) || ms < 0) lines.push("RTT: 확인 안 됨");
+    else {
+      ms = Math.round(ms);
+      if (ms > 60000) ms = 60000;
+      lines.push("RTT: 상태 " + ms + "ms");
+    }
+    lines.push(err ? "마지막 오류 코드: " + err : "마지막 오류 코드: 없음");
+    lines.push(lastConnectedText(Number(d.nowMs) || Date.now(), Number(d.lastOkMs) || 0));
+    var failAt = Number(d.lastFailAt);
+    if (isFinite(failAt) && failAt > 0 && !d.connected) {
+      lines.push("마지막 시도: " + (diagAge(failAt, Number(d.nowMs) || Date.now()) || "?") + " · 실패 (" + (err || "?") + ")");
+    }
+    lines.push("네트워크: " + reportNetText());
+    lines.push("저장된 PC " + Math.max(0, d.profileCount | 0) + "대 · 칩 " + Math.max(0, d.chipCount | 0) + "개");
+    lines.push("PC MAC: 없음");
+    lines.push("※ 토큰·인증 헤더·페어링 URL 비밀값은 제외했고, MAC과 IP 끝자리는 가렸어요.");
+    return lines.join("\n");
+  }
+
+  if ($("connDiagExport")) {
+    $("connDiagExport").addEventListener("click", function () {
+      // Only plain values are passed to the builder; the token is not one of them.
+      var text = buildDiagnosticReport({
+        appVersion: APP_VERSION,
+        label: conn.pcName || "",
+        host: conn.host || "",
+        port: conn.port || 8765,
+        connected: !!conn.connected,
+        lastErrorTag: conn.error || "",
+        serverVersion: conn.serverVersion || "",
+        compatState: conn.serverCompat || "",
+        rttMs: rttMs,
+        lastOkAt: conn.lastOkAt || 0,
+        lastFailAt: conn.lastFailAt || 0,
+        nowMs: Date.now(),
+        profileCount: conn.host ? 1 : 0,
+        chipCount: urlChips.length + keyChips.length
+      });
+      copyFromButton($("connDiagExport"), text, "진단 로그를 복사했어요 (토큰·MAC·IP 마스킹)");
     });
   }
 
@@ -2246,6 +2763,46 @@
   });
   $("padBadge").addEventListener("click", function () { selectTab("settings"); });
 
+  // ------------------------------------------------------------------ compact 설정 (v0.1.10)
+  // Each 설정 card is a collapsible group: all collapsed by default, one open at a time, with a
+  // crisp live status on the right of the header row. Every control inside stays exactly the same.
+
+  function updateSettingsSubtitles() {
+    var connSub = $("grpConnSub");
+    if (connSub) connSub.textContent = configured() ? statusLabel() : "PC 미설정";
+    var padSub = $("grpPadSub");
+    if (padSub) padSub.textContent = "감도 " + settings.cursorSens + "/" + settings.scrollSens + "%";
+    var themeSub = $("grpThemeSub");
+    if (themeSub) themeSub.textContent = settings.theme === "dark" ? "다크" : settings.theme === "light" ? "라이트" : "자동";
+    var glassSub = $("grpGlassSub");
+    if (glassSub) glassSub.textContent = "하단 " + settings.dockGlass + "% · 카드 " + settings.cardGlass + "%";
+  }
+
+  function initSettingsGroups() {
+    var heads = $$("#page-settings .group-head");
+    if (!heads || !heads.length) return;
+    Array.prototype.forEach.call(heads, function (head) {
+      head.addEventListener("click", function () {
+        var card = head.parentNode;
+        var wasOpen = head.getAttribute("aria-expanded") === "true";
+        Array.prototype.forEach.call(heads, function (h) {
+          h.setAttribute("aria-expanded", "false");
+          var c = h.parentNode;
+          if (c && c.classList) c.classList.remove("is-open");
+          var cue = h.querySelector ? h.querySelector(".group-cue") : null;
+          if (cue) cue.textContent = "▸";
+        });
+        if (!wasOpen) {
+          head.setAttribute("aria-expanded", "true");
+          if (card && card.classList) card.classList.add("is-open");
+          var cue2 = head.querySelector ? head.querySelector(".group-cue") : null;
+          if (cue2) cue2.textContent = "▾";
+        }
+        haptic(8);
+      });
+    });
+  }
+
   // ------------------------------------------------------------------ boot
 
   function boot() {
@@ -2257,6 +2814,8 @@
     renderMods();
     renderUrlChips();
     renderKeyChips();
+    initSettingsGroups();
+    updateSettingsSubtitles();
     selectTab("pad");
     // Quietly confirm a saved connection on launch, like the Android app, then poll RTT.
     if (configured()) {

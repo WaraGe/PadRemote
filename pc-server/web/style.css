@@ -181,6 +181,34 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
   line-height: 1.38;
   white-space: pre-line;
 }
+/* v0.1.10: token mask controls, last-connection line and one-tap recovery box. */
+.token-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px; }
+.recovery-box {
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--warning-container);
+  color: var(--warning);
+  border: 1px solid var(--warning);
+  font-size: 13px;
+  line-height: 1.38;
+}
+.recovery-box[hidden] { display: none; }
+.recovery-title { margin: 0 0 4px; font-weight: 600; color: var(--warning); }
+.recovery-body { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+/* v0.1.10: compact 설정 — collapsible setting groups (header row + live status, one open at a time). */
+.card.group { padding-top: 12px; padding-bottom: 12px; }
+.group-head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 2px 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.group-titles { display: flex; flex-direction: column; min-width: 0; flex: 0 1 auto; }
+.group-titles .overline { margin: 0 0 1px; font-size: 10.5px; }
+.group-title { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
+.group-sub { flex: 1 1 auto; min-width: 0; text-align: right; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.group.is-open .group-sub { color: var(--primary); font-weight: 600; }
+.group-cue { flex: 0 0 auto; width: 18px; text-align: center; font-size: 15px; color: var(--muted); }
+.group.is-open .group-cue { color: var(--primary); }
+.group-body { display: none; padding-top: 8px; }
+.group.is-open { padding-bottom: 18px; }
+.group.is-open .group-body { display: block; }
 .footer { text-align: center; color: var(--muted); font-size: 13px; margin: 14px 0 26px; }
 .summary, .caption, .toggle-sub, .chip-empty, .pad-hint, .modal p, .toast { overflow-wrap: anywhere; }
 
@@ -581,7 +609,7 @@ html[data-theme="light"] .dock-indicator {
   .status-row { flex-wrap: wrap; gap: 6px; }
 }
 @media (min-width: 640px) {
-  /* v0.1.9: on an iPhone in landscape the notch / home indicator takes ~44 px on each side —
+  /* v0.1.10 (kept from v0.1.9): on an iPhone in landscape the notch / home indicator takes ~44 px on each side —
      the old fixed 28 px padding overrode the safe-area inset and put cards under the notch. */
   .pages { padding-left: max(28px, env(safe-area-inset-left, 0px)); padding-right: max(28px, env(safe-area-inset-right, 0px)); }
 }

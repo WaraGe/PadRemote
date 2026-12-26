@@ -466,6 +466,159 @@ public final class RemoteBackup {
   // ---------------------------------------------------------------- parse
 
   /**
+   * v0.1.10: outcome of {@link #validate(String)}. On rejection {@code backup} is null, so the
+   * caller can refuse the file before writing anything (zero partial overwrite); {@code field}
+   * names the exact invalid member and {@code reason} is the localized human-readable reason.
+   */
+  public static final class Validation {
+    public final boolean ok;
+    public final Backup backup;
+    /** Stable machine code: too_large, too_deep, empty, not_object, invalid_json, wrong_app,
+     * bad_version, version_too_new, bad_schema, invalid_type, out_of_range, invalid_value. */
+    public final String code;
+    /** Exact invalid member path (e.g. "settings.tapClick"), or "document" for the whole file. */
+    public final String field;
+    /** Localized human-readable reason. */
+    public final String reason;
+
+    Validation(boolean ok, Backup backup, String code, String field, String reason) {
+      this.ok = ok;
+      this.backup = backup;
+      this.code = code == null ? "" : code;
+      this.field = field == null || field.isEmpty() ? "document" : field;
+      this.reason = reason == null ? "" : reason;
+    }
+
+    /** Localized display name of the invalid field (JSON member path, or "문서 전체"). */
+    public String fieldLabel() {
+      return "document".equals(field) ? Lang.t("backup_field_document") : field;
+    }
+
+    /** Two-line human-readable rejection text: invalid field + reason. */
+    public String detail() {
+      return Lang.f("backup_reject_body", fieldLabel(), reason);
+    }
+  }
+
+  private static Validation reject(String code, String field, String reasonKey, Object... args) {
+    String reason = args != null && args.length > 0
+        ? Lang.f(reasonKey, args)
+        : Lang.t(reasonKey);
+    return new Validation(false, null, code, field, reason);
+  }
+
+  /**
+   * v0.1.10: strict validation before any imported JSON is applied. Checks the explicit schema
+   * version ({@code schema}, when present, must be {@link #SCHEMA}; {@code version} must be an
+   * integer 1..{@link #FORMAT_VERSION}), the strict JSON type of every structural member
+   * ({@code app}, {@code exportedAt}, {@code includeTokens}, {@code profiles}, {@code urlChips},
+   * {@code keyChips}, {@code settings} and each settings member), the 256 KiB UTF-8 size cap and
+   * the nesting-depth cap. Settings values are clamped by the underlying {@link #parse(String)}.
+   * Returns a {@link Validation} with the exact invalid field and a human-readable reason on
+   * rejection; never throws.
+   */
+  public static Validation validate(String json) {
+    if (json == null) return reject("empty", "document", "backup_err_empty");
+    String text = json.trim();
+    if (text.isEmpty()) return reject("empty", "document", "backup_err_empty");
+    if (text.length() > MAX_BYTES || utf8Length(text) > MAX_BYTES) {
+      return reject("too_large", "document", "backup_err_too_large");
+    }
+    if (text.startsWith("\uFEFF")) text = text.substring(1).trim();
+    if (text.isEmpty()) return reject("empty", "document", "backup_err_empty");
+    if (text.charAt(0) != '{') return reject("not_object", "root", "backup_err_not_object");
+    Object root;
+    try {
+      root = new Parser(text, MAX_DEPTH).parse();
+    } catch (RuntimeException | StackOverflowError e) {
+      String msg = e instanceof RuntimeException ? ((RuntimeException) e).getMessage() : null;
+      if ("deep".equals(msg)) return reject("too_deep", "root", "backup_err_too_deep");
+      return reject("invalid_json", "document", "backup_err_invalid_json");
+    }
+    if (!(root instanceof Map)) return reject("not_object", "root", "backup_err_not_object");
+    Map<?, ?> map = (Map<?, ?>) root;
+    if (!APP_ID.equals(map.get("app"))) return reject("wrong_app", "app", "backup_err_wrong_app");
+
+    Object ver = map.get("version");
+    if (!(ver instanceof Number)) return reject("bad_version", "version", "backup_err_bad_version");
+    double v = ((Number) ver).doubleValue();
+    if (Double.isNaN(v) || Double.isInfinite(v) || v != Math.rint(v) || v < 1) {
+      return reject("bad_version", "version", "backup_err_bad_version");
+    }
+    if (v > FORMAT_VERSION) {
+      String shown = v == Math.rint(v) && Math.abs(v) < 1e15
+          ? String.valueOf((long) v)
+          : String.valueOf(v);
+      return reject("version_too_new", "version", "backup_err_version_newer", shown);
+    }
+
+    if (map.containsKey("schema")) {
+      Object schema = map.get("schema");
+      if (!(schema instanceof String)) return reject("invalid_type", "schema", "backup_err_invalid_type", "schema");
+      if (!SCHEMA.equals(schema)) return reject("bad_schema", "schema", "backup_err_bad_schema");
+    }
+
+    if (map.containsKey("exportedAt")) {
+      Object exportedAt = map.get("exportedAt");
+      if (!(exportedAt instanceof Number)) {
+        return reject("invalid_type", "exportedAt", "backup_err_invalid_type", "exportedAt");
+      }
+      double e = ((Number) exportedAt).doubleValue();
+      if (Double.isNaN(e) || Double.isInfinite(e) || e != Math.rint(e)) {
+        return reject("invalid_type", "exportedAt", "backup_err_invalid_type", "exportedAt");
+      }
+      if (e < 0 || e > (double) MAX_AT_MS) {
+        return reject("out_of_range", "exportedAt", "backup_err_out_of_range", "exportedAt");
+      }
+    }
+
+    if (map.containsKey("includeTokens") && !(map.get("includeTokens") instanceof Boolean)) {
+      return reject("invalid_type", "includeTokens", "backup_err_invalid_type", "includeTokens");
+    }
+    if (map.containsKey("profiles") && !(map.get("profiles") instanceof List)) {
+      return reject("invalid_type", "profiles", "backup_err_invalid_type", "profiles");
+    }
+    if (map.containsKey("urlChips") && !(map.get("urlChips") instanceof List)) {
+      return reject("invalid_type", "urlChips", "backup_err_invalid_type", "urlChips");
+    }
+    if (map.containsKey("keyChips") && !(map.get("keyChips") instanceof List)) {
+      return reject("invalid_type", "keyChips", "backup_err_invalid_type", "keyChips");
+    }
+    if (map.containsKey("settings")) {
+      Object settings = map.get("settings");
+      if (!(settings instanceof Map)) {
+        return reject("invalid_type", "settings", "backup_err_invalid_type", "settings");
+      }
+      Map<?, ?> sm = (Map<?, ?>) settings;
+      for (String key : new String[] {"cursorSens", "scrollSens"}) {
+        if (!sm.containsKey(key)) continue;
+        Object value = sm.get(key);
+        if (!(value instanceof Number)) {
+          return reject("invalid_type", "settings." + key, "backup_err_invalid_type", "settings." + key);
+        }
+        double n = ((Number) value).doubleValue();
+        if (Double.isNaN(n) || Double.isInfinite(n)) {
+          return reject("invalid_type", "settings." + key, "backup_err_invalid_type", "settings." + key);
+        }
+      }
+      for (String key : new String[] {"tapClick", "naturalScroll", "haptics"}) {
+        if (sm.containsKey(key) && !(sm.get(key) instanceof Boolean)) {
+          return reject("invalid_type", "settings." + key, "backup_err_invalid_type", "settings." + key);
+        }
+      }
+    }
+
+    Backup parsed;
+    try {
+      parsed = parse(json);
+    } catch (RuntimeException | StackOverflowError e) {
+      parsed = null;
+    }
+    if (parsed == null) return reject("invalid_value", "document", "backup_err_invalid_json");
+    return new Validation(true, parsed, "ok", "", "");
+  }
+
+  /**
    * Parses a backup JSON text. Returns null when the text is not a PadRemote backup of a
    * supported format version (wrong app marker, newer version, malformed JSON, over the size or
    * depth limit, or an unknown top-level {@code schema}). Individual invalid profiles / chips

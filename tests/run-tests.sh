@@ -39,6 +39,9 @@ mkdir -p build/test-classes
   src/dev/warage/padremote/AppFacts.java \
   src/dev/warage/padremote/TextLimits.java \
   src/dev/warage/padremote/ScreenFit.java \
+  src/dev/warage/padremote/SecretMask.java \
+  src/dev/warage/padremote/ConnectionRecovery.java \
+  src/dev/warage/padremote/DiagnosticReport.java \
   tests/dev/warage/padremote/PadRemoteTest.java
 
 echo "== Running JVM unit tests =="

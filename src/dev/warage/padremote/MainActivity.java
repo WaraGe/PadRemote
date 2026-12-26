@@ -60,7 +60,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.9 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.10 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -107,6 +107,13 @@ public final class MainActivity extends Activity {
   private String updateBusyText = "";
   private String updateNotice;
   private boolean updateNoticeError;
+  // v0.1.10: streaming download progress text + one-tap retry of the last failed download.
+  private String updateProgressText = "";
+  private TextView updateProgressView;
+  private AppUpdater.ReleaseInfo updateRetryRelease;
+  private String updateRetryVersion = "";
+  // v0.1.10: the release currently being downloaded, so a failure can offer 다시 시도.
+  private AppUpdater.ReleaseInfo updateDownloadingRelease;
 
   private final ExecutorService worker = Executors.newSingleThreadExecutor();
   private final Handler main = new Handler(Looper.getMainLooper());
@@ -138,6 +145,15 @@ public final class MainActivity extends Activity {
   private String wolNotice;
   private boolean wolNoticeError;
   private TextView connLastView;
+  // v0.1.10: token masking (hidden by default), last-connected stamp and one-tap recovery state.
+  private boolean tokenRevealed;
+  private TextView tokenPreviewView;
+  private TextView connLastConnectedView;
+  private int recoveryStep = ConnectionRecovery.STEP_NONE;
+  private boolean recoveryBusy;
+  private boolean recoveryAttempted;
+  // v0.1.10: compact 설정 tab — one collapsible group open at a time ("" = all collapsed).
+  private String settingsGroup = "";
   private String renderedSignature = "";
   // v0.0.5: JSON backup (SAF file picker; tokens excluded unless the user opts in).
   private static final int REQ_BACKUP_EXPORT = 4201;
@@ -305,6 +321,16 @@ public final class MainActivity extends Activity {
       backupNoticeWarning = state.getBoolean("backupNoticeWarning", false);
       serverCompatState = state.getString("serverCompatState", "");
       serverCompatVersion = state.getString("serverCompatVersion", "");
+      // v0.1.10: token reveal state, recovery outcome and the failed-download retry target.
+      tokenRevealed = state.getBoolean("tokenRevealed", false);
+      recoveryStep = state.getInt("recoveryStep", ConnectionRecovery.STEP_NONE);
+      recoveryAttempted = state.getBoolean("recoveryAttempted", false);
+      settingsGroup = state.getString("settingsGroup", "");
+      if (settingsGroup == null) settingsGroup = "";
+      updateRetryVersion = state.getString("updateRetryVersion", "");
+      if (updateRetryVersion != null && !updateRetryVersion.isEmpty()) {
+        updateRetryRelease = AppUpdater.fallbackRelease("v" + updateRetryVersion);
+      }
     }
     iconChoice = LauncherIcons.selected(this);
     LauncherIcons.sync(this);
@@ -354,6 +380,11 @@ public final class MainActivity extends Activity {
     out.putBoolean("backupNoticeWarning", backupNoticeWarning);
     out.putString("serverCompatState", serverCompatState == null ? "" : serverCompatState);
     out.putString("serverCompatVersion", serverCompatVersion == null ? "" : serverCompatVersion);
+    out.putBoolean("tokenRevealed", tokenRevealed);
+    out.putInt("recoveryStep", recoveryStep);
+    out.putBoolean("recoveryAttempted", recoveryAttempted);
+    out.putString("settingsGroup", settingsGroup == null ? "" : settingsGroup);
+    out.putString("updateRetryVersion", updateRetryVersion == null ? "" : updateRetryVersion);
   }
 
   @Override
@@ -774,6 +805,240 @@ public final class MainActivity extends Activity {
 
   private void refreshConnLast() {
     if (connLastView != null) connLastView.setText(connLastText());
+  }
+
+  // ---------------------------------------------------------------- v0.1.10 token mask + recovery
+
+  /** The ProfileStatus record for the endpoint currently in the connection fields, or null. */
+  private ProfileStatus.Entry currentStatusEntry() {
+    return ProfileStatus.find(
+        profileStatuses,
+        RemoteLink.cleanHost(hostText),
+        RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT));
+  }
+
+  /** True when a valid Wake-on-LAN MAC is entered (the recovery plan offers PC 깨우기). */
+  private boolean hasSavedMac() {
+    return PcProfiles.normalizeMac(macText) != null;
+  }
+
+  /** Cowork with the masked token field: "토큰 미리보기: ab••••yz" or "토큰 없음". */
+  private String tokenPreviewText() {
+    String token = tokenText == null ? "" : tokenText.trim();
+    if (token.isEmpty()) return Lang.t("token_masked_empty");
+    return Lang.f("token_masked_preview", SecretMask.preview(token, tokenRevealed));
+  }
+
+  /** Refreshes the masked token preview in place (no full render while typing). */
+  private void refreshTokenPreview() {
+    if (tokenPreviewView != null) tokenPreviewView.setText(tokenPreviewText());
+  }
+
+  /** Re-applies the password transformation to the token field for the current reveal state. */
+  private void applyTokenFieldMask() {
+    if (tokenField == null) return;
+    int type =
+        InputType.TYPE_CLASS_TEXT
+            | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            | (tokenRevealed
+                ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                : InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    tokenField.setInputType(type);
+    tokenField.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+    if (tokenField.getText() != null) tokenField.setSelection(tokenField.getText().length());
+    refreshTokenPreview();
+  }
+
+  /** 보기 / 숨기기: flips the token field between masked bullets and plain text. */
+  private void toggleTokenReveal() {
+    tokenRevealed = !tokenRevealed;
+    render();
+  }
+
+  /** Copies the raw pairing token to the clipboard with the ✓ 복사됨 button feedback. */
+  private void copyTokenFromButton(Button b) {
+    String token = tokenText == null ? "" : tokenText.trim();
+    if (token.isEmpty()) {
+      toast(Lang.t("token_masked_empty"));
+      return;
+    }
+    copyFromButton(b, token, Lang.t("token_copied_toast"));
+  }
+
+  /**
+   * v0.1.10: moves a pairing URL's token out of the host field into the masked token field and
+   * leaves only host/port in the host field (pairing preview never shows the raw token).
+   */
+  private void absorbPairingLink() {
+    String raw = hostText == null ? "" : hostText.trim();
+    if (raw.isEmpty()) return;
+    RemoteLink.Target parsed = RemoteLink.parsePairingLink(raw);
+    if (parsed == null || parsed.token.isEmpty()) return;
+    String host = parsed.host;
+    int port = RemoteLink.portInHostInput(raw);
+    if (port < 0 && parsed.port > 0) port = parsed.port;
+    hostText = host == null ? "" : host;
+    if (port > 0) portText = String.valueOf(port);
+    tokenText = parsed.token;
+    tokenRevealed = false;
+    if (hostField != null) hostField.setText(hostText);
+    if (portField != null) portField.setText(portText);
+    if (tokenField != null) tokenField.setText(tokenText);
+    applyTokenFieldMask();
+  }
+
+  // ---------------------------------------------------------------- v0.1.10 one-tap recovery
+
+  /**
+   * v0.1.10 원터치 복구: clears the stale transient error / backoff, checks GET /api/ping and
+   * GET /api/status, then shows the clearest next step for the reply — recovered, check the
+   * token (focuses the token field), same Wi‑Fi / firewall (or Wake-on-LAN when a MAC is saved),
+   * or retry for a server error.
+   */
+  private void runOneTapRecovery() {
+    if (recoveryBusy) return;
+    saveInputs();
+    if (!RemoteLink.isValidHost(hostText)) {
+      toast(Lang.t("conn_err_host"));
+      return;
+    }
+    if (!RemoteLink.isValidToken(tokenText)) {
+      toast(Lang.t("conn_err_token"));
+      return;
+    }
+    if (dragLock) {
+      dragLock = false;
+      dragReleasePending = false;
+    }
+    RemotePrefs.saveConnection(
+        this,
+        new RemoteLink.Target(
+            hostText, RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT), tokenText));
+    // Clear the stale transient error / retry backoff and stop the background ping while probing.
+    userPausedConnection = false;
+    hadConnection = false;
+    rttMs = -1;
+    recoveryBusy = true;
+    recoveryAttempted = false;
+    recoveryStep = ConnectionRecovery.STEP_NONE;
+    main.removeCallbacks(pingTask);
+    render();
+    final RemoteClient client = currentClient();
+    final boolean macSaved = hasSavedMac();
+    runInWorker(
+        () -> {
+          long p0 = System.nanoTime();
+          final RemoteProtocol.Reply ping = client.ping();
+          final int pingMs =
+              ping.ok()
+                  ? (int) Math.max(0L, Math.round((System.nanoTime() - p0) / 1_000_000.0))
+                  : -1;
+          long s0 = System.nanoTime();
+          final RemoteProtocol.Reply status = client.status();
+          final int ms =
+              (int) Math.max(0L, Math.round((System.nanoTime() - s0) / 1_000_000.0));
+          final String sv =
+              RemoteProtocol.serverVersion((ping.ok() ? ping : status).json());
+          final int step =
+              ConnectionRecovery.decideAfterPing(
+                  status.ok(), status.code, status.transportError, status.error, macSaved);
+          deliver(
+              () -> {
+                if (!alive()) return;
+                recoveryBusy = false;
+                recoveryAttempted = true;
+                recoveryStep = step;
+                if (step == ConnectionRecovery.STEP_OK) {
+                  boolean changed = applyConnectionState(status, sv, pingMs);
+                  rttMs = ms;
+                  applyServerCompat(status, ping);
+                  if (!changed) refreshStatusLabels();
+                  toast(Lang.t("recover_ok_toast"));
+                  render();
+                  scheduleNextPing();
+                  return;
+                }
+                applyConnectionState(status);
+                toast(
+                    Lang.t(
+                        step == ConnectionRecovery.STEP_TOKEN
+                            ? "recover_step_token_title"
+                            : "recover_still_fail_toast"));
+                render();
+                if (step == ConnectionRecovery.STEP_TOKEN && tokenField != null) {
+                  tokenField.requestFocus();
+                  showKeyboardForCurrentField();
+                }
+              });
+        });
+  }
+
+  /** PC 깨우기(WOL) from the recovery callout: sends the magic packet with the saved MAC. */
+  private void wolFromRecovery() {
+    saveInputs();
+    if (PcProfiles.normalizeMac(macText) == null) {
+      toast(Lang.t("recover_wol_missing"));
+      return;
+    }
+    wakePc();
+    toast(Lang.t("recover_wol_sent"));
+  }
+
+  /** Wi‑Fi / mobile / none / unknown network state code for the redacted diagnostic report. */
+  private String networkStateCode() {
+    try {
+      android.net.ConnectivityManager cm =
+          (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+      if (cm == null) return "unknown";
+      android.net.Network n = cm.getActiveNetwork();
+      if (n == null) return "none";
+      android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+      if (caps == null) return "unknown";
+      if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+          || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) {
+        return "wifi";
+      }
+      if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)) return "mobile";
+      return "unknown";
+    } catch (RuntimeException e) {
+      return "unknown";
+    }
+  }
+
+  /**
+   * v0.1.10: copies the structured diagnostic report (DiagnosticReport): app / server version,
+   * ping RTT, last error code, Wi‑Fi state, saved PC and chip counts — with tokens, auth-header
+   * values and pairing URL secrets removed and MAC / private IP suffixes masked. No token is
+   * passed to the builder (it has no token parameter).
+   */
+  private void copyDiagnosticReport(Button b) {
+    saveInputs();
+    String host = RemoteLink.cleanHost(hostText);
+    int port = RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT);
+    ProfileStatus.Entry stat = ProfileStatus.find(profileStatuses, host, port);
+    PcProfiles.Profile active = matchingProfile();
+    DiagnosticReport.Info info = new DiagnosticReport.Info();
+    info.appVersion = UpdateCenter.currentVersion(this);
+    info.pwa = false;
+    info.profileLabel = active == null ? "" : active.displayLabel();
+    info.host = host;
+    info.port = port;
+    info.configured = RemoteLink.isValidHost(host) && !tokenText.trim().isEmpty();
+    info.connected = connected;
+    info.lastErrorTag = lastErrorTag == null ? "" : lastErrorTag;
+    info.serverVersion = serverCompatVersion == null ? "" : serverCompatVersion;
+    info.compatState = serverCompatState == null ? "" : serverCompatState;
+    info.statusRttMs = rttMs;
+    info.pingRttMs = stat == null ? -1 : stat.rttMs;
+    info.networkState = networkStateCode();
+    info.profileCount = profiles.size();
+    info.chipCount = chips.size();
+    info.mac = macText == null ? "" : macText;
+    info.lastOkMs = stat == null ? 0L : stat.lastOkMs;
+    info.lastFailMs = stat == null ? 0L : stat.lastMs;
+    info.nowMs = System.currentTimeMillis();
+    String text = DiagnosticReport.build(info);
+    copyFromButton(b, text, Lang.t("diag_export_copied"));
   }
 
   private interface ReplyHandler {
@@ -1600,6 +1865,9 @@ public final class MainActivity extends Activity {
     badgeSubView = null;
     connPillView = null;
     connLastView = null;
+    connLastConnectedView = null;
+    tokenPreviewView = null;
+    updateProgressView = null;
     profileSummaryView = null;
 
     LinearLayout shell = new LinearLayout(this);
@@ -1669,7 +1937,10 @@ public final class MainActivity extends Activity {
             dark ? R.drawable.op_ic_light_mode : R.drawable.op_ic_dark_mode,
             dark ? Lang.t("theme_to_light") : Lang.t("theme_to_dark"),
             () -> {
-              if (updateBusy || updateChecking) return;
+              if (updateBusy || updateChecking) {
+                toast(Lang.t("back_busy_toast"));
+                return;
+              }
               ThemePreference.setDark(this, !dark);
               recreate();
             }));
@@ -2611,6 +2882,7 @@ public final class MainActivity extends Activity {
     RemoteProtocol.Request req;
     if (locked) {
       String base = KeyLock.baseKeyForAction(action);
+      if (base == null) toast(Lang.t("keylock_combo_unsupported"));
       req = base != null ? RemoteProtocol.keyCombo(modifierLock, base) : RemoteProtocol.key(action);
       modifierLock = "";
     } else {
@@ -2812,9 +3084,132 @@ public final class MainActivity extends Activity {
     footer(page);
   }
 
-  private void buildConnCard(LinearLayout page) {
+  // ------------------------------------------------ v0.1.10 compact 설정: collapsible groups
+
+  /**
+   * v0.1.10: one 설정 group — a tappable header row with the title, a crisp live status on the
+   * right and an open/closed cue. The group's controls are built only when it is the open group,
+   * so the whole 설정 screen fits without endless scrolling (zero feature loss: every card body
+   * is unchanged once expanded).
+   */
+  private LinearLayout settingsGroupCard(
+      LinearLayout page, final String id, String title, String subtitle) {
+    final boolean open = id.equals(settingsGroup);
     LinearLayout card = Views.card(page);
-    Views.cardHeader(card, "CONNECTION", Lang.t("conn_sec_title"), Lang.t("conn_sec_summary"));
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    row.setMinimumHeight(Views.dp(this, 48));
+    row.setClickable(true);
+    row.setFocusable(true);
+    row.setBackground(
+        new android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(ink(R.color.op_outline)), null, null));
+    TextView name = new TextView(this);
+    name.setText(title);
+    name.setTextSize(Views.BODY + 1);
+    name.setTypeface(Views.medium());
+    name.setTextColor(ink(R.color.op_text));
+    name.setSingleLine(true);
+    name.setEllipsize(TextUtils.TruncateAt.END);
+    row.addView(name, new LinearLayout.LayoutParams(-2, -2));
+    final String subText = subtitle == null ? "" : subtitle;
+    TextView sub = new TextView(this);
+    sub.setText(subText);
+    sub.setTextSize(Views.CAPTION + 1);
+    sub.setTextColor(ink(open ? R.color.op_primary : R.color.op_text_secondary));
+    if (open) sub.setTypeface(Views.medium());
+    sub.setSingleLine(true);
+    sub.setEllipsize(TextUtils.TruncateAt.END);
+    sub.setGravity(Gravity.END);
+    LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, -2, 1f);
+    sp.setMargins(Views.dp(this, 10), 0, Views.dp(this, 10), 0);
+    row.addView(sub, sp);
+    TextView cue = new TextView(this);
+    cue.setText(open ? "▾" : "▸");
+    cue.setTextSize(Views.BODY + 2);
+    cue.setTextColor(ink(open ? R.color.op_primary : R.color.op_text_secondary));
+    cue.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    row.addView(cue, new LinearLayout.LayoutParams(-2, -2));
+    row.setContentDescription(Lang.f(open ? "grp_a11y_open" : "grp_a11y_closed", title, subText));
+    row.setOnClickListener(v -> toggleSettingsGroup(id));
+    card.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    if (open) {
+      View line = new View(this);
+      line.setBackgroundColor(ink(R.color.op_outline));
+      LinearLayout.LayoutParams lp =
+          new LinearLayout.LayoutParams(-1, Math.max(1, Views.dp(this, 1)));
+      lp.setMargins(0, Views.dp(this, 10), 0, Views.dp(this, 4));
+      card.addView(line, lp);
+    }
+    return card;
+  }
+
+  /** Opens the tapped group and closes every other one; tapping the open group collapses it. */
+  private void toggleSettingsGroup(String id) {
+    String next = id.equals(settingsGroup) ? "" : id;
+    if (next.equals(settingsGroup)) return;
+    settingsGroup = next;
+    haptic(8);
+    render();
+  }
+
+  /** Crisp live status shown on the right side of each collapsed settings group header. */
+  private String settingsGroupSubtitle(String id) {
+    if ("conn".equals(id)) {
+      if (!RemoteLink.isValidHost(RemoteLink.cleanHost(hostText))) return Lang.t("grp_conn_unset");
+      return statusText();
+    }
+    if ("pad".equals(id)) {
+      return Lang.f(
+          "grp_pad_sub",
+          String.valueOf(RemotePrefs.cursorSens(this)),
+          String.valueOf(RemotePrefs.scrollSens(this)));
+    }
+    if ("theme".equals(id)) {
+      String mode = ThemePreference.mode(this);
+      if (ThemeMode.DARK.equals(mode)) return Lang.t("theme_dark");
+      if (ThemeMode.LIGHT.equals(mode)) return Lang.t("theme_light");
+      return Lang.t("theme_auto");
+    }
+    if ("glass".equals(id)) {
+      return Lang.f(
+          "grp_glass_sub",
+          String.valueOf(LiquidGlassDrawable.currentDockPercent(this)),
+          String.valueOf(LiquidGlassDrawable.currentCardPercent(this)));
+    }
+    if ("lang".equals(id)) {
+      String saved = Languages.saved(this);
+      if (Lang.AUTO.equals(saved)) return Lang.f("grp_lang_auto", Lang.displayName(Lang.language()));
+      return Lang.displayName(Lang.language());
+    }
+    if ("icon".equals(id)) return IconChoice.label(iconChoice);
+    if ("update".equals(id)) {
+      if (updateBusy || updateChecking) {
+        return updateBusyText == null || updateBusyText.isEmpty()
+            ? Lang.t("update_checking")
+            : updateBusyText;
+      }
+      String latest = UpdateCenter.latestVersion(this);
+      if (UpdateCenter.available(this) && !latest.isEmpty()) {
+        return Lang.f("grp_update_new", "v" + latest);
+      }
+      return "v" + UpdateCenter.currentVersion(this);
+    }
+    if ("info".equals(id)) {
+      return Lang.f(
+          "grp_info_sub",
+          UpdateCenter.currentVersion(this),
+          String.valueOf(AppFacts.permissionCount()));
+    }
+    return "";
+  }
+
+  private void buildConnCard(LinearLayout page) {
+    LinearLayout card =
+        settingsGroupCard(page, "conn", Lang.t("conn_sec_title"), settingsGroupSubtitle("conn"));
+    if (!"conn".equals(settingsGroup)) return;
+    Views.caption(card, Lang.t("conn_sec_summary"));
 
     // ---- v0.0.3 saved PC profiles: one tap switches host / port / token / MAC.
     Views.caption(card, Lang.t("profile_sec"));
@@ -2861,6 +3256,16 @@ public final class MainActivity extends Activity {
         line.setSingleLine(true);
         line.setEllipsize(TextUtils.TruncateAt.END);
       }
+      // v0.1.10: each saved PC's pairing token is masked in the profile summary unless the
+      // user explicitly revealed tokens (ab••••yz / a•••• / ••••).
+      for (PcProfiles.Profile p : profiles) {
+        String tokenPreview = SecretMask.preview(p.token, tokenRevealed);
+        if (tokenPreview.isEmpty()) continue;
+        TextView tokenLine =
+            Views.caption(card, Lang.f("profile_token_line", p.displayLabel(), tokenPreview));
+        tokenLine.setSingleLine(true);
+        tokenLine.setEllipsize(TextUtils.TruncateAt.END);
+      }
     }
     LinearLayout profileRow = Views.actions(card);
     Views.button(profileRow, Lang.t("profile_save_btn"), this::saveCurrentProfile);
@@ -2887,6 +3292,13 @@ public final class MainActivity extends Activity {
             false,
             1);
     hostField.setContentDescription(Lang.t("conn_host_hint"));
+    // v0.1.10: a pasted pairing URL carries the raw token in the host field. When the field
+    // loses focus the token is moved into the (masked) token field and the host field keeps
+    // only host / port, so the pairing preview never leaves the secret in plain sight.
+    hostField.setOnFocusChangeListener(
+        (v, hasFocus) -> {
+          if (!hasFocus) absorbPairingLink();
+        });
     hostField.addTextChangedListener(
         new TextWatcher() {
           @Override
@@ -2926,15 +3338,21 @@ public final class MainActivity extends Activity {
         });
 
     fieldLabel(card, Lang.t("conn_token_hint"));
+    // v0.1.10: the token is masked by default (password transformation); 보기/숨기기 flips it.
     tokenField =
         editField(
             card,
             tokenText,
             Lang.t("conn_token_hint"),
-            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                | (tokenRevealed
+                    ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    : InputType.TYPE_TEXT_VARIATION_PASSWORD),
             false,
             1);
     tokenField.setContentDescription(Lang.t("conn_token_hint"));
+    tokenField.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
     tokenField.addTextChangedListener(
         new TextWatcher() {
           @Override
@@ -2946,8 +3364,20 @@ public final class MainActivity extends Activity {
           @Override
           public void afterTextChanged(Editable s) {
             tokenText = s == null ? "" : s.toString();
+            refreshTokenPreview();
           }
         });
+    LinearLayout tokenRow = Views.actions(card);
+    final Button[] tokenButtons = new Button[2];
+    tokenButtons[0] =
+        Views.button(
+            tokenRow,
+            Lang.t(tokenRevealed ? "token_hide" : "token_show"),
+            this::toggleTokenReveal);
+    tokenButtons[0].setSelected(tokenRevealed);
+    tokenButtons[1] =
+        Views.button(tokenRow, Lang.t("token_copy_btn"), () -> copyTokenFromButton(tokenButtons[1]));
+    tokenPreviewView = Views.caption(card, tokenPreviewText());
 
     // ---- v0.0.3 MAC address + Wake-on-LAN (optional, pure-Java UDP broadcast on port 9).
     fieldLabel(card, Lang.t("mac_label"));
@@ -2999,7 +3429,34 @@ public final class MainActivity extends Activity {
     srp.setMargins(0, Views.dp(this, 10), 0, 0);
     card.addView(statusRow, srp);
     // v0.0.4: "마지막 성공: 3분 전" for the host:port currently in the fields.
+    // v0.1.10: a clean last-connection stamp ("마지막 연결 · 오늘 01:20" / "연결 기록 없음").
+    ProfileStatus.Entry activeStat = currentStatusEntry();
+    connLastConnectedView =
+        Views.caption(
+            card,
+            ConnectionRecovery.lastConnectedText(
+                System.currentTimeMillis(), activeStat == null ? 0L : activeStat.lastOkMs));
     connLastView = Views.caption(card, connLastText());
+    if (!connected && lastErrorTag != null && configured()) {
+      // v0.1.10: one-tap recovery — the clearest next step for this failure (token / same Wi‑Fi &
+      // firewall / Wake-on-LAN when a MAC is saved / retry).
+      ConnectionRecovery.Plan plan =
+          ConnectionRecovery.planForStep(recoveryStep, lastErrorTag, hasSavedMac());
+      Views.callout(card, Views.Tone.WARNING, plan.title, plan.body);
+      LinearLayout recoveryRow = Views.actions(card);
+      Button recoverBtn =
+          Views.primaryButton(
+              recoveryRow,
+              Lang.t(recoveryBusy ? "recover_busy" : "recover_btn"),
+              () -> {
+                if (!recoveryBusy) runOneTapRecovery();
+              });
+      recoverBtn.setEnabled(!recoveryBusy);
+      recoverBtn.setAlpha(recoveryBusy ? 0.45f : 1f);
+      if (plan.offerWol) {
+        Views.button(recoveryRow, Lang.t("recover_wol_btn"), this::wolFromRecovery);
+      }
+    }
     if (serverOutdated()) {
       Views.callout(
           card,
@@ -3026,6 +3483,13 @@ public final class MainActivity extends Activity {
     // v0.0.8: plain-text connection diagnostics (no token) for sharing / troubleshooting.
     cmdButtons[1] =
         Views.button(cmdRow, Lang.t("conn_diag_btn"), () -> copyConnectionDiagnostics(cmdButtons[1]));
+    // v0.1.10: structured, redacted diagnostic report (token / auth header / pairing URL secret
+    // removed, MAC and private IP suffixes masked).
+    LinearLayout reportRow = Views.actions(card);
+    final Button[] reportButtons = new Button[1];
+    reportButtons[0] =
+        Views.button(
+            reportRow, Lang.t("diag_export_btn"), () -> copyDiagnosticReport(reportButtons[0]));
 
     // ---- v0.0.5 JSON backup: PC profiles + quick chips + trackpad settings (tokens opt-in) ----
     Views.divider(card);
@@ -3053,7 +3517,7 @@ public final class MainActivity extends Activity {
       Views.callout(
           card,
           backupNoticeError || backupNoticeWarning ? Views.Tone.WARNING : Views.Tone.SUCCESS,
-          Lang.t(backupNoticeError ? "backup_result_error_title" : "backup_result_title"),
+          Lang.t(backupNoticeError ? "backup_reject_title" : "backup_result_title"),
           backupNotice);
     }
 
@@ -3070,19 +3534,18 @@ public final class MainActivity extends Activity {
    * one place at the bottom of the SETTINGS tab.
    */
   private void buildAppInfoCard(LinearLayout page) {
-    LinearLayout card = Views.card(page);
+    LinearLayout card =
+        settingsGroupCard(page, "info", Lang.t("app_info_title"), settingsGroupSubtitle("info"));
+    if (!"info".equals(settingsGroup)) return;
     TextView badge =
         Views.chip(
             this,
             Lang.f("app_info_saved_badge", profiles.size(), AppFacts.maxProfiles()),
             R.color.op_text_secondary,
             R.color.op_surface_high);
+    // The group header already carries the title; keep the overline + badge row and the summary.
     Views.cardHeaderBadge(
-        card,
-        Lang.t("app_info_overline"),
-        badge,
-        Lang.t("app_info_title"),
-        Lang.t("app_info_summary"));
+        card, Lang.t("app_info_overline"), badge, Lang.t("app_info_summary"), null);
 
     String ver = versionLabel();
     Views.statusRow(
@@ -3284,12 +3747,19 @@ public final class MainActivity extends Activity {
    * it as the result callout card under the backup buttons.
    */
   private void applyBackup(String json) {
-    RemoteBackup.Backup backup = RemoteBackup.parse(json);
+    // v0.1.10: strict validation BEFORE touching any profile / chip / setting. A rejected file
+    // leaves every local value untouched (zero partial overwrite) and the callout names the
+    // exact invalid field and reason.
+    RemoteBackup.Validation validation = RemoteBackup.validate(json);
+    RemoteBackup.Backup backup = validation.ok ? validation.backup : null;
     if (backup == null) {
       backupNoticeError = true;
       backupNoticeWarning = false;
-      backupNotice = Lang.t("backup_invalid_toast");
-      toast(backupNotice);
+      backupNotice =
+          validation.reason.isEmpty()
+              ? Lang.t("backup_invalid_toast")
+              : validation.detail();
+      toast(Lang.f("backup_reject_toast", validation.reason));
       render();
       return;
     }
@@ -3791,8 +4261,10 @@ public final class MainActivity extends Activity {
   }
 
   private void buildPadSettingsCard(LinearLayout page) {
-    LinearLayout card = Views.card(page);
-    Views.cardHeader(card, "TRACKPAD", Lang.t("padset_sec_title"), Lang.t("padset_sec_summary"));
+    LinearLayout card =
+        settingsGroupCard(page, "pad", Lang.t("padset_sec_title"), settingsGroupSubtitle("pad"));
+    if (!"pad".equals(settingsGroup)) return;
+    Views.caption(card, Lang.t("padset_sec_summary"));
     addSensitivitySlider(
         card,
         Lang.t("padset_cursor_label"),
@@ -3833,8 +4305,10 @@ public final class MainActivity extends Activity {
   }
 
   private void buildThemeCard(LinearLayout page) {
-    LinearLayout card = Views.card(page);
-    Views.cardHeader(card, "THEME", Lang.t("theme_title"), Lang.t("theme_summary"));
+    LinearLayout card =
+        settingsGroupCard(page, "theme", Lang.t("theme_title"), settingsGroupSubtitle("theme"));
+    if (!"theme".equals(settingsGroup)) return;
+    Views.caption(card, Lang.t("theme_summary"));
     final String mode = ThemePreference.mode(this);
     LinearLayout row = new LinearLayout(this);
     row.setOrientation(LinearLayout.HORIZONTAL);
@@ -3852,7 +4326,10 @@ public final class MainActivity extends Activity {
   }
 
   private void onThemeModeChoice(String mode) {
-    if (updateBusy || updateChecking) return;
+    if (updateBusy || updateChecking) {
+      toast(Lang.t("back_busy_toast"));
+      return;
+    }
     final String chosen = ThemeMode.normalize(mode);
     if (ThemePreference.mode(this).equals(chosen)) return;
     ThemePreference.setMode(this, chosen);
@@ -3862,8 +4339,10 @@ public final class MainActivity extends Activity {
   // ---------------------------------------------------------------- LIQUID GLASS
 
   private void buildGlassCard(LinearLayout page) {
-    LinearLayout card = Views.card(page);
-    Views.cardHeader(card, "LIQUID GLASS", Lang.t("glass_title"), Lang.t("glass_summary"));
+    LinearLayout card =
+        settingsGroupCard(page, "glass", Lang.t("glass_title"), settingsGroupSubtitle("glass"));
+    if (!"glass".equals(settingsGroup)) return;
+    Views.caption(card, Lang.t("glass_summary"));
     addGlassSlider(
         card,
         Lang.t("glass_dock_label"),
@@ -3991,8 +4470,10 @@ public final class MainActivity extends Activity {
   // ---------------------------------------------------------------- ICON
 
   private void buildIconCard(LinearLayout page) {
-    LinearLayout card = Views.card(page);
-    Views.cardHeader(card, "ICON", Lang.t("icon_title"), Lang.t("icon_summary"));
+    LinearLayout card =
+        settingsGroupCard(page, "icon", Lang.t("icon_title"), settingsGroupSubtitle("icon"));
+    if (!"icon".equals(settingsGroup)) return;
+    Views.caption(card, Lang.t("icon_summary"));
     final int columns =
         NarrowLayout.iconColumns(getResources().getConfiguration().screenWidthDp);
     final List<IconChoice.Option> options = IconChoice.options();
@@ -4056,8 +4537,10 @@ public final class MainActivity extends Activity {
   // ---------------------------------------------------------------- LANGUAGE
 
   private void buildLanguageCard(LinearLayout page) {
-    LinearLayout card = Views.card(page);
-    Views.cardHeader(card, "LANGUAGE", Lang.t("lang_title"), Lang.t("lang_summary"));
+    LinearLayout card =
+        settingsGroupCard(page, "lang", Lang.t("lang_title"), settingsGroupSubtitle("lang"));
+    if (!"lang".equals(settingsGroup)) return;
+    Views.caption(card, Lang.t("lang_summary"));
     final String saved = Languages.saved(this);
     LinearLayout autoRow = new LinearLayout(this);
     autoRow.setOrientation(LinearLayout.VERTICAL);
@@ -4096,8 +4579,10 @@ public final class MainActivity extends Activity {
   // ---------------------------------------------------------------- UPDATE
 
   private void buildUpdateCard(LinearLayout page) {
-    LinearLayout card = Views.card(page);
-    Views.cardHeader(card, "UPDATE", Lang.t("update_title"), Lang.t("update_summary"));
+    LinearLayout card =
+        settingsGroupCard(page, "update", Lang.t("update_title"), settingsGroupSubtitle("update"));
+    if (!"update".equals(settingsGroup)) return;
+    Views.caption(card, Lang.t("update_summary"));
 
     Views.toggleRow(
         card,
@@ -4110,6 +4595,10 @@ public final class MainActivity extends Activity {
       addBusyRow(
           card,
           updateBusyText == null || updateBusyText.isEmpty() ? Lang.t("update_checking") : updateBusyText);
+      if (updateBusy && updateProgressText != null && !updateProgressText.isEmpty()) {
+        // v0.1.10: "다운로드 중 42% · 0.4 / 1.0 MB" (indeterminate "0.4 MB" when Content-Length is unknown).
+        updateProgressView = Views.caption(card, Lang.f("update_download_progress", updateProgressText));
+      }
     }
     if (updateNotice != null && !updateNotice.isEmpty()) {
       Views.callout(
@@ -4117,6 +4606,13 @@ public final class MainActivity extends Activity {
           updateNoticeError ? Views.Tone.WARNING : Views.Tone.SUCCESS,
           Lang.t(updateNoticeError ? "problem_title" : "done_title"),
           updateNotice);
+    }
+    if (!updateBusy && !updateChecking && updateRetryRelease != null) {
+      // v0.1.10: a failed download keeps the previous verified APK and offers a one-tap retry.
+      Views.caption(card, Lang.t("update_download_failed_retry"));
+      LinearLayout retryRow = Views.actions(card);
+      Views.primaryButton(
+          retryRow, Lang.t("update_retry_btn"), () -> startUpdateDownload(updateRetryRelease));
     }
 
     String cur = "v" + UpdateCenter.currentVersion(this);
@@ -4367,9 +4863,22 @@ public final class MainActivity extends Activity {
     if (updateBusy) return;
     updateBusy = true;
     updateBusyText = Lang.t("update_downloading");
+    updateProgressText = "";
     updateNotice = null;
+    updateDownloadingRelease = release;
     render();
-    UpdateCenter.downloadAndVerify(this, release, release.version, this::handleUpdateDownloadResult);
+    UpdateCenter.downloadAndVerify(
+        this,
+        release,
+        release.version,
+        this::handleUpdateDownloadResult,
+        (done, total) -> {
+          if (!alive()) return;
+          updateProgressText = AppUpdater.progressText(done, total);
+          if (updateProgressView != null) {
+            updateProgressView.setText(Lang.f("update_download_progress", updateProgressText));
+          }
+        });
   }
 
   private void handleUpdateDownloadResult(
@@ -4377,7 +4886,14 @@ public final class MainActivity extends Activity {
     if (!alive()) return;
     updateBusy = false;
     updateBusyText = "";
+    updateProgressText = "";
     if (!ok) {
+      // v0.1.10: keep the failed release so the card shows 다시 시도; the previously verified
+      // APK in cache/updates was never replaced (the .part file is verified before the rename).
+      if (updateDownloadingRelease != null) {
+        updateRetryRelease = updateDownloadingRelease;
+        updateRetryVersion = updateDownloadingRelease.version;
+      }
       updateNotice =
           "update_sha_failed".equals(reasonKey)
               ? Lang.t("update_sha_failed")
@@ -4388,6 +4904,9 @@ public final class MainActivity extends Activity {
       render();
       return;
     }
+    updateRetryRelease = null;
+    updateRetryVersion = "";
+    updateDownloadingRelease = null;
     updateNotice = Lang.t("update_install_ready");
     updateNoticeError = false;
     render();

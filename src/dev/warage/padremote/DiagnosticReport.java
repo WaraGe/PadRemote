@@ -1,0 +1,330 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// PadRemote — pure-Java redacted diagnostic report for the "진단 로그 내보내기" button (v0.1.10).
+package dev.warage.padremote;
+
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * v0.1.10: a structured, shareable diagnostic report that carries only safe diagnostic facts —
+ * app version, server version, ping RTT, last error code, Wi-Fi state, profile count, chip
+ * count — and masks everything that could identify the user's network or credentials:
+ *
+ * <ul>
+ *   <li>Pairing tokens, {@code ?token=} / {@code &secret=} URL secrets, auth-header values and
+ *       long token-like runs are replaced by {@code [REDACTED]}.
+ *   <li>The PC host's private IPv4 suffix is masked ({@code 192.168.•.•}) and IPv6 keeps only
+ *       its first group ({@code fe80:••••}).
+ *   <li>A saved MAC keeps its first three octets only ({@code AA:BB:CC:••:••:••}).
+ * </ul>
+ *
+ * <p>This class has no parameter that accepts a pairing token: the raw token can never enter
+ * the report even by accident. Free-form values (label, error tag) are also passed through
+ * {@link #redactSecrets} and {@link ConnectionDiagnostics#oneLine} so they cannot forge extra
+ * lines or smuggle a secret past the redactor.
+ *
+ * <p>No Android imports: the desktop JVM tests drive the exact formatter in all six languages.
+ */
+public final class DiagnosticReport {
+  private DiagnosticReport() {}
+
+  /** Report input: plain values only — there is deliberately no token field. */
+  public static final class Info {
+    public String appVersion = "";
+    /** True when the report is produced by the PWA (served by the PC server). */
+    public boolean pwa = false;
+    public String profileLabel = "";
+    public String host = "";
+    public int port = RemoteProtocol.DEFAULT_PORT;
+    public boolean configured = false;
+    public boolean connected = false;
+    public String lastErrorTag = "";
+    public String serverVersion = "";
+    public String compatState = "";
+    public int statusRttMs = -1;
+    public int pingRttMs = -1;
+    /** "", "wifi", "mobile", "none" or "unknown" (localized through report_net_* keys). */
+    public String networkState = "";
+    public int profileCount = 0;
+    public int chipCount = 0;
+    /** Raw MAC is accepted here only to be masked by {@link #maskMac(String)}. */
+    public String mac = "";
+    public long lastOkMs = 0L;
+    public long lastFailMs = 0L;
+    public long nowMs = 0L;
+  }
+
+  private static final Pattern URL_SECRET =
+      Pattern.compile("(?i)([?&](?:token|key|secret|auth|password|passwd|pwd)=)([^&#\\s]+)");
+  private static final Pattern KEY_VALUE_SECRET = Pattern.compile(
+      "(?i)\\b(token|secret|password|passwd|pwd|auth|authorization|x-padremote-token|api[_-]?key)"
+          + "(\\s*[:=]\\s*)([^\\s,;]+)");
+  private static final Pattern BEARER =
+      Pattern.compile("(?i)\\b(bearer)\\s+([A-Za-z0-9._~+/=-]{6,})");
+  private static final Pattern MAC_TEXT = Pattern.compile(
+      "(?i)(?<![0-9a-f])(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}(?![0-9a-f])");
+  private static final Pattern IPV4_TEXT = Pattern.compile(
+      "(?<![0-9.])(?:\\d{1,3}\\.){3}\\d{1,3}(?![0-9.])");
+  private static final Pattern HEX_RUN = Pattern.compile("(?i)(?<![0-9a-f])[0-9a-f]{24,}(?![0-9a-f])");
+  private static final Pattern JWT_LIKE =
+      Pattern.compile("[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}(\\.[A-Za-z0-9_-]{4,})?");
+  private static final Pattern TOKEN_RUN = Pattern.compile("[A-Za-z0-9+/=_-]{24,}");
+
+  /**
+   * Builds the redacted report. No pairing token is a parameter, so none can appear in the text.
+   */
+  public static String build(Info info) {
+    Info d = info == null ? new Info() : info;
+    long now = d.nowMs > 0L ? d.nowMs : System.currentTimeMillis();
+    StringBuilder out = new StringBuilder(512);
+    out.append(Lang.t("report_title"));
+
+    String app = ConnectionDiagnostics.oneLine(d.appVersion, 24);
+    out.append('\n').append(Lang.f("report_app", app, Lang.t(d.pwa ? "report_platform_pwa" : "report_platform_android")));
+
+    String host = RemoteLink.cleanHost(d.host == null ? "" : d.host);
+    String maskedHost = host.isEmpty() ? "?" : maskHost(host);
+    int port = RemoteLink.isValidPort(d.port) ? d.port : RemoteProtocol.DEFAULT_PORT;
+    String endpoint = maskedHost + ":" + port;
+    String label = safeText(d.profileLabel, 64);
+    if (!label.isEmpty()) {
+      out.append('\n').append(Lang.f("report_pc", label, endpoint));
+    } else {
+      out.append('\n').append(Lang.f("report_pc_nolabel", endpoint));
+    }
+
+    String state;
+    if (d.connected) {
+      state = Lang.t("diag_state_connected");
+    } else {
+      String tag = ProfileStatus.cleanTag(d.lastErrorTag);
+      state = tag.isEmpty()
+          ? Lang.t("diag_state_unknown")
+          : Lang.f("diag_state_failed", tag);
+    }
+    out.append('\n').append(Lang.f("report_state", state));
+
+    String ver = ProfileStatus.cleanVersion(d.serverVersion);
+    String compat = ConnectionDiagnostics.oneLine(d.compatState, 16);
+    String compatText;
+    if (RemoteProtocol.COMPAT_OK.equals(compat)) {
+      compatText = Lang.f("diag_compat_ok", RemoteProtocol.MIN_SERVER_COMPAT);
+    } else if (RemoteProtocol.COMPAT_OUTDATED.equals(compat)) {
+      compatText = Lang.f("diag_compat_outdated", RemoteProtocol.MIN_SERVER_COMPAT);
+    } else {
+      compatText = Lang.t("diag_compat_unknown");
+    }
+    if (ver.isEmpty()) {
+      out.append('\n').append(Lang.t("report_server_none"));
+    } else {
+      out.append('\n').append(Lang.f("report_server", ver, compatText));
+    }
+
+    int statusMs = ProfileStatus.clampRtt(d.statusRttMs);
+    int pingMs = ProfileStatus.clampRtt(d.pingRttMs);
+    if (statusMs >= 0 && pingMs >= 0) {
+      out.append('\n').append(Lang.f("diag_rtt_both", statusMs, pingMs));
+    } else if (statusMs >= 0) {
+      out.append('\n').append(Lang.f("diag_rtt_status", statusMs));
+    } else if (pingMs >= 0) {
+      out.append('\n').append(Lang.f("diag_rtt_ping", pingMs));
+    } else {
+      out.append('\n').append(Lang.t("diag_rtt_none"));
+    }
+
+    String err = ProfileStatus.cleanTag(d.lastErrorTag);
+    out.append('\n')
+        .append(err.isEmpty() ? Lang.t("report_last_error_none") : Lang.f("report_last_error", err));
+
+    out.append('\n').append(ConnectionRecovery.lastConnectedText(now, d.lastOkMs));
+    if (d.lastFailMs > 0L && !d.connected) {
+      out.append('\n')
+          .append(Lang.f("diag_last_fail", ProfileStatus.ageText(now, d.lastFailMs), err.isEmpty() ? "?" : err));
+    }
+
+    out.append('\n').append(Lang.f("report_net", networkText(d.networkState)));
+    out.append('\n')
+        .append(
+            Lang.f(
+                "report_counts",
+                String.valueOf(Math.max(0, d.profileCount)),
+                String.valueOf(Math.max(0, d.chipCount))));
+
+    String mac;
+    try {
+      mac = maskMac(d.mac);
+    } catch (RuntimeException e) {
+      mac = "";
+    }
+    out.append('\n').append(mac.isEmpty() ? Lang.t("report_masked_mac_none") : Lang.f("report_masked_mac", mac));
+    out.append('\n').append(Lang.t("report_redacted_note"));
+    return out.toString();
+  }
+
+  private static String safeText(String value, int max) {
+    String cleaned = ConnectionDiagnostics.oneLine(redactSecrets(value == null ? "" : value), max);
+    return cleaned;
+  }
+
+  private static String networkText(String code) {
+    String c = code == null ? "" : code.trim().toLowerCase(Locale.ROOT);
+    if ("wifi".equals(c)) return Lang.t("report_net_wifi");
+    if ("mobile".equals(c)) return Lang.t("report_net_mobile");
+    if ("none".equals(c)) return Lang.t("report_net_none");
+    return Lang.t("report_net_unknown");
+  }
+
+  /**
+   * Masks a host for a shareable report: an IPv4 keeps its first two octets ({@code 192.168.•.•}),
+   * an IPv6 keeps only its first group ({@code fe80:••••}), a host name is kept because it is not
+   * a private IP (whitespace / URL parts are stripped).
+   */
+  public static String maskHost(String host) {
+    if (host == null) return "";
+    String h = host.trim();
+    if (h.isEmpty()) return "";
+    // Strip a URL wrapper if a pairing URL slipped in: keep only host[:port].
+    int scheme = h.indexOf("://");
+    if (scheme >= 0) h = h.substring(scheme + 3);
+    int slash = h.indexOf('/');
+    if (slash >= 0) h = h.substring(0, slash);
+    int q = h.indexOf('?');
+    if (q >= 0) h = h.substring(0, q);
+    int hash = h.indexOf('#');
+    if (hash >= 0) h = h.substring(0, hash);
+    int at = h.lastIndexOf('@');
+    if (at >= 0) h = h.substring(at + 1);
+    if (h.startsWith("[")) {
+      int close = h.indexOf(']');
+      h = close > 0 ? h.substring(1, close) : h.substring(1);
+    } else if (h.indexOf(':') >= 0 && !h.contains("::")) {
+      // host:port — drop the port part only when it is all digits.
+      int c = h.lastIndexOf(':');
+      String tail = h.substring(c + 1);
+      if (isDigits(tail)) h = h.substring(0, c);
+    }
+    if (h.isEmpty()) return "?";
+    if (h.indexOf(':') >= 0) {
+      // IPv6: keep the first group only.
+      String first = h.startsWith(":") ? "" : h.substring(0, h.indexOf(':'));
+      return first.isEmpty() ? "••••" : first + ":••••";
+    }
+    String[] oct = h.split("\\.", -1);
+    if (oct.length == 4 && isOctet(oct[0]) && isOctet(oct[1]) && isOctet(oct[2]) && isOctet(oct[3])) {
+      return oct[0] + "." + oct[1] + ".•.•";
+    }
+    // Host name: keep only safe name characters so nothing else can leak.
+    StringBuilder b = new StringBuilder();
+    for (int i = 0; i < h.length() && b.length() < 253; i++) {
+      char c = h.charAt(i);
+      if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+          || c == '.' || c == '-' || c == '_') {
+        b.append(c);
+      }
+    }
+    return b.length() == 0 ? "?" : b.toString();
+  }
+
+  private static boolean isDigits(String s) {
+    if (s == null || s.isEmpty() || s.length() > 5) return false;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c < '0' || c > '9') return false;
+    }
+    return true;
+  }
+
+  private static boolean isOctet(String s) {
+    if (!isDigits(s) || s.length() > 3) return false;
+    return Integer.parseInt(s) <= 255;
+  }
+
+  /**
+   * Masks a MAC address: keeps the first three octets, replaces the rest with bullets
+   * ({@code AA:BB:CC:••:••:••}). Accepts colon / hyphen / dotted / bare forms; anything that is
+   * not 12 hex digits becomes {@code ••••}.
+   */
+  public static String maskMac(String mac) {
+    if (mac == null) return "";
+    String raw = mac.trim();
+    if (raw.isEmpty()) return "";
+    StringBuilder hex = new StringBuilder();
+    for (int i = 0; i < raw.length() && hex.length() < 12; i++) {
+      char c = raw.charAt(i);
+      int d = hexDigit(c);
+      if (d < 0) continue;
+      hex.append("0123456789abcdef".charAt(d));
+    }
+    if (hex.length() != 12) {
+      // Not a MAC (e.g. the field holds something strange): mask the whole value.
+      return "••••";
+    }
+    String up = hex.toString().toUpperCase(Locale.ROOT);
+    return up.substring(0, 2) + ":" + up.substring(2, 4) + ":" + up.substring(4, 6) + ":••:••:••";
+  }
+
+  private static int hexDigit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+  }
+
+  /**
+   * Redacts secrets from free-form text: {@code ?token=…} / {@code &key=…} URL secrets,
+   * {@code token: …} / {@code X-PadRemote-Token: …} header or key/value pairs, {@code Bearer …}
+   * values, long hex / token-like runs; and masks every MAC and IPv4 that appears in the text.
+   */
+  public static String redactSecrets(String text) {
+    if (text == null || text.isEmpty()) return "";
+    String s = text;
+    // Bearer tokens first (before the generic key: value rule would replace only the word "Bearer").
+    s = BEARER.matcher(s).replaceAll("$1 [REDACTED]");
+    s = URL_SECRET.matcher(s).replaceAll("$1[REDACTED]");
+    s = KEY_VALUE_SECRET.matcher(s).replaceAll("$1$2[REDACTED]");
+    s = JWT_LIKE.matcher(s).replaceAll("[REDACTED]");
+    s = HEX_RUN.matcher(s).replaceAll("[REDACTED]");
+    // Bearer/header names and separator words are safe; redact other long alphanumeric runs only
+    // when they look like a token (contain both letters and digits).
+    Matcher tm = TOKEN_RUN.matcher(s);
+    StringBuffer sb = new StringBuffer(s.length() + 16);
+    while (tm.find()) {
+      String run = tm.group();
+      boolean hasDigit = false;
+      boolean hasLetter = false;
+      for (int i = 0; i < run.length(); i++) {
+        char c = run.charAt(i);
+        if (c >= '0' && c <= '9') hasDigit = true;
+        else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) hasLetter = true;
+      }
+      if (hasDigit && hasLetter && !"REDACTED".equals(run)) {
+        tm.appendReplacement(sb, Matcher.quoteReplacement("[REDACTED]"));
+      } else {
+        tm.appendReplacement(sb, Matcher.quoteReplacement(run));
+      }
+    }
+    tm.appendTail(sb);
+    s = sb.toString();
+
+    Matcher mm = MAC_TEXT.matcher(s);
+    StringBuffer mb = new StringBuffer(s.length() + 16);
+    while (mm.find()) {
+      mm.appendReplacement(mb, Matcher.quoteReplacement(maskMac(mm.group())));
+    }
+    mm.appendTail(mb);
+    s = mb.toString();
+
+    Matcher im = IPV4_TEXT.matcher(s);
+    StringBuffer ib = new StringBuffer(s.length() + 16);
+    while (im.find()) {
+      String ip = im.group();
+      String[] oct = ip.split("\\.", -1);
+      boolean valid = oct.length == 4;
+      for (int i = 0; valid && i < 4; i++) valid = isOctet(oct[i]);
+      im.appendReplacement(ib, Matcher.quoteReplacement(valid ? maskHost(ip) : ip));
+    }
+    im.appendTail(ib);
+    return ib.toString();
+  }
+}

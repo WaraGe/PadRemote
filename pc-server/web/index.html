@@ -197,22 +197,43 @@
     <section class="page" id="page-settings" data-page="settings" hidden>
       <div class="page-head">
         <h1>연결 · 설정</h1>
-        <p>PC 연결, 트랙패드 감도, 테마, 리퀴드 글래스, 아이콘, 업데이트.</p>
+        <p>그룹을 눌러 펼치세요 — PC 연결, 트랙패드, 화면·테마, 리퀴드 글래스, 홈 화면 설치.</p>
       </div>
 
-      <div class="card section">
-        <p class="overline">CONNECTION</p>
-        <h2>PC 연결</h2>
+      <div class="card section group" id="grpConn">
+        <button class="group-head" type="button" aria-expanded="false" aria-controls="grpConnBody">
+          <span class="group-titles">
+            <span class="overline">CONNECTION</span>
+            <span class="group-title">PC 연결</span>
+          </span>
+          <span class="group-sub" id="grpConnSub"></span>
+          <span class="group-cue" aria-hidden="true">▸</span>
+        </button>
+        <div class="group-body" id="grpConnBody">
         <p class="summary">PC 서버 화면에 표시된 IP·포트·토큰을 입력하세요. 페어링 URL을 통째로 붙여넣어도 돼요. Wake-on-LAN은 Android 앱에서 MAC을 입력해 써요.</p>
         <label class="field-label" for="hostInput">IP</label>
         <input class="field" id="hostInput" type="text" placeholder="PC IP (예: 192.168.0.12)" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false">
         <label class="field-label" for="portInput">포트 (기본 8765)</label>
         <input class="field" id="portInput" type="text" inputmode="numeric" placeholder="포트 (기본 8765)" autocomplete="off">
         <label class="field-label" for="tokenInput">페어링 토큰</label>
-        <input class="field" id="tokenInput" type="text" placeholder="페어링 토큰" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <input class="field" id="tokenInput" type="password" placeholder="페어링 토큰" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <div class="token-row">
+          <button class="btn" id="tokenToggle" type="button" aria-pressed="false">보기</button>
+          <button class="btn" id="tokenCopy" type="button">토큰 복사</button>
+        </div>
+        <p class="caption" id="tokenPreview"></p>
         <div class="status-row"><span>상태</span><span class="pill" id="connBadgePill"><span class="dot"></span><span>미확인</span></span></div>
+        <p class="caption" id="connLastConnected"></p>
         <p class="caption" id="connLast">아직 연결 기록이 없어요.</p>
         <p class="caption compat-note" id="serverCompat" hidden></p>
+        <div class="recovery-box" id="recoveryBox" hidden>
+          <p class="recovery-title" id="recoveryTitle"></p>
+          <p class="recovery-body" id="recoveryBody"></p>
+          <div class="grid2">
+            <button class="btn primary" id="oneTapRecover" type="button">원터치 복구</button>
+            <button class="btn" id="recoveryWol" type="button" hidden>PC 깨우기 안내</button>
+          </div>
+        </div>
         <div class="grid2">
           <button class="btn primary" id="connConnect" type="button">연결</button>
           <button class="btn" id="connDisconnect" type="button">해제</button>
@@ -220,6 +241,7 @@
         <button class="btn full" id="connTest" type="button">연결 테스트</button>
         <button class="btn full" id="connCopyCmd" type="button">PC 서버 실행 명령 복사</button>
         <button class="btn full" id="connDiagCopy" type="button">연결 진단 복사</button>
+        <button class="btn full" id="connDiagExport" type="button">진단 로그 내보내기</button>
         <div class="divider"></div>
         <p class="caption">백업 · 복원 — PC 프로필 · URL 칩 · 단축키 칩 · 트랙패드 설정을 JSON 파일로 저장하고 불러와요.</p>
         <p class="caption backup-last" id="backupLast"></p>
@@ -239,9 +261,18 @@
         <p class="caption">신뢰하는 집 Wi‑Fi에서만 쓰세요. 공유기 포트 포워딩으로 인터넷에 열지 마세요.</p>
       </div>
 
-      <div class="card section">
-        <p class="overline">TRACKPAD</p>
-        <h2>트랙패드 동작</h2>
+        </div>
+
+      <div class="card section group" id="grpPad">
+        <button class="group-head" type="button" aria-expanded="false" aria-controls="grpPadBody">
+          <span class="group-titles">
+            <span class="overline">TRACKPAD</span>
+            <span class="group-title">트랙패드 동작</span>
+          </span>
+          <span class="group-sub" id="grpPadSub"></span>
+          <span class="group-cue" aria-hidden="true">▸</span>
+        </button>
+        <div class="group-body" id="grpPadBody">
         <p class="summary">커서·스크롤 감도와 탭 클릭, 자연 스크롤, 햅틱 피드백.</p>
         <div class="slider-head"><span>커서 감도</span><span class="badge" id="cursorSensVal2">100%</span></div>
         <input class="range" type="range" id="cursorSens2" min="20" max="300" step="5" value="100" aria-label="커서 감도">
@@ -265,9 +296,18 @@
         </div>
       </div>
 
-      <div class="card section">
-        <p class="overline">THEME</p>
-        <h2>화면 · 테마</h2>
+        </div>
+
+      <div class="card section group" id="grpTheme">
+        <button class="group-head" type="button" aria-expanded="false" aria-controls="grpThemeBody">
+          <span class="group-titles">
+            <span class="overline">THEME</span>
+            <span class="group-title">화면 · 테마</span>
+          </span>
+          <span class="group-sub" id="grpThemeSub"></span>
+          <span class="group-cue" aria-hidden="true">▸</span>
+        </button>
+        <div class="group-body" id="grpThemeBody">
         <p class="summary">밝은 화면, 어두운 화면, 또는 기기 설정을 따라가요.</p>
         <div class="choice-row" id="themeChoices" role="group" aria-label="테마 선택">
           <button class="choice" data-theme-choice="dark" type="button" aria-pressed="false">다크</button>
@@ -277,9 +317,18 @@
         <p class="caption">자동은 기기의 다크 모드 설정을 그대로 따라가요.</p>
       </div>
 
-      <div class="card section">
-        <p class="overline">LIQUID GLASS</p>
-        <h2>리퀴드 글래스</h2>
+        </div>
+
+      <div class="card section group" id="grpGlass">
+        <button class="group-head" type="button" aria-expanded="false" aria-controls="grpGlassBody">
+          <span class="group-titles">
+            <span class="overline">LIQUID GLASS</span>
+            <span class="group-title">리퀴드 글래스</span>
+          </span>
+          <span class="group-sub" id="grpGlassSub"></span>
+          <span class="group-cue" aria-hidden="true">▸</span>
+        </button>
+        <div class="group-body" id="grpGlassBody">
         <p class="summary">하단 바와 카드의 투명도를 따로 조절해요. 확인 창은 항상 불투명해요.</p>
         <div class="slider-head"><span>하단 바 투명도</span><span class="badge" id="dockGlassVal">50%</span></div>
         <input class="range" type="range" id="dockGlass" min="0" max="100" step="1" value="50" aria-label="하단 바 투명도">
@@ -290,11 +339,21 @@
         <div class="ends"><span>0% · 불투명</span><span>100% · 가장 투명</span></div>
       </div>
 
-      <div class="card section">
-        <p class="overline">PWA</p>
-        <h2>홈 화면에 설치</h2>
+        </div>
+
+      <div class="card section group" id="grpInstall">
+        <button class="group-head" type="button" aria-expanded="false" aria-controls="grpInstallBody">
+          <span class="group-titles">
+            <span class="overline">PWA</span>
+            <span class="group-title">홈 화면에 설치</span>
+          </span>
+          <span class="group-sub">Safari · Chrome</span>
+          <span class="group-cue" aria-hidden="true">▸</span>
+        </button>
+        <div class="group-body" id="grpInstallBody">
         <p class="summary">iPhone은 Safari의 공유 버튼 → <b>홈 화면에 추가</b>로 앱처럼 열 수 있어요. Android 크롬은 메뉴 → <b>홈 화면에 추가</b>.</p>
         <p class="caption">PC 서버가 켜져 있는 같은 Wi-Fi에서만 동작해요. HTTPS가 아니면 오프라인 캐시(서비스 워커)는 켜지지 않아요.</p>
+        </div>
       </div>
       <p class="footer" id="pwaFooter">PadRemote · GPL-3.0-only</p>
     </section>

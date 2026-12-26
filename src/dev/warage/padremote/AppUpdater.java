@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.9";
+  public static final String USER_AGENT = "PadRemote/0.1.10";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -3222,6 +3222,328 @@ public final class AppUpdater {
       return null;
     } finally {
       if (conn != null) conn.disconnect();
+    }
+  }
+
+  // ---------------------------------------------------------------- v0.1.10 download progress + .part
+
+  /** Progress callback for a streaming APK download: bytes written so far, and the declared total (-1 when unknown). */
+  public interface ProgressListener {
+    void onProgress(long done, long total);
+  }
+
+  /** Outcome of streaming a URL into a .part file. {@code error} is null when {@code ok}. */
+  public static final class DownloadOutcome {
+    public final boolean ok;
+    public final String error;
+    public final long bytes;
+    /** Declared Content-Length when known, otherwise the bytes written (never negative). */
+    public final long total;
+    /** Lowercase hex SHA-256 of the written bytes (null when not ok). */
+    public final String sha256;
+
+    DownloadOutcome(boolean ok, String error, long bytes, long total, String sha256) {
+      this.ok = ok;
+      this.error = error;
+      this.bytes = Math.max(0L, bytes);
+      this.total = Math.max(0L, total);
+      this.sha256 = sha256;
+    }
+  }
+
+  /**
+   * v0.1.10: download progress text for the update card — {@code "42% · 0.4 / 1.0 MB"} when the
+   * total is known, or an indeterminate fallback {@code "0.4 MB"} when Content-Length is unknown.
+   * The percentage is clamped to 0..100 and never exceeds the declared total.
+   */
+  public static String progressText(long done, long total) {
+    long d = Math.max(0L, done);
+    if (total > 0L) {
+      long t = Math.max(1L, total);
+      long clamped = Math.min(d, t);
+      int pct = (int) ((clamped * 100L) / t);
+      return pct + "% · " + megabytes(clamped) + " / " + megabytes(t) + " MB";
+    }
+    return megabytes(d) + " MB";
+  }
+
+  private static String megabytes(long bytes) {
+    return String.format(Locale.ROOT, "%.1f", bytes / 1048576.0);
+  }
+
+  private static String hexOf(byte[] digest) {
+    StringBuilder sb = new StringBuilder(digest.length * 2);
+    for (byte b : digest) {
+      sb.append(Character.forDigit((b >> 4) & 0xf, 16));
+      sb.append(Character.forDigit(b & 0xf, 16));
+    }
+    return sb.toString();
+  }
+
+  /**
+   * v0.1.10: streams the release asset into {@code partFile} (a {@code PadRemote-*.apk.part}
+   * file) while hashing the bytes, instead of buffering the whole APK in memory. Nothing else in
+   * the updates directory is touched, so the previously verified APK stays intact on failure.
+   *
+   * <p>Safety: only https (or loopback for the desktop tests) is followed across redirects, the
+   * declared Content-Length must not exceed {@link #MAX_APK_BYTES}, a stream that keeps returning
+   * 0 fails as stalled, the .part path is never a symbolic link or directory, and ANY failure or
+   * size mismatch deletes only the .part file. The .part file is verified (size, SHA-256, APK
+   * structure) BEFORE it can replace an existing APK in {@link #commitVerifiedPart}.
+   *
+   * <p>The returned {@code error} is one of: {@code unsafe_part}, {@code http_<code>},
+   * {@code too_large}, {@code empty}, {@code size_mismatch}, {@code timeout}, {@code refused},
+   * {@code unknown_host}, {@code network}, {@code io}.
+   */
+  public static DownloadOutcome downloadToPartFile(
+      String url, File partFile, ProgressListener listener) {
+    if (partFile == null || url == null || url.isEmpty()) {
+      return new DownloadOutcome(false, "unsafe_part", 0L, 0L, null);
+    }
+    File dir = partFile.getParentFile();
+    if (dir == null || isSymlink(dir) || !dir.isDirectory()) {
+      return new DownloadOutcome(false, "unsafe_part", 0L, 0L, null);
+    }
+    if (isSymlink(partFile) || partFile.isDirectory()) {
+      return new DownloadOutcome(false, "unsafe_part", 0L, 0L, null);
+    }
+    HttpURLConnection conn = null;
+    long declared = -1L;
+    long written = 0L;
+    boolean partOpened = false;
+    try {
+      // Start from a fresh regular .part file (a leftover regular file is deleted first, like
+      // storeVerifiedApk: FileOutputStream truncates in place and could share an inode with a
+      // hard-linked file).
+      if (isSymlink(partFile) || partFile.exists()) {
+        if (!partFile.delete() && partFile.exists()) {
+          return new DownloadOutcome(false, "unsafe_part", 0L, 0L, null);
+        }
+      }
+      if (isSymlink(partFile)) {
+        return new DownloadOutcome(false, "unsafe_part", 0L, 0L, null);
+      }
+      String target = url;
+      for (int hop = 0; hop < 5; hop++) {
+        URL u = new URL(target);
+        if (!"https".equalsIgnoreCase(u.getProtocol()) && !isLoopbackHost(u.getHost())) {
+          return new DownloadOutcome(false, "unsafe_url", 0L, 0L, null);
+        }
+        conn = (HttpURLConnection) u.openConnection();
+        conn.setConnectTimeout(TIMEOUT_MS);
+        conn.setReadTimeout(DOWNLOAD_TIMEOUT_MS);
+        conn.setRequestMethod("GET");
+        conn.setRequestProperty("User-Agent", USER_AGENT);
+        conn.setInstanceFollowRedirects(false);
+        int code = conn.getResponseCode();
+        if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+          String loc = conn.getHeaderField("Location");
+          conn.disconnect();
+          conn = null;
+          if (loc == null || loc.isEmpty()) return new DownloadOutcome(false, "network", 0L, 0L, null);
+          target = new URL(u, loc).toString();
+          continue;
+        }
+        if (code != HttpURLConnection.HTTP_OK) {
+          return new DownloadOutcome(false, "http_" + code, 0L, 0L, null);
+        }
+        try {
+          declared = conn.getContentLengthLong();
+        } catch (Exception ignored) {
+          declared = -1L;
+        }
+        if (declared > MAX_APK_BYTES) return new DownloadOutcome(false, "too_large", 0L, declared, null);
+        long totalForText = declared > 0L ? declared : -1L;
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        InputStream in = conn.getInputStream();
+        FileOutputStream out = null;
+        try {
+          out = new FileOutputStream(partFile);
+          partOpened = true;
+          if (isSymlink(partFile) || !isRegularNoFollow(partFile)) {
+            throw new IOException("unsafe_part");
+          }
+          byte[] buf = new byte[16 * 1024];
+          int n;
+          int zeroReads = 0;
+          while ((n = in.read(buf)) >= 0) {
+            if (n == 0) {
+              if (++zeroReads >= MAX_ZERO_READS) throw new IOException("empty_read");
+              continue;
+            }
+            zeroReads = 0;
+            if (written + n > MAX_APK_BYTES) {
+              throw new IOException("too_large");
+            }
+            out.write(buf, 0, n);
+            md.update(buf, 0, n);
+            written += n;
+            if (listener != null) {
+              try {
+                listener.onProgress(written, totalForText);
+              } catch (RuntimeException ignored) {
+              }
+            }
+          }
+          out.getFD().sync();
+        } finally {
+          try {
+            if (out != null) out.close();
+          } catch (IOException ignored) {
+          }
+          try {
+            in.close();
+          } catch (IOException ignored) {
+          }
+        }
+        if (written == 0L) {
+          deleteQuietly(partFile);
+          return new DownloadOutcome(false, "empty", 0L, Math.max(0L, declared), null);
+        }
+        if (declared > 0L && written != declared) {
+          deleteQuietly(partFile);
+          return new DownloadOutcome(false, "size_mismatch", written, declared, null);
+        }
+        return new DownloadOutcome(
+            true, null, written, declared > 0L ? declared : written, hexOf(md.digest()));
+      }
+      return new DownloadOutcome(false, "network", 0L, 0L, null);
+    } catch (Exception e) {
+      if (partOpened) deleteQuietly(partFile);
+      String err;
+      if (e instanceof java.net.SocketTimeoutException) err = "timeout";
+      else if (e instanceof java.net.ConnectException) err = "refused";
+      else if (e instanceof java.net.UnknownHostException) err = "unknown_host";
+      else if (e instanceof IOException) {
+        String msg = e.getMessage();
+        err = ("too_large".equals(msg) || "empty_read".equals(msg) || "unsafe_part".equals(msg))
+            ? msg
+            : "io";
+      } else {
+        err = "network";
+      }
+      return new DownloadOutcome(false, err, written, declared > 0L ? declared : 0L, null);
+    } finally {
+      if (conn != null) conn.disconnect();
+    }
+  }
+
+  private static void deleteQuietly(File f) {
+    if (f == null) return;
+    try {
+      //noinspection ResultOfMethodCallIgnored
+      f.delete();
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /** Streaming SHA-256 of a plain file (null for missing / linked / unreadable files). */
+  public static String sha256File(File file) {
+    if (file == null || isSymlink(file) || !isRegularNoFollow(file)) return null;
+    java.io.FileInputStream in = null;
+    try {
+      in = new java.io.FileInputStream(file);
+      MessageDigest md = MessageDigest.getInstance("SHA-256");
+      byte[] buf = new byte[16 * 1024];
+      int n;
+      while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+      return hexOf(md.digest());
+    } catch (Exception e) {
+      return null;
+    } finally {
+      if (in != null) {
+        try {
+          in.close();
+        } catch (IOException ignored) {
+        }
+      }
+    }
+  }
+
+  /**
+   * v0.1.10: verifies a downloaded .part file BEFORE it replaces any existing APK, then commits
+   * it with one atomic rename and cleans older PadRemote download files.
+   *
+   * <p>Order: regular .part inside a safe directory → size (expectedBytes when known, and the
+   * {@link #MAX_APK_BYTES} cap) → SHA-256 recomputed from the file itself (not trusted from the
+   * streaming pass) → APK structure ({@link #apkFileIntact}). Only when every check passes is
+   * the destination replaced; a failed check deletes only the .part file and returns an error
+   * tag so the previously verified APK stays intact and installable:
+   * {@code bad_args}, {@code unsafe_dir}, {@code unsafe_part}, {@code missing_part},
+   * {@code empty}, {@code too_large}, {@code size_mismatch}, {@code sha_mismatch}, {@code not_apk},
+   * {@code rename_failed}.
+   */
+  public static String commitVerifiedPart(
+      File dir, String fileName, String expectedShaHex, long expectedBytes) {
+    if (dir == null || !isSafeApkName(fileName) || !isSha256Hex(expectedShaHex)) return "bad_args";
+    if (!updatesDirSafe(dir)) return "unsafe_dir";
+    File tmp = new File(dir, fileName + ".part");
+    File dest = new File(dir, fileName);
+    if (!tmp.exists() || isSymlink(tmp) || !isRegularNoFollow(tmp)) return "unsafe_part";
+    long size = tmp.length();
+    if (size <= 0L) {
+      deleteQuietly(tmp);
+      return "empty";
+    }
+    if (size > MAX_APK_BYTES) {
+      deleteQuietly(tmp);
+      return "too_large";
+    }
+    if (expectedBytes > 0L && size != expectedBytes) {
+      deleteQuietly(tmp);
+      return "size_mismatch";
+    }
+    String actual = sha256File(tmp);
+    if (actual == null || !actual.equalsIgnoreCase(expectedShaHex)) {
+      deleteQuietly(tmp);
+      return "sha_mismatch";
+    }
+    if (!apkFileIntact(tmp)) {
+      deleteQuietly(tmp);
+      return "not_apk";
+    }
+    if (isSymlink(dest)) {
+      if (!dest.delete() && isSymlink(dest)) {
+        deleteQuietly(tmp);
+        return "rename_failed";
+      }
+    }
+    if (!tmp.renameTo(dest)) {
+      if (dest.exists() && !dest.delete()) {
+        deleteQuietly(tmp);
+        return "rename_failed";
+      }
+      if (!tmp.renameTo(dest)) {
+        deleteQuietly(tmp);
+        return "rename_failed";
+      }
+    }
+    cleanupOtherUpdateFiles(dir, fileName);
+    return null;
+  }
+
+  /** Removes older PadRemote-*.apk downloads, stale .part files and orphan .idsig companions. */
+  private static void cleanupOtherUpdateFiles(File dir, String keepName) {
+    File[] old = dir.listFiles();
+    if (old == null) return;
+    for (File f : old) {
+      if (f == null) continue;
+      String n = f.getName();
+      if (n.equals(keepName)) continue;
+      boolean link = isSymlink(f);
+      if (!link && !f.isFile()) continue;
+      boolean prefixed = n.startsWith(APK_PREFIX);
+      boolean oldApk = prefixed && n.endsWith(APK_SUFFIX);
+      boolean stalePart = prefixed && n.endsWith(APK_SUFFIX + ".part");
+      boolean orphanIdsig = prefixed && n.endsWith(APK_SUFFIX + ".idsig");
+      if (stalePart && !link
+          && !isOrphanPartStale(f.lastModified(), System.currentTimeMillis(), ORPHAN_PART_MAX_AGE_MS)) {
+        stalePart = false;
+      }
+      if (oldApk || stalePart || orphanIdsig) {
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+      }
     }
   }
 
