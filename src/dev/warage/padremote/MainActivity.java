@@ -58,7 +58,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.2 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.3 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -673,7 +673,10 @@ public final class MainActivity extends Activity {
     long now = System.currentTimeMillis();
     if (e == null) return Lang.t("conn_last_never");
     if (e.everConnected()) {
-      return Lang.f("conn_last_ok", ProfileStatus.ageText(now, e.lastOkMs));
+      // v0.1.3: show the recorded PC server version and ping latency with the last success,
+      // the same detail the saved-PC captions carry (ProfileStatus.withServerInfo).
+      return ProfileStatus.withServerInfo(
+          Lang.f("conn_last_ok", ProfileStatus.ageText(now, e.lastOkMs)), e.serverVersion, e.rttMs);
     }
     if (e.lastMs > 0L) {
       return Lang.f("conn_last_fail", ProfileStatus.ageText(now, e.lastMs));

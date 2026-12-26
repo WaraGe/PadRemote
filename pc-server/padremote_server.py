@@ -24,6 +24,7 @@ import ipaddress
 import json
 import os
 import re
+import select
 import socket
 import socketserver
 import sys
@@ -67,6 +68,51 @@ SECURITY_HEADERS = {
 # the socket open after every reply). A 30 s socket timeout closes abandoned connections.
 CONNECTION_TIMEOUT_S = 30
 MAX_LOGGED_PATH = 160
+# v0.1.3: when a connection is closed while the client already sent more bytes than this server
+# read (a body it never consumes), at most this much is drained quietly so closing the socket
+# does not answer with a TCP RST that can discard the reply the client has not read yet.
+DRAIN_MAX_BYTES = 64 * 1024
+DRAIN_TIMEOUT_S = 0.25
+
+
+def _header_values(headers, name):
+    """Every value of header ``name`` (ASCII case-insensitive) as raw strings; [] when absent.
+
+    Works for http.server's ``HTTPMessage`` (``get_all`` sees duplicate lines too) and for a
+    plain dict used by unit tests. v0.1.3: duplicate / empty header lines are a classic request
+    smuggling vector, so callers need to know *how many* lines were sent, not just the first.
+    """
+    if headers is None:
+        return []
+    out = []
+    try:
+        values = headers.get_all(name)
+    except Exception:
+        values = None
+    if values is not None:
+        return [("" if v is None else str(v)) for v in values]
+    lname = name.lower()
+    try:
+        for key, val in headers.items():
+            if str(key).lower() == lname:
+                out.append("" if val is None else str(val))
+    except Exception:
+        pass
+    return out
+
+
+def _has_header(headers, name):
+    """True when at least one header line named ``name`` exists, even with an empty value."""
+    lname = name.lower()
+    if _header_values(headers, name):
+        return True
+    try:
+        for key in headers.keys():
+            if str(key).lower() == lname:
+                return True
+    except Exception:
+        pass
+    return False
 
 
 def console_write(text):
@@ -272,7 +318,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # v0.0.4: a chunked body has no Content-Length, so it used to be read as 0 bytes while the
         # chunk data stayed in the socket and was parsed as the NEXT request (keep-alive desync
         # / request smuggling). This server only accepts a plain Content-Length body.
-        if core.header_get(self.headers, "Transfer-Encoding"):
+        # v0.1.3: the header's *presence* is refused, not its truthiness. "Transfer-Encoding: "
+        # with an empty value read as falsy and slipped past this check together with a
+        # Content-Length, so the request was accepted with both framings present.
+        if _has_header(self.headers, "Transfer-Encoding"):
             return b"", 400
         # v0.0.5: conflicting / duplicate Content-Length headers are a classic request-smuggling
         # vector (a proxy may pick the other value). Accept exactly one all-ASCII-digits header.
@@ -322,11 +371,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
         Used on GET/HEAD/OPTIONS: those replies never consume a body, so a connection that
         still has one queued on it must not be kept alive (the leftover bytes would be parsed
         as the next request line on this keep-alive socket — request smuggling).
+
+        v0.1.3: every Content-Length line is inspected, not only the first. A request with
+        ``Content-Length: 0`` followed by ``Content-Length: N`` used to read as "no body"
+        (the first line) and kept the connection alive, so the N bytes — a smuggled second
+        request — were answered as the next request. Any Transfer-Encoding line (even an empty
+        one), more than one Content-Length line, or a value other than 0 means "has a body".
         """
         try:
-            if core.header_get(self.headers, "Transfer-Encoding"):
+            if _has_header(self.headers, "Transfer-Encoding"):
                 return True
-            raw = str(self.headers.get("Content-Length", "0") or "0").strip()
+            lengths = _header_values(self.headers, "Content-Length")
+            if not lengths:
+                return False
+            if len(lengths) > 1:
+                return True
+            raw = lengths[0].strip()
             return raw not in ("", "0")
         except Exception:
             return True
@@ -379,10 +439,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         random web page cannot read a response and cannot send the custom token header without
         a preflight (OPTIONS is answered 405).
         """
-        host_header = (self.headers.get("Host") or "").strip()
+        host_values = _header_values(self.headers, "Host")
+        if len(host_values) > 1:
+            # v0.1.3: two Host lines let a proxy and this server disagree on the authority.
+            return 403, "forbidden_host"
+        host_header = (host_values[0] if host_values else "").strip()
         if not self._is_allowed_host_name(self._host_name(host_header)):
             return 403, "forbidden_host"
-        origin = (self.headers.get("Origin") or "").strip()
+        origin_values = _header_values(self.headers, "Origin")
+        if len(origin_values) > 1:
+            return 403, "forbidden_origin"
+        origin = (origin_values[0] if origin_values else "").strip()
         if origin:
             expected = "http://" + host_header.lower()
             if origin.rstrip("/").lower() != expected:
@@ -490,6 +557,46 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self._request_has_body():
             self.close_connection = True
         self._send(405, json.dumps({"ok": False, "error": "method_not_allowed"}))
+
+    def finish(self):
+        """Runs once when the connection is closing (v0.1.3).
+
+        A reply that never consumed the request body (GET/HEAD/OPTIONS with a body, POST to a
+        non-API path, 400/413 body errors) closes the socket with those bytes still queued. The
+        kernel answers such a close with a TCP RST, which can throw away the reply the client
+        has not read yet; a bounded drain of the pending bytes avoids that and guarantees the
+        leftover can never sit on a socket that is reused.
+        """
+        try:
+            if self.close_connection:
+                self._drain_leftover()
+        finally:
+            super().finish()
+
+    def _drain_leftover(self):
+        """Discards at most DRAIN_MAX_BYTES already pending on a closing connection (v0.1.3)."""
+        try:
+            conn = getattr(self, "connection", None)
+            if conn is None:
+                return
+            try:
+                readable, _, _ = select.select([conn], [], [], 0)
+            except (OSError, ValueError):
+                return
+            if not readable:
+                return  # nothing left on the wire: a normal close, no delay
+            conn.settimeout(DRAIN_TIMEOUT_S)
+            remaining = DRAIN_MAX_BYTES
+            while remaining > 0:
+                try:
+                    chunk = self.rfile.read1(min(8192, remaining))
+                except Exception:
+                    break
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except Exception:
+            pass
 
     def _api_respond(self, method, path, body=None, head=False):
         """Guards, throttles and dispatches one /api/* request (v0.0.4 adds the 429 gate;

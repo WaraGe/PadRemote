@@ -2,6 +2,46 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.3) — 요청 밀수·손상 config 복구·0바이트 스트림·심링크 keepName 감사 (13번째 릴리스)
+
+**PC 서버가 중복 `Content-Length`(첫 줄이 0이어도)·값이 빈 `Transfer-Encoding` 헤더·중복 `Host`/`Origin`으로 밀수하지 못하게 막고 연결을 닫을 때 대기 바이트를 조용히 비우며(드레인), 손상된 `config.json`(BOM·과대/바이너리·URL에 안전하지 않은 토큰)을 새 토큰으로 복구하는 심층 감사 릴리스입니다. 앱 업데이터는 0바이트만 돌려주는 스트림에서 무한 루프하지 않고, `cleanupStaleApks`는 대기 APK 이름과 같은 심볼릭 링크도 남기지 않습니다. 연결 진단은 유니코드 줄 바꿈(U+2028/U+2029)으로 줄을 위조할 수 없고, `Lang.format`은 단일 패스 치환으로 바뀌었습니다. 연결 · 설정의 "마지막 성공" 줄이 지금 PC 서버의 버전과 핑 지연을 함께 보여 줍니다. `versionCode 13`·`versionName 0.1.3`.**
+
+### 1) 실용 개선 — "마지막 성공" 줄에 PC 서버 버전 · 핑 지연 표시
+- **Android**: PC 연결 카드의 "마지막 성공: …" 줄이 그 PC에서 기록한 PC 서버 버전과 `GET /api/ping` 왕복 지연을 함께 표시합니다(예: "마지막 성공: 방금 전 · v0.1.3 · 4ms"). `ProfileStatus.withServerInfo()`로 저장된 PC 상태 캡션과 같은 형식을 공유하고, `v` 접두가 중복되지 않게 정리합니다.
+- **PWA**: 연결 · 설정 카드의 "마지막 성공: 방금 전 (14:50)" 줄에 `· v0.1.3`처럼 PC 서버 버전을 덧붙입니다.
+- 서버 버전은 `GET /api/status`·`GET /api/ping`에서 이미 받아 기록하던 값이라 추가 요청은 없습니다.
+
+### 2) 심층 감사 · 수정 (재현 + 회귀 테스트)
+
+#### PC 서버 (`pc-server/`) — 요청 밀수 경계 · 잔여 바이트 드레인
+- **중복 `Content-Length`로 인한 밀수**: `GET /api/status`에 `Content-Length: 0`과 `Content-Length: N`을 함께 보내면 이전 `_request_has_body()`는 첫 줄(0)만 읽어 "본문 없음"으로 판단하고 keep-alive 연결을 유지했습니다. 뒤따르는 N바이트가 다음 요청으로 파싱돼 두 번째 응답(200)까지 나왔습니다. 이제 모든 `Content-Length` 줄을 검사해 두 줄 이상이거나 값이 정확히 `0`이 아니면 "본문 있음"으로 보고 연결을 닫습니다(GET·HEAD·OPTIONS + POST 비 API 경로 404에 모두 적용).
+- **값이 빈 `Transfer-Encoding` 헤더**: `Transfer-Encoding: `(빈 값)이면 `headers.get()`이 빈 문자열을 돌려줘 `if`에서 거짓이 되어 `Content-Length`와 함께 통과했습니다(POST 200). 이제 헤더의 **존재**(빈 값 포함)만으로도 거부합니다 — POST는 400 `bad_request`+연결 종료, GET/HEAD/OPTIONS는 본문 있음으로 보고 응답 뒤 종료.
+- **중복 `Host`/`Origin` 헤더**: 같은 요청에 `Host`(또는 `Origin`) 헤더가 두 줄 이상이면 403 `forbidden_host`/`forbidden_origin`으로 거부합니다(프록시와 이 서버가 다른 authority를 볼 수 있는 요청).
+- **잔여 바이트 드레인**: 본문을 읽지 않는 응답은 연결을 닫으므로(`Connection: close`), 읽지 않은 본문이 소켓에 남은 채 닫히면 커널이 TCP RST를 보내 아직 읽지 않은 응답을 잃을 수 있습니다. `Handler.finish()`가 연결을 닫을 때 이미 도착한 바이트만(select로 확인, 최대 64 KiB, 0.25초) 조용히 읽어 버립니다. 대기 바이트가 없는 정상 종료는 지연 없이 그대로 닫습니다.
+- **손상된 `config.json` 복구**: 파일은 최대 64 KiB만 읽고(그보다 크면 손상으로 보고 재발급) 선두 UTF-8 BOM은 벗겨 유효한 토큰을 복구합니다. 토큰은 16~128자의 URL/헤더에 안전한 `A-Za-z0-9-_.~`만 재사용합니다(제어문자·공백·`&`·`#`·`%`·`+`·비ASCII·과대 토큰은 새 32자 hex로 재발급 — 이전에는 페어링 URL·콘솔 QR·헤더에 그대로 들어가 쿼리를 쪼개거나 콘솔 줄을 위조할 수 있었습니다). 비UTF-8·빈 파일도 새 토큰으로 복구합니다.
+- `VERSION = "0.1.3"`.
+
+#### `AppUpdater` (Android) — 0바이트 스트림 · DOCTYPE 내부 서브셋 · 심볼릭 링크
+- **0바이트 스트림 무한 루프**: `readHtmlTag()`가 `in.read(buf)`의 반환값 0을 그대로 `continue`해, 0만 돌려주는 스트림(고장 난 래퍼)에서 예산이 차지 않아 영원히 돌던 문제를 고쳤습니다. 연속 0 읽기 16회(`MAX_ZERO_READS`)까지는 허용하고 그 이상은 `IOException("empty read")`로 끝냅니다. 몇 번의 0 읽기 뒤 정상 데이터가 오면 그대로 태그를 찾습니다.
+- **DOCTYPE 내부 서브셋 선형 처리**: `<!DOCTYPE html [ <!ENTITY x "a>b"> … ]>`처럼 내부 서브셋의 따옴표 안에 `>`·`-->`·`</head>`가 들어 있어도 전체 스캔과 청크 스캐너 모두 같은 규칙으로 건너뜁니다. 2만 엔티티(~37만 자) 내부 서브셋을 7바이트씩 읽어도 선형(2초 미만)이며 1~24바이트 컷 모두 같은 canonical 태그를 돌려줍니다.
+- **`cleanupStaleApks`가 심볼릭 링크를 keepName으로도 남기지 않음**: `keepName`(또는 `keepName + ".idsig"`)과 같은 이름의 심볼릭 링크가 "유지" 규칙에 걸려 남던 문제를 고쳐, 링크는 링크 자체만 삭제(대상 무변경)하고 정규 파일만 유지합니다.
+- `PadRemote-` 접두 보호·`apkFileIntact`/`storeVerifiedApk`의 기존 심볼릭 링크 방어는 회귀 테스트로 재확인했습니다.
+
+#### `ConnectionDiagnostics` · `Lang` · PWA
+- **유니코드 줄 바꿈**: `ConnectionDiagnostics.oneLine()`과 PWA `diagOneLine()`이 U+2028/U+2029(줄/단락 구분자)도 공백으로 바꿔 PC 이름에 넣어도 진단 8줄 블록에 줄을 위조할 수 없습니다. 토큰 미포함은 그대로입니다.
+- **`Lang.format` 단일 패스 치환**: 인자마다 `String.replace`를 반복하던 방식을 한 번의 왼쪽→오른쪽 스캔으로 바꿔, 값이 `{2}` 같은 자리표시자를 품어도 다른 인자로 다시 치환되지 않습니다. `{0}`·`{01}`·범위 밖·단어 자리표시자는 그대로 둡니다.
+- **PWA 진단 타임스탬프 방어**: 저장된 `lastOkAt`/`lastFailAt`이 숫자가 아니면 "NaN일 전" 대신 "마지막 성공: 없음"/"?"로 표시합니다.
+- **PWA 백업 상한을 UTF-8 바이트로**: `parseBackupText()`가 UTF-16 코드 단위가 아닌 UTF-8 바이트(최대 256 KiB)로 검사합니다(한글 9만 자 = 270 KB 거부, 같은 길이 ASCII 통과).
+- **회전·탭 숨김 때 대기 중인 스크롤 버림**: `reanchorOnRotation()`과 `resetPointerGesture()`가 보내지 않은 스크롤 노치(`pendScroll`)·이동(`pendMove`)도 비웁니다.
+- `APP_VERSION = "0.1.3"`, `sw.js` 캐시 `padremote-v0.1.3`(네트워크 우선 유지, 이전 캐시 삭제).
+
+#### Win32 (재점검)
+- 수정 키 해제(`release_modifiers`·`_combo`·`_hold`·`_tap`)의 예외 안전과 `_volume_lock`→`_input_lock` 잠금 순서, 볼륨·입력 스레드 직렬화를 회귀 테스트로 다시 확인했습니다(코드 변경 없음).
+
+### 3) 버전·문서
+- `RemoteProtocol.VERSION 0.1.3`, `AppUpdater.USER_AGENT PadRemote/0.1.3`, manifest `versionCode 13`/`versionName 0.1.3`, `padremote_core.py VERSION 0.1.3`, `sw.js` 캐시 `padremote-v0.1.3`, `APP_VERSION 0.1.3`.
+- 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.1.3.md` 갱신.
+
 ## 변경점 (v0.1.2) — HTML5 빈 주석·타입 안전·토큰 재발급 경계 감사 (12번째 릴리스)
 
 **앱 업데이터의 HTML 스캐너가 HTML5 빈 주석(`<!-->`·`<!--->`)과 `--!>`·CDATA를 바로 처리하도록 고치고, `SharedPreferences`의 잘못된 타입 값으로 인한 `ClassCastException`을 `getAll()` 기반 `SafePrefs`로 막았으며, PC 서버 토큰 파일 재발급 경계(비객체 JSON·숫자 토큰·동시 첫 실행)와 IPv6 페어링 URL 대괄호를 보강한 심층 감사 릴리스입니다. 상태 배지가 401에서 '토큰 확인 필요'를 표시하고, 다른 탭이 저장한 새 토큰을 자동 반영하며, PWA는 화면 회전 중 커서 점프와 백그라운드 복귀 시 남은 제스처를 정리합니다. `versionCode 12`·`versionName 0.1.2`.**

@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.2.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.3.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,13 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.3 additions
+
+- **Request smuggling boundaries + leftover drain**: a reply that never reads a body (GET/HEAD/OPTIONS with a body, POST to a non-API path, 400/413 body errors) now inspects every `Content-Length` line — `Content-Length: 0` followed by `Content-Length: N` used to read as "no body" and kept the connection alive, so the N bytes were answered as the next request. Duplicate Content-Length lines are "has a body" now (connection closed after the reply). A `Transfer-Encoding` header is refused by its presence, even with an empty value (`Transfer-Encoding: ` + `Content-Length` was accepted before: POST now gets 400 `bad_request`). Duplicate `Host` / `Origin` header lines are 403 `forbidden_host` / `forbidden_origin`. When a closing connection still has bytes queued, `Handler.finish()` drains at most 64 KiB (only bytes already readable, 0.25 s cap) so the kernel does not answer the close with a TCP RST that discards the reply; a clean close adds no delay.
+- **Corrupt `config.json` recovery**: the file is read at most 64 KiB (`MAX_CONFIG_BYTES`); a leading UTF-8 BOM is stripped so a valid token still survives; only a token of 16..128 characters from the URL/header-safe set `A-Za-z0-9-_.~` is reused. Control characters, spaces, `&`, `#`, `%`, `+`, `?`, non-ASCII or over-long tokens (which used to split the pairing URL / QR code and could forge console lines) are re-issued as a fresh 32-hex token. Non-UTF-8 and empty files recover the same way.
+- **PWA v0.1.3** (`web/`): service worker cache `padremote-v0.1.3`; `APP_VERSION = "0.1.3"`; `MIN_SERVER_COMPAT` stays `0.0.6`. Diagnostics flatten U+2028/U+2029 as well and show `없음` / `?` instead of `NaN일 전` for a corrupt timestamp; the backup size cap is counted in UTF-8 bytes; rotation / hiding the tab drops queued scroll notches as well as queued moves; the "마지막 성공" line shows the PC server version (`· v0.1.3`).
+- **Server version**: `0.1.3` (`GET /api/status` → `version: "0.1.3"`, `GET /api/ping` → `serverVersion: "0.1.3"`). No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed. Win32 modifier release and volume/input locking were re-checked with regression tests (no code change).
 
 ## v0.1.2 additions
 

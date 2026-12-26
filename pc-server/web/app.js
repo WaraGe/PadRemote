@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.2";
+  var APP_VERSION = "0.1.3";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -352,7 +352,10 @@
     var el = $("connLast");
     if (!el) return;
     if (conn.lastOkAt) {
-      el.textContent = "마지막 성공: " + relTime(conn.lastOkAt) + " (" + clockText(conn.lastOkAt) + ")";
+      // v0.1.3: the PC server version recorded by /api/status or /api/ping is shown with the
+      // last success, so the connection card tells which server build a PC is running.
+      var ver = diagOneLine(conn.serverVersion, 24).replace(/^v/i, "");
+      el.textContent = "마지막 성공: " + relTime(conn.lastOkAt) + " (" + clockText(conn.lastOkAt) + ")" + (ver ? " · v" + ver : "");
     } else if (conn.lastFailAt) {
       el.textContent = "아직 성공 기록이 없어요. 마지막 시도 실패: " + relTime(conn.lastFailAt);
     } else {
@@ -737,6 +740,10 @@
   function resetPointerGesture() {
     gesture = null;
     mouseDown = false;
+    // v0.1.3: also drop queued, not-yet-sent movement/scroll so a move collected before the tab
+    // was hidden cannot fire after it comes back.
+    pendMove.dx = 0; pendMove.dy = 0;
+    pendScroll.dx = 0; pendScroll.dy = 0;
   }
 
   // v0.1.2: a rotation swaps the viewport aspect while a finger or mouse drag is active; the
@@ -752,6 +759,8 @@
     if (!rotated) return;
     mouseDown = false;
     pendMove.dx = 0; pendMove.dy = 0;
+    // v0.1.3: a queued scroll notch from the old coordinate space is dropped too.
+    pendScroll.dx = 0; pendScroll.dy = 0;
     if (gesture) { gesture.reanchor = true; gesture.zoomAcc = 0; gesture.dist = 0; }
   }
   window.addEventListener("resize", reanchorOnRotation);
@@ -1463,15 +1472,19 @@
     var out = "";
     for (var i = 0; i < s.length && out.length < max; i++) {
       var c = s.charCodeAt(i);
-      if (c < 0x20 || c === 0x7f || (c >= 0x80 && c <= 0x9f)) out += " ";
+      // v0.1.3: U+2028 / U+2029 are line breaks even though they are not C0/C1 controls.
+      if (c < 0x20 || c === 0x7f || (c >= 0x80 && c <= 0x9f) || c === 0x2028 || c === 0x2029) out += " ";
       else out += s.charAt(i);
     }
     return out.replace(/^\s+|\s+$/g, "");
   }
 
   function diagAge(ts, nowMs) {
-    if (!ts) return "";
-    var sec = Math.max(0, Math.round((nowMs - ts) / 1000));
+    var t = Number(ts);
+    if (!isFinite(t) || t <= 0) return "";
+    var now = Number(nowMs);
+    if (!isFinite(now)) now = Date.now();
+    var sec = Math.max(0, Math.round((now - t) / 1000));
     if (sec < 60) return "방금 전";
     var min = Math.round(sec / 60);
     if (min < 60) return min + "분 전";
@@ -1518,10 +1531,12 @@
       lines.push("RTT: 상태 " + ms + "ms");
     }
     var nowMs = Number(d.nowMs) || Date.now();
-    lines.push(d.lastOkAt ? "마지막 성공: " + diagAge(Number(d.lastOkAt), nowMs) : "마지막 성공: 없음");
+    var okAt = Number(d.lastOkAt);
+    lines.push((isFinite(okAt) && okAt > 0) ? "마지막 성공: " + (diagAge(okAt, nowMs) || "?") : "마지막 성공: 없음");
+    var failAt = Number(d.lastFailAt);
     if (d.lastFailAt && !d.connected) {
       var tag = diagOneLine(d.lastFailTag, 24) || "?";
-      lines.push("마지막 시도: " + diagAge(Number(d.lastFailAt), nowMs) + " · 실패 (" + tag + ")");
+      lines.push("마지막 시도: " + ((isFinite(failAt) && failAt > 0) ? (diagAge(failAt, nowMs) || "?") : "?") + " · 실패 (" + tag + ")");
     } else {
       lines.push("마지막 실패: 없음");
     }
@@ -1695,8 +1710,32 @@
   }
 
   /**
+   * v0.1.3: UTF-8 encoded byte length of a JS string, stopping as soon as the cap is passed
+   * (surrogate pairs 4 bytes, a lone surrogate 3 bytes — the same rule as RemoteBackup.utf8Length).
+   * The backup cap is 256 KiB of UTF-8: counting UTF-16 code units let 87,000 Korean characters
+   * (3 bytes each) pass as "87k".
+   */
+  function backupUtf8Bytes(text, cap) {
+    var bytes = 0;
+    for (var i = 0; i < text.length; i++) {
+      var c = text.charCodeAt(i);
+      if (c < 0x80) bytes += 1;
+      else if (c < 0x800) bytes += 2;
+      else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) {
+        var lo = text.charCodeAt(i + 1);
+        if (lo >= 0xdc00 && lo <= 0xdfff) { bytes += 4; i++; }
+        else bytes += 3;
+      } else bytes += 3;
+      if (bytes > cap) return bytes;
+    }
+    return bytes;
+  }
+
+  /**
    * v0.0.9: parses backup text with a BOM strip, size cap, nesting cap (64) and a root-object
    * requirement. Returns the parsed top-level object or null.
+   * v0.1.3: the size cap is checked in UTF-8 bytes (backupUtf8Bytes), not UTF-16 code units, and
+   * a BOM after leading whitespace is refused like any other mid-document BOM.
    */
   function parseBackupText(text) {
     if (typeof text !== "string") return null;
@@ -1704,6 +1743,7 @@
     if (s.charCodeAt(0) === 0xfeff) s = s.slice(1);
     s = s.trim();
     if (!s || s.length > BACKUP_MAX_BYTES) return null;
+    if (backupUtf8Bytes(s, BACKUP_MAX_BYTES) > BACKUP_MAX_BYTES) return null;
     if (s.charAt(0) !== "{") return null;
     if (backupNestingExceeds(s, BACKUP_MAX_DEPTH)) return null;
     try {

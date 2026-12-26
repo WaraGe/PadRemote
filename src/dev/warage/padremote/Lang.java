@@ -944,14 +944,44 @@ public final class Lang {
     return value == null || value.isEmpty() ? key : value;
   }
 
+  /**
+   * Replaces {@code {1}…{n}} placeholders with the arguments in one left-to-right pass.
+   *
+   * <p>v0.1.3: the old loop called {@code String.replace} once per argument on the growing
+   * result, so a free-form value that itself contained a later placeholder was substituted a
+   * second time — a PC name of {@code {2}} in "PC: {1} ({2})" printed the endpoint twice.
+   * Single-pass substitution leaves argument text untouched and treats {@code {0}}, {@code {01}}
+   * and out-of-range indices as plain text.
+   */
   public static String format(String pattern, Object... args) {
-    if (pattern == null || args == null) return pattern;
-    String out = pattern;
-    for (int i = 0; i < args.length; i++) {
-      Object arg = args[i];
-      out = out.replace("{" + (i + 1) + "}", arg == null ? "" : String.valueOf(arg));
+    if (pattern == null || args == null || args.length == 0) return pattern;
+    StringBuilder out = null;
+    int last = 0;
+    int n = pattern.length();
+    for (int i = 0; i < n; i++) {
+      if (pattern.charAt(i) != '{') continue;
+      int first = i + 1;
+      if (first >= n || pattern.charAt(first) < '1' || pattern.charAt(first) > '9') continue;
+      int j = first;
+      int value = 0;
+      int digits = 0;
+      while (j < n && digits < 3 && pattern.charAt(j) >= '0' && pattern.charAt(j) <= '9') {
+        value = value * 10 + (pattern.charAt(j) - '0');
+        digits++;
+        j++;
+      }
+      if (j >= n || pattern.charAt(j) != '}') continue;
+      if (value < 1 || value > args.length) continue;
+      if (out == null) out = new StringBuilder(n + 16);
+      out.append(pattern, last, i);
+      Object arg = args[value - 1];
+      if (arg != null) out.append(String.valueOf(arg));
+      last = j + 1;
+      i = j;
     }
-    return out;
+    if (out == null) return pattern;
+    out.append(pattern, last, n);
+    return out.toString();
   }
 
   private static int indexOf(String code) {

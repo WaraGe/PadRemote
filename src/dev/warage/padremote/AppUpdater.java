@@ -46,7 +46,14 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.2";
+  public static final String USER_AGENT = "PadRemote/0.1.3";
+  /**
+   * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
+   * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
+   * EOF, but a misbehaving stream (a wrapper returning 0 forever) used to spin the loop with
+   * the budget never filling up — an endless busy loop on the updater thread.
+   */
+  static final int MAX_ZERO_READS = 16;
   /** Connect/read timeout for the release check. */
   public static final int TIMEOUT_MS = 8000;
   /** Download timeout for the APK (bytes can be slower than the JSON check). */
@@ -427,7 +434,12 @@ public final class AppUpdater {
       boolean apk = prefixed && n.endsWith(APK_SUFFIX);
       boolean idsig = prefixed && n.endsWith(APK_SUFFIX + ".idsig");
       if (!part && !apk && !idsig) continue;
-      if (keep && (n.equals(keepName) || n.equals(keepName + ".idsig"))) continue;
+      // v0.1.3: only a real regular file is ever kept. A symbolic link planted under keepName
+      // (or keepName.idsig) was left in place by the keep rule even though apkFileIntact
+      // rejects links — the link itself is now unlinked like any other stale PadRemote entry
+      // (File.delete() never follows it).
+      boolean keepThis = keep && (n.equals(keepName) || n.equals(keepName + ".idsig"));
+      if (keepThis && !link) continue;
       if (f.delete()) removed++;
     }
     return removed;
@@ -986,6 +998,7 @@ public final class AppUpdater {
     //   st[7] scanner mode (0 normal, 1 comment, 2 bogus/declaration, 3 DOCTYPE, 4 CDATA),
     //   st[8] sub-state of that mode (comment state, DOCTYPE quote, CDATA ']' count).
     int[] st = new int[] {-1, 0, -1, 0, 0, 0, -1, 0, 0};
+    int zeroReads = 0;
     while (true) {
       int n = in.read(buf);
       if (n < 0) {
@@ -1000,7 +1013,14 @@ public final class AppUpdater {
         }
         return null;
       }
-      if (n == 0) continue;
+      if (n == 0) {
+        // v0.1.3: a stream that keeps answering 0 without EOF used to loop forever (0 bytes
+        // per read, budget never reached). Tolerate a few empty reads, then fail like a
+        // broken response instead of hanging the update check.
+        if (++zeroReads >= MAX_ZERO_READS) throw new IOException("empty read");
+        continue;
+      }
+      zeroReads = 0;
       // v0.1.0: the read budget is a hard cut. Only bytes up to the cap are buffered and scanned
       // with "not end of stream" semantics, so a tag whose character run is cut by the budget
       // (e.g. "/releases/tag/v0.1" at the 2 MB boundary) is never returned as a fragment — that

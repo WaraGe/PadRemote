@@ -130,7 +130,11 @@ public final class ConnectionDiagnostics {
     StringBuilder b = new StringBuilder(Math.min(s.length(), max));
     for (int i = 0; i < s.length() && b.length() < max; i++) {
       char c = s.charAt(i);
-      if (c == '\n' || c == '\r' || c == '\t' || c < 0x20 || c == 0x7f || (c >= 0x80 && c <= 0x9f)) {
+      // v0.1.3: Unicode line/paragraph separators (U+2028, U+2029) are line breaks even though
+      // they are not C0/C1 controls — a PC name carrying one used to split the copied block
+      // into a forged extra line. They become a space like every other break character.
+      if (c == '\n' || c == '\r' || c == '\t' || c < 0x20 || c == 0x7f || (c >= 0x80 && c <= 0x9f)
+          || c == '\u2028' || c == '\u2029') {
         b.append(' ');
       } else {
         b.append(c);

@@ -244,6 +244,23 @@ public final class ProfileStatus {
   }
 
   /**
+   * v0.1.3: appends the PC server version and the GET /api/ping round-trip time recorded for
+   * this PC to an existing caption ("마지막 성공: 방금 전 · v0.1.3 · 4ms"). The saved-PC caption and
+   * the connection card's "last success" line both use it, so the server version and latency
+   * stay visible right where the user checks the connection instead of only in diagnostics.
+   */
+  public static String withServerInfo(String text, String serverVersion, int rttMs) {
+    String out = text == null ? "" : text;
+    String ver = cleanVersion(serverVersion);
+    // A stored version that already carries a leading v ("v0.1.3") gets one v, not two.
+    if (ver.startsWith("v") || ver.startsWith("V")) ver = ver.substring(1);
+    if (!ver.isEmpty()) out = out + " · v" + ver;
+    int rtt = clampRtt(rttMs);
+    if (rtt >= 0) out = out + " · " + Lang.f("pad_ping_ms", String.valueOf(rtt));
+    return out;
+  }
+
+  /**
    * v0.0.7: the caption under the saved-PC chips for one record — last success / failure age,
    * plus the PC server version and GET /api/ping round-trip time when recorded. Returns "" when
    * there is nothing to show yet.
@@ -252,9 +269,8 @@ public final class ProfileStatus {
     if (st == null) return "";
     String text;
     if (st.isOk() && st.everConnected()) {
-      text = Lang.f("profile_status_ok", ageText(nowMs, st.lastOkMs));
-      if (!st.serverVersion.isEmpty()) text = text + " · v" + st.serverVersion;
-      if (st.rttMs >= 0) text = text + " · " + Lang.f("pad_ping_ms", String.valueOf(st.rttMs));
+      text = withServerInfo(
+          Lang.f("profile_status_ok", ageText(nowMs, st.lastOkMs)), st.serverVersion, st.rttMs);
     } else if (st.lastMs > 0L) {
       text = Lang.f("profile_status_fail", ageText(nowMs, st.lastMs));
       if (st.everConnected()) {

@@ -19,7 +19,7 @@ import time
 import unicodedata
 import urllib.parse
 
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 # v0.0.6: wire API level reported by GET /api/ping and GET /api/status. An older PC server
 # (0.0.5 and earlier) answers /api/ping with 405 and has no serverVersion/capabilities fields,
 # so the Android app and the PWA can tell the user to update the PC server.
@@ -29,6 +29,11 @@ TOKEN_HEADER = "X-PadRemote-Token"
 MAX_BODY_BYTES = 1024 * 1024
 MAX_TEXT_CHARS = 200000
 MAX_URL_CHARS = 4096
+# v0.1.3: config.json is a tiny JSON object; anything larger is corrupt and re-issued without
+# being loaded into memory. Tokens are 32 hex characters (a hand-written one may use the
+# unreserved URL set up to 128 characters).
+MAX_CONFIG_BYTES = 65536
+MAX_TOKEN_CHARS = 128
 
 KEY_ACTIONS = {
     "enter", "esc", "backspace", "delete", "tab", "space",
@@ -483,6 +488,27 @@ class AuthThrottle:
             self._inflight.pop(victim, None)
 
 
+def _usable_config_token(value):
+    """The pairing token reused from ``config.json``: 16..128 URL/header-safe characters, or None.
+
+    v0.1.3: a corrupt config file could carry a token holding a newline, a space, an ``&`` or a
+    non-ASCII character. Such a token was accepted and then inserted verbatim into the pairing
+    URL and the terminal QR code (``?token=...`` split the query, a control character forged
+    console lines) and into the ``X-PadRemote-Token`` header. Generated tokens are 32 lowercase
+    hex characters; hand-written tokens only need the unreserved URL set ``A-Za-z0-9-._~``.
+    Anything else counts as corrupt and is re-issued.
+    """
+    if not isinstance(value, str):
+        return None
+    token = value.strip()
+    if not (16 <= len(token) <= MAX_TOKEN_CHARS):
+        return None
+    for ch in token:
+        if not (ch.isascii() and (ch.isalnum() or ch in "-_.~")):
+            return None
+    return token
+
+
 def load_or_create_token(config_path):
     """Reads the per-install token from ``config_path`` or creates one (documents dir only).
 
@@ -495,18 +521,28 @@ def load_or_create_token(config_path):
     a numeric token was accepted as-is; both now count as "no usable token" and a fresh one is
     issued. The new file is written to a per-process temporary name and then atomically moved
     into place, so two servers starting at once cannot interleave writes in one shared ``.tmp``.
+
+    v0.1.3 (corrupt config recovery): the file is read at most :data:`MAX_CONFIG_BYTES` bytes so
+    a runaway/garbage file cannot be loaded whole into memory, a leading UTF-8 BOM is tolerated,
+    and a token outside the URL/header-safe set above (control characters, spaces, ``&``/``#``,
+    non-ASCII, over-long) is re-issued exactly like a non-object file.
     """
+    data = None
     try:
         with open(config_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, dict):
-            token = data.get("token")
-            if isinstance(token, str):
-                token = token.strip()
-                if len(token) >= 16:
-                    return token
+            raw = f.read(MAX_CONFIG_BYTES + 1)
+        if len(raw) > MAX_CONFIG_BYTES:
+            raw = None
+        elif raw.startswith("\ufeff"):
+            raw = raw[1:]
+        if raw is not None:
+            data = json.loads(raw)
     except (OSError, ValueError, TypeError):
-        pass
+        data = None
+    if isinstance(data, dict):
+        token = _usable_config_token(data.get("token"))
+        if token is not None:
+            return token
     token = secrets.token_hex(16)
     folder = os.path.dirname(os.path.abspath(config_path))
     if folder:
