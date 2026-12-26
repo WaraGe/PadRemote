@@ -19,7 +19,7 @@ import time
 import unicodedata
 import urllib.parse
 
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 # v0.0.6: wire API level reported by GET /api/ping and GET /api/status. An older PC server
 # (0.0.5 and earlier) answers /api/ping with 405 and has no serverVersion/capabilities fields,
 # so the Android app and the PWA can tell the user to update the PC server.
@@ -509,6 +509,75 @@ def _usable_config_token(value):
     return token
 
 
+def _read_config_text(config_path, max_bytes):
+    """Reads at most ``max_bytes + 1`` characters of the token file without following a link.
+
+    v0.1.4: a symbolic link planted at ``config.json`` is never followed to read its target
+    (that target may be another user's or another app's file); the link counts as a corrupt
+    config and a fresh token is issued, atomically replacing the link itself. ``O_NOFOLLOW``
+    closes the check-then-open race where supported (Linux/macOS); elsewhere the ``islink``
+    check is the guard.
+    """
+    if os.path.islink(config_path):
+        return None
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(config_path, flags)
+    try:
+        with os.fdopen(fd, "r", encoding="utf-8") as f:
+            fd = -1
+            return f.read(max_bytes + 1)
+    finally:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+def _write_config_atomic(config_path, token):
+    """Writes ``config.json`` through a private temp file and atomically replaces it (v0.1.4).
+
+    The temp file is created exclusively (``O_CREAT | O_EXCL``, owner-only 0600, never through
+    an existing file or link), flushed and fsynced, then moved over ``config_path`` with
+    ``os.replace`` — replacing a symbolic link planted at ``config_path`` itself, never its
+    target. A failure removes the temp file and re-raises the OSError for the caller.
+    """
+    folder = os.path.dirname(os.path.abspath(config_path))
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    tmp = "%s.%d.%s.tmp" % (config_path, os.getpid(), secrets.token_hex(4))
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(tmp, flags, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            fd = -1
+            json.dump({"token": token, "version": VERSION}, f)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, config_path)
+    except OSError:
+        # Never leave a half-written temp file behind; the OSError itself propagates so the
+        # server can tell the user why it could not save the token.
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    finally:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
 def load_or_create_token(config_path):
     """Reads the per-install token from ``config_path`` or creates one (documents dir only).
 
@@ -526,15 +595,20 @@ def load_or_create_token(config_path):
     a runaway/garbage file cannot be loaded whole into memory, a leading UTF-8 BOM is tolerated,
     and a token outside the URL/header-safe set above (control characters, spaces, ``&``/``#``,
     non-ASCII, over-long) is re-issued exactly like a non-object file.
+
+    v0.1.4 (symlink defense + atomic write): ``config.json`` is never followed through a
+    symbolic link — a link is treated as corrupt and a fresh token atomically replaces the link
+    itself (never its target). The new file is created exclusively (owner-only 0600, fsynced)
+    and moved into place with ``os.replace``.
     """
     data = None
     try:
-        with open(config_path, "r", encoding="utf-8") as f:
-            raw = f.read(MAX_CONFIG_BYTES + 1)
-        if len(raw) > MAX_CONFIG_BYTES:
-            raw = None
-        elif raw.startswith("\ufeff"):
-            raw = raw[1:]
+        raw = _read_config_text(config_path, MAX_CONFIG_BYTES)
+        if raw is not None:
+            if len(raw) > MAX_CONFIG_BYTES:
+                raw = None
+            elif raw.startswith("\ufeff"):
+                raw = raw[1:]
         if raw is not None:
             data = json.loads(raw)
     except (OSError, ValueError, TypeError):
@@ -544,26 +618,7 @@ def load_or_create_token(config_path):
         if token is not None:
             return token
     token = secrets.token_hex(16)
-    folder = os.path.dirname(os.path.abspath(config_path))
-    if folder:
-        os.makedirs(folder, exist_ok=True)
-    tmp = "%s.%d.%s.tmp" % (config_path, os.getpid(), secrets.token_hex(4))
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"token": token, "version": VERSION}, f)
-        try:
-            os.chmod(tmp, 0o600)
-        except OSError:
-            pass
-        os.replace(tmp, config_path)
-    except OSError:
-        # Never leave a half-written temp file behind; the OSError itself propagates so the
-        # server can tell the user why it could not save the token.
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-        raise
+    _write_config_atomic(config_path, token)
     return token
 
 

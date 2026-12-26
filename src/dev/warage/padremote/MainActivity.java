@@ -58,7 +58,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.3 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.4 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -167,6 +167,8 @@ public final class MainActivity extends Activity {
   // Connection latency ping (RTT badge) + automatic reconnect.
   private static final long PING_INTERVAL_MS = 5000L;
   private static final long PING_RETRY_UNAUTHORIZED_MS = 15000L;
+  /** v0.1.4: how long a copy button shows "✓ 복사됨" after a successful copy. */
+  private static final long COPY_FEEDBACK_MS = 1800L;
   private final Runnable pingTask = this::sendPing;
   private int rttMs = -1;
   private boolean resumedActivity;
@@ -181,6 +183,10 @@ public final class MainActivity extends Activity {
   // v0.1.1: a drag-lock left-button-up that could not be delivered (connection dropped while
   // dragging) is lifted again on the next reconnect. Written from the release thread.
   private volatile boolean dragReleasePending;
+  // v0.1.4: a modifier sweep (release_modifiers) that failed while the PC was unreachable (screen
+  // paused / tab changed / lock cleared) is sent again on the next successful reply, like
+  // dragReleasePending. Written from the sweep thread.
+  private volatile boolean modsSweepPending;
   private boolean suppressToggle;
   private Button scrollBtn;
 
@@ -377,15 +383,21 @@ public final class MainActivity extends Activity {
   /** Sends Ctrl/Shift/Alt/Win key-up on a daemon thread (the server's release_modifiers sweep). */
   private void sweepModifiersAsync() {
     final RemoteClient c = currentClient();
-    if (!c.isConfigured() || !connected) return;
+    // v0.1.4: send whenever a PC is configured, not only while the last status looked reachable.
+    // A transient disconnect at pause/tab change used to skip the sweep and leave the PC's
+    // modifiers held down; a failed sweep is remembered and retried on the next reply.
+    if (!c.isConfigured()) return;
     final RemoteProtocol.Request sweep = RemoteProtocol.releaseModifiers();
+    modsSweepPending = true;
     Thread release =
         new Thread(
             () -> {
+              boolean ok = false;
               try {
-                c.execute(sweep);
+                ok = c.execute(sweep).ok();
               } catch (RuntimeException ignored) {
               }
+              modsSweepPending = !ok;
             });
     release.setDaemon(true);
     release.start();
@@ -610,6 +622,9 @@ public final class MainActivity extends Activity {
         // v0.1.1: a drag-lock button-up that failed while the PC was unreachable is sent now.
         if (dragReleasePending && !dragLock) releaseButtonAsync();
       }
+      // v0.1.4: a modifier sweep that could not be delivered is retried on the next successful
+      // reply (the sweep itself uses release_modifiers, not applyConnectionState, so no loop).
+      if (modsSweepPending) sweepModifiersAsync();
       if (lastErrorTag != null) {
         lastErrorTag = null;
         changed = true;
@@ -973,25 +988,56 @@ public final class MainActivity extends Activity {
     render();
   }
 
-  private void copyText(String text, String okToast) {
+  /**
+   * v0.1.4: writes {@code text} to the phone clipboard and reports whether it really worked.
+   * The success toast is shown only after the clipboard accepted the text; otherwise the
+   * failure message is shown, so the app never claims a copy that never happened.
+   */
+  private boolean copyToClipboard(String text) {
     try {
       ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-      if (cm == null) {
-        toast(Lang.t("conn_copy_failed"));
-        return;
-      }
+      if (cm == null || text == null) return false;
       cm.setPrimaryClip(ClipData.newPlainText("PadRemote", text));
-      toast(okToast);
+      return true;
     } catch (RuntimeException e) {
-      toast(Lang.t("conn_copy_failed"));
+      return false;
     }
   }
 
-  private void copyServerCommand() {
+  /** Shows the success toast only when {@code copied}; otherwise the honest failure toast. */
+  private void copyText(boolean copied, String okToast) {
+    toast(copied ? okToast : Lang.t("conn_copy_failed"));
+  }
+
+  /**
+   * v0.1.4: the copy buttons' success feedback. On a successful copy the button itself turns into
+   * "✓ 복사됨" for COPY_FEEDBACK_MS (in addition to the toast), then returns to its label; a
+   * failed copy keeps the button and shows the failure toast from {@link #copyText(boolean,
+   * String)}. Buttons are rebuilt on every render, so the delayed restore only ever touches this
+   * instance's button (and onDestroy clears the handler callbacks).
+   */
+  private void copyFromButton(final Button b, final String text, final String okToast) {
+    if (b == null) return;
+    final String original = String.valueOf(b.getText());
+    boolean copied = copyToClipboard(text);
+    copyText(copied, okToast);
+    if (!copied) return;
+    b.setText(Lang.t("copy_done_label"));
+    b.setEnabled(false);
+    main.postDelayed(
+        () -> {
+          if (!alive()) return;
+          b.setEnabled(true);
+          b.setText(original);
+        },
+        COPY_FEEDBACK_MS);
+  }
+
+  private void copyServerCommand(Button b) {
     saveInputs();
     int port = RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT);
     String cmd = RemoteLink.serverCommand(port);
-    copyText(cmd, Lang.f("conn_cmd_copied", cmd));
+    copyFromButton(b, cmd, Lang.f("conn_cmd_copied", cmd));
   }
 
   /**
@@ -999,7 +1045,7 @@ public final class MainActivity extends Activity {
    * server version + compatibility verdict, status / ping RTT and the last success / attempt
    * times). The pairing token is never passed to the builder, so it cannot be in the text.
    */
-  private void copyConnectionDiagnostics() {
+  private void copyConnectionDiagnostics(Button b) {
     saveInputs();
     String host = RemoteLink.cleanHost(hostText);
     int port = RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT);
@@ -1020,7 +1066,7 @@ public final class MainActivity extends Activity {
             rttMs,
             stat,
             System.currentTimeMillis());
-    copyText(text, Lang.t("conn_diag_copied"));
+    copyFromButton(b, text, Lang.t("conn_diag_copied"));
   }
 
   /** Refreshes the saved-PC summary caption in place ("저장됨 N개 · 최근 연결: …"). */
@@ -2863,9 +2909,13 @@ public final class MainActivity extends Activity {
     LinearLayout testRow = Views.actions(card);
     Views.button(testRow, Lang.t("conn_test"), () -> verifyConnection(true, null));
     LinearLayout cmdRow = Views.actions(card);
-    Views.button(cmdRow, Lang.t("conn_copy_cmd"), this::copyServerCommand);
+    // v0.1.4: the copy buttons flip to "✓ 복사됨" for COPY_FEEDBACK_MS on success.
+    final Button[] cmdButtons = new Button[2];
+    cmdButtons[0] =
+        Views.button(cmdRow, Lang.t("conn_copy_cmd"), () -> copyServerCommand(cmdButtons[0]));
     // v0.0.8: plain-text connection diagnostics (no token) for sharing / troubleshooting.
-    Views.button(cmdRow, Lang.t("conn_diag_btn"), this::copyConnectionDiagnostics);
+    cmdButtons[1] =
+        Views.button(cmdRow, Lang.t("conn_diag_btn"), () -> copyConnectionDiagnostics(cmdButtons[1]));
 
     // ---- v0.0.5 JSON backup: PC profiles + quick chips + trackpad settings (tokens opt-in) ----
     Views.divider(card);

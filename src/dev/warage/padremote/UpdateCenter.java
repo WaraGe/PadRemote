@@ -258,7 +258,13 @@ final class UpdateCenter {
   /** True when a verified APK is waiting in cache/updates to be installed. */
   static String pendingApk(Context c) {
     String name = state(c).getString(KEY_PENDING_APK, "");
-    File dir = UpdateProvider.updatesDir(c);
+    // v0.1.4: the updates directory itself must be a real directory, never a symbolic link.
+    // A linked directory is treated like a missing one: the pending entry is forgotten.
+    File dir = UpdateProvider.safeUpdatesDir(c);
+    if (dir == null) {
+      prefs(c).edit().remove(KEY_PENDING_APK).remove(KEY_PENDING_SHA).apply();
+      return "";
+    }
     File file = UpdateProvider.isSafeName(name) ? new File(dir, name) : null;
     boolean safe = UpdateProvider.isSafeName(name);
     boolean exists = file != null && file.isFile();
@@ -469,18 +475,26 @@ final class UpdateCenter {
                   } else {
                     final String fileName =
                         AppUpdater.apkFileName(version.isEmpty() ? release.version : version);
-                    // v1.1.4: atomic commit (tmp .part -> rename -> then drop older downloads).
-                    // A failed write keeps the previously verified pending APK that the install
-                    // screen may still be using, and leaves no partial file behind.
-                    AppUpdater.storeVerifiedApk(UpdateProvider.updatesDir(app), fileName, bytes);
-                    prefs(app)
-                        .edit()
-                        .putString(KEY_PENDING_APK, fileName)
-                        .putString(KEY_PENDING_SHA, expected)
-                        .apply();
-                    ok = true;
-                    outFile = fileName;
-                    sha = expected;
+                    // v0.1.4: a linked / escaping updates directory is refused before the store
+                    // step (storeVerifiedApk checks it again).
+                    final File updateDir = UpdateProvider.safeUpdatesDir(app);
+                    if (updateDir == null) {
+                      reasonKey = "update_download_failed";
+                      detail = "unsafe updates dir";
+                    } else {
+                      // v1.1.4: atomic commit (tmp .part -> rename -> then drop older downloads).
+                      // A failed write keeps the previously verified pending APK that the install
+                      // screen may still be using, and leaves no partial file behind.
+                      AppUpdater.storeVerifiedApk(updateDir, fileName, bytes);
+                      prefs(app)
+                          .edit()
+                          .putString(KEY_PENDING_APK, fileName)
+                          .putString(KEY_PENDING_SHA, expected)
+                          .apply();
+                      ok = true;
+                      outFile = fileName;
+                      sha = expected;
+                    }
                   }
                 }
               }
@@ -530,7 +544,9 @@ final class UpdateCenter {
    */
   static int signerState(Context c, String fileName) {
     if (!UpdateProvider.isSafeName(fileName)) return SIGNER_UNKNOWN;
-    File f = new File(UpdateProvider.updatesDir(c), fileName);
+    File dir = UpdateProvider.safeUpdatesDir(c);
+    if (dir == null) return SIGNER_UNKNOWN;
+    File f = new File(dir, fileName);
     if (!f.isFile()) return SIGNER_UNKNOWN;
     String[] installed = installedSignerDigests(c);
     String[] apk = archiveSignerDigests(c, f);
@@ -635,7 +651,9 @@ final class UpdateCenter {
    */
   static boolean launchInstall(Context c, String fileName) {
     if (!UpdateProvider.isSafeName(fileName)) return false;
-    File f = new File(UpdateProvider.updatesDir(c), fileName);
+    File dir = UpdateProvider.safeUpdatesDir(c);
+    if (dir == null) return false;
+    File f = new File(dir, fileName);
     if (!f.isFile()) return false;
     try {
       Uri uri = UpdateProvider.uriFor(fileName);

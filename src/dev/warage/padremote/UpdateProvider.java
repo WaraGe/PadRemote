@@ -31,6 +31,33 @@ public final class UpdateProvider extends ContentProvider {
     return new File(c.getCacheDir(), "updates");
   }
 
+  /**
+   * v0.1.4: the update directory only when it is a real directory inside the app cache — never a
+   * symbolic link. A link planted at {@code cache/updates} pointing elsewhere (or a link resolved
+   * through its parent) would let the updater serve, write and delete files in the link's target;
+   * every caller resolves the directory through this helper instead of {@link #updatesDir}.
+   * Returns null for a link, for a non-directory entry at that path, and when the canonical path
+   * escapes the canonical cache directory. The directory may not exist yet (null is returned only
+   * for an unsafe path; use {@link #updatesDir} after storeVerifiedApk created it).
+   */
+  static File safeUpdatesDir(Context c) {
+    if (c == null) return null;
+    try {
+      File cache = c.getCacheDir();
+      if (cache == null) return null;
+      File dir = new File(cache, "updates");
+      if (AppUpdater.isSymlink(cache) || AppUpdater.isSymlink(dir)) return null;
+      if (dir.exists() && !dir.isDirectory()) return null;
+      File canonicalCache = cache.getCanonicalFile();
+      File canonicalDir = dir.getCanonicalFile();
+      if (!canonicalCache.equals(canonicalDir.getParentFile())) return null;
+      if (!"updates".equals(canonicalDir.getName())) return null;
+      return dir;
+    } catch (Exception e) {
+      return null;
+    }
+  }
+
   /** content://dev.warage.padremote.updates/<file name> for a validated APK in cache/updates. */
   static Uri uriFor(String fileName) {
     return new Uri.Builder()
@@ -57,7 +84,10 @@ public final class UpdateProvider extends ContentProvider {
     if (path.isEmpty() || path.indexOf('/') >= 0) return null;
     if (!isSafeName(path)) return null;
     try {
-      File dir = updatesDir(c).getCanonicalFile();
+      // v0.1.4: a linked updates directory is refused before anything is resolved inside it.
+      File dir = safeUpdatesDir(c);
+      if (dir == null) return null;
+      dir = dir.getCanonicalFile();
       File f = new File(dir, path).getCanonicalFile();
       if (!dir.equals(f.getParentFile())) return null;
       if (!f.isFile()) return null;

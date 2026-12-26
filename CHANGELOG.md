@@ -2,6 +2,52 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.4) — slowloris 5초 요청 기한·503 동시 연결 상한·config.json 심링크 방어·복사 ✓ 피드백 감사 (14번째 릴리스)
+
+**PC 서버가 요청 첫 바이트부터 5초 안에 요청 전체(요청 줄·헤더·본문)를 받지 못하면 연결을 닫아 한 바이트씩 흘리는 slowloris를 막고, 동시 연결 상한(64)을 넘는 연결은 스레드를 만들지 않고 즉시 503 `server_busy`로 거절합니다. `config.json`은 심볼릭 링크를 따라 읽지 않고 배타적 임시 파일(`O_EXCL`·0600·fsync)을 원자적으로 교체하며, Win32 입력·클립보드·절전 예외는 안전하게 복구합니다. 앱 업데이터는 링크된 `updates` 디렉터리를 거부하고 6시간이 지난 고아 `.part`만 정리하며, 0바이트만 돌려주는 스트림에서 멈추지 않고, SHA-256 줄의 제어문자·BOM을 엄격히 거부합니다. Android·PWA의 복사 버튼과 PC `/setup` 페이지의 페어링 URL·토큰 복사 버튼은 복사 직후 버튼이 `✓ 복사됨`으로 바뀌고, 탭을 숨겼다 돌아와도 멈춘 핑·이동 루프와 실패한 수정 키 해제가 복구됩니다. `versionCode 14`·`versionName 0.1.4`.**
+
+### 1) 실용 개선 — 복사 버튼의 명확한 `✓ 복사됨` 피드백 (Android · PWA · PC `/setup`)
+- **Android**: 연결 · 설정의 `PC 서버 실행 명령 복사`·`연결 진단 복사` 버튼은 복사가 실제로 성공하면 1.8초(`COPY_FEEDBACK_MS = 1800`) 동안 버튼 글자가 `✓ 복사됨`으로 바뀌고(누르지 못하게 잠시 비활성) 끝나면 원래 글자로 돌아옵니다. 클립보드에 쓰지 못하면 성공 문구 대신 `복사하지 못했어요.`를 보여 줍니다(`copyToClipboard()`가 실제 성공 여부를 반환).
+- **PWA**: 연결 · 설정의 같은 두 버튼이 복사 성공 시 `✓ 복사됨`으로 바뀌었다가 1.8초 뒤 원래 글자로 돌아오고(토스트도 함께), 실패하면 `복사하지 못했어요.`만 보여 주고 버튼 글자는 그대로 둡니다(`copyFromButton()`).
+- **PC `/setup` 페이지**: `PAIRING URL`·`TOKEN` 옆에 `페어링 URL 복사`·`토큰 복사` 버튼을 추가했습니다(`web/setup.js`, CSP `script-src 'self'` 외부 스크립트). 누르면 `✓ 복사됨`, 실패하면 `복사 실패`로 바뀌었다가 1.8초 뒤 돌아옵니다. 토큰은 페이지에 이미 표시된 값을 DOM에서 읽기만 하고 어디에도 저장·전송하지 않습니다.
+- **6개 언어**: `copy_done_label`(`✓ 복사됨` / `✓ Copied` / `✓ 已复制` / `✓ コピーしました` / `✓ Скопировано` / `✓ คัดลอกแล้ว`) 추가.
+
+### 2) 심층 감사 · 수정 (재현 + 회귀 테스트)
+
+#### PC 서버 (`pc-server/padremote_server.py`) — slowloris 기한 · 동시 연결 상한
+- **slowloris 전체 요청 기한 5초**: 이전에는 소켓 타임아웃이 30초여서 한 바이트마다 타임아웃이 다시 시작됐고, 요청 줄·헤더를 조금씩 흘려 보내는 클라이언트 하나가 워커 스레드를 사실상 무한정 붙잡을 수 있었습니다. 이제 `Handler.setup()`이 소켓 리더를 `_RequestDeadlineReader`로 바꿔, 요청의 **첫 바이트가 도착한 순간**부터 5초(`REQUEST_DEADLINE_S = 5.0`)를 절대 기한으로 삼고 매 recv마다 남은 시간만 소켓 타임아웃으로 무장합니다. 요청 줄·헤더·본문(POST) 중 어느 단계든 기한을 넘기면 `TimeoutError`로 연결을 닫습니다. 유휴 keep-alive 연결은 첫 바이트 전까지 기존 30초 타임아웃을 그대로 쓰고, 요청이 끝나면 타임아웃을 30초로 되돌립니다. 파이프라인(한 번에 보낸 두 요청)과 keep-alive 재사용도 회귀 테스트로 확인했습니다.
+- **503 동시 연결 상한(비차단 거절)**: `MAX_CONCURRENT_CONNECTIONS = 64`를 넘는 연결은 `process_request()`가 accept 스레드에서 스레드를 새로 만들지 않고 `HTTP/1.1 503 Service Unavailable`(`{"ok": false, "error": "server_busy"}`, `Retry-After: 1`, `Connection: close`)를 짧은 타임아웃(0.2초)으로 쓴 뒤 즉시 닫습니다. 슬롯은 연결이 실제로 끝날 때(`shutdown_request`)만 반환되고, `busy_rejections`로 거절 횟수를 셉니다. 상한을 넘겼다가 한 연결이 끝나면 다음 요청은 정상 200으로 처리됩니다.
+- `VERSION = "0.1.4"`.
+
+#### `config.json` 심볼릭 링크 방어 · 원자적 쓰기 (`pc-server/padremote_core.py`)
+- **심볼릭 링크 방어**: `load_or_create_token()`은 `config.json`이 심볼릭 링크이면 그 대상을 읽지 않습니다(링크가 가리키는 다른 파일의 토큰을 재사용하던 문제). 링크는 손상된 설정으로 보고 새 토큰을 발급하며, `os.replace(tmp, config_path)`가 링크 자체를 새 정규 파일로 바꿉니다(링크 대상은 무변경). POSIX에서는 `O_NOFOLLOW`로 확인 후 열기 경쟁까지 막습니다.
+- **원자적 쓰기**: 새 파일은 `O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW`(0600)로 배타적으로 만들어 `flush`+`fsync` 후 `os.replace`로 교체합니다. 실패하면 `.tmp`를 지우고 `OSError`를 그대로 올려 `main()`이 경로와 함께 안내합니다. 성공 시 임시 파일이 남지 않고 권한은 0600입니다.
+
+#### Win32 (`pc-server/padremote_win.py`) — 입력 · 클립보드 · 절전 예외 시 안전 복구
+- **클릭 버튼 다운 고착 방지**: `click()`은 버튼 다운 뒤 홀드 중 예외나 짧은 `SendInput`(버튼 업 실패)이 나면 `_try_mouse_up()`으로 버튼 업을 한 번 더 시도한 뒤 예외를 그대로 올립니다. 버튼 다운 자체가 실패하면 업을 보내지 않습니다.
+- **클립보드 직렬화·항상 닫기·오류 매핑**: `_clipboard_lock`으로 동시 요청 스레드의 클립보드 읽기/쓰기를 직렬화하고, `OpenClipboard`가 예외를 던져도 재시도합니다. `CloseClipboard`·`GlobalUnlock`·`GlobalFree`는 예외를 삼켜 원래 오류를 가리지 않으며, `GetClipboardData`/`GlobalLock`/`EmptyClipboard`/`SetClipboardData`의 예외는 `BackendError`로 매핑합니다(전역 핸들은 실패 시 항상 해제).
+- **절전·전원 예외 매핑**: `lock`/`screen_off`/`sleep`/`restart`/`shutdown`의 ctypes·`OSError`·반환값 0을 모두 `BackendError`로 보고(API는 500 `backend_error`), 실패 후에도 서버가 정상 응답합니다.
+
+#### `AppUpdater` / `UpdateProvider` / `UpdateCenter` (Android)
+- **링크된 `updates` 디렉터리 거부**: `AppUpdater.updatesDirSafe()`가 `cache/updates` 자체가 심볼릭 링크이거나 링크를 통해 다른 곳으로 풀리면 거부합니다. `cleanupStaleApks`·`storeVerifiedApk`·`apkFileIntact`(부모가 링크면 거부)가 모두 이 검사를 쓰고, `UpdateProvider.safeUpdatesDir()`가 링크·비디렉터리·캐시 밖 경로를 거부하며 `resolveApk`·`pendingApk`·`signerState`·`launchInstall`·다운로드 저장이 모두 이를 통과해야 동작합니다. 링크를 통한 목록·쓰기·삭제가 링크 대상을 건드리지 않음을 테스트로 고정했습니다.
+- **고아 `.part` 6시간 규칙**: `cleanupStaleApks`·`storeVerifiedApk`는 `PadRemote-*.apk.part` 정규 파일을 수정 시각이 6시간(`ORPHAN_PART_MAX_AGE_MS`)을 넘긴 고아일 때만 지웁니다(시각 모름·미래 시각·6시간 이내는 유지). 다운로드 스레드가 쓰는 중인 `.part`를 UI 스레드 정리가 지워 rename이 실패하던 경쟁을 막습니다. `.part` 심볼릭 링크는 나이와 무관하게 즉시 링크만 해제합니다.
+- **멈춘 0바이트 스트림 방어**: `readText()`(릴리스 JSON)와 `readDownloadBody()`(APK 다운로드)가 `read()`의 0을 EOF로 오인해 잘린 본문을 성공으로 돌려주던 문제를 고쳤습니다. 연속 0 읽기 16회(`MAX_ZERO_READS`)까지는 허용하고 그 이상은 `IOException("empty read")`로 실패합니다.
+- **`parseSha256File` 엄격화**: 파일 맨 앞의 UTF-8 BOM만(중복 포함) 벗기고, 줄 앞뒤 공백은 스페이스·탭만 자릅니다(`String.trim()`이 NUL·ESC 등을 삼키던 문제). 줄 안의 C0/DEL/C1 제어문자, U+2028/U+2029, 줄 중간의 U+FEFF는 그 줄을 무효로 합니다. 유효한 줄이 있으면 기존처럼 그 줄을 쓰고, 잘못된 줄은 무시합니다.
+
+#### Android — `SafePrefs` 전수 0건 · 회전/백그라운드 상태 일관성
+- **`SafePrefs` 전수 점검**: 남아 있던 원시 SharedPreferences getter(`Languages.saved/resolve`, `LauncherIcons.selected`, `ThemePreference.mode`)를 `getAll()` 스냅샷 기반 `SafePrefs`(신규 `contains()`)로 바꿔 `SafePrefs.java` 밖의 원시 getter를 0건으로 만들었고, 정규식 전수 스캔 테스트로 고정했습니다.
+- **수정 키 해제 실패 재시도**: `sweepModifiersAsync()`가 `connected`가 아니어도 설정된 PC가 있으면 전송하고, 실패하면 `modsSweepPending`을 남겨 다음 성공 응답(`applyConnectionState`)에서 다시 보냅니다(드래그 잠금 해제 `dragReleasePending`과 같은 규칙).
+
+#### PWA (`pc-server/web/`)
+- **복사 ✓ 피드백**: 위 실용 개선. `copyFromButton()`은 성공 시 버튼을 `✓ 복사됨`으로 1.8초(`COPY_FEEDBACK_MS`) 바꾸고 실패 시 `복사하지 못했어요.`만 보여 줍니다.
+- **탭 숨김/복귀 상태 일관성**: `pingSeq` 세대 번호로 숨김 전에 떠 있던 핑 응답을 버리고 복귀 시 `pingBusy`를 새로 시작해, 백그라운드에서 멈춘 핑이 복귀 핑을 영영 막던 문제를 고쳤습니다. `moveGen`/`scrollGen`으로 숨김 시 진행 중이던 이동·스크롤 루프를 무효화하고 `moveBusy`/`scrollBusy`를 내려, 복귀 후 첫 드래그가 먹히지 않던 문제를 고쳤습니다. `adoptStoredConnection()`은 다른 탭의 연결 정보를 채택하면 즉시 `renderConnUI()`로 배지를 갱신합니다.
+- **수정 키 해제 재시도**: `clearMods(true)`는 연결 상태가 '연결됨'으로 보일 때만이 아니라 PC가 설정돼 있으면 `sendModSweep(true)`를 보내고, 실패하면 `modsSweepPending`을 남겨 다음 성공 요청에서 다시 보냅니다.
+- `APP_VERSION = "0.1.4"`, `sw.js` 캐시 `padremote-v0.1.4`(네트워크 우선 유지, `/setup.js`는 캐시 제외, 이전 캐시 삭제), `MIN_SERVER_COMPAT 0.0.6` 유지. 360px 규칙·뉴트럴 팔레트 유지.
+
+### 3) 버전·문서
+- `RemoteProtocol.VERSION 0.1.4`, `AppUpdater.USER_AGENT PadRemote/0.1.4`, manifest `versionCode 14`/`versionName 0.1.4`, `padremote_core.py VERSION 0.1.4`, `sw.js` 캐시 `padremote-v0.1.4`, `APP_VERSION 0.1.4`.
+- 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.1.4.md` 갱신.
+
 ## 변경점 (v0.1.3) — 요청 밀수·손상 config 복구·0바이트 스트림·심링크 keepName 감사 (13번째 릴리스)
 
 **PC 서버가 중복 `Content-Length`(첫 줄이 0이어도)·값이 빈 `Transfer-Encoding` 헤더·중복 `Host`/`Origin`으로 밀수하지 못하게 막고 연결을 닫을 때 대기 바이트를 조용히 비우며(드레인), 손상된 `config.json`(BOM·과대/바이너리·URL에 안전하지 않은 토큰)을 새 토큰으로 복구하는 심층 감사 릴리스입니다. 앱 업데이터는 0바이트만 돌려주는 스트림에서 무한 루프하지 않고, `cleanupStaleApks`는 대기 APK 이름과 같은 심볼릭 링크도 남기지 않습니다. 연결 진단은 유니코드 줄 바꿈(U+2028/U+2029)으로 줄을 위조할 수 없고, `Lang.format`은 단일 패스 치환으로 바뀌었습니다. 연결 · 설정의 "마지막 성공" 줄이 지금 PC 서버의 버전과 핑 지연을 함께 보여 줍니다. `versionCode 13`·`versionName 0.1.3`.**

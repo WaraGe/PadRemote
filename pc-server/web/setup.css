@@ -17,3 +17,8 @@ body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-sys
 .setup-note { margin:14px 0 8px; color:var(--text2); font-size:14px; }
 .setup-link { color:var(--primary); font-weight:600; }
 .setup-warn { margin-top:18px; padding:12px 14px; border-radius:14px; background:var(--warn-bg); color:var(--warn); font-size:13px; }
+/* v0.1.4: pairing URL / token copy buttons with "✓ 복사됨" feedback (opaque, neutral palette). */
+.setup-copy { margin:8px 0 0; padding:8px 14px; min-height:36px; border:1px solid var(--border); border-radius:10px; background:var(--card); color:var(--primary); font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+.setup-copy:hover { border-color:var(--primary); }
+.setup-copy:active { transform:translateY(1px); }
+.setup-copy:disabled { opacity:.85; cursor:default; color:var(--text2); }

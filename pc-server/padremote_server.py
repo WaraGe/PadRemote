@@ -73,6 +73,16 @@ MAX_LOGGED_PATH = 160
 # does not answer with a TCP RST that can discard the reply the client has not read yet.
 DRAIN_MAX_BYTES = 64 * 1024
 DRAIN_TIMEOUT_S = 0.25
+# v0.1.4: slowloris defense. A client dribbling one byte of the request line / headers every few
+# seconds used to hold a worker thread forever (the 30 s socket timeout resets with every byte).
+# The whole request (request line + headers + body) must arrive within this many seconds of its
+# first byte. Idle keep-alive connections still use CONNECTION_TIMEOUT_S.
+REQUEST_DEADLINE_S = 5.0
+# v0.1.4: hard cap on concurrent connections (one worker thread each). A connection beyond the
+# cap is answered "503 server_busy" on the accept thread and closed at once — no thread is
+# spawned, so an accepted-connection flood cannot exhaust threads or memory.
+MAX_CONCURRENT_CONNECTIONS = 64
+BUSY_BODY = b'{"ok": false, "error": "server_busy"}'
 
 
 def _header_values(headers, name):
@@ -215,6 +225,133 @@ def client_key(address):
     return core.normalize_client_address(address)
 
 
+def _busy_response():
+    """The complete HTTP/1.1 503 reply sent to a connection over the concurrency cap (v0.1.4)."""
+    head = (
+        "HTTP/1.1 503 Service Unavailable\r\n"
+        "Content-Type: application/json; charset=utf-8\r\n"
+        "Content-Length: %d\r\n"
+        "Retry-After: 1\r\n"
+        "Cache-Control: no-store\r\n"
+        "X-Content-Type-Options: nosniff\r\n"
+        "Connection: close\r\n"
+        "\r\n" % len(BUSY_BODY)
+    )
+    return head.encode("ascii") + BUSY_BODY
+
+
+class _RequestDeadlineReader(object):
+    """Buffered socket reader that enforces one absolute deadline per request (v0.1.4).
+
+    Replaces the plain socket file StreamRequestHandler.setup() creates; implements the subset
+    BaseHTTPRequestHandler uses (``readline(limit)``, ``read(n)``, ``read1(n)``). Until the
+    first byte of a request arrives the socket keeps its idle timeout (30 s keep-alive). When
+    the first byte arrives the request's whole clock (``deadline_s``) starts and every recv is
+    armed with only the time left, so a slowloris client that dribbles a header byte every few
+    seconds cannot stretch one request past the budget: the read raises TimeoutError and
+    BaseHTTPRequestHandler closes the connection.
+    """
+
+    def __init__(self, conn, deadline_s, idle_timeout_s):
+        self._conn = conn
+        self._deadline_s = deadline_s
+        self._idle_timeout_s = idle_timeout_s
+        self._buf = bytearray()
+        self._eof = False
+        self._active = False
+        self._deadline = None
+
+    def begin_request(self):
+        """Called before each request is read: the deadline starts at its first byte."""
+        self._deadline = None
+        self._active = True
+
+    def end_request(self):
+        """Called once a request was read/handled: idle timeout for the next keep-alive wait."""
+        self._active = False
+        self._deadline = None
+        try:
+            self._conn.settimeout(self._idle_timeout_s)
+        except OSError:
+            pass
+
+    def close(self):
+        try:
+            self._conn.settimeout(self._idle_timeout_s)
+        except OSError:
+            pass
+
+    def _recv_more(self):
+        if self._eof:
+            return False
+        if self._active and self._deadline is not None:
+            remaining = self._deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("request deadline exceeded")
+            try:
+                self._conn.settimeout(max(0.001, remaining))
+            except OSError:
+                raise TimeoutError("request deadline exceeded")
+        try:
+            chunk = self._conn.recv(65536)
+        except TimeoutError:
+            if self._active and self._deadline is not None and time.monotonic() >= self._deadline:
+                raise TimeoutError("request deadline exceeded")
+            raise
+        if not chunk:
+            self._eof = True
+            return False
+        now = time.monotonic()
+        if self._active:
+            if self._deadline is None:
+                self._deadline = now + self._deadline_s
+            elif now > self._deadline:
+                raise TimeoutError("request deadline exceeded")
+        self._buf.extend(chunk)
+        return True
+
+    def readline(self, limit=-1):
+        if limit is None:
+            limit = -1
+        while True:
+            idx = self._buf.find(b"\n")
+            if idx >= 0 and (limit < 0 or idx + 1 <= limit):
+                line = bytes(self._buf[: idx + 1])
+                del self._buf[: idx + 1]
+                return line
+            if limit > 0 and len(self._buf) >= limit:
+                line = bytes(self._buf[:limit])
+                del self._buf[:limit]
+                return line
+            if not self._recv_more():
+                line = bytes(self._buf)
+                self._buf.clear()
+                return line
+
+    def read(self, n=-1):
+        if n is None or n < 0:
+            while self._recv_more():
+                pass
+            data = bytes(self._buf)
+            self._buf.clear()
+            return data
+        while len(self._buf) < n:
+            if not self._recv_more():
+                break
+        data = bytes(self._buf[:n])
+        del self._buf[:n]
+        return data
+
+    def read1(self, n=-1):
+        if n is None or n < 0:
+            n = 8192
+        if not self._buf and not self._recv_more():
+            return b""
+        data = bytes(self._buf[:n])
+        del self._buf[:n]
+        return data
+
+
 class PadRemoteServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -231,6 +368,57 @@ class PadRemoteServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.started = time.time()
         # v0.0.4: per-client failed-token limiter (10 wrong tokens / 60 s → 429 + lockout).
         self.auth_throttle = throttle if throttle is not None else core.AuthThrottle()
+        # v0.1.4: bounded concurrency (see process_request / shutdown_request below).
+        self.max_connections = MAX_CONCURRENT_CONNECTIONS
+        self._conn_lock = threading.Lock()
+        self._active_connections = 0
+        self.busy_rejections = 0
+
+    def _reject_busy(self, request):
+        """Non-blocking 503: write the busy reply with a short timeout, then close (v0.1.4)."""
+        try:
+            request.settimeout(0.2)
+            request.sendall(_busy_response())
+        except OSError:
+            pass
+        finally:
+            try:
+                request.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+            try:
+                request.close()
+            except OSError:
+                pass
+
+    def process_request(self, request, client_address):
+        """Over the concurrent-connection cap: answer 503 at once instead of spawning a thread."""
+        cap = max(1, int(self.max_connections))
+        with self._conn_lock:
+            if self._active_connections >= cap:
+                self.busy_rejections += 1
+                over = True
+            else:
+                self._active_connections += 1
+                over = False
+        if over:
+            self._reject_busy(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            with self._conn_lock:
+                if self._active_connections > 0:
+                    self._active_connections -= 1
+            raise
+
+    def shutdown_request(self, request):
+        try:
+            super().shutdown_request(request)
+        finally:
+            with self._conn_lock:
+                if self._active_connections > 0:
+                    self._active_connections -= 1
 
 
 class PadRemoteServerV6(PadRemoteServer):
@@ -249,6 +437,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "PadRemote/" + core.VERSION
     sys_version = ""
     timeout = CONNECTION_TIMEOUT_S
+
+    def setup(self):
+        """Wraps the connection reader with the whole-request deadline (v0.1.4, slowloris)."""
+        super().setup()
+        old = getattr(self, "rfile", None)
+        idle = self.timeout if self.timeout is not None else CONNECTION_TIMEOUT_S
+        self.rfile = _RequestDeadlineReader(self.connection, REQUEST_DEADLINE_S, idle)
+        if old is not None:
+            try:
+                old.close()
+            except Exception:
+                pass
+
+    def handle_one_request(self):
+        # v0.1.4: the request deadline starts when its first byte arrives (idle keep-alive waits
+        # keep the 30 s socket timeout). TimeoutError is caught by BaseHTTPRequestHandler, which
+        # logs "Request timed out" and closes the connection.
+        reader = getattr(self, "rfile", None)
+        if isinstance(reader, _RequestDeadlineReader):
+            reader.begin_request()
+        try:
+            super().handle_one_request()
+        finally:
+            if isinstance(reader, _RequestDeadlineReader):
+                reader.end_request()
 
     # ---- logging: never write the query string (it can carry ?token= for the page URL) ----
     def log_message(self, fmt, *args):
@@ -514,11 +727,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
     <div class="setup-qr">%(svg)s</div>
     <div class="setup-info">
       <p class="setup-label">PAIRING URL</p>
-      <p class="setup-value">%(pairing)s</p>
+      <p class="setup-value" id="pairingUrl">%(pairing)s</p>
+      <button class="setup-copy" type="button" data-copy="pairingUrl">페어링 URL 복사</button>
       <p class="setup-label">HOST / PORT</p>
-      <p class="setup-value">%(host)s : %(port)d</p>
+      <p class="setup-value" id="hostPort">%(host)s : %(port)d</p>
       <p class="setup-label">TOKEN</p>
-      <p class="setup-value">%(token)s</p>
+      <p class="setup-value" id="pairingToken">%(token)s</p>
+      <button class="setup-copy" type="button" data-copy="pairingToken">토큰 복사</button>
       <p class="setup-note">Android 앱 <b>연결 · 설정 → PC 연결</b>에 주소(페어링 URL 통째로 가능)와 토큰을 입력하세요.
       iPhone은 Safari로 위 QR/URL을 열고 <b>공유 → 홈 화면에 추가</b>하면 앱처럼 열립니다.</p>
       <p><a class="setup-link" href="/?token=%(token)s">이 PC에서 리모컨 화면 열기</a></p>
@@ -528,6 +743,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
   <p class="setup-warn">신뢰하는 집 Wi-Fi에서만 쓰세요. 공유기 포트 포워딩 등으로 인터넷에 열지 마세요.
   이 페이지는 이 PC(로컬)에서만 열립니다.</p>
 </main>
+<script src="/setup.js"></script>
 </body></html>""" % {
             "ver": esc(core.VERSION),
             "name": esc(srv.backend.name),

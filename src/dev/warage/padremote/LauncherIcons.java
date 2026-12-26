@@ -36,19 +36,21 @@ final class LauncherIcons {
 
   /** Saved choice, normalized to a valid id (amber by default); bad types fall back too. */
   static String selected(Context c) {
-    try {
-      return IconChoice.normalize(prefs(c).getString(IconChoice.KEY, null));
-    } catch (RuntimeException e) {
-      return IconChoice.DEFAULT_ID;
-    }
+    // v0.1.4: typed read through SafePrefs (a wrongly typed stored value becomes null → default).
+    return IconChoice.normalize(snap(c).getString(IconChoice.KEY, null));
   }
 
   /** True once the user has chosen an icon (on a fresh install the manifest defaults apply). */
   static boolean hasSavedChoice(Context c) {
+    return snap(c).contains(IconChoice.KEY);
+  }
+
+  /** v0.1.4: type-safe snapshot; a broken prefs store behaves like an empty one. */
+  private static SafePrefs snap(Context c) {
     try {
-      return prefs(c).contains(IconChoice.KEY);
+      return SafePrefs.of(prefs(c).getAll());
     } catch (RuntimeException e) {
-      return false;
+      return SafePrefs.of(null);
     }
   }
 

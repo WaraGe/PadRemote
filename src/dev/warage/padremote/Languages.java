@@ -19,11 +19,9 @@ final class Languages {
 
   /** Saved menu choice ({@link Lang#AUTO} or a supported code); never null. */
   static String saved(Context c) {
-    try {
-      return Lang.normalizeChoice(prefs(c).getString(Lang.KEY, Lang.AUTO));
-    } catch (RuntimeException e) {
-      return Lang.AUTO;
-    }
+    // v0.1.4: typed reads go through SafePrefs (getAll() snapshot), so a wrongly typed stored
+    // value (ClassCastException) falls back to the default instead of throwing.
+    return Lang.normalizeChoice(snap(c).getString(Lang.KEY, Lang.AUTO));
   }
 
   static void save(Context c, String choice) {
@@ -50,7 +48,7 @@ final class Languages {
   /** Resolves the active language from SharedPreferences + device locale. */
   static String resolve(Context c) {
     return Lang.resolve(
-        (key, def) -> prefs(c).getString(key, def), deviceLocale(c));
+        (key, def) -> snap(c).getString(key, def), deviceLocale(c));
   }
 
   /** Applies the resolved language to {@link Lang#t(String)} for this process. */
@@ -60,5 +58,14 @@ final class Languages {
 
   private static SharedPreferences prefs(Context c) {
     return c.getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+  }
+
+  /** v0.1.4: type-safe snapshot; a broken prefs store behaves like an empty one. */
+  private static SafePrefs snap(Context c) {
+    try {
+      return SafePrefs.of(prefs(c).getAll());
+    } catch (RuntimeException e) {
+      return SafePrefs.of(null);
+    }
   }
 }

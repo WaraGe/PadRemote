@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.3";
+  var APP_VERSION = "0.1.4";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -136,6 +136,8 @@
         conn.port = p;
         conn.error = "";
         fillConnInputs();
+        // v0.1.4: repaint the badge / captions with the adopted details right away.
+        renderConnUI();
       }
     } catch (e) {}
   }
@@ -427,6 +429,9 @@
         // v0.1.1: a drag-lock release that failed while the PC was unreachable is retried now
         // that a request got through again (the button-up request itself never recurses).
         if (buttonUpPending && !dragLock && path !== "/api/mouse/button") sendButtonUp(true);
+        // v0.1.4: a modifier sweep that failed while the PC was unreachable is retried on the
+        // next successful request (the sweep itself is /api/key and never recurses).
+        if (modsSweepPending && path !== "/api/key") sendModSweep(true);
         // Any successful call proves the PC is awake: reset the backoff and keep the ping chain
         // alive (e.g. right after the user fixed the token and pressed Connect).
         pingDelay = PING_MS;
@@ -454,6 +459,9 @@
   var pingDelay = PING_MS;
   var pingTimer = null;
   var pingBusy = false;
+  // v0.1.4: a ping result from before a background/resume cycle is stale and dropped; a ping
+  // frozen while the tab was hidden must not keep pingBusy true forever.
+  var pingSeq = 0;
 
   function stopPing() {
     if (pingTimer) { clearTimeout(pingTimer); pingTimer = null; }
@@ -468,9 +476,11 @@
     if (pingBusy || !configured() || document.hidden) return;
     if (conn.error === "unauthorized") { scheduleNextPing(PING_MAX_MS); return; }
     pingBusy = true;
+    var gen = pingSeq;
     var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
     var wasOn = connStatus() === "on";
     api("/api/status", undefined, true).then(function (r) {
+      if (gen !== pingSeq) return; // v0.1.4: stale ping from before hide / resume
       pingBusy = false;
       if (r.ok) {
         var t1 = (window.performance && performance.now) ? performance.now() : Date.now();
@@ -500,15 +510,22 @@
       // or a modifier lock armed. Release both, then stop polling while hidden.
       // v0.1.2: also drop an in-progress finger/mouse gesture — if the browser did not deliver
       // touchcancel/mouseup before hiding, the stale anchor would turn the next move into a jump.
+      // v0.1.4: a ping in flight while the tab was hidden is invalidated (its result is stale) so
+      // it cannot keep pingBusy true and block the resume ping after the phone wakes the tab.
       releaseDragLock(true);
       clearMods(true);
       resetPointerGesture();
+      pingSeq++;
+      pingBusy = false;
       stopPing();
       return;
     }
     // v0.1.2: adopt connection details another tab / a re-pairing link wrote while hidden
     // (e.g. a newly issued PC server token) before the resume ping.
+    // v0.1.4: always start a fresh ping generation on resume (a frozen old ping is dropped).
     adoptStoredConnection();
+    pingSeq++;
+    pingBusy = false;
     if (configured()) { pingDelay = PING_MS; pingNow(); }
   });
   window.addEventListener("pagehide", function () {
@@ -526,6 +543,9 @@
 
   var pendMove = { dx: 0, dy: 0 }, moveBusy = false;
   var pendScroll = { dx: 0, dy: 0 }, scrollBusy = false;
+  // v0.1.4: each flush loop carries the generation it started in; resetPointerGesture() bumps
+  // both so a response from a request frozen in the background never resumes the old loop.
+  var moveGen = 0, scrollGen = 0;
 
   function queueMove(dxPx, dyPx) {
     if (connStatus() !== "on") { setConnState(false, "not_connected"); return; }
@@ -540,11 +560,13 @@
     if (moveBusy) return;
     if (Math.abs(pendMove.dx) < 0.01 && Math.abs(pendMove.dy) < 0.01) return;
     moveBusy = true;
+    var gen = moveGen;
     (function step() {
       var dx = pendMove.dx, dy = pendMove.dy;
       pendMove.dx = 0; pendMove.dy = 0;
       if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) { moveBusy = false; return; }
       api("/api/mouse/move", { dx: round2(dx), dy: round2(dy) }, true).then(function (r) {
+        if (gen !== moveGen) return; // v0.1.4: dropped by hide — this loop is stale
         if (!r.ok) { pendMove.dx = 0; pendMove.dy = 0; moveBusy = false; return; }
         step();
       });
@@ -573,8 +595,10 @@
     var first = takeWheel();
     if (!first.dx && !first.dy) return;
     scrollBusy = true;
+    var gen = scrollGen;
     (function step(w) {
       api("/api/mouse/scroll", { dx: w.dx, dy: w.dy }, true).then(function (r) {
+        if (gen !== scrollGen) return; // v0.1.4: dropped by hide — this loop is stale
         if (!r.ok) { pendScroll.dx = 0; pendScroll.dy = 0; scrollBusy = false; return; }
         var next = takeWheel();
         if (!next.dx && !next.dy) { scrollBusy = false; return; }
@@ -744,6 +768,12 @@
     // was hidden cannot fire after it comes back.
     pendMove.dx = 0; pendMove.dy = 0;
     pendScroll.dx = 0; pendScroll.dy = 0;
+    // v0.1.4: invalidate the flush loops so a request frozen in the background cannot keep
+    // moveBusy/scrollBusy true (which would swallow every move after resume) or send old deltas.
+    moveGen++;
+    scrollGen++;
+    moveBusy = false;
+    scrollBusy = false;
   }
 
   // v0.1.2: a rotation swaps the viewport aspect while a finger or mouse drag is active; the
@@ -1130,7 +1160,20 @@
     activeMods = [];
     renderMods();
     // Sweep: after the lock is released, make sure the PC has no modifier left down.
-    if (sweep && connStatus() === "on") api("/api/key", { action: "release_modifiers" }, true);
+    if (sweep) sendModSweep(true);
+  }
+
+  // v0.1.1: set when a modifier sweep could not be delivered (connection dropped before the tab
+  // was hidden / the lock was cleared). v0.1.4: retried on the next successful request, like
+  // buttonUpPending, and sent whenever a PC is configured (not only while status looked "on").
+  var modsSweepPending = false;
+
+  function sendModSweep(silent) {
+    if (!configured()) return;
+    modsSweepPending = true;
+    api("/api/key", { action: "release_modifiers" }, silent).then(function (r) {
+      modsSweepPending = !r.ok;
+    });
   }
 
   function comboAction(mods, key) { return "combo:" + mods.join("+") + "+" + key; }
@@ -1450,10 +1493,8 @@
   $("connCopyCmd").addEventListener("click", function () {
     var port = Number(($("portInput").value || "8765").trim()) || 8765;
     var cmd = "py -3 padremote_server.py --port " + port;
-    copyTextCompat(cmd).then(function (ok) {
-      if (ok) toast("명령을 복사했어요: " + cmd);
-      else toast("복사하지 못했어요.");
-    });
+    // v0.1.4: the button itself shows "✓ 복사됨" (COPY_FEEDBACK_MS) on success.
+    copyFromButton($("connCopyCmd"), cmd, "명령을 복사했어요: " + cmd);
   });
 
   // ------------------------------------------------------------------ connection diagnostics (v0.0.9)
@@ -1562,9 +1603,7 @@
         lastFailTag: conn.lastFailTag || "",
         nowMs: Date.now()
       });
-      copyTextCompat(text).then(function (ok) {
-        toast(ok ? "연결 진단을 복사했어요 (토큰 제외)" : "복사하지 못했어요.");
-      });
+      copyFromButton($("connDiagCopy"), text, "연결 진단을 복사했어요 (토큰 제외)");
     });
   }
 
@@ -1915,6 +1954,30 @@
         return;
       }
       resolve(copyWithTextarea(text));
+    });
+  }
+
+  // v0.1.4: how long a copy button shows "✓ 복사됨" after a successful copy.
+  var COPY_FEEDBACK_MS = 1800;
+
+  /**
+   * v0.1.4: copies {"text"} and flips {"btn"} to "✓ 복사됨" for COPY_FEEDBACK_MS on success (toast
+   * included). On failure the button keeps its label and "복사하지 못했어요." is toasted, so the
+   * UI never claims a copy that never happened.
+   */
+  function copyFromButton(btn, text, okToast) {
+    if (!btn) return;
+    var original = btn.textContent;
+    copyTextCompat(text).then(function (ok) {
+      if (!ok) { toast("복사하지 못했어요."); return; }
+      if (okToast) toast(okToast);
+      btn.textContent = "✓ 복사됨";
+      btn.disabled = true;
+      if (btn.__copyTimer) clearTimeout(btn.__copyTimer);
+      btn.__copyTimer = setTimeout(function () {
+        btn.disabled = false;
+        btn.textContent = original;
+      }, COPY_FEEDBACK_MS);
     });
   }
 

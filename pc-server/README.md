@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.3.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.4.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,16 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.4 additions
+
+- **Slowloris whole-request deadline (5 s)**: the handler now reads through `_RequestDeadlineReader`. Until the first byte of a request arrives the connection keeps its 30 s idle keep-alive timeout; the moment that first byte arrives, the whole request (request line + headers + body) must finish within `REQUEST_DEADLINE_S = 5.0` seconds. Every recv is armed with only the time left, so a client dribbling one header byte every few seconds is closed at the deadline (`TimeoutError`) instead of holding a worker thread. After each request the socket timeout is restored to 30 s (idle keep-alive stays 30 s; pipelined keep-alive requests still work).
+- **503 over the concurrent-connection cap**: `PadRemoteServer` caps active connections at `MAX_CONCURRENT_CONNECTIONS = 64`. A connection over the cap gets `HTTP/1.1 503 Service Unavailable` with `{"ok": false, "error": "server_busy"}`, `Retry-After: 1` and `Connection: close` written on the accept thread with a 0.2 s timeout and is closed immediately — no worker thread is spawned. `busy_rejections` counts the refusals; a slot is freed when its connection ends.
+- **`config.json` symlink defense and atomic write**: `load_or_create_token()` never follows a symbolic link at `config.json` (check-then-open race closed with `O_NOFOLLOW` where available) — the link counts as corrupt and a fresh token atomically replaces the link itself, never its target. The new file is created exclusively (`O_CREAT | O_EXCL | O_NOFOLLOW`, mode 0600), flushed, fsynced and moved into place with `os.replace`; a failure removes the temp file and re-raises the `OSError`.
+- **Win32 exception-safe recovery**: `click()` lifts the mouse button (best-effort retry) when the hold or the button-up raises; clipboard reads/writes are serialized with `_clipboard_lock`, `OpenClipboard` exceptions are retried like a refusal, `CloseClipboard`/`GlobalUnlock`/`GlobalFree` never mask the original error, and clipboard / `lock` / `screen_off` / `sleep` / `restart` / `shutdown` failures are reported as `BackendError` (500 `backend_error`).
+- **`/setup` copy buttons**: the pairing URL and token now have copy buttons (`web/setup.js`, an external script allowed by the existing `script-src 'self'` CSP) that flip to `✓ 복사됨` for 1.8 s, or `복사 실패` when the clipboard refused. The script only reads the values already rendered in the page.
+- **PWA v0.1.4** (`web/`): service worker cache `padremote-v0.1.4`; `APP_VERSION = "0.1.4"`; `MIN_SERVER_COMPAT` stays `0.0.6`; `/setup.js` is excluded from the shell cache. Connect · Settings copy buttons (`PC 서버 실행 명령 복사`, `연결 진단 복사`) flip to `✓ 복사됨` for 1.8 s on success and show `복사하지 못했어요.` on failure. Hidden/resume consistency: a frozen ping is invalidated by a generation counter (`pingSeq`) so it cannot block the resume ping; a frozen move/scroll loop is invalidated by `moveGen`/`scrollGen`; a modifier sweep is sent whenever a PC is configured and retried on the next successful request (`modsSweepPending`); adopting another tab's connection repaints the badge immediately.
+- **Server version**: `0.1.4` (`GET /api/status` → `version: "0.1.4"`, `GET /api/ping` → `serverVersion: "0.1.4"`). No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
 
 ## v0.1.3 additions
 

@@ -27,6 +27,11 @@ final class SafePrefs {
     return new SafePrefs(values);
   }
 
+  /** True when the key is present in the snapshot (any type); never throws. */
+  boolean contains(String key) {
+    return values != null && key != null && values.containsKey(key);
+  }
+
   /** The stored String, or {@code def} when absent or stored under another type. */
   String getString(String key, String def) {
     if (values == null || key == null) return def;

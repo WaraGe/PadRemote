@@ -98,6 +98,7 @@ public final class PadRemoteTest {
     releaseV011Invariants();
     releaseV012Invariants();
     releaseV013Invariants();
+    releaseV014Invariants();
     System.out.println("checks=" + checks + " failures=" + failures);
     if (failures > 0) System.exit(1);
   }
@@ -192,7 +193,7 @@ public final class PadRemoteTest {
 
     eq("X-PadRemote-Token", RemoteProtocol.TOKEN_HEADER, "token header name");
     eq(8765, RemoteProtocol.DEFAULT_PORT, "default port");
-    eq("0.1.3", RemoteProtocol.VERSION, "protocol version");
+    eq("0.1.4", RemoteProtocol.VERSION, "protocol version");
   }
 
   private static void jsonParsing() {
@@ -279,7 +280,7 @@ public final class PadRemoteTest {
     check(!RemoteLink.isValidToken("한글"), "non-ascii token rejected");
 
     check(RemoteLink.isLanHost("192.168.0.5"), "lan 192.168");
-    check(RemoteLink.isLanHost("10.1.3.3"), "lan 10/8");
+    check(RemoteLink.isLanHost("10.1.4.3"), "lan 10/8");
     check(RemoteLink.isLanHost("172.16.0.1") && RemoteLink.isLanHost("172.31.9.9"), "lan 172.16/12");
     check(RemoteLink.isLanHost("localhost") && RemoteLink.isLanHost("pc.local"), "lan localhost/.local");
     check(!RemoteLink.isLanHost("8.8.8.8"), "public ip not lan");
@@ -720,8 +721,8 @@ public final class PadRemoteTest {
       check(!manifest.contains(bad), "no forbidden permission " + bad);
     }
     check(manifest.contains("package=\"dev.warage.padremote\""), "package name");
-    check(manifest.contains("android:versionCode=\"13\""), "versionCode 7");
-    check(manifest.contains("android:versionName=\"0.1.3\""), "versionName 0.0.7");
+    check(manifest.contains("android:versionCode=\"14\""), "versionCode 7");
+    check(manifest.contains("android:versionName=\"0.1.4\""), "versionName 0.0.7");
     check(manifest.contains("android:minSdkVersion=\"28\""), "minSdk 28");
     check(manifest.contains("android:targetSdkVersion=\"35\""), "targetSdk 35");
     check(manifest.contains("android:usesCleartextTraffic=\"true\""), "cleartext allowed for LAN HTTP");
@@ -776,7 +777,7 @@ public final class PadRemoteTest {
     eq("WaraGe/PadRemote", AppUpdater.REPO, "updater repo");
     eq("https://api.github.com/repos/WaraGe/PadRemote/releases/latest", AppUpdater.API_LATEST, "api latest url");
     eq("https://github.com/WaraGe/PadRemote/releases/latest", AppUpdater.RELEASES_LATEST, "web latest url");
-    eq("PadRemote/0.1.3", AppUpdater.USER_AGENT, "user agent");
+    eq("PadRemote/0.1.4", AppUpdater.USER_AGENT, "user agent");
     eq("PadRemote-0.0.1.apk", AppUpdater.apkFileName("0.0.1"), "apk file name");
     eq("PadRemote-0.0.1.apk", AppUpdater.apkFileName("v0.0.1"), "apk file name strips v");
     eq("dev.warage.padremote.updates", AppUpdater.PROVIDER_AUTHORITY, "provider authority");
@@ -1022,11 +1023,11 @@ public final class PadRemoteTest {
         "touch-action: manipulation"}) {
       check(css.contains(s), "PWA style.css v0.0.2: " + s);
     }
-    check(read("pc-server/web/sw.js").contains("padremote-v0.1.3"), "service worker cache bumped");
+    check(read("pc-server/web/sw.js").contains("padremote-v0.1.4"), "service worker cache bumped");
 
     // PC server v0.0.2 Python invariants (also covered by the Python tests).
     String core = read("pc-server/padremote_core.py");
-    check(core.contains("VERSION = \"0.1.3\""), "core VERSION 0.0.7");
+    check(core.contains("VERSION = \"0.1.4\""), "core VERSION 0.0.7");
     for (String s : new String[] {"/api/mouse/zoom", "\"ctrl_shift_t\"", "\"alt_f4\"", "\"f11\"", "\"zoom\""}) {
       check(core.contains(s), "core v0.0.2: " + s);
     }
@@ -1186,7 +1187,7 @@ public final class PadRemoteTest {
 
     // ---- Android sources: profiles, WOL, playback row, config-change safety, header comment
     String main = read("src/dev/warage/padremote/MainActivity.java");
-    check(main.contains("PadRemote v0.1.3"), "MainActivity header is v0.0.7");
+    check(main.contains("PadRemote v0.1.4"), "MainActivity header is v0.0.7");
     check(!main.contains("PadRemote v0.0.1"), "MainActivity header no longer says v0.0.1");
     for (String s : new String[] {
       "private void applyProfile(final PcProfiles.Profile p)", "private void saveCurrentProfile()",
@@ -1257,7 +1258,7 @@ public final class PadRemoteTest {
       check(html.contains(s), "PWA index.html v0.0.3: " + s);
     }
     String sw = read("pc-server/web/sw.js");
-    check(sw.contains("padremote-v0.1.3") && !sw.contains("padremote-v0.0.8"), "SW cache bumped to v0.0.7");
+    check(sw.contains("padremote-v0.1.4") && !sw.contains("padremote-v0.0.8"), "SW cache bumped to v0.0.7");
     check(sw.contains("Network-first"), "SW is network-first so a new server release is picked up");
     check(!sw.contains("caches.match(event.request).then((hit) => hit || fetch(event.request)"),
         "SW no longer serves cache-first");
@@ -1493,7 +1494,7 @@ public final class PadRemoteTest {
       check(css4.contains(s), "PWA style.css v0.0.4: " + s);
     }
     String sw4 = read("pc-server/web/sw.js");
-    check(sw4.contains("padremote-v0.1.3") && !sw4.contains("padremote-v0.0.8"), "SW cache bumped to v0.0.7");
+    check(sw4.contains("padremote-v0.1.4") && !sw4.contains("padremote-v0.0.8"), "SW cache bumped to v0.0.7");
 
     // ---- PC server v0.0.4 sources ----
     String core4 = read("pc-server/padremote_core.py");
@@ -1516,7 +1517,7 @@ public final class PadRemoteTest {
 
     // ---- Android sources: v0.0.4 wiring ----
     String main = read("src/dev/warage/padremote/MainActivity.java");
-    check(main.contains("PadRemote v0.1.3"), "MainActivity header is v0.0.7");
+    check(main.contains("PadRemote v0.1.4"), "MainActivity header is v0.0.7");
     for (String s : new String[] {"modifierLock", "KeyLock.toggle(", "RemoteProtocol.keyCombo(", "RemoteProtocol.releaseModifiers()",
         "QuickChips.keyChip(", "QuickChips.urlChip(", "ProfileStatus.record(", "WakeOnLan.sendResult(", "onWifi()",
         "recordProfileStatus(", "sweepModifiersAsync()", "keylock_caption", "chips_url_sec", "chips_key_sec",
@@ -2119,7 +2120,7 @@ public final class PadRemoteTest {
     // ---- Android + PWA + server sources: v0.0.5 wiring ----
     String main5 = read("src/dev/warage/padremote/MainActivity.java");
     for (String needle : new String[] {
-        "PadRemote v0.1.3", "RemoteBackup.exportJson(",  "RemoteBackup.parse(", "RemoteBackup.mergeProfiles(",
+        "PadRemote v0.1.4", "RemoteBackup.exportJson(",  "RemoteBackup.parse(", "RemoteBackup.mergeProfiles(",
         "RemoteBackup.mergeChips(", "private void startBackupExport()", "private void startBackupImport()",
         "protected void onActivityResult(", "Intent.ACTION_CREATE_DOCUMENT", "Intent.ACTION_OPEN_DOCUMENT",
         "backupIncludeTokens", "REQ_BACKUP_EXPORT", "REQ_BACKUP_IMPORT", "backup_export_btn", "backup_import_btn",
@@ -2141,10 +2142,10 @@ public final class PadRemoteTest {
       check(html5.contains(needle), "v0.0.5 PWA index.html: " + needle);
     }
     String sw5 = read("pc-server/web/sw.js");
-    check(sw5.contains("padremote-v0.1.3") && !sw5.contains("padremote-v0.0.8"), "v0.0.5 wiring: SW cache on current version");
+    check(sw5.contains("padremote-v0.1.4") && !sw5.contains("padremote-v0.0.8"), "v0.0.5 wiring: SW cache on current version");
     String core5 = read("pc-server/padremote_core.py");
     for (String needle : new String[] {
-        "VERSION = \"0.1.3\"", "def normalize_client_address", "def _decodes_to_control", "def _valid_url_host",
+        "VERSION = \"0.1.4\"", "def normalize_client_address", "def _decodes_to_control", "def _valid_url_host",
         "::ffff:127.0.0.1", "def _size(self)", "keep=client"}) {
       check(core5.contains(needle), "v0.0.5 padremote_core.py: " + needle);
     }
@@ -2471,7 +2472,7 @@ public final class PadRemoteTest {
       check(html6.contains(needle), "v0.0.6 PWA index.html: " + needle);
     }
     String sw6 = read("pc-server/web/sw.js");
-    check(sw6.contains("padremote-v0.1.3") && !sw6.contains("padremote-v0.0.8"), "SW cache bumped to current version");
+    check(sw6.contains("padremote-v0.1.4") && !sw6.contains("padremote-v0.0.8"), "SW cache bumped to current version");
     String css6b = read("pc-server/web/style.css");
     for (String needle : new String[] {".compat-note", ".backup-result", "white-space: pre-line"}) {
       check(css6b.contains(needle), "v0.0.6 PWA style.css: " + needle);
@@ -2499,7 +2500,7 @@ public final class PadRemoteTest {
       check(win6.contains(needle), "v0.0.6 padremote_win.py: " + needle);
     }
     String manifest6 = read("AndroidManifest.xml");
-    check(manifest6.contains("android:versionCode=\"13\"") && manifest6.contains("android:versionName=\"0.1.3\""),
+    check(manifest6.contains("android:versionCode=\"14\"") && manifest6.contains("android:versionName=\"0.1.4\""),
         "manifest version 0.0.7 / 7");
 
     // ---- docs: CHANGELOG, release notes, 6 READMEs + language switch links ----
@@ -2513,7 +2514,7 @@ public final class PadRemoteTest {
       String text = read(doc);
       check(exists(doc) && !text.isEmpty(), "v0.0.6 README exists: " + doc);
       check(text.contains(switchLine), "v0.0.6 README language switch links: " + doc);
-      check(text.contains("v0.1.3") && text.contains("PadRemote-0.1.3.apk"), "README current version/files: " + doc);
+      check(text.contains("v0.1.4") && text.contains("PadRemote-0.1.4.apk"), "README current version/files: " + doc);
     }
     String pcReadme = read("pc-server/README.md");
     check(pcReadme.contains("0.0.6") && pcReadme.contains("/api/ping"), "v0.0.6 pc-server README updated");
@@ -2835,7 +2836,7 @@ public final class PadRemoteTest {
 
     // ---- 6. Android v0.0.7 wiring + design invariants ----
     String main7 = read("src/dev/warage/padremote/MainActivity.java");
-    check(main7.contains("PadRemote v0.1.3"), "v0.0.7 MainActivity header");
+    check(main7.contains("PadRemote v0.1.4"), "v0.0.7 MainActivity header");
     for (String needle : new String[] {
         "private void showProfileEditDialog(", "private void duplicateProfile(", "profile_edit_btn",
         "profile_duplicate_btn", "profile_edit_title", "profile_copy_suffix", "profile_edit_port_bad",
@@ -2883,7 +2884,7 @@ public final class PadRemoteTest {
         && wcag(xmlColor(night7, "op_choice_stroke"), xmlColor(night7, "op_surface_high")) >= 3.0,
         "v0.0.7 WCAG: edit dialog field border (op_choice_stroke) ≥3.0 both themes");
     String manifest7 = read("AndroidManifest.xml");
-    check(manifest7.contains("android:versionCode=\"13\"") && manifest7.contains("android:versionName=\"0.1.3\""),
+    check(manifest7.contains("android:versionCode=\"14\"") && manifest7.contains("android:versionName=\"0.1.4\""),
         "v0.0.7 manifest version 0.0.7 / 7");
     eq(4, count(manifest7, "<uses-permission"), "v0.0.7 manifest: still exactly four permissions");
 
@@ -2912,12 +2913,12 @@ public final class PadRemoteTest {
 
     // ---- 8. PC server / PWA / Windows v0.0.7 wiring ----
     String sw7 = read("pc-server/web/sw.js");
-    check(sw7.contains("padremote-v0.1.3") && !sw7.contains("padremote-v0.0.8"), "v0.0.7 SW cache is padremote-v0.0.7");
+    check(sw7.contains("padremote-v0.1.4") && !sw7.contains("padremote-v0.0.8"), "v0.0.7 SW cache is padremote-v0.0.7");
     check(sw7.contains("Network-first"), "v0.0.7 SW stays network-first");
     check(read("pc-server/web/app.js").contains("MIN_SERVER_COMPAT = \"0.0.6\""),
         "v0.0.7 PWA: minimum compatible server stays 0.0.6 (ping introduced there)");
     String core7 = read("pc-server/padremote_core.py");
-    for (String needle : new String[] {"VERSION = \"0.1.3\"", "def _now(self)", "self._offset", "self._last",
+    for (String needle : new String[] {"VERSION = \"0.1.4\"", "def _now(self)", "self._offset", "self._last",
         "if self._last is not None and t < self._last:", "self._offset += self._last - t", "now = self._now()"}) {
       check(core7.contains(needle), "v0.0.7 padremote_core.py: " + needle);
     }
@@ -2956,7 +2957,7 @@ public final class PadRemoteTest {
     for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
       String text = read(doc);
       check(text.contains(switchLine7), "v0.0.7 README language switch links: " + doc);
-      check(text.contains("v0.1.3") && text.contains("PadRemote-0.1.3.apk"), "v0.0.7 README version/files: " + doc);
+      check(text.contains("v0.1.4") && text.contains("PadRemote-0.1.4.apk"), "v0.0.7 README version/files: " + doc);
     }
   }
 
@@ -3108,6 +3109,8 @@ public final class PadRemoteTest {
         "PadRemote-0.0.7.apk.idsig", "PadRemote-0.0.8.apk.idsig", "PadRemote-junk.apk", "notes.txt"
       };
       for (String n : files) Files.write(new File(cleanDir, n).toPath(), new byte[] {1, 2, 3});
+      // v0.1.4: only a .part older than six hours is an orphan; age the fixture so it is cleaned.
+      makeOldPart(new File(cleanDir, "PadRemote-0.0.9.apk.part"));
       File sub = new File(cleanDir, "PadRemote-sub.apk");
       check(sub.mkdir(), "v0.0.8 cleanup: subdirectory made");
       int removed = AppUpdater.cleanupStaleApks(cleanDir, "PadRemote-0.0.8.apk", "0.0.7");
@@ -3302,9 +3305,9 @@ public final class PadRemoteTest {
 
     // ---- 7. Android v0.0.8 wiring + design invariants ----
     String main8 = read("src/dev/warage/padremote/MainActivity.java");
-    check(main8.contains("PadRemote v0.1.3"), "v0.0.8 MainActivity header");
+    check(main8.contains("PadRemote v0.1.4"), "v0.0.8 MainActivity header");
     for (String needle : new String[] {
-        "private void copyConnectionDiagnostics()", "ConnectionDiagnostics.build(", "conn_diag_btn",
+        "private void copyConnectionDiagnostics(Button b)", "ConnectionDiagnostics.build(", "conn_diag_btn",
         "private void refreshProfileSummary()", "ProfileStatus.summary(profiles, profileStatuses",
         "private final List<Runnable> dialogPaletteHooks", "private void restyleActiveDialog()",
         "restyleActiveDialog();", "private void trackDialogBackground(View box)", "private TextView trackDialogText(TextView v, int colorRes)",
@@ -3318,7 +3321,7 @@ public final class PadRemoteTest {
     }
     // The diagnostics call passes the token nowhere: only the boolean configured flag is derived from it.
     int diagCall = main8.indexOf("ConnectionDiagnostics.build(");
-    int diagCopy = main8.indexOf("copyText(text, Lang.t(\"conn_diag_copied\"))");
+    int diagCopy = main8.indexOf("copyFromButton(b, text, Lang.t(\"conn_diag_copied\"))");
     check(diagCall > 0 && diagCopy > diagCall, "v0.0.8 MainActivity: diagnostics builder call found");
     if (diagCall > 0 && diagCopy > diagCall) {
       String call = main8.substring(diagCall, diagCopy);
@@ -3372,14 +3375,14 @@ public final class PadRemoteTest {
         && wcag(xmlColor(night8, "op_choice_stroke"), xmlColor(night8, "op_surface_high")) >= 3.0,
         "v0.0.8 WCAG: dialog field border ≥3.0 after palette refresh both themes");
     String manifest8 = read("AndroidManifest.xml");
-    check(manifest8.contains("android:versionCode=\"13\"") && manifest8.contains("android:versionName=\"0.1.3\""),
+    check(manifest8.contains("android:versionCode=\"14\"") && manifest8.contains("android:versionName=\"0.1.4\""),
         "v0.0.8 manifest version 0.0.9 / 9");
     eq(4, count(manifest8, "<uses-permission"), "v0.0.8 manifest: still exactly four permissions");
     String sw8 = read("pc-server/web/sw.js");
-    check(sw8.contains("padremote-v0.1.3") && !sw8.contains("padremote-v0.0.8"), "v0.0.8 SW cache is padremote-v0.1.3");
+    check(sw8.contains("padremote-v0.1.4") && !sw8.contains("padremote-v0.0.8"), "v0.0.8 SW cache is padremote-v0.1.4");
     String core8 = read("pc-server/padremote_core.py");
-    check(core8.contains("VERSION = \"0.1.3\""), "v0.0.8 padremote_core.py VERSION 0.1.1");
-    check(read("pc-server/README.md").contains("0.1.3"), "v0.0.8 pc-server README mentions 0.1.3");
+    check(core8.contains("VERSION = \"0.1.4\""), "v0.0.8 padremote_core.py VERSION 0.1.1");
+    check(read("pc-server/README.md").contains("0.1.4"), "v0.0.8 pc-server README mentions 0.1.4");
     check(exists("docs/releases/v0.0.8.md"), "v0.0.8 release notes exist");
     String notes8 = read("docs/releases/v0.0.8.md");
     check(notes8.contains("0.0.8") && notes8.contains("PadRemote-0.0.8.apk"), "v0.0.8 release notes mention the APK");
@@ -3388,7 +3391,7 @@ public final class PadRemoteTest {
     for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
       String text = read(doc);
       check(text.contains(switchLine8), "v0.0.8 README language switch links: " + doc);
-      check(text.contains("v0.1.3") && text.contains("PadRemote-0.1.3.apk"), "v0.0.8 README version/files: " + doc);
+      check(text.contains("v0.1.4") && text.contains("PadRemote-0.1.4.apk"), "v0.0.8 README version/files: " + doc);
     }
   }
 
@@ -3481,6 +3484,7 @@ public final class PadRemoteTest {
       for (String n : names9) {
         check(new File(scopeDir, n).createNewFile(), "v0.0.9 cleanup scope: fixture " + n);
       }
+      makeOldPart(new File(scopeDir, "PadRemote-0.0.9.apk.part"));
       int removed9 = AppUpdater.cleanupStaleApks(scopeDir, "PadRemote-0.0.9.apk", "0.0.8");
       eq(3, removed9, "v0.0.9 cleanup scope: only PadRemote stale APK, its idsig and .part removed");
       check(new File(scopeDir, "PadRemote-0.0.9.apk").isFile()
@@ -3549,17 +3553,17 @@ public final class PadRemoteTest {
     Lang.setLanguage("ko");
     String main9 = read("src/dev/warage/padremote/MainActivity.java");
     int call9a = main9.indexOf("ConnectionDiagnostics.build(");
-    int call9b = main9.indexOf("copyText(text, Lang.t(\"conn_diag_copied\"))", call9a);
+    int call9b = main9.indexOf("copyFromButton(b, text, Lang.t(\"conn_diag_copied\"))", call9a);
     check(call9a > 0 && call9b > call9a && !main9.substring(call9a, call9b).contains("token"),
         "v0.0.9 MainActivity: ConnectionDiagnostics.build() call passes no token field");
 
     // ---- 4. PWA v0.0.9: diagnostics button (no token), backup schema/depth/top-level ----
     String sw9 = read("pc-server/web/sw.js");
-    check(sw9.contains("const CACHE = \"padremote-v0.1.3\";") && !sw9.contains("padremote-v0.0.8"),
-        "v0.0.9 SW cache is padremote-v0.1.3");
+    check(sw9.contains("const CACHE = \"padremote-v0.1.4\";") && !sw9.contains("padremote-v0.0.8"),
+        "v0.0.9 SW cache is padremote-v0.1.4");
     String app9 = read("pc-server/web/app.js");
     for (String needle : new String[] {
-        "var APP_VERSION = \"0.1.3\";", "var BACKUP_SCHEMA = \"PadRemote.backup.v1\";",
+        "var APP_VERSION = \"0.1.4\";", "var BACKUP_SCHEMA = \"PadRemote.backup.v1\";",
         "var BACKUP_MAX_DEPTH = 64;", "function buildConnectionDiagnostics(d) {",
         "function backupNestingExceeds(text, limit) {", "function parseBackupText(text) {",
         "backupOwn(obj, \"app\")", "Object.prototype.hasOwnProperty.call(obj, key)",
@@ -3617,7 +3621,7 @@ public final class PadRemoteTest {
     }
     String core9 = read("pc-server/padremote_core.py");
     for (String needle : new String[] {
-        "VERSION = \"0.1.3\"", "if route == \"/api/ping\":", "def _now(self):",
+        "VERSION = \"0.1.4\"", "if route == \"/api/ping\":", "def _now(self):",
         "self._offset += self._last - t", "if self._last is not None and t < self._last:"}) {
       check(core9.contains(needle), "v0.0.9 padremote_core.py: " + needle);
     }
@@ -3633,14 +3637,14 @@ public final class PadRemoteTest {
         "v0.0.9 AppUpdater.java: strict \\u escape digits + PadRemote-prefixed cleanup patterns");
 
     // ---- 6. Version wiring + design invariants + docs/README ----
-    eq("0.1.3", RemoteProtocol.VERSION, "v0.0.9 protocol version");
-    eq("PadRemote/0.1.3", AppUpdater.USER_AGENT, "v0.0.9 user agent");
+    eq("0.1.4", RemoteProtocol.VERSION, "v0.0.9 protocol version");
+    eq("PadRemote/0.1.4", AppUpdater.USER_AGENT, "v0.0.9 user agent");
     String manifest9 = read("AndroidManifest.xml");
-    check(manifest9.contains("android:versionCode=\"13\"") && manifest9.contains("android:versionName=\"0.1.3\""),
+    check(manifest9.contains("android:versionCode=\"14\"") && manifest9.contains("android:versionName=\"0.1.4\""),
         "v0.0.9 manifest version 0.0.9 / 9");
     eq(4, count(manifest9, "<uses-permission"), "v0.0.9 manifest: still exactly four permissions");
     eq(5, count(manifest9, "<activity-alias"), "v0.0.9 manifest: five launcher icon aliases");
-    check(main9.contains("PadRemote v0.1.3"), "v0.0.9 MainActivity header");
+    check(main9.contains("PadRemote v0.1.4"), "v0.0.9 MainActivity header");
     String glass9 = read("src/dev/warage/padremote/GlassOpacity.java");
     check(glass9.contains("DIALOG_PERCENT = 0") && glass9.contains("return DIALOG_PERCENT;"),
         "v0.0.9 design invariant: dialogs stay opaque (DIALOG_PERCENT=0)");
@@ -3653,7 +3657,7 @@ public final class PadRemoteTest {
         && wcag(xmlColor(light9, "op_choice_stroke"), xmlColor(light9, "op_surface_high")) >= 3.0
         && wcag(xmlColor(night9, "op_choice_stroke"), xmlColor(night9, "op_surface_high")) >= 3.0,
         "v0.0.9 WCAG: Android text ≥4.5 and control border ≥3.0 in both themes");
-    check(read("pc-server/README.md").contains("0.1.3"), "v0.0.9 pc-server README mentions 0.1.3");
+    check(read("pc-server/README.md").contains("0.1.4"), "v0.0.9 pc-server README mentions 0.1.4");
     check(exists("docs/releases/v0.0.9.md"), "v0.0.9 release notes exist");
     String notes9 = read("docs/releases/v0.0.9.md");
     check(notes9.contains("0.0.9") && notes9.contains("PadRemote-0.0.9.apk"),
@@ -3663,7 +3667,7 @@ public final class PadRemoteTest {
     for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
       String text = read(doc);
       check(text.contains(switchLine9), "v0.0.9 README language switch links: " + doc);
-      check(text.contains("v0.1.3") && text.contains("PadRemote-0.1.3.apk"), "v0.0.9 README version/files: " + doc);
+      check(text.contains("v0.1.4") && text.contains("PadRemote-0.1.4.apk"), "v0.0.9 README version/files: " + doc);
     }
   }
 
@@ -3856,6 +3860,7 @@ public final class PadRemoteTest {
       for (String n : names10) {
         check(new File(dir10, n).createNewFile(), "v0.1.1 cleanup scope: fixture " + n);
       }
+      makeOldPart(new File(dir10, "PadRemote-0.0.9.apk.part"));
       int removed10 = AppUpdater.cleanupStaleApks(dir10, "PadRemote-0.1.1.apk", "0.0.9");
       eq(2, removed10, "v0.1.1 cleanup scope: only the old PadRemote APK and .part removed");
       check(new File(dir10, "PadRemote-0.1.1.apk").isFile()
@@ -4033,9 +4038,9 @@ public final class PadRemoteTest {
 
     // ---- 10. PWA v0.1.1 wiring + design invariants ----
     String sw10 = read("pc-server/web/sw.js");
-    check(sw10.contains("const CACHE = \"padremote-v0.1.3\";") && !sw10.contains("padremote-v0.0.9\""),
-        "v0.1.1 SW cache is padremote-v0.1.3");
-    check(app10.contains("var APP_VERSION = \"0.1.3\";")
+    check(sw10.contains("const CACHE = \"padremote-v0.1.4\";") && !sw10.contains("padremote-v0.0.9\""),
+        "v0.1.1 SW cache is padremote-v0.1.4");
+    check(app10.contains("var APP_VERSION = \"0.1.4\";")
         && app10.contains("doc.profiles.length") && app10.contains("doc.urlChips.length + doc.keyChips.length"),
         "v0.1.1 PWA export toast shows saved PC / chip counts");
     String css10 = read("pc-server/web/style.css");
@@ -4062,13 +4067,13 @@ public final class PadRemoteTest {
         "v0.1.1 WCAG: permission chip text >=4.5 on its surface in both themes");
 
     // ---- 11. version wiring + docs / 6-language READMEs ----
-    eq("0.1.3", RemoteProtocol.VERSION, "v0.1.1 protocol version");
-    eq("PadRemote/0.1.3", AppUpdater.USER_AGENT, "v0.1.1 user agent");
-    check(manifest10.contains("android:versionCode=\"13\"") && manifest10.contains("android:versionName=\"0.1.3\""),
+    eq("0.1.4", RemoteProtocol.VERSION, "v0.1.1 protocol version");
+    eq("PadRemote/0.1.4", AppUpdater.USER_AGENT, "v0.1.1 user agent");
+    check(manifest10.contains("android:versionCode=\"14\"") && manifest10.contains("android:versionName=\"0.1.4\""),
         "v0.1.1 manifest version 0.1.1 / 10");
-    check(main10.contains("PadRemote v0.1.3"), "v0.1.1 MainActivity header");
+    check(main10.contains("PadRemote v0.1.4"), "v0.1.1 MainActivity header");
     String core10 = read("pc-server/padremote_core.py");
-    check(core10.contains("VERSION = \"0.1.3\""), "v0.1.1 padremote_core.py VERSION 0.1.1");
+    check(core10.contains("VERSION = \"0.1.4\""), "v0.1.1 padremote_core.py VERSION 0.1.1");
     String server10 = read("pc-server/padremote_server.py");
     for (String needle : new String[] {
         "def parse_port_arg(text)", "raw.isascii() and raw.isdigit()", "def console_error_write(text)",
@@ -4085,7 +4090,7 @@ public final class PadRemoteTest {
         "class AuthThrottle", "def _now(self):", "self._offset += self._last - t", "if route == \"/api/ping\":"}) {
       check(core10.contains(needle), "v0.1.1 padremote_core.py: " + needle);
     }
-    check(read("pc-server/README.md").contains("0.1.3"), "v0.1.1 pc-server README mentions 0.1.3");
+    check(read("pc-server/README.md").contains("0.1.4"), "v0.1.1 pc-server README mentions 0.1.4");
     check(exists("docs/releases/v0.1.1.md"), "v0.1.1 release notes exist");
     String notes10 = read("docs/releases/v0.1.1.md");
     check(notes10.contains("0.1.1") && notes10.contains("PadRemote-0.1.1.apk"),
@@ -4095,7 +4100,7 @@ public final class PadRemoteTest {
     for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
       String text = read(doc);
       check(text.contains(switchLine10), "v0.1.1 README language switch links: " + doc);
-      check(text.contains("v0.1.3") && text.contains("PadRemote-0.1.3.apk"), "v0.1.1 README version/files: " + doc);
+      check(text.contains("v0.1.4") && text.contains("PadRemote-0.1.4.apk"), "v0.1.1 README version/files: " + doc);
       check(text.contains("0.1.1"), "v0.1.1 README version mention: " + doc);
     }
   }
@@ -4155,6 +4160,7 @@ public final class PadRemoteTest {
       for (String n : oldNames) {
         check(new File(storeDir, n).createNewFile(), "v0.1.1 store scope: fixture " + n);
       }
+      makeOldPart(new File(storeDir, "PadRemote-0.1.0.apk.part"));
       File sub = new File(storeDir, "PadRemote-sub.apk");
       check(sub.mkdirs(), "v0.1.1 store scope: directory fixture made");
       byte[] bytes = new byte[] {'P', 'K', 3, 4, 9, 9, 9};
@@ -4290,7 +4296,7 @@ public final class PadRemoteTest {
       }
     }
     eq(3, builders, "v0.1.1 three dialog builders checked for palette tracking");
-    check(main11.contains("PadRemote v0.1.3"), "v0.1.1 MainActivity header");
+    check(main11.contains("PadRemote v0.1.4"), "v0.1.1 MainActivity header");
 
     // ---- 6. PWA + server source guards (URL fail-closed, scroll carry, drag release) ----
     String app11 = read("pc-server/web/app.js");
@@ -4299,11 +4305,11 @@ public final class PadRemoteTest {
         && app11.contains("var buttonUpPending = false;")
         && app11.contains("if (send && configured()) sendButtonUp(true);")
         && app11.contains("if (buttonUpPending && !dragLock && path !== \"/api/mouse/button\") sendButtonUp(true);")
-        && app11.contains("var APP_VERSION = \"0.1.3\";"),
+        && app11.contains("var APP_VERSION = \"0.1.4\";"),
         "v0.1.1 PWA: 8-round fail-closed URL decode, wheel carry, drag-lock release retry, version 0.1.1");
     String sw11 = read("pc-server/web/sw.js");
-    check(sw11.contains("const CACHE = \"padremote-v0.1.3\";") && !sw11.contains("padremote-v0.1.1")
-        && sw11.contains("Network-first"), "v0.1.1 SW cache padremote-v0.1.3 (network-first kept)");
+    check(sw11.contains("const CACHE = \"padremote-v0.1.4\";") && !sw11.contains("padremote-v0.1.1")
+        && sw11.contains("Network-first"), "v0.1.1 SW cache padremote-v0.1.4 (network-first kept)");
     String core11 = read("pc-server/padremote_core.py");
     int dec11 = core11.indexOf("def _decodes_to_control(url):");
     int decEnd11 = core11.indexOf("def _valid_url_host", dec11);
@@ -4324,7 +4330,7 @@ public final class PadRemoteTest {
         && !win11.substring(win11.indexOf("def release_modifiers(self):"),
             win11.indexOf("# ---- mouse")).contains("except BackendError:"),
         "v0.1.1 Win32: modifier release paths catch any Exception (not only BackendError)");
-    check(read("pc-server/README.md").contains("0.1.3"), "v0.1.1 pc-server README mentions 0.1.3");
+    check(read("pc-server/README.md").contains("0.1.4"), "v0.1.1 pc-server README mentions 0.1.4");
     check(exists("docs/releases/v0.1.1.md"), "v0.1.1 release notes exist");
     String notes11 = read("docs/releases/v0.1.1.md");
     check(notes11.contains("0.1.1") && notes11.contains("PadRemote-0.1.1.apk"),
@@ -4334,11 +4340,11 @@ public final class PadRemoteTest {
     for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
       String text = read(doc);
       check(text.contains(switchLine11), "v0.1.1 README language switch links: " + doc);
-      check(text.contains("v0.1.3") && text.contains("PadRemote-0.1.3.apk"), "v0.1.1 README version/files: " + doc);
+      check(text.contains("v0.1.4") && text.contains("PadRemote-0.1.4.apk"), "v0.1.1 README version/files: " + doc);
     }
   }
 
-  // ------------------------------------------------------------------ v0.1.3 regression guards
+  // ------------------------------------------------------------------ v0.1.4 regression guards
 
   private static void releaseV013Invariants() throws Exception {
     // ---- 1. AppUpdater.readHtmlTag: a stream that answers 0 forever is no longer an endless loop ----
@@ -4355,8 +4361,8 @@ public final class PadRemoteTest {
     }
     long zeroMs = (System.nanoTime() - t0z) / 1000000L;
     check(zeroThrew && zeroMs < 2000L,
-        "v0.1.3 readHtmlTag: a stream returning 0 forever ends with IOException(empty read) instead of hanging (" + zeroMs + " ms)");
-    final byte[] stutterPage = "<a href=\"/releases/tag/v0.1.3\">x</a>".getBytes(StandardCharsets.UTF_8);
+        "v0.1.4 readHtmlTag: a stream returning 0 forever ends with IOException(empty read) instead of hanging (" + zeroMs + " ms)");
+    final byte[] stutterPage = "<a href=\"/releases/tag/v0.1.4\">x</a>".getBytes(StandardCharsets.UTF_8);
     java.io.InputStream stutter = new java.io.InputStream() {
       private int pos = 0;
       private int zeros = 0;
@@ -4373,35 +4379,35 @@ public final class PadRemoteTest {
         return n;
       }
     };
-    eq("v0.1.3", AppUpdater.readHtmlTag(stutter, AppUpdater.MAX_HTML_BYTES),
-        "v0.1.3 readHtmlTag: a few empty reads before real data are tolerated");
-    eq(16, AppUpdater.MAX_ZERO_READS, "v0.1.3 readHtmlTag: zero-read tolerance is small and bounded");
+    eq("v0.1.4", AppUpdater.readHtmlTag(stutter, AppUpdater.MAX_HTML_BYTES),
+        "v0.1.4 readHtmlTag: a few empty reads before real data are tolerated");
+    eq(16, AppUpdater.MAX_ZERO_READS, "v0.1.4 readHtmlTag: zero-read tolerance is small and bounded");
 
     // ---- 2. cleanupStaleApks: a symbolic link is never kept, even under keepName ----
     File kDir = new File("build/v013-keep-" + System.nanoTime());
     File kTargetDir = new File("build/v013-keep-target-" + System.nanoTime());
     try {
-      check(kDir.mkdirs() && kTargetDir.mkdirs(), "v0.1.3 cleanup keep: temp dirs made");
+      check(kDir.mkdirs() && kTargetDir.mkdirs(), "v0.1.4 cleanup keep: temp dirs made");
       File targetApk = new File(kTargetDir, "real.apk");
       Files.write(targetApk.toPath(), minimalApkBytes());
       File keepLink = new File(kDir, "PadRemote-9.0.0.apk");
       Files.createSymbolicLink(keepLink.toPath(), targetApk.toPath());
       File idsigLink = new File(kDir, "PadRemote-9.0.0.apk.idsig");
       Files.createSymbolicLink(idsigLink.toPath(), targetApk.toPath());
-      int removedLinks = AppUpdater.cleanupStaleApks(kDir, "PadRemote-9.0.0.apk", "0.1.3");
-      eq(2, removedLinks, "v0.1.3 cleanup keep: a link named keepName and its .idsig link are unlinked, not kept");
+      int removedLinks = AppUpdater.cleanupStaleApks(kDir, "PadRemote-9.0.0.apk", "0.1.4");
+      eq(2, removedLinks, "v0.1.4 cleanup keep: a link named keepName and its .idsig link are unlinked, not kept");
       check(!Files.exists(keepLink.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
           && !Files.exists(idsigLink.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
           && targetApk.isFile(),
-          "v0.1.3 cleanup keep: links are gone and the link target is untouched");
+          "v0.1.4 cleanup keep: links are gone and the link target is untouched");
       File realKeep = new File(kDir, "PadRemote-9.0.1.apk");
       Files.write(realKeep.toPath(), minimalApkBytes());
       File realIdsig = new File(kDir, "PadRemote-9.0.1.apk.idsig");
       Files.write(realIdsig.toPath(), new byte[] {1, 2, 3});
-      int removedReal = AppUpdater.cleanupStaleApks(kDir, "PadRemote-9.0.1.apk", "0.1.3");
-      eq(0, removedReal, "v0.1.3 cleanup keep: a real regular keepName file and its .idsig stay");
+      int removedReal = AppUpdater.cleanupStaleApks(kDir, "PadRemote-9.0.1.apk", "0.1.4");
+      eq(0, removedReal, "v0.1.4 cleanup keep: a real regular keepName file and its .idsig stay");
       check(realKeep.isFile() && realIdsig.isFile() && AppUpdater.apkFileIntact(realKeep),
-          "v0.1.3 cleanup keep: kept regular APK is intact");
+          "v0.1.4 cleanup keep: kept regular APK is intact");
     } finally {
       deleteRec(kDir);
       deleteRec(kTargetDir);
@@ -4409,181 +4415,548 @@ public final class PadRemoteTest {
 
     // ---- 3. HTML scanner: DOCTYPE internal subset (quotes, '>', '-->' inside) stays linear ----
     String[] subsetCases = new String[] {
-        "<!DOCTYPE html [ <!ENTITY x \"a>b\"> <!ELEMENT y \">\"> ]><head><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\"></head>",
-        "<!DOCTYPE html PUBLIC \"a>b\" [ <!ENTITY x '>'> ]><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\">",
-        "<!DOCTYPE html [ <!ENTITY x \"-->\"> ]><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\">",
-        "<head></head><!DOCTYPE html [ <!ENTITY x \"a>b\"> ]><a href=\"/releases/tag/v0.1.3\">x</a>",
-        "<head><!DOCTYPE html [ <!ENTITY q \"</head>\"> ]><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\"></head>",
+        "<!DOCTYPE html [ <!ENTITY x \"a>b\"> <!ELEMENT y \">\"> ]><head><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\"></head>",
+        "<!DOCTYPE html PUBLIC \"a>b\" [ <!ENTITY x '>'> ]><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\">",
+        "<!DOCTYPE html [ <!ENTITY x \"-->\"> ]><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\">",
+        "<head></head><!DOCTYPE html [ <!ENTITY x \"a>b\"> ]><a href=\"/releases/tag/v0.1.4\">x</a>",
+        "<head><!DOCTYPE html [ <!ENTITY q \"</head>\"> ]><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\"></head>",
     };
     for (String page : subsetCases) {
-      eq("v0.1.3", AppUpdater.readHtmlTag(stringStream(page), AppUpdater.MAX_HTML_BYTES),
-          "v0.1.3 DOCTYPE internal subset: canonical survives (" + page.substring(0, 24) + "…)");
-      eq("v0.1.3", AppUpdater.tagFromReleasePage(page),
-          "v0.1.3 DOCTYPE internal subset: tagFromReleasePage agrees (" + page.substring(0, 24) + "…)");
+      eq("v0.1.4", AppUpdater.readHtmlTag(stringStream(page), AppUpdater.MAX_HTML_BYTES),
+          "v0.1.4 DOCTYPE internal subset: canonical survives (" + page.substring(0, 24) + "…)");
+      eq("v0.1.4", AppUpdater.tagFromReleasePage(page),
+          "v0.1.4 DOCTYPE internal subset: tagFromReleasePage agrees (" + page.substring(0, 24) + "…)");
       int bad = 0;
       for (int cut = 1; cut <= 24; cut++) {
-        if (!"v0.1.3".equals(AppUpdater.readHtmlTag(cutStream(page, cut), AppUpdater.MAX_HTML_BYTES))) bad++;
+        if (!"v0.1.4".equals(AppUpdater.readHtmlTag(cutStream(page, cut), AppUpdater.MAX_HTML_BYTES))) bad++;
       }
-      eq(0, bad, "v0.1.3 DOCTYPE internal subset: same result at every 1..24 byte cut");
+      eq(0, bad, "v0.1.4 DOCTYPE internal subset: same result at every 1..24 byte cut");
     }
     StringBuilder bigSubset = new StringBuilder("<html><head><!DOCTYPE html [ ");
     for (int i = 0; i < 20000; i++) bigSubset.append("<!ENTITY e").append(i).append(" \">\"> ");
-    bigSubset.append("]><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\"></head>");
+    bigSubset.append("]><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\"></head>");
     String bigSubsetText = bigSubset.toString();
     long tSub = System.nanoTime();
     String bigSubsetRes = AppUpdater.readHtmlTag(cutStream(bigSubsetText, 7), AppUpdater.MAX_HTML_BYTES);
     long bigSubsetMs = (System.nanoTime() - tSub) / 1000000L;
-    check("v0.1.3".equals(bigSubsetRes) && bigSubsetMs < 2000L,
-        "v0.1.3 readHtmlTag: " + bigSubsetText.length() + "-char DOCTYPE internal subset over 7-byte reads stays linear (" + bigSubsetMs + " ms)");
+    check("v0.1.4".equals(bigSubsetRes) && bigSubsetMs < 2000L,
+        "v0.1.4 readHtmlTag: " + bigSubsetText.length() + "-char DOCTYPE internal subset over 7-byte reads stays linear (" + bigSubsetMs + " ms)");
     long tSub2 = System.nanoTime();
     String bigSubsetWhole = AppUpdater.tagFromReleasePage(bigSubsetText);
     long bigSubsetWholeMs = (System.nanoTime() - tSub2) / 1000000L;
-    check("v0.1.3".equals(bigSubsetWhole) && bigSubsetWholeMs < 2000L,
-        "v0.1.3 tagFromReleasePage: DOCTYPE internal subset stays linear (" + bigSubsetWholeMs + " ms)");
+    check("v0.1.4".equals(bigSubsetWhole) && bigSubsetWholeMs < 2000L,
+        "v0.1.4 tagFromReleasePage: DOCTYPE internal subset stays linear (" + bigSubsetWholeMs + " ms)");
 
     // ---- 4. ConnectionDiagnostics: Unicode line separators cannot forge a line ----
     String diag13 = ConnectionDiagnostics.build(
-        "0.1.3", "집\u2028PC\u2029B", "192.168.0.12", 8765, true, true, null, "0.1.3",
+        "0.1.4", "집\u2028PC\u2029B", "192.168.0.12", 8765, true, true, null, "0.1.4",
         RemoteProtocol.COMPAT_OK, 4, null, 5000L);
     check(!diag13.contains("\u2028") && !diag13.contains("\u2029"),
-        "v0.1.3 ConnectionDiagnostics: U+2028 / U+2029 in a label are replaced, never kept");
+        "v0.1.4 ConnectionDiagnostics: U+2028 / U+2029 in a label are replaced, never kept");
     eq(8, diag13.split("\n", -1).length,
-        "v0.1.3 ConnectionDiagnostics: U+2028 / U+2029 cannot add a line to the 8-line block");
+        "v0.1.4 ConnectionDiagnostics: U+2028 / U+2029 cannot add a line to the 8-line block");
     check(diag13.contains("PC: 집 PC B (192.168.0.12:8765)"),
-        "v0.1.3 ConnectionDiagnostics: the label keeps its text, on one line");
+        "v0.1.4 ConnectionDiagnostics: the label keeps its text, on one line");
     check(!diag13.contains("token") && !diag13.toLowerCase(Locale.ROOT).contains("x-padremote"),
-        "v0.1.3 ConnectionDiagnostics: still no token material");
+        "v0.1.4 ConnectionDiagnostics: still no token material");
 
     // ---- 5. Lang.format: single-pass substitution (no placeholder injection) ----
     eq("{2} (x)", Lang.format("{1} ({2})", "{2}", "x"),
-        "v0.1.3 Lang.format: a value holding {2} is not substituted again");
+        "v0.1.4 Lang.format: a value holding {2} is not substituted again");
     eq("PC: {2} (192.168.0.12:8765)",
         Lang.format(Lang.t("ko", "diag_pc"), "{2}", "192.168.0.12:8765"),
-        "v0.1.3 Lang.format: diag_pc with a PC name \"{2}\" stays literal");
+        "v0.1.4 Lang.format: diag_pc with a PC name \"{2}\" stays literal");
     eq("{0} {01} {9} {x}", Lang.format("{0} {01} {9} {x}", "a"),
-        "v0.1.3 Lang.format: {0}, {01}, out-of-range and word placeholders are plain text");
-    eq("a b", Lang.format("{1} {2}", "a", "b"), "v0.1.3 Lang.format: normal placeholders still fill");
-    eq("a  c", Lang.format("{1} {2} {3}", "a", null, "c"), "v0.1.3 Lang.format: null argument becomes empty");
-    eq("no args", Lang.format("no args"), "v0.1.3 Lang.format: no arguments returns the pattern");
-    eq("{1} x", Lang.format("{1} {2}", "{1}", "x"), "v0.1.3 Lang.format: self-referential value stays literal");
+        "v0.1.4 Lang.format: {0}, {01}, out-of-range and word placeholders are plain text");
+    eq("a b", Lang.format("{1} {2}", "a", "b"), "v0.1.4 Lang.format: normal placeholders still fill");
+    eq("a  c", Lang.format("{1} {2} {3}", "a", null, "c"), "v0.1.4 Lang.format: null argument becomes empty");
+    eq("no args", Lang.format("no args"), "v0.1.4 Lang.format: no arguments returns the pattern");
+    eq("{1} x", Lang.format("{1} {2}", "{1}", "x"), "v0.1.4 Lang.format: self-referential value stays literal");
 
     // ---- 6. practical improvement: "마지막 성공" line shows the PC server version / latency ----
-    eq("마지막 성공: 방금 전 · v0.1.3 · 4ms", ProfileStatus.withServerInfo("마지막 성공: 방금 전", "0.1.3", 4),
-        "v0.1.3 ProfileStatus.withServerInfo: version and ping latency appended");
+    eq("마지막 성공: 방금 전 · v0.1.4 · 4ms", ProfileStatus.withServerInfo("마지막 성공: 방금 전", "0.1.4", 4),
+        "v0.1.4 ProfileStatus.withServerInfo: version and ping latency appended");
     eq("마지막 성공: 방금 전", ProfileStatus.withServerInfo("마지막 성공: 방금 전", "", -1),
-        "v0.1.3 ProfileStatus.withServerInfo: nothing recorded → text unchanged");
+        "v0.1.4 ProfileStatus.withServerInfo: nothing recorded → text unchanged");
     eq("x · v0.0.6", ProfileStatus.withServerInfo("x", " v0.0.6 ", -5),
-        "v0.1.3 ProfileStatus.withServerInfo: version cleaned, negative RTT omitted");
+        "v0.1.4 ProfileStatus.withServerInfo: version cleaned, negative RTT omitted");
     ProfileStatus.Entry st13 = new ProfileStatus.Entry("192.168.0.12", 8765, 1000L, 1000L,
-        ProfileStatus.OK, "0.1.3", 7);
-    eq(ProfileStatus.withServerInfo(Lang.f("profile_status_ok", ProfileStatus.ageText(2000L, 1000L)), "0.1.3", 7),
-        ProfileStatus.caption(st13, 2000L), "v0.1.3 ProfileStatus.caption shares withServerInfo");
+        ProfileStatus.OK, "0.1.4", 7);
+    eq(ProfileStatus.withServerInfo(Lang.f("profile_status_ok", ProfileStatus.ageText(2000L, 1000L)), "0.1.4", 7),
+        ProfileStatus.caption(st13, 2000L), "v0.1.4 ProfileStatus.caption shares withServerInfo");
     String main13 = read("src/dev/warage/padremote/MainActivity.java");
     int cl13 = main13.indexOf("private String connLastText()");
     String clBody13 = main13.substring(cl13, main13.indexOf("private void refreshConnLast()", cl13));
     check(clBody13.contains("ProfileStatus.withServerInfo(")
         && clBody13.contains("Lang.f(\"conn_last_ok\"") && clBody13.contains("e.serverVersion"),
-        "v0.1.3 MainActivity.connLastText: last-success line carries server version + ping latency");
-    check(main13.contains("PadRemote v0.1.3"), "v0.1.3 MainActivity header comment");
+        "v0.1.4 MainActivity.connLastText: last-success line carries server version + ping latency");
+    check(main13.contains("PadRemote v0.1.4"), "v0.1.4 MainActivity header comment");
 
-    // ---- 7. PWA + server source invariants for v0.1.3 ----
+    // ---- 7. PWA + server source invariants for v0.1.4 ----
     String app13 = read("pc-server/web/app.js");
-    check(app13.contains("var APP_VERSION = \"0.1.3\";"), "v0.1.3 PWA APP_VERSION 0.1.3");
+    check(app13.contains("var APP_VERSION = \"0.1.4\";"), "v0.1.4 PWA APP_VERSION 0.1.4");
     check(app13.contains("|| c === 0x2028 || c === 0x2029"),
-        "v0.1.3 PWA diagOneLine: U+2028 / U+2029 replaced");
+        "v0.1.4 PWA diagOneLine: U+2028 / U+2029 replaced");
     check(app13.contains("function backupUtf8Bytes(text, cap)")
         && app13.contains("backupUtf8Bytes(s, BACKUP_MAX_BYTES) > BACKUP_MAX_BYTES"),
-        "v0.1.3 PWA parseBackupText: 256 KiB cap counted in UTF-8 bytes");
+        "v0.1.4 PWA parseBackupText: 256 KiB cap counted in UTF-8 bytes");
     check(app13.contains("var ver = diagOneLine(conn.serverVersion, 24).replace(/^v/i, \"\");"),
-        "v0.1.3 PWA renderConnLast: last-success line shows the PC server version");
+        "v0.1.4 PWA renderConnLast: last-success line shows the PC server version");
     int reset13 = app13.indexOf("function resetPointerGesture()");
     String resetBody13 = app13.substring(reset13, app13.indexOf("// v0.1.2: a rotation swaps", reset13));
     check(resetBody13.contains("pendMove.dx = 0; pendMove.dy = 0;") && resetBody13.contains("pendScroll.dx = 0; pendScroll.dy = 0;"),
-        "v0.1.3 PWA resetPointerGesture: queued move/scroll dropped on hide");
+        "v0.1.4 PWA resetPointerGesture: queued move/scroll dropped on hide");
     int re13 = app13.indexOf("function reanchorOnRotation()");
     String reBody13 = app13.substring(re13, app13.indexOf("window.addEventListener(\"resize\", reanchorOnRotation)", re13));
     check(reBody13.contains("pendScroll.dx = 0; pendScroll.dy = 0;"),
-        "v0.1.3 PWA reanchorOnRotation: queued scroll notch from the old orientation dropped");
+        "v0.1.4 PWA reanchorOnRotation: queued scroll notch from the old orientation dropped");
     String sw13 = read("pc-server/web/sw.js");
-    check(sw13.contains("const CACHE = \"padremote-v0.1.3\";") && !sw13.contains("padremote-v0.1.2"),
-        "v0.1.3 SW cache is padremote-v0.1.3 (old cache name removed)");
+    check(sw13.contains("const CACHE = \"padremote-v0.1.4\";") && !sw13.contains("padremote-v0.1.2"),
+        "v0.1.4 SW cache is padremote-v0.1.4 (old cache name removed)");
     String srv13 = read("pc-server/padremote_server.py");
     check(srv13.contains("def _header_values(headers, name):") && srv13.contains("def _has_header(headers, name):")
         && srv13.contains("if _has_header(self.headers, \"Transfer-Encoding\"):"),
-        "v0.1.3 server: Transfer-Encoding refused by presence, header values read per line");
+        "v0.1.4 server: Transfer-Encoding refused by presence, header values read per line");
     int rhb13 = srv13.indexOf("def _request_has_body(self):");
     String rhbBody13 = srv13.substring(rhb13, srv13.indexOf("def _host_name(host_header)", rhb13));
     check(rhbBody13.contains("_header_values(self.headers, \"Content-Length\")")
         && rhbBody13.contains("if len(lengths) > 1:") && rhbBody13.contains("_has_header(self.headers, \"Transfer-Encoding\")"),
-        "v0.1.3 server _request_has_body: every Content-Length line + TE presence decides 'has body'");
+        "v0.1.4 server _request_has_body: every Content-Length line + TE presence decides 'has body'");
     check(srv13.contains("def finish(self):") && srv13.contains("def _drain_leftover(self):")
         && srv13.contains("select.select([conn], [], [], 0)") && srv13.contains("DRAIN_MAX_BYTES = 64 * 1024"),
-        "v0.1.3 server: closing connection drains pending bytes (bounded) before close");
+        "v0.1.4 server: closing connection drains pending bytes (bounded) before close");
     check(srv13.contains("if len(host_values) > 1:") && srv13.contains("if len(origin_values) > 1:"),
-        "v0.1.3 server _api_guard: duplicate Host / Origin lines are 403");
+        "v0.1.4 server _api_guard: duplicate Host / Origin lines are 403");
     String core13 = read("pc-server/padremote_core.py");
     check(core13.contains("def _usable_config_token(value):") && core13.contains("MAX_CONFIG_BYTES = 65536")
         && core13.contains("MAX_TOKEN_CHARS = 128") && core13.contains("raw.startswith(\"\\ufeff\")")
         && core13.contains("_usable_config_token(data.get(\"token\"))"),
-        "v0.1.3 core: config.json size cap, BOM strip, URL/header-safe token rule");
-    check(core13.contains("VERSION = \"0.1.3\"") && read("src/dev/warage/padremote/RemoteProtocol.java").contains("VERSION = \"0.1.3\""),
-        "v0.1.3 core + protocol VERSION 0.1.3");
+        "v0.1.4 core: config.json size cap, BOM strip, URL/header-safe token rule");
+    check(core13.contains("VERSION = \"0.1.4\"") && read("src/dev/warage/padremote/RemoteProtocol.java").contains("VERSION = \"0.1.4\""),
+        "v0.1.4 core + protocol VERSION 0.1.4");
     check(read("pc-server/padremote_win.py").contains("except Exception as exc:")
-        && read("docs/releases/v0.1.3.md").contains("0.1.3"), "v0.1.3 release notes present");
+        && read("docs/releases/v0.1.4.md").contains("0.1.4"), "v0.1.4 release notes present");
+  }
+
+  // ------------------------------------------------------------------ v0.1.4 regression guards
+
+  private static void releaseV014Invariants() throws Exception {
+    // ---- 1. linked updates directory: refused by every updater operation ----
+    File outer = new File("build/v014-link-" + System.nanoTime());
+    File target = new File("build/v014-link-target-" + System.nanoTime());
+    try {
+      check(outer.mkdirs() && target.mkdirs(), "v0.1.4 updates dir: temp dirs made");
+      File realDir = new File(outer, "real");
+      check(realDir.mkdirs(), "v0.1.4 updates dir: real dir made");
+      check(AppUpdater.updatesDirSafe(realDir), "v0.1.4 updatesDirSafe: a real directory is safe");
+      check(AppUpdater.updatesDirSafe(new File(outer, "not-created-yet")),
+          "v0.1.4 updatesDirSafe: a not-yet-created dir under a real parent is safe");
+      check(!AppUpdater.updatesDirSafe(null), "v0.1.4 updatesDirSafe: null refused");
+      File plainFile = new File(outer, "file-as-dir");
+      Files.write(plainFile.toPath(), new byte[] {1});
+      check(!AppUpdater.updatesDirSafe(plainFile), "v0.1.4 updatesDirSafe: a regular file at the path is refused");
+
+      // The link target holds a real intact APK and stale entries a cleanup would delete.
+      File targetApk = new File(target, "PadRemote-9.0.0.apk");
+      Files.write(targetApk.toPath(), minimalApkBytes());
+      File targetOld = new File(target, "PadRemote-0.0.1.apk");
+      Files.write(targetOld.toPath(), new byte[] {1, 2, 3});
+      File targetPart = new File(target, "PadRemote-9.0.0.apk.part");
+      Files.write(targetPart.toPath(), new byte[] {1, 2, 3});
+      makeOldPart(targetPart);
+      File linkedDir = new File(outer, "updates");
+      Files.createSymbolicLink(linkedDir.toPath(), target.toPath());
+      check(AppUpdater.isSymlink(linkedDir) && !AppUpdater.updatesDirSafe(linkedDir),
+          "v0.1.4 updatesDirSafe: a linked updates directory is refused");
+      check(!AppUpdater.apkFileIntact(new File(linkedDir, "PadRemote-9.0.0.apk")),
+          "v0.1.4 apkFileIntact: an APK inside a linked directory is not an intact pending APK");
+      eq(0, AppUpdater.cleanupStaleApks(linkedDir, "PadRemote-9.0.0.apk", "0.1.4"),
+          "v0.1.4 cleanupStaleApks: a linked updates directory is refused (0 removed)");
+      check(targetOld.isFile() && targetPart.isFile() && targetApk.isFile(),
+          "v0.1.4 cleanupStaleApks: nothing in the link target was touched");
+      boolean storeRefused = false;
+      try {
+        AppUpdater.storeVerifiedApk(linkedDir, "PadRemote-9.0.1.apk", new byte[] {'P', 'K', 3, 4, 9});
+      } catch (IOException e) {
+        storeRefused = "unsafe updates dir".equals(e.getMessage());
+      }
+      check(storeRefused, "v0.1.4 storeVerifiedApk: a linked updates directory is refused (unsafe updates dir)");
+      check(!new File(target, "PadRemote-9.0.1.apk").exists()
+          && !new File(target, "PadRemote-9.0.1.apk.part").exists(),
+          "v0.1.4 storeVerifiedApk: nothing was written into the link target");
+      eq(0, AppUpdater.cleanupStaleApks(realDir, "PadRemote-9.0.0.apk", "0.1.4"),
+          "v0.1.4 cleanupStaleApks: a real directory stays usable");
+    } finally {
+      deleteRec(outer);
+      deleteRec(target);
+    }
+    String provider14 = read("src/dev/warage/padremote/UpdateProvider.java");
+    check(provider14.contains("static File safeUpdatesDir(Context c)")
+        && provider14.contains("AppUpdater.isSymlink(dir)") && provider14.contains("AppUpdater.isSymlink(cache)")
+        && provider14.contains("File dir = safeUpdatesDir(c);"),
+        "v0.1.4 UpdateProvider: safeUpdatesDir refuses a linked updates dir and resolveApk uses it");
+    String center14 = read("src/dev/warage/padremote/UpdateCenter.java");
+    check(!center14.contains("UpdateProvider.updatesDir(")
+        && center14.contains("File dir = UpdateProvider.safeUpdatesDir(c);")
+        && center14.contains("final File updateDir = UpdateProvider.safeUpdatesDir(app);")
+        && center14.contains("if (dir == null) return SIGNER_UNKNOWN;")
+        && center14.contains("if (dir == null) return false;")
+        && center14.contains("unsafe updates dir"),
+        "v0.1.4 UpdateCenter: pendingApk / signerState / launchInstall / download use safeUpdatesDir only");
+
+    // ---- 2. orphan PadRemote-*.apk.part: only older than six hours is cleaned ----
+    eq(6L * 60L * 60L * 1000L, AppUpdater.ORPHAN_PART_MAX_AGE_MS, "v0.1.4 orphan .part window is six hours");
+    long now14 = 1_790_000_000_000L;
+    check(AppUpdater.isOrphanPartStale(now14 - AppUpdater.ORPHAN_PART_MAX_AGE_MS - 1L, now14,
+            AppUpdater.ORPHAN_PART_MAX_AGE_MS), "v0.1.4 isOrphanPartStale: one ms past six hours is stale");
+    check(!AppUpdater.isOrphanPartStale(now14 - AppUpdater.ORPHAN_PART_MAX_AGE_MS, now14,
+            AppUpdater.ORPHAN_PART_MAX_AGE_MS), "v0.1.4 isOrphanPartStale: exactly six hours is not stale yet");
+    check(!AppUpdater.isOrphanPartStale(now14 - 60000L, now14, AppUpdater.ORPHAN_PART_MAX_AGE_MS),
+        "v0.1.4 isOrphanPartStale: a fresh partial is kept");
+    check(!AppUpdater.isOrphanPartStale(0L, now14, AppUpdater.ORPHAN_PART_MAX_AGE_MS),
+        "v0.1.4 isOrphanPartStale: an unknown timestamp is kept");
+    check(!AppUpdater.isOrphanPartStale(now14 + 60000L, now14, AppUpdater.ORPHAN_PART_MAX_AGE_MS),
+        "v0.1.4 isOrphanPartStale: a future timestamp is kept");
+    check(!AppUpdater.isOrphanPartStale(now14 - 10L, now14, -1L),
+        "v0.1.4 isOrphanPartStale: a negative window is refused");
+
+    File partDir = new File("build/v014-part-" + System.nanoTime());
+    File partTarget = new File("build/v014-part-target-" + System.nanoTime());
+    try {
+      check(partDir.mkdirs() && partTarget.mkdirs(), "v0.1.4 orphan .part: temp dirs made");
+      File fresh = new File(partDir, "PadRemote-9.0.0.apk.part");
+      File almost = new File(partDir, "PadRemote-9.0.1.apk.part");
+      File orphanNew = new File(partDir, "PadRemote-9.0.2.apk.part");
+      File orphanApk = new File(partDir, "PadRemote-0.0.1.apk");
+      File orphanIdsig = new File(partDir, "PadRemote-9.0.2.apk.idsig");
+      File targetReal = new File(partTarget, "real.apk");
+      Files.write(targetReal.toPath(), minimalApkBytes());
+      File partLink = new File(partDir, "PadRemote-9.0.3.apk.part");
+      for (File f : new File[] {fresh, almost, orphanNew, orphanApk, orphanIdsig}) {
+        Files.write(f.toPath(), new byte[] {1, 2, 3});
+      }
+      fresh.setLastModified(now14 - 60000L);
+      almost.setLastModified(now14 - AppUpdater.ORPHAN_PART_MAX_AGE_MS + 60000L);
+      orphanNew.setLastModified(now14 - AppUpdater.ORPHAN_PART_MAX_AGE_MS - 1L);
+      orphanApk.setLastModified(now14 - AppUpdater.ORPHAN_PART_MAX_AGE_MS - 1L);
+      orphanIdsig.setLastModified(now14 - AppUpdater.ORPHAN_PART_MAX_AGE_MS - 1L);
+      Files.createSymbolicLink(partLink.toPath(), targetReal.toPath());
+      int removed = AppUpdater.cleanupStaleApks(partDir, "", "0.1.4", now14);
+      eq(4, removed, "v0.1.4 orphan .part: old partial + stale APK + idsig + part link removed, fresh ones kept");
+      check(fresh.isFile() && almost.isFile(), "v0.1.4 orphan .part: partials younger than six hours stay");
+      check(!orphanNew.exists() && !orphanApk.exists() && !orphanIdsig.exists(),
+          "v0.1.4 orphan .part: old partial, stale APK and orphan idsig removed");
+      check(!Files.exists(partLink.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) && targetReal.isFile(),
+          "v0.1.4 orphan .part: a .part link is unlinked at once and its target stays");
+    } finally {
+      deleteRec(partDir);
+      deleteRec(partTarget);
+    }
+
+    File storePartDir = new File("build/v014-storepart-" + System.nanoTime());
+    try {
+      check(storePartDir.mkdirs(), "v0.1.4 store orphan .part: temp dir made");
+      File freshPart = new File(storePartDir, "PadRemote-0.0.9.apk.part");
+      File oldPart = new File(storePartDir, "PadRemote-0.0.8.apk.part");
+      Files.write(freshPart.toPath(), new byte[] {1});
+      Files.write(oldPart.toPath(), new byte[] {1});
+      makeOldPart(oldPart);
+      AppUpdater.storeVerifiedApk(storePartDir, "PadRemote-9.0.0.apk", new byte[] {'P', 'K', 3, 4, 5});
+      check(freshPart.isFile(), "v0.1.4 storeVerifiedApk: a fresh .part (< 6 h) is left alone");
+      check(!oldPart.exists(), "v0.1.4 storeVerifiedApk: an orphan .part (> 6 h) is removed");
+    } finally {
+      deleteRec(storePartDir);
+    }
+
+    // ---- 3. stalled 0-byte streams: readText and the APK body reader fail instead of truncating ----
+    java.io.InputStream zeroForever14 = new java.io.InputStream() {
+      @Override public int read() { return 0; }
+      @Override public int read(byte[] b, int off, int len) { return 0; }
+    };
+    boolean readTextThrew = false;
+    long t0 = System.nanoTime();
+    try {
+      AppUpdater.readText(zeroForever14);
+    } catch (IOException e) {
+      readTextThrew = "empty read".equals(e.getMessage());
+    }
+    long zeroMs = (System.nanoTime() - t0) / 1000000L;
+    check(readTextThrew && zeroMs < 2000L,
+        "v0.1.4 readText: a stream returning 0 forever ends with IOException(empty read) (" + zeroMs + " ms)");
+    boolean dlThrew = false;
+    try {
+      AppUpdater.readDownloadBody(zeroForever14);
+    } catch (IOException e) {
+      dlThrew = "empty read".equals(e.getMessage());
+    }
+    check(dlThrew, "v0.1.4 readDownloadBody: a stream returning 0 forever fails with IOException(empty read)");
+    final byte[] payload14 = "{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
+    java.io.InputStream stutter14 = new java.io.InputStream() {
+      private int pos = 0, zeros = 0;
+      @Override public int read() { return pos < payload14.length ? (payload14[pos++] & 0xff) : -1; }
+      @Override public int read(byte[] b, int off, int len) {
+        if (zeros < AppUpdater.MAX_ZERO_READS - 1) { zeros++; return 0; }
+        if (pos >= payload14.length) return -1;
+        int n = Math.min(len, payload14.length - pos);
+        System.arraycopy(payload14, pos, b, off, n);
+        pos += n;
+        return n;
+      }
+    };
+    eq("{\"ok\":true}", AppUpdater.readText(stutter14),
+        "v0.1.4 readText: a few empty reads before real data are tolerated");
+    final byte[] apk14 = minimalApkBytes();
+    java.io.InputStream stutterDl = new java.io.InputStream() {
+      private int pos = 0, zeros = 0;
+      @Override public int read() { return pos < apk14.length ? (apk14[pos++] & 0xff) : -1; }
+      @Override public int read(byte[] b, int off, int len) {
+        if (zeros < AppUpdater.MAX_ZERO_READS - 1) { zeros++; return 0; }
+        if (pos >= apk14.length) return -1;
+        int n = Math.min(len, apk14.length - pos);
+        System.arraycopy(apk14, pos, b, off, n);
+        pos += n;
+        return n;
+      }
+    };
+    check(Arrays.equals(apk14, AppUpdater.readDownloadBody(stutterDl)),
+        "v0.1.4 readDownloadBody: a few empty reads before the APK bytes are tolerated");
+
+    // ---- 4. parseSha256File: file-start BOM only, strict malformed-line rejection ----
+    String sha14 = AppUpdater.sha256Hex("padremote-0.1.4".getBytes(StandardCharsets.UTF_8));
+    eq(sha14, AppUpdater.parseSha256File(sha14 + "  PadRemote-0.1.4.apk\n"), "v0.1.4 sha256: coreutils line still accepted");
+    eq(sha14, AppUpdater.parseSha256File("\uFEFF\uFEFF" + sha14 + "  f\n"),
+        "v0.1.4 sha256: repeated UTF-8 BOM at the file start is tolerated");
+    eq(sha14, AppUpdater.parseSha256File("  \t" + sha14 + "  f  \t"), "v0.1.4 sha256: spaces and tabs around the line are trimmed");
+    eq(sha14, AppUpdater.parseSha256File("junk line\n" + sha14 + "  PadRemote-0.1.4.apk\n"),
+        "v0.1.4 sha256: a junk line is skipped and the valid line is used");
+    eq(sha14, AppUpdater.parseSha256File("sha256:" + sha14), "v0.1.4 sha256: sha256:<hex> alone still accepted");
+    eq(sha14, AppUpdater.parseSha256File(sha14.toUpperCase(Locale.ROOT) + " *PadRemote-0.1.4.apk\r\n"),
+        "v0.1.4 sha256: binary marker + CRLF still accepted");
+    String[] bad14 = new String[] {
+        sha14 + "\u0000",
+        "\u0000" + sha14,
+        sha14 + "  fi\u0000le",
+        sha14 + "  file\u0007",
+        sha14 + "\u000B  file",
+        sha14 + "  file\u2028other",
+        sha14 + "  file\u2029other",
+        sha14 + "  file\u0085other",
+        "junk\n\uFEFF" + sha14,
+        "\n\uFEFF" + sha14,
+        sha14 + "  file\uFEFF",
+        sha14.substring(0, 63) + "  file",
+        "sha256:" + sha14 + "  PadRemote-0.1.4.apk",
+        sha14 + "\u00A0PadRemote-0.1.4.apk"
+    };
+    for (String bad : bad14) {
+      check(AppUpdater.parseSha256File(bad) == null,
+          "v0.1.4 sha256 malformed line rejected: "
+              + bad.replace("\n", "<LF>").substring(0, Math.min(26, bad.length())));
+    }
+
+    // ---- 5. SafePrefs: zero raw SharedPreferences getters outside SafePrefs.java ----
+    File srcDir = new File("src/dev/warage/padremote");
+    File[] sources = srcDir.listFiles();
+    check(sources != null && sources.length >= 30,
+        "v0.1.4 SafePrefs scan: source directory lists every class (" + (sources == null ? 0 : sources.length) + ")");
+    Pattern rawGetter = Pattern.compile(
+        "(?:getSharedPreferences\\s*\\([^()]*\\)|\\b(?:prefs|sp|sharedPrefs|preferences|p)\\b\\s*(?:\\([^()]*\\))?)\\s*\\.\\s*(getString|getInt|getLong|getBoolean)\\s*\\(");
+    int rawOutside = 0;
+    int safeUsages = 0;
+    int scanned = 0;
+    if (sources != null) {
+      for (File f : sources) {
+        if (f == null || !f.getName().endsWith(".java") || "SafePrefs.java".equals(f.getName())) continue;
+        scanned++;
+        String code = read(f.getPath()).replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("(?m)//.*$", "");
+        Matcher m = rawGetter.matcher(code);
+        while (m.find()) {
+          rawOutside++;
+          System.out.println("note: raw SharedPreferences getter in " + f.getName() + ": " + m.group(0));
+        }
+        int at = 0;
+        while ((at = code.indexOf("SafePrefs.", at)) >= 0) { safeUsages++; at += 9; }
+      }
+    }
+    eq(0, rawOutside, "v0.1.4 SafePrefs: no source file outside SafePrefs.java calls a raw SharedPreferences getter");
+    check(safeUsages >= 8, "v0.1.4 SafePrefs: typed prefs reads go through SafePrefs (" + safeUsages + " uses)");
+    check(scanned >= 30, "v0.1.4 SafePrefs scan: scanned every source file (" + scanned + ")");
+    String safePrefs14 = read("src/dev/warage/padremote/SafePrefs.java");
+    check(safePrefs14.contains("boolean contains(String key)") && safePrefs14.contains("values.containsKey(key)")
+        && safePrefs14.contains("v instanceof String ? (String) v : def") && safePrefs14.contains("v instanceof Integer"),
+        "v0.1.4 SafePrefs: contains() added and type checks intact");
+    String langSrc14 = read("src/dev/warage/padremote/Languages.java");
+    check(langSrc14.contains("SafePrefs.of(prefs(c).getAll())") && langSrc14.contains("snap(c).getString(Lang.KEY, Lang.AUTO)")
+        && langSrc14.contains("snap(c).getString(key, def)") && !langSrc14.contains("prefs(c).getString("),
+        "v0.1.4 Languages: saved/resolve read through SafePrefs (no raw prefs(c).getString)");
+    String iconsSrc14 = read("src/dev/warage/padremote/LauncherIcons.java");
+    check(iconsSrc14.contains("SafePrefs.of(prefs(c).getAll())") && iconsSrc14.contains("snap(c).getString(IconChoice.KEY, null)")
+        && iconsSrc14.contains("snap(c).contains(IconChoice.KEY)") && !iconsSrc14.contains("prefs(c).getString("),
+        "v0.1.4 LauncherIcons: selected/hasSavedChoice read through SafePrefs");
+    String themeSrc14 = read("src/dev/warage/padremote/ThemePreference.java");
+    check(themeSrc14.contains("SafePrefs.of(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getAll())")
+        && !themeSrc14.contains("Context.MODE_PRIVATE).getString("),
+        "v0.1.4 ThemePreference: mode() reads through SafePrefs");
+
+    // ---- 6. copy feedback: honest result + "✓ 복사됨" button flip ----
+    eq("✓ 복사됨", Lang.t("ko", "copy_done_label"), "v0.1.4 lang ko copy_done_label");
+    for (String lang : Lang.SUPPORTED) {
+      String done = Lang.t(lang, "copy_done_label");
+      check(done != null && done.startsWith("✓ ") && done.length() <= 20 && !done.equals("copy_done_label"),
+          "v0.1.4 lang [" + lang + "] copy_done_label is a short ✓ confirmation: " + done);
+      check(!Lang.t(lang, "conn_copy_failed").isEmpty(), "v0.1.4 lang [" + lang + "] conn_copy_failed present");
+    }
+    String main14 = read("src/dev/warage/padremote/MainActivity.java");
+    check(main14.contains("private static final long COPY_FEEDBACK_MS = 1800L;"), "v0.1.4 MainActivity: COPY_FEEDBACK_MS is 1800 ms");
+    int cb14 = main14.indexOf("private boolean copyToClipboard(String text)");
+    String cbBody14 = main14.substring(cb14, main14.indexOf("private void copyText(boolean copied, String okToast)", cb14));
+    check(cbBody14.contains("return true;") && cbBody14.contains("return false;")
+        && cbBody14.contains("cm.setPrimaryClip(") && cbBody14.contains("catch (RuntimeException e)"),
+        "v0.1.4 MainActivity.copyToClipboard: returns whether the clipboard write really succeeded");
+    int ct14 = main14.indexOf("private void copyText(boolean copied, String okToast)");
+    String ctBody14 = main14.substring(ct14, ct14 + 220);
+    check(ctBody14.contains("toast(copied ? okToast : Lang.t(\"conn_copy_failed\"));"),
+        "v0.1.4 MainActivity.copyText: success toast only when copied, failure toast otherwise");
+    int fb14 = main14.indexOf("private void copyFromButton(final Button b, final String text, final String okToast)");
+    String fbBody14 = main14.substring(fb14, main14.indexOf("private void copyServerCommand(Button b)", fb14));
+    check(fbBody14.contains("final String original = String.valueOf(b.getText());")
+        && fbBody14.contains("boolean copied = copyToClipboard(text);")
+        && fbBody14.contains("if (!copied) return;")
+        && fbBody14.contains("b.setText(Lang.t(\"copy_done_label\"));")
+        && fbBody14.contains("b.setEnabled(false);")
+        && fbBody14.contains("main.postDelayed(")
+        && fbBody14.contains("COPY_FEEDBACK_MS);")
+        && fbBody14.indexOf("b.setEnabled(true);") < fbBody14.indexOf("b.setText(original);"),
+        "v0.1.4 MainActivity.copyFromButton: flips to ✓ 복사됨 for COPY_FEEDBACK_MS on success, restores the label");
+    int bp14 = main14.indexOf("private void buildSettingsPage(LinearLayout page)");
+    String bpBody14 = main14.substring(bp14, main14.indexOf("private void buildAppInfoCard", bp14));
+    check(bpBody14.contains("Views.button(cmdRow, Lang.t(\"conn_copy_cmd\"), () -> copyServerCommand(cmdButtons[0]))")
+        && bpBody14.contains("Views.button(cmdRow, Lang.t(\"conn_diag_btn\"), () -> copyConnectionDiagnostics(cmdButtons[1]))")
+        && !bpBody14.contains("this::copyServerCommand") && !bpBody14.contains("this::copyConnectionDiagnostics"),
+        "v0.1.4 MainActivity: the two connection-card copy buttons use the ✓ 복사됨 feedback path");
+    // v0.1.4: modifier sweep is sent whenever configured and retried after a failed sweep.
+    int sw14 = main14.indexOf("private void sweepModifiersAsync()");
+    String swBody14 = main14.substring(sw14, main14.indexOf("private void releaseButtonAsync()", sw14));
+    check(swBody14.contains("if (!c.isConfigured()) return;") && !swBody14.contains("!connected")
+        && swBody14.contains("modsSweepPending = true;") && swBody14.contains("modsSweepPending = !ok;"),
+        "v0.1.4 MainActivity.sweepModifiersAsync: sent whenever configured, failure remembered");
+    int acs14 = main14.indexOf("private boolean applyConnectionState(RemoteProtocol.Reply r, String serverVersion, int pingMs)");
+    String acsBody14 = main14.substring(acs14, main14.indexOf("private void recordProfileStatus(boolean ok, String tag)", acs14));
+    check(acsBody14.contains("if (modsSweepPending) sweepModifiersAsync();"),
+        "v0.1.4 MainActivity.applyConnectionState: pending modifier sweep retried on the next success");
+
+    // ---- 7. PWA + PC server source invariants for v0.1.4 ----
+    String app14 = read("pc-server/web/app.js");
+    check(app14.contains("var APP_VERSION = \"0.1.4\";"), "v0.1.4 PWA APP_VERSION 0.1.4");
+    check(app14.contains("var COPY_FEEDBACK_MS = 1800;") && app14.contains("function copyFromButton(btn, text, okToast)")
+        && app14.contains("btn.textContent = \"✓ 복사됨\";") && app14.contains("btn.textContent = original;")
+        && app14.contains("copyFromButton($(\"connCopyCmd\"), cmd,") && app14.contains("copyFromButton($(\"connDiagCopy\"), text,"),
+        "v0.1.4 PWA: copy buttons flip to ✓ 복사됨 for COPY_FEEDBACK_MS on success");
+    check(app14.contains("var modsSweepPending = false;") && app14.contains("function sendModSweep(silent)")
+        && app14.contains("if (modsSweepPending && path !== \"/api/key\") sendModSweep(true);")
+        && app14.contains("if (sweep) sendModSweep(true);"),
+        "v0.1.4 PWA: modifier sweep sent whenever configured and retried on the next success");
+    check(app14.contains("var pingSeq = 0;") && app14.contains("var gen = pingSeq;")
+        && app14.contains("if (gen !== pingSeq) return;")
+        && app14.contains("pingSeq++;\n      pingBusy = false;\n      stopPing();"),
+        "v0.1.4 PWA: a ping frozen while hidden is dropped and cannot block the resume ping");
+    int reset14 = app14.indexOf("function resetPointerGesture()");
+    String resetBody14 = app14.substring(reset14, app14.indexOf("// v0.1.2: a rotation swaps", reset14));
+    check(resetBody14.contains("moveGen++;") && resetBody14.contains("scrollGen++;") && resetBody14.contains("moveBusy = false;")
+        && resetBody14.contains("scrollBusy = false;"),
+        "v0.1.4 PWA resetPointerGesture: a frozen move/scroll loop is invalidated on hide");
+    check(app14.contains("if (gen !== moveGen) return;") && app14.contains("if (gen !== scrollGen) return;"),
+        "v0.1.4 PWA flush loops ignore responses from a previous generation");
+    String swSrc14 = read("pc-server/web/sw.js");
+    check(swSrc14.contains("const CACHE = \"padremote-v0.1.4\";") && !swSrc14.contains("padremote-v0.1.3\""),
+        "v0.1.4 SW cache is padremote-v0.1.4 (old cache name removed)");
+    String setup14 = read("pc-server/web/setup.js");
+    check(exists("pc-server/web/setup.js") && setup14.contains("data-copy") && setup14.contains("✓ 복사됨")
+        && setup14.contains("복사 실패") && setup14.contains("COPY_FEEDBACK_MS = 1800"),
+        "v0.1.4 /setup: copy buttons flip to ✓ 복사됨 (and 복사 실패 on failure)");
+    String srv14 = read("pc-server/padremote_server.py");
+    check(srv14.contains("REQUEST_DEADLINE_S = 5.0") && srv14.contains("class _RequestDeadlineReader")
+        && srv14.contains("def handle_one_request(self):") && srv14.contains("reader.begin_request()")
+        && srv14.contains("reader.end_request()"),
+        "v0.1.4 server: whole-request 5 s deadline reader installed on every connection");
+    check(srv14.contains("MAX_CONCURRENT_CONNECTIONS = 64") && srv14.contains("503 Service Unavailable")
+        && srv14.contains("server_busy") && srv14.contains("def process_request(self, request, client_address):")
+        && srv14.contains("def shutdown_request(self, request):"),
+        "v0.1.4 server: connections over the cap are answered 503 immediately without a thread");
+    check(srv14.contains("data-copy=\"pairingUrl\"") && srv14.contains("data-copy=\"pairingToken\"")
+        && srv14.contains("<script src=\"/setup.js\"></script>"),
+        "v0.1.4 server /setup: pairing URL and token have copy buttons");
+    String core14 = read("pc-server/padremote_core.py");
+    check(core14.contains("def _read_config_text(config_path, max_bytes)") && core14.contains("O_NOFOLLOW")
+        && core14.contains("os.path.islink(config_path)") && core14.contains("def _write_config_atomic(config_path, token)")
+        && core14.contains("os.O_EXCL") && core14.contains("os.replace(tmp, config_path)"),
+        "v0.1.4 core: config.json symlink refused on read, exclusive temp + atomic replace on write");
+    String win14 = read("pc-server/padremote_win.py");
+    check(win14.contains("self._clipboard_lock = threading.Lock()") && win14.contains("def _try_mouse_up(self, up_flag)")
+        && win14.contains("def _close_clipboard(user32)") && win14.contains("except (OSError, ValueError) as exc:")
+        && win14.contains("raise BackendError(\"screen_off failed") && win14.contains("raise BackendError(\"SetSuspendState failed"),
+        "v0.1.4 Win32: click mouse-up recovery, serialized clipboard access, power exception mapping");
+    check(core14.contains("VERSION = \"0.1.4\"")
+        && read("src/dev/warage/padremote/RemoteProtocol.java").contains("VERSION = \"0.1.4\"")
+        && read("AndroidManifest.xml").contains("android:versionCode=\"14\"")
+        && read("AndroidManifest.xml").contains("android:versionName=\"0.1.4\""),
+        "v0.1.4 core/protocol/manifest version 0.1.4 (versionCode 14)");
+    check(exists("docs/releases/v0.1.4.md") && read("CHANGELOG.md").contains("v0.1.4")
+        && read("pc-server/README.md").contains("0.1.4"), "v0.1.4 release notes, CHANGELOG and pc-server README updated");
   }
 
   private static void releaseV012Invariants() throws Exception {
     // ---- 1. AppUpdater HTML5 empty comments (<!-->, <!--->), --!>, CDATA, bogus declarations ----
     String[][] htmlCases = new String[][] {
-        {"<!--><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\"><a href=\"/releases/tag/v9.9.9\">x</a>", "v0.1.3"},
-        {"<!---><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\"><a href=\"/releases/tag/v9.9.9\">x</a>", "v0.1.3"},
-        {"<!---><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\"><!-- later -->", "v0.1.3"},
-        {"<!--><a href=\"/releases/tag/v0.1.3\">x</a>", "v0.1.3"},
-        {"<!---><a href=\"/releases/tag/v0.1.3\">x</a>", "v0.1.3"},
-        {"<!--><a href=\"/releases/tag/v0.1.3\">x</a><!-- <a href=\"/releases/tag/v9.9.9\"> -->", "v0.1.3"},
-        {"<!-- x --!><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\">", "v0.1.3"},
-        {"<!-- /releases/tag/v9.9.9 --!><a href=\"/releases/tag/v0.1.3\">x</a>", "v0.1.3"},
+        {"<!--><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\"><a href=\"/releases/tag/v9.9.9\">x</a>", "v0.1.4"},
+        {"<!---><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\"><a href=\"/releases/tag/v9.9.9\">x</a>", "v0.1.4"},
+        {"<!---><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\"><!-- later -->", "v0.1.4"},
+        {"<!--><a href=\"/releases/tag/v0.1.4\">x</a>", "v0.1.4"},
+        {"<!---><a href=\"/releases/tag/v0.1.4\">x</a>", "v0.1.4"},
+        {"<!--><a href=\"/releases/tag/v0.1.4\">x</a><!-- <a href=\"/releases/tag/v9.9.9\"> -->", "v0.1.4"},
+        {"<!-- x --!><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\">", "v0.1.4"},
+        {"<!-- /releases/tag/v9.9.9 --!><a href=\"/releases/tag/v0.1.4\">x</a>", "v0.1.4"},
         {"<!--!><link rel=\"canonical\" href=\"/releases/tag/v9.9.9\">", null},
         {"<!-- a --!-><link rel=\"canonical\" href=\"/releases/tag/v9.9.9\">", null},
-        {"<!----><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\">", "v0.1.3"},
-        {"<!-- a ---><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\">", "v0.1.3"},
-        {"<![CDATA[ it's a > b ]]><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\">", "v0.1.3"},
-        {"<svg><![CDATA[ a > <link rel=\"canonical\" href=\"/releases/tag/v9.9.9\"> ]]></svg><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\">", "v0.1.3"},
-        {"<body><![CDATA[ a > /releases/tag/v9.9.9 ]]><a href=\"/releases/tag/v0.1.3\">x</a>", "v0.1.3"},
-        {"<?php echo \"a>b\" ?><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\">", "v0.1.3"},
-        {"<!foo \"unclosed> <link rel=\"canonical\" href=\"/releases/tag/v0.1.3\">", "v0.1.3"},
-        {"<!DOCTYPE html SYSTEM \"a>b\"><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\">", "v0.1.3"},
-        {"<head><!-- </head> --><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\"></head>", "v0.1.3"},
+        {"<!----><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\">", "v0.1.4"},
+        {"<!-- a ---><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\">", "v0.1.4"},
+        {"<![CDATA[ it's a > b ]]><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\">", "v0.1.4"},
+        {"<svg><![CDATA[ a > <link rel=\"canonical\" href=\"/releases/tag/v9.9.9\"> ]]></svg><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\">", "v0.1.4"},
+        {"<body><![CDATA[ a > /releases/tag/v9.9.9 ]]><a href=\"/releases/tag/v0.1.4\">x</a>", "v0.1.4"},
+        {"<?php echo \"a>b\" ?><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\">", "v0.1.4"},
+        {"<!foo \"unclosed> <link rel=\"canonical\" href=\"/releases/tag/v0.1.4\">", "v0.1.4"},
+        {"<!DOCTYPE html SYSTEM \"a>b\"><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\">", "v0.1.4"},
+        {"<head><!-- </head> --><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\"></head>", "v0.1.4"},
     };
     for (String[] hc : htmlCases) {
       String want = hc[1];
       String full = AppUpdater.readHtmlTag(stringStream(hc[0]), AppUpdater.MAX_HTML_BYTES);
       check(want == null ? full == null : want.equals(full),
-          "v0.1.3 readHtmlTag: " + hc[0].substring(0, Math.min(48, hc[0].length())) + " → " + want + " (got " + full + ")");
+          "v0.1.4 readHtmlTag: " + hc[0].substring(0, Math.min(48, hc[0].length())) + " → " + want + " (got " + full + ")");
       int maxCut = Math.min(24, hc[0].length());
       int bad = 0;
       for (int cut = 1; cut <= maxCut; cut++) {
         String got = AppUpdater.readHtmlTag(cutStream(hc[0], cut), AppUpdater.MAX_HTML_BYTES);
         if (want == null ? got != null : !want.equals(got)) bad++;
       }
-      eq(0, bad, "v0.1.3 readHtmlTag: same result at every 1.." + maxCut + " byte cut: " + hc[0].substring(0, 16));
+      eq(0, bad, "v0.1.4 readHtmlTag: same result at every 1.." + maxCut + " byte cut: " + hc[0].substring(0, 16));
     }
-    eq("v0.1.3", AppUpdater.tagFromReleasePage("<!---><a href=\"/releases/tag/v0.1.3\">x</a>"),
-        "v0.1.3 tagFromReleasePage: abrupt empty comment closes immediately");
-    eq("v0.1.3", AppUpdater.tagFromReleasePage("<![CDATA[ it's > ]]><link rel=\"canonical\" href=\"/releases/tag/v0.1.3\">"),
-        "v0.1.3 tagFromReleasePage: CDATA with an apostrophe does not swallow the canonical");
+    eq("v0.1.4", AppUpdater.tagFromReleasePage("<!---><a href=\"/releases/tag/v0.1.4\">x</a>"),
+        "v0.1.4 tagFromReleasePage: abrupt empty comment closes immediately");
+    eq("v0.1.4", AppUpdater.tagFromReleasePage("<![CDATA[ it's > ]]><link rel=\"canonical\" href=\"/releases/tag/v0.1.4\">"),
+        "v0.1.4 tagFromReleasePage: CDATA with an apostrophe does not swallow the canonical");
     check(AppUpdater.readHtmlTag(stringStream("<!-->"), AppUpdater.MAX_HTML_BYTES) == null,
-        "v0.1.3 readHtmlTag: <!--> alone has no tag");
+        "v0.1.4 readHtmlTag: <!--> alone has no tag");
     // Empty abrupt comments must stay linear over tiny reads (old code searched for "-->" from the
     // end, rescanning the rest of the page for every cut).
     StringBuilder manyAbrupt = new StringBuilder();
     for (int i = 0; i < 20000; i++) manyAbrupt.append("<!-->");
-    manyAbrupt.append("<a href=\"/releases/tag/v0.1.3\">x</a>");
+    manyAbrupt.append("<a href=\"/releases/tag/v0.1.4\">x</a>");
     long t0 = System.nanoTime();
     String manyRes = AppUpdater.readHtmlTag(cutStream(manyAbrupt.toString(), 3), AppUpdater.MAX_HTML_BYTES);
     long manyMs = (System.nanoTime() - t0) / 1000000L;
-    check("v0.1.3".equals(manyRes) && manyMs < 2000L,
-        "v0.1.3 readHtmlTag: 20,000 abrupt comments over 3-byte reads stay linear (" + manyMs + " ms)");
+    check("v0.1.4".equals(manyRes) && manyMs < 2000L,
+        "v0.1.4 readHtmlTag: 20,000 abrupt comments over 3-byte reads stay linear (" + manyMs + " ms)");
 
     // ---- 2. SafePrefs: wrong-typed SharedPreferences values fall back to the default ----
     Map<String, Object> all = new java.util.HashMap<>();
@@ -4592,20 +4965,20 @@ public final class PadRemoteTest {
     all.put("b", Boolean.TRUE);
     all.put("l", 1234567890123L);
     SafePrefs sp = SafePrefs.of(all);
-    eq("text", sp.getString("s", "def"), "v0.1.3 SafePrefs: String value");
-    eq(42, sp.getInt("i", 7), "v0.1.3 SafePrefs: int value");
-    eq(true, sp.getBoolean("b", false), "v0.1.3 SafePrefs: boolean value");
-    eq(1234567890123L, sp.getLong("l", 0L), "v0.1.3 SafePrefs: long value");
-    eq("def", sp.getString("i", "def"), "v0.1.3 SafePrefs: int where a String is expected → default (no ClassCastException)");
-    eq(7, sp.getInt("s", 7), "v0.1.3 SafePrefs: String where an int is expected → default");
-    eq(false, sp.getBoolean("s", false), "v0.1.3 SafePrefs: String where a boolean is expected → default");
-    eq(0L, sp.getLong("i", 0L), "v0.1.3 SafePrefs: Integer is not accepted as Long → default");
-    eq(7, sp.getInt("l", 7), "v0.1.3 SafePrefs: Long is not accepted as int → default");
-    eq("x", sp.getString("missing", "x"), "v0.1.3 SafePrefs: missing key → default");
-    eq("x", SafePrefs.of(null).getString("s", "x"), "v0.1.3 SafePrefs: null snapshot → default");
+    eq("text", sp.getString("s", "def"), "v0.1.4 SafePrefs: String value");
+    eq(42, sp.getInt("i", 7), "v0.1.4 SafePrefs: int value");
+    eq(true, sp.getBoolean("b", false), "v0.1.4 SafePrefs: boolean value");
+    eq(1234567890123L, sp.getLong("l", 0L), "v0.1.4 SafePrefs: long value");
+    eq("def", sp.getString("i", "def"), "v0.1.4 SafePrefs: int where a String is expected → default (no ClassCastException)");
+    eq(7, sp.getInt("s", 7), "v0.1.4 SafePrefs: String where an int is expected → default");
+    eq(false, sp.getBoolean("s", false), "v0.1.4 SafePrefs: String where a boolean is expected → default");
+    eq(0L, sp.getLong("i", 0L), "v0.1.4 SafePrefs: Integer is not accepted as Long → default");
+    eq(7, sp.getInt("l", 7), "v0.1.4 SafePrefs: Long is not accepted as int → default");
+    eq("x", sp.getString("missing", "x"), "v0.1.4 SafePrefs: missing key → default");
+    eq("x", SafePrefs.of(null).getString("s", "x"), "v0.1.4 SafePrefs: null snapshot → default");
     all.put("n", null);
-    eq(5, sp.getInt("n", 5), "v0.1.3 SafePrefs: null value → default");
-    eq("d", sp.getString(null, "d"), "v0.1.3 SafePrefs: null key → default");
+    eq(5, sp.getInt("n", 5), "v0.1.4 SafePrefs: null value → default");
+    eq("d", sp.getString(null, "d"), "v0.1.4 SafePrefs: null key → default");
 
     // ---- 3. SharedPreferences readers go through getAll() + SafePrefs (type-safe) ----
     String update12 = read("src/dev/warage/padremote/UpdateCenter.java");
@@ -4617,11 +4990,11 @@ public final class PadRemoteTest {
         && update12.contains("state(c).getBoolean(KEY_LAST_OK")
         && update12.contains("state(c).getString(UpdatePopup.KEY_ENABLED, null)")
         && update12.contains("state(c).getString(KEY_PENDING_APK"),
-        "v0.1.3 UpdateCenter: every updater pref read is type-safe through getAll()+SafePrefs");
+        "v0.1.4 UpdateCenter: every updater pref read is type-safe through getAll()+SafePrefs");
     String views12 = read("src/dev/warage/padremote/Views.java");
     check(views12.contains("SafePrefs.of(prefs.getAll()).getBoolean(pref, openByDefault)")
         && !views12.contains("prefs.getBoolean(pref, openByDefault);\n    content.setVisibility"),
-        "v0.1.3 Views.disclosure: section open/closed flag read type-safely");
+        "v0.1.4 Views.disclosure: section open/closed flag read type-safely");
     String rp12 = read("src/dev/warage/padremote/RemotePrefs.java");
     check(rp12.contains("SafePrefs.of(p(c).getAll())")
         && !rp12.contains(" p(c).getString(") && !rp12.contains(" p(c).getBoolean(")
@@ -4629,17 +5002,17 @@ public final class PadRemoteTest {
         && !rp12.contains("(p(c).getString(") && !rp12.contains("(p(c).getBoolean(")
         && rp12.contains("snap(c).getString(KEY_TOKEN, \"\").trim()")
         && rp12.contains("snap(c).getInt(key, def)"),
-        "v0.1.3 RemotePrefs: connection prefs read through SafePrefs snapshot");
+        "v0.1.4 RemotePrefs: connection prefs read through SafePrefs snapshot");
     String glass12 = read("src/dev/warage/padremote/LiquidGlassDrawable.java");
     int ui12 = glass12.indexOf("private static Map<String, ?> uiPrefs(Context c)");
     String uiBody12 = glass12.substring(ui12, glass12.indexOf("private static String text(", ui12));
     check(uiBody12.contains("try {") && uiBody12.contains("p.getAll();") && uiBody12.contains("catch (RuntimeException e)"),
-        "v0.1.3 LiquidGlassDrawable.uiPrefs: a broken prefs store returns null (defaults)");
+        "v0.1.4 LiquidGlassDrawable.uiPrefs: a broken prefs store returns null (defaults)");
     check(read("src/dev/warage/padremote/ThemePreference.java").contains("catch (RuntimeException e)")
         && read("src/dev/warage/padremote/Languages.java").contains("catch (RuntimeException e)")
         && read("src/dev/warage/padremote/LauncherIcons.java").contains("catch (RuntimeException e)"),
-        "v0.1.3 ThemePreference/Languages/LauncherIcons keep their RuntimeException guards");
-    check(read("tests/run-tests.sh").contains("SafePrefs.java"), "v0.1.3 run-tests.sh compiles SafePrefs");
+        "v0.1.4 ThemePreference/Languages/LauncherIcons keep their RuntimeException guards");
+    check(read("tests/run-tests.sh").contains("SafePrefs.java"), "v0.1.4 run-tests.sh compiles SafePrefs");
 
     // ---- 4. practical improvement: badge names a rejected token (Android + PWA) ----
     String main12 = read("src/dev/warage/padremote/MainActivity.java");
@@ -4648,23 +5021,23 @@ public final class PadRemoteTest {
     check(stBody12.indexOf("\"unauthorized\".equals(lastErrorTag)") > 0
         && stBody12.indexOf("conn_status_unauthorized") > 0
         && stBody12.indexOf("conn_status_unauthorized") < stBody12.indexOf("conn_status_off"),
-        "v0.1.3 MainActivity.statusText: unauthorized shows '토큰 확인 필요' before the generic 끊김");
+        "v0.1.4 MainActivity.statusText: unauthorized shows '토큰 확인 필요' before the generic 끊김");
     int bs12 = main12.indexOf("private String badgeSubtitle()");
     String bsBody12 = main12.substring(bs12, main12.indexOf("private void refreshStatusLabels()", bs12));
     check(bsBody12.contains("if (\"unauthorized\".equals(lastErrorTag)) return Lang.t(\"pad_unauthorized_hint\");"),
-        "v0.1.3 MainActivity.badgeSubtitle: unauthorized explains the token hint");
-    eq("토큰 확인 필요", Lang.t("ko", "conn_status_unauthorized"), "v0.1.3 lang ko conn_status_unauthorized");
-    eq("Check token", Lang.t("en", "conn_status_unauthorized"), "v0.1.3 lang en conn_status_unauthorized");
+        "v0.1.4 MainActivity.badgeSubtitle: unauthorized explains the token hint");
+    eq("토큰 확인 필요", Lang.t("ko", "conn_status_unauthorized"), "v0.1.4 lang ko conn_status_unauthorized");
+    eq("Check token", Lang.t("en", "conn_status_unauthorized"), "v0.1.4 lang en conn_status_unauthorized");
     for (String lang : Lang.SUPPORTED) {
       check(!Lang.t(lang, "conn_status_unauthorized").isEmpty()
           && !Lang.t(lang, "conn_status_unauthorized").equals("conn_status_unauthorized")
           && !Lang.t(lang, "pad_unauthorized_hint").isEmpty()
           && !Lang.t(lang, "pad_unauthorized_hint").equals("pad_unauthorized_hint"),
-          "v0.1.3 lang translated [" + lang + "]: conn_status_unauthorized / pad_unauthorized_hint");
+          "v0.1.4 lang translated [" + lang + "]: conn_status_unauthorized / pad_unauthorized_hint");
     }
     String app12 = read("pc-server/web/app.js");
     check(app12.contains("if (s === \"off\" && conn.error === \"unauthorized\") return \"토큰 확인 필요\";")
-        && app12.contains("var APP_VERSION = \"0.1.3\";")
+        && app12.contains("var APP_VERSION = \"0.1.4\";")
         && app12.contains("function adoptStoredConnection()")
         && app12.contains("adoptStoredConnection();")
         && app12.contains("function resetPointerGesture()")
@@ -4673,57 +5046,71 @@ public final class PadRemoteTest {
         && app12.contains("gesture.reanchor = false;")
         && app12.contains("window.addEventListener(\"resize\", reanchorOnRotation)")
         && app12.contains("window.addEventListener(\"orientationchange\", reanchorOnRotation)"),
-        "v0.1.3 PWA: token badge label, cross-tab token adopt, rotation re-anchor, blur/hidden gesture reset");
+        "v0.1.4 PWA: token badge label, cross-tab token adopt, rotation re-anchor, blur/hidden gesture reset");
 
     // ---- 5. server guards: token re-issue robustness + IPv6 setup page/banner ----
     String core12 = read("pc-server/padremote_core.py");
     int tok12 = core12.indexOf("def load_or_create_token(config_path):");
     String tokBody12 = core12.substring(tok12, core12.indexOf("def has_control_or_space", tok12));
-    // v0.1.3 moved the token-shape test into _usable_config_token(); the re-issue boundary and
-    // the atomic temp-file write stay in load_or_create_token.
+    // v0.1.4 moved the token-shape test into _usable_config_token() and the atomic temp-file
+    // write into _write_config_atomic(); the re-issue boundary stays in load_or_create_token.
+    int wr12 = core12.indexOf("def _write_config_atomic(config_path, token):");
+    String wrBody12 = core12.substring(wr12, core12.indexOf("def load_or_create_token", wr12));
     check(core12.contains("def _usable_config_token(value):")
         && tokBody12.contains("isinstance(data, dict)") && tokBody12.contains("_usable_config_token(data.get(\"token\"))")
         && tokBody12.contains("except (OSError, ValueError, TypeError):")
-        && tokBody12.contains(".%d.%s.tmp") && tokBody12.contains("os.replace(tmp, config_path)")
-        && tokBody12.contains("os.remove(tmp)"),
-        "v0.1.3 core.load_or_create_token: non-object config/numeric token re-issued; unique temp + atomic replace");
+        && tokBody12.contains("_write_config_atomic(config_path, token)")
+        && wrBody12.contains(".%d.%s.tmp") && wrBody12.contains("os.replace(tmp, config_path)")
+        && wrBody12.contains("os.remove(tmp)"),
+        "v0.1.4 core.load_or_create_token: non-object config/numeric token re-issued; unique temp + atomic replace");
     String srv12 = read("pc-server/padremote_server.py");
     int setup12 = srv12.indexOf("def _setup_html(self):");
     String setupBody12 = srv12.substring(setup12, srv12.indexOf("def do_GET(self):", setup12));
     check(setupBody12.contains("core.format_host_for_url(host_hint)")
         && setupBody12.contains("\"http://%s:%d/?token=%s\" % (host_for_url, srv.port, srv.token)")
         && setupBody12.contains("\"host\": esc(host_for_url)"),
-        "v0.1.3 server /setup: IPv6 LAN address bracketed in pairing URL and Host field");
+        "v0.1.4 server /setup: IPv6 LAN address bracketed in pairing URL and Host field");
     int banner12 = srv12.indexOf("def print_banner(");
     String bannerBody12 = srv12.substring(banner12, srv12.indexOf("def make_server(", banner12));
     check(bannerBody12.contains("core.format_host_for_url(ip)")
         && bannerBody12.contains("\"  Listening: http://%s:%d"),
-        "v0.1.3 server banner: IPv6 address bracketed in URL and host column");
+        "v0.1.4 server banner: IPv6 address bracketed in URL and host column");
     check(srv12.contains("Could not save the pairing token to %s: %s")
         && srv12.contains("except OSError as exc:\n        # v0.1.2: an unwritable token folder"),
-        "v0.1.3 server main: unwritable token folder reported instead of a traceback");
+        "v0.1.4 server main: unwritable token folder reported instead of a traceback");
 
-    // ---- 6. release metadata for v0.1.3 ----
+    // ---- 6. release metadata for v0.1.4 ----
     String manifest12 = read("AndroidManifest.xml");
-    check(manifest12.contains("android:versionCode=\"13\"") && manifest12.contains("android:versionName=\"0.1.3\""),
-        "v0.1.3 manifest versionCode 13 / versionName 0.1.3");
-    check(srv12.contains("def main(argv=None):") && core12.contains("VERSION = \"0.1.3\""),
-        "v0.1.3 core VERSION 0.1.3");
+    check(manifest12.contains("android:versionCode=\"14\"") && manifest12.contains("android:versionName=\"0.1.4\""),
+        "v0.1.4 manifest versionCode 14 / versionName 0.1.4");
+    check(srv12.contains("def main(argv=None):") && core12.contains("VERSION = \"0.1.4\""),
+        "v0.1.4 core VERSION 0.1.4");
     String sw12 = read("pc-server/web/sw.js");
-    check(sw12.contains("const CACHE = \"padremote-v0.1.3\";") && !sw12.contains("padremote-v0.1.1"),
-        "v0.1.3 SW cache padremote-v0.1.3 (old cache removed)");
-    check(exists("docs/releases/v0.1.3.md"), "v0.1.3 release notes exist");
-    String notes12 = read("docs/releases/v0.1.3.md");
-    check(notes12.contains("0.1.3") && notes12.contains("PadRemote-0.1.3.apk"),
-        "v0.1.3 release notes mention the APK");
-    check(read("CHANGELOG.md").contains("v0.1.3"), "v0.1.3 CHANGELOG entry present");
-    check(read("pc-server/README.md").contains("0.1.3"), "v0.1.3 pc-server README mentions 0.1.3");
+    check(sw12.contains("const CACHE = \"padremote-v0.1.4\";") && !sw12.contains("padremote-v0.1.1"),
+        "v0.1.4 SW cache padremote-v0.1.4 (old cache removed)");
+    check(exists("docs/releases/v0.1.4.md"), "v0.1.4 release notes exist");
+    String notes12 = read("docs/releases/v0.1.4.md");
+    check(notes12.contains("0.1.4") && notes12.contains("PadRemote-0.1.4.apk"),
+        "v0.1.4 release notes mention the APK");
+    check(read("CHANGELOG.md").contains("v0.1.4"), "v0.1.4 CHANGELOG entry present");
+    check(read("pc-server/README.md").contains("0.1.4"), "v0.1.4 pc-server README mentions 0.1.4");
     String switch12 = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
     for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
       String text = read(doc);
-      check(text.contains(switch12), "v0.1.3 README language switch links: " + doc);
-      check(text.contains("v0.1.3") && text.contains("PadRemote-0.1.3.apk") && text.contains("versionCode 13"),
-          "v0.1.3 README version/files/versionCode: " + doc);
+      check(text.contains(switch12), "v0.1.4 README language switch links: " + doc);
+      check(text.contains("v0.1.4") && text.contains("PadRemote-0.1.4.apk") && text.contains("versionCode 14"),
+          "v0.1.4 README version/files/versionCode: " + doc);
+    }
+  }
+
+  /** v0.1.4: ages a .part fixture past the six-hour orphan window. */
+  private static void makeOldPart(File f) {
+    long old = System.currentTimeMillis() - AppUpdater.ORPHAN_PART_MAX_AGE_MS - 60000L;
+    if (!f.setLastModified(old)) {
+      try {
+        Files.setLastModifiedTime(f.toPath(), java.nio.file.attribute.FileTime.fromMillis(old));
+      } catch (Exception ignored) {
+      }
     }
   }
 

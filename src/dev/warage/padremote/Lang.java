@@ -704,6 +704,8 @@ public final class Lang {
     row("conn_cmd_copied", "명령을 복사했어요: {1}", "Command copied: {1}", "已复制命令：{1}", "コマンドをコピーしました: {1}", "Команда скопирована: {1}", "คัดลอกคำสั่งแล้ว: {1}");
     row("conn_copied_toast", "복사했어요.", "Copied.", "已复制。", "コピーしました。", "Скопировано.", "คัดลอกแล้ว");
     row("conn_copy_failed", "복사하지 못했어요.", "Could not copy.", "复制失败。", "コピーできませんでした。", "Не удалось скопировать.", "คัดลอกไม่สำเร็จ");
+    // v0.1.4: copy buttons flip to this short confirmation after a successful copy (all 6 languages).
+    row("copy_done_label", "✓ 복사됨", "✓ Copied", "✓ 已复制", "✓ コピーしました", "✓ Скопировано", "✓ คัดลอกแล้ว");
     row("err_timeout", "PC 응답 시간 초과", "PC did not respond in time", "PC 响应超时", "PC の応答がタイムアウト", "ПК не ответил вовремя", "PC ไม่ตอบสนองในเวลา");
     row("err_refused", "PC 서버에 연결할 수 없음", "Cannot reach the PC server", "无法连接 PC 服务器", "PC サーバーに接続できません", "Не удалось связаться с сервером ПК", "เชื่อมต่อเซิร์ฟเวอร์ PC ไม่ได้");
     row("err_unknown_host", "PC 주소를 찾을 수 없음", "PC address not found", "找不到 PC 地址", "PC のアドレスが見つかりません", "Адрес ПК не найден", "ไม่พบที่อยู่ PC");

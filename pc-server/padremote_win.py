@@ -337,6 +337,11 @@ class WindowsBackend(UnsupportedBackend):
         # PC actually received. Only volume() takes this lock, always before _input_lock, so
         # there is no lock-order cycle and other input still takes _input_lock per tap.
         self._volume_lock = threading.Lock()
+        # v0.1.4: the Windows clipboard is one global resource (OpenClipboard fails while another
+        # thread has it open). Clipboard reads/writes from concurrent HTTP request threads are
+        # serialized here so one thread never closes the clipboard while another is reading or
+        # writing it (and a failed access never leaves it open).
+        self._clipboard_lock = threading.Lock()
         try:
             self.name = os.environ.get("COMPUTERNAME") or socket.gethostname() or "PC"
         except Exception:
@@ -393,6 +398,13 @@ class WindowsBackend(UnsupportedBackend):
         """Best-effort key-up that never raises (used while unwinding a failed combo)."""
         try:
             self._vk(vk, True)
+        except Exception:
+            pass
+
+    def _try_mouse_up(self, up_flag):
+        """Best-effort mouse button-up that never raises (v0.1.4, failed click recovery)."""
+        try:
+            self._mouse(up_flag)
         except Exception:
             pass
 
@@ -504,13 +516,24 @@ class WindowsBackend(UnsupportedBackend):
             self._mouse(MOUSE_MOVE, ix, iy)
 
     def click(self, button, count):
+        """Presses and releases the button ``count`` times; a failed click still lifts it.
+
+        v0.1.4: a short SendInput or an OSError on the button-up (or an interrupt during the
+        hold) used to leave the mouse button held down on the PC — a stuck drag. The button-up
+        is now attempted in the unwind (with one best-effort retry) before the error propagates,
+        like the keyboard's _tap keeps key-up paired.
+        """
         down = MOUSE_LEFT_DOWN if button == "left" else MOUSE_RIGHT_DOWN
         up = MOUSE_LEFT_UP if button == "left" else MOUSE_RIGHT_UP
         with self._input_lock:
             for _ in range(count):
                 self._mouse(down)
-                time.sleep(0.01)
-                self._mouse(up)
+                try:
+                    time.sleep(0.01)
+                    self._mouse(up)
+                except BaseException:
+                    self._try_mouse_up(up)
+                    raise
                 time.sleep(0.06)
 
     def button(self, button, state):
@@ -638,40 +661,71 @@ class WindowsBackend(UnsupportedBackend):
     # ---- clipboard ----------------------------------------------------------
 
     def _open_clipboard(self):
+        """Opens the PC clipboard, retrying briefly while another app holds it (v0.1.4).
+
+        An exception from OpenClipboard itself (a ctypes/OS error) is retried like a False
+        return instead of aborting on the first attempt, and reported as BackendError.
+        """
         user32 = self._user32()
+        last_error = None
         for _ in range(10):
-            if user32.OpenClipboard(None):
-                return
+            try:
+                if user32.OpenClipboard(None):
+                    return
+            except Exception as exc:
+                last_error = exc
             time.sleep(0.03)
-        raise BackendError("OpenClipboard failed")
+        detail = ": %s" % last_error if last_error is not None else ""
+        raise BackendError("OpenClipboard failed" + detail)
+
+    @staticmethod
+    def _close_clipboard(user32):
+        """Closes the clipboard without masking a pending error and never raises (v0.1.4)."""
+        try:
+            user32.CloseClipboard()
+        except Exception:
+            pass
 
     def clipboard_get(self):
         user32 = self._user32()
         kernel32 = self._kernel32()
-        self._open_clipboard()
-        try:
-            handle = user32.GetClipboardData(CF_UNICODETEXT)
-            if not handle:
-                return ""
-            ptr = kernel32.GlobalLock(handle)
-            if not ptr:
-                return ""
+        with self._clipboard_lock:
+            self._open_clipboard()
             try:
-                max_units = MAX_CLIPBOARD_UNITS
-                # v0.0.4: bound the NUL scan by the block size when the OS can report it.
-                size_fn = getattr(kernel32, "GlobalSize", None)
-                if size_fn is not None:
+                try:
+                    handle = user32.GetClipboardData(CF_UNICODETEXT)
+                except Exception as exc:
+                    raise BackendError("GetClipboardData failed: %s" % exc)
+                if not handle:
+                    return ""
+                try:
+                    ptr = kernel32.GlobalLock(handle)
+                except Exception as exc:
+                    raise BackendError("GlobalLock failed: %s" % exc)
+                if not ptr:
+                    return ""
+                try:
+                    max_units = MAX_CLIPBOARD_UNITS
+                    # v0.0.4: bound the NUL scan by the block size when the OS can report it.
+                    size_fn = getattr(kernel32, "GlobalSize", None)
+                    if size_fn is not None:
+                        try:
+                            size = int(size_fn(handle) or 0)
+                        except Exception:
+                            size = 0
+                        if size > 0:
+                            max_units = min(max_units, size // 2)
                     try:
-                        size = int(size_fn(handle) or 0)
+                        return read_utf16z(ptr, max_units)
+                    except Exception as exc:
+                        raise BackendError("clipboard read failed: %s" % exc)
+                finally:
+                    try:
+                        kernel32.GlobalUnlock(handle)
                     except Exception:
-                        size = 0
-                    if size > 0:
-                        max_units = min(max_units, size // 2)
-                return read_utf16z(ptr, max_units)
+                        pass
             finally:
-                kernel32.GlobalUnlock(handle)
-        finally:
-            user32.CloseClipboard()
+                self._close_clipboard(user32)
 
     def clipboard_set(self, text):
         user32 = self._user32()
@@ -679,30 +733,42 @@ class WindowsBackend(UnsupportedBackend):
         # v0.0.4: "replace" instead of "surrogatepass": a lone surrogate (e.g. from a JSON \\ud800
         # escape) must not be written as invalid UTF-16 into the PC clipboard.
         data = (text or "").encode("utf-16-le", "replace") + b"\x00\x00"
-        handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
-        if not handle:
-            raise BackendError("GlobalAlloc failed")
-        owned = True  # we must GlobalFree the HGLOBAL unless SetClipboardData takes ownership
-        try:
-            ptr = kernel32.GlobalLock(handle)
-            if not ptr:
-                raise BackendError("GlobalLock failed")
+        with self._clipboard_lock:
+            handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+            if not handle:
+                raise BackendError("GlobalAlloc failed")
+            owned = True  # we must GlobalFree the HGLOBAL unless SetClipboardData takes ownership
             try:
-                ctypes.memmove(ptr, data, len(data))
+                ptr = kernel32.GlobalLock(handle)
+                if not ptr:
+                    raise BackendError("GlobalLock failed")
+                try:
+                    ctypes.memmove(ptr, data, len(data))
+                finally:
+                    try:
+                        kernel32.GlobalUnlock(handle)
+                    except Exception:
+                        pass
+                self._open_clipboard()
+                try:
+                    try:
+                        if not user32.EmptyClipboard():
+                            raise BackendError("EmptyClipboard failed")
+                        if not user32.SetClipboardData(CF_UNICODETEXT, handle):
+                            raise BackendError("SetClipboardData failed")
+                    except BackendError:
+                        raise
+                    except Exception as exc:
+                        raise BackendError("clipboard write failed: %s" % exc)
+                    owned = False  # ownership transferred to the clipboard
+                finally:
+                    self._close_clipboard(user32)
             finally:
-                kernel32.GlobalUnlock(handle)
-            self._open_clipboard()
-            try:
-                if not user32.EmptyClipboard():
-                    raise BackendError("EmptyClipboard failed")
-                if not user32.SetClipboardData(CF_UNICODETEXT, handle):
-                    raise BackendError("SetClipboardData failed")
-                owned = False  # ownership transferred to the clipboard
-            finally:
-                user32.CloseClipboard()
-        finally:
-            if owned:
-                kernel32.GlobalFree(handle)
+                if owned:
+                    try:
+                        kernel32.GlobalFree(handle)
+                    except Exception:
+                        pass
 
     # ---- open URL / power ---------------------------------------------------
 
@@ -718,25 +784,53 @@ class WindowsBackend(UnsupportedBackend):
             raise BackendError("could not open the default browser")
 
     def power(self, action):
+        """Power action with exception-safe error mapping (v0.1.4).
+
+        A ctypes / OSError from the Win32 calls or a missing shutdown tool is reported as a
+        BackendError (500 backend_error) instead of a generic server_error, and a sleep or
+        screen-off call that raised leaves no partial state behind — the next request is served
+        normally.
+        """
         if action == "lock":
-            if not self._user32().LockWorkStation():
+            try:
+                ok = self._user32().LockWorkStation()
+            except BackendError:
+                raise
+            except Exception as exc:
+                raise BackendError("LockWorkStation failed: %s" % exc)
+            if not ok:
                 raise BackendError("LockWorkStation failed")
         elif action == "screen_off":
-            self._user32().SendMessageTimeoutW(
-                HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, 2, SMTO_ABORTIFHUNG, 1000, None
-            )
+            try:
+                sent = self._user32().SendMessageTimeoutW(
+                    HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, 2, SMTO_ABORTIFHUNG, 1000, None
+                )
+            except BackendError:
+                raise
+            except Exception as exc:
+                raise BackendError("screen_off failed: %s" % exc)
+            if not sent:
+                raise BackendError("screen_off failed")
         elif action == "sleep":
             powrprof = _powrprof
             if powrprof is None:
                 raise BackendUnavailable("Win32 powrprof is not available on this host")
             # SetSuspendState(bHibernate=False, bForce=False, bWakeupEventsDisabled=False):
             # never force — apps that veto sleep (unsaved work, recordings) stay safe.
-            if not powrprof.SetSuspendState(False, False, False):
+            try:
+                ok = powrprof.SetSuspendState(False, False, False)
+            except BackendError:
+                raise
+            except Exception as exc:
+                raise BackendError("SetSuspendState failed: %s" % exc)
+            if not ok:
                 raise BackendError("SetSuspendState failed")
-        elif action == "restart":
-            subprocess.Popen(["shutdown", "/r", "/t", "0"], shell=False)
-        elif action == "shutdown":
-            subprocess.Popen(["shutdown", "/s", "/t", "0"], shell=False)
+        elif action == "restart" or action == "shutdown":
+            flag = "/r" if action == "restart" else "/s"
+            try:
+                subprocess.Popen(["shutdown", flag, "/t", "0"], shell=False)
+            except (OSError, ValueError) as exc:
+                raise BackendError("could not run shutdown: %s" % exc)
         else:
             raise BackendError("unknown power action")
 

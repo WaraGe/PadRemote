@@ -21,7 +21,10 @@ final class ThemePreference {
   static String mode(Context c) {
     String raw;
     try {
-      raw = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, ThemeMode.DARK);
+      // v0.1.4: read through SafePrefs (getAll() snapshot) so a wrongly typed stored value falls
+      // back to the default instead of throwing ClassCastException.
+      raw = SafePrefs.of(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getAll())
+          .getString(KEY, ThemeMode.DARK);
     } catch (RuntimeException e) {
       raw = ThemeMode.DARK;
     }

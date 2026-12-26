@@ -15,8 +15,9 @@
  * v0.1.1: cache bumped for the server 0.1.1 build (URL decode fail-closed, wheel carry, drag-lock release).
  * v0.1.2: cache bumped for the server 0.1.2 build (HTML5 abrupt comments/CDATA, SafePrefs, token badge + cross-tab token, rotation re-anchor).
  * v0.1.3: cache bumped for the server 0.1.3 build (request-smuggling guard + drain, corrupt config.json recovery, zero-read stream guard, diagnostics line-break safe, queued scroll cleared on rotate/hide).
+ * v0.1.4: cache bumped for the server 0.1.4 build (slowloris request deadline + 503 busy cap, config.json symlink defense, copy button "✓ 복사됨" feedback, hidden/resume ping + modifier sweep retry).
  * The cache name is bumped every release and the old one is deleted on activate. */
-const CACHE = "padremote-v0.1.3";
+const CACHE = "padremote-v0.1.4";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {
@@ -31,7 +32,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== "GET" || url.pathname.startsWith("/api/") || url.pathname === "/setup" || url.pathname === "/setup.css") return;
+  if (event.request.method !== "GET" || url.pathname.startsWith("/api/") || url.pathname === "/setup" || url.pathname === "/setup.css" || url.pathname === "/setup.js") return;
   // Network-first: always try the PC server (same Wi-Fi, fast) and refresh the cached copy.
   event.respondWith(
     fetch(event.request).then((res) => {

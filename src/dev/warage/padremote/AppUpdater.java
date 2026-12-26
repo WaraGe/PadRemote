@@ -46,7 +46,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.3";
+  public static final String USER_AGENT = "PadRemote/0.1.4";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -80,6 +80,13 @@ public final class AppUpdater {
   public static final long FAILED_RETRY_MS = 15L * 60L * 1000L;
   /** How long [나중에] (later) holds back the automatic prompt for the same version. */
   public static final long SNOOZE_MS = 24L * 60L * 60L * 1000L;
+  /**
+   * v0.1.4: an unfinished download ({@code PadRemote-*.apk.part}) older than six hours is an
+   * orphan. A {@code .part} that was modified within this window may belong to a write that is
+   * still in progress (a download thread writing while the UI thread runs a stale-APK cleanup),
+   * so cleanup leaves it alone; only older leftovers are deleted.
+   */
+  public static final long ORPHAN_PART_MAX_AGE_MS = 6L * 60L * 60L * 1000L;
 
   public static final String APK_PREFIX = "PadRemote-";
   public static final String APK_SUFFIX = ".apk";
@@ -344,7 +351,11 @@ public final class AppUpdater {
     // v0.1.1: a symbolic link is never a verified pending APK. Files.isFile() follows the link,
     // so a link planted at cache/updates/PadRemote-<v>.apk used to pass the structure check on
     // whatever file it points at (and UpdateProvider.resolveApk then refuses the canonical path).
-    if (file == null || isSymlink(file) || !file.isFile()) return false;
+    // v0.1.4: a file inside a symbolic-linked directory (a link planted at cache/updates itself)
+    // is not a pending APK either — isFile() would follow the directory link too.
+    if (file == null || isSymlink(file) || isSymlink(file.getParentFile()) || !file.isFile()) {
+      return false;
+    }
     long length = file.length();
     if (length < 22L) return false;
     try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
@@ -412,8 +423,48 @@ public final class AppUpdater {
     }
   }
 
+  /**
+   * v0.1.4: true when {@code dir} is a real update directory, never a symbolic link (or a link
+   * resolved through its parent path). A link planted at {@code cache/updates} pointing elsewhere
+   * made every earlier guard — which only looked at the files inside it — pass: listing, writing
+   * and deleting then all landed in the link's target directory.
+   */
+  public static boolean updatesDirSafe(File dir) {
+    if (dir == null || isSymlink(dir)) return false;
+    if (dir.exists() && !dir.isDirectory()) return false;
+    try {
+      File canonical = dir.getCanonicalFile();
+      File parent = canonical.getParentFile();
+      File pathParent = dir.getAbsoluteFile().getParentFile();
+      if (parent == null || pathParent == null) return false;
+      return parent.equals(pathParent.getCanonicalFile());
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  /** True when an unfinished download's last-modified time is older than {@code maxAgeMs}. */
+  public static boolean isOrphanPartStale(long lastModifiedMs, long nowMs, long maxAgeMs) {
+    if (lastModifiedMs <= 0L || maxAgeMs < 0L) return false;
+    return nowMs - lastModifiedMs > maxAgeMs;
+  }
+
   public static int cleanupStaleApks(File dir, String keepName, String currentVersion) {
-    if (dir == null || !dir.isDirectory()) return 0;
+    return cleanupStaleApks(dir, keepName, currentVersion, System.currentTimeMillis());
+  }
+
+  /**
+   * v0.1.4: same cleanup with an explicit clock (desktop tests). A
+   * {@code PadRemote-*.apk.part} regular file is only removed when its last-modified time is
+   * more than {@link #ORPHAN_PART_MAX_AGE_MS} before {@code nowMs} (an orphan); a fresh partial
+   * could be a write that is still in progress, and deleting it mid-write made the atomic
+   * store's rename fail. A symbolic link with that name is still unlinked at once. A
+   * symbolic-linked or otherwise unsafe directory is refused (nothing is listed or deleted
+   * through it).
+   */
+  public static int cleanupStaleApks(
+      File dir, String keepName, String currentVersion, long nowMs) {
+    if (!updatesDirSafe(dir) || !dir.isDirectory()) return 0;
     File[] files = dir.listFiles();
     if (files == null) return 0;
     boolean keep =
@@ -434,6 +485,11 @@ public final class AppUpdater {
       boolean apk = prefixed && n.endsWith(APK_SUFFIX);
       boolean idsig = prefixed && n.endsWith(APK_SUFFIX + ".idsig");
       if (!part && !apk && !idsig) continue;
+      // v0.1.4: an orphan partial download is cleaned only after six hours; a link is never a
+      // download in progress and is unlinked at once.
+      if (part && !link && !isOrphanPartStale(f.lastModified(), nowMs, ORPHAN_PART_MAX_AGE_MS)) {
+        continue;
+      }
       // v0.1.3: only a real regular file is ever kept. A symbolic link planted under keepName
       // (or keepName.idsig) was left in place by the keep rule even though apkFileIntact
       // rejects links — the link itself is now unlinked like any other stale PadRemote entry
@@ -880,9 +936,14 @@ public final class AppUpdater {
   public static String parseSha256File(String content) {
     if (content == null) return null;
     String text = content;
-    if (text.startsWith("\uFEFF")) text = text.substring(1);
-    for (String rawLine : text.split("\\r?\\n|\\r", -1)) {
-      String line = rawLine.trim();
+    // v0.1.4: only a UTF-8 BOM at the very start of the file is tolerated (a file written by
+    // Notepad / PowerShell can carry one, or a re-saved copy can carry it twice). A BOM anywhere
+    // else — mid-line, or before a later line — is not a BOM and makes that line invalid.
+    while (text.startsWith("\uFEFF")) text = text.substring(1);
+    for (String rawLine : text.split("\r?\n|\r", -1)) {
+      // v0.1.4: trim only plain spaces and tabs. String.trim() also strips NUL, ESC and other
+      // C0 controls, so a line holding a control character at either end was silently accepted.
+      String line = trimAsciiSpaceTab(rawLine);
       if (line.isEmpty()) continue;
       String hex = sha256LineDigest(line);
       if (hex != null) return hex.toLowerCase(Locale.ROOT);
@@ -890,8 +951,35 @@ public final class AppUpdater {
     return null;
   }
 
+  private static String trimAsciiSpaceTab(String s) {
+    int a = 0;
+    int b = s.length();
+    while (a < b && (s.charAt(a) == ' ' || s.charAt(a) == '\t')) a++;
+    while (b > a && (s.charAt(b - 1) == ' ' || s.charAt(b - 1) == '\t')) b--;
+    return s.substring(a, b);
+  }
+
+  /**
+   * v0.1.4: true when the line carries a control character (C0 / DEL / C1), a Unicode line
+   * separator (U+2028 / U+2029) or a U+FEFF that is not the file-start BOM. Such a line is
+   * malformed and never becomes a digest, even if a 64-hex run sits inside it.
+   */
+  private static boolean hasControlOrSeparator(String line) {
+    for (int i = 0; i < line.length(); i++) {
+      char c = line.charAt(i);
+      // A tab is the sha256sum field separator and stays allowed; any other C0 control, DEL,
+      // C1 control, Unicode line separator or stray BOM makes the line malformed.
+      if ((c < 0x20 && c != '\t') || c == 0x7F || (c >= 0x80 && c <= 0x9F) || c == '\u2028'
+          || c == '\u2029' || c == '\uFEFF') {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Digest hex when {@code line} (trimmed) is exactly one of the accepted sha256 sum formats. */
   private static String sha256LineDigest(String line) {
+    if (hasControlOrSeparator(line)) return null;
     Matcher m = SHA256SUM_LINE.matcher(line);
     if (m.matches()) return m.group(1);
     m = SHA256_BSD_LINE.matcher(line);
@@ -2029,7 +2117,11 @@ public final class AppUpdater {
       throws IOException {
     if (dir == null || !isSafeApkName(fileName)) throw new IOException("unsafe update file name");
     if (bytes == null || bytes.length == 0) throw new IOException("empty update");
+    // v0.1.4: never write into a directory that is itself a symbolic link (or resolves through
+    // one): the .part file, the rename and the cleanup would all land in the link's target.
+    if (!updatesDirSafe(dir)) throw new IOException("unsafe updates dir");
     if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cache dir");
+    if (!updatesDirSafe(dir)) throw new IOException("unsafe updates dir");
     File tmp = new File(dir, fileName + ".part");
     File dest = new File(dir, fileName);
     // v0.1.1: never open/write through a symbolic link planted at the .part path (it would
@@ -2083,6 +2175,13 @@ public final class AppUpdater {
         boolean oldApk = prefixed && n.endsWith(APK_SUFFIX);
         boolean stalePart = prefixed && n.endsWith(APK_SUFFIX + ".part");
         boolean orphanIdsig = prefixed && n.endsWith(APK_SUFFIX + ".idsig");
+        // v0.1.4: another .part file is removed only when it is an orphan (> 6 h old); a fresh
+        // one is left alone just like in cleanupStaleApks, and any link is removed at once.
+        if (stalePart && !link
+            && !isOrphanPartStale(
+                f.lastModified(), System.currentTimeMillis(), ORPHAN_PART_MAX_AGE_MS)) {
+          stalePart = false;
+        }
         if (oldApk || stalePart || orphanIdsig) {
           //noinspection ResultOfMethodCallIgnored
           f.delete();
@@ -2292,14 +2391,9 @@ public final class AppUpdater {
         }
         InputStream in = conn.getInputStream();
         try {
-          ByteArrayOutputStream out = new ByteArrayOutputStream();
-          byte[] buf = new byte[16 * 1024];
-          int n;
-          while ((n = in.read(buf)) > 0) {
-            out.write(buf, 0, n);
-            if (out.size() > MAX_APK_BYTES) return null;
-          }
-          return out.toByteArray();
+          // v0.1.4: 0 is not end of stream. A stream that keeps answering 0 is stalled and
+          // fails instead of silently returning a truncated APK.
+          return readDownloadBody(in);
         } finally {
           in.close();
         }
@@ -2318,12 +2412,46 @@ public final class AppUpdater {
     return h.equals("localhost") || h.equals("127.0.0.1") || h.equals("::1") || h.equals("[::1]");
   }
 
-  private static String readText(InputStream in) throws IOException {
+  /**
+   * v0.1.4: reads the downloaded APK body into memory. A stream that keeps returning 0 is
+   * stalled: up to MAX_ZERO_READS consecutive empty reads are tolerated, then the download fails
+   * with IOException("empty read") instead of silently returning a truncated APK. Returns null
+   * when the body exceeds MAX_APK_BYTES.
+   */
+  static byte[] readDownloadBody(InputStream in) throws IOException {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    byte[] buf = new byte[16 * 1024];
+    int n;
+    int zeroReads = 0;
+    while ((n = in.read(buf)) >= 0) {
+      if (n == 0) {
+        if (++zeroReads >= MAX_ZERO_READS) throw new IOException("empty read");
+        continue;
+      }
+      zeroReads = 0;
+      out.write(buf, 0, n);
+      if (out.size() > MAX_APK_BYTES) return null;
+    }
+    return out.toByteArray();
+  }
+
+  /**
+   * v0.1.4: reads a response body text. A stream that keeps returning 0 is stalled (read()
+   * contract: non-empty read blocks until a byte or EOF) — it is tolerated for a few reads and
+   * then fails with IOException("empty read") instead of silently returning a truncated body.
+   */
+  static String readText(InputStream in) throws IOException {
     try {
       ByteArrayOutputStream out = new ByteArrayOutputStream();
       byte[] buf = new byte[8 * 1024];
       int n;
-      while ((n = in.read(buf)) > 0) {
+      int zeroReads = 0;
+      while ((n = in.read(buf)) >= 0) {
+        if (n == 0) {
+          if (++zeroReads >= MAX_ZERO_READS) throw new IOException("empty read");
+          continue;
+        }
+        zeroReads = 0;
         out.write(buf, 0, n);
         if (out.size() > 2 * 1024 * 1024) break;
       }
