@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.5";
+  var APP_VERSION = "0.1.6";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -58,6 +58,8 @@
   var volume = typeof loadJSON("volume", 50) === "number" ? loadJSON("volume", 50) : 50;
   // v0.1.5: time of the last successful JSON backup export shown on the backup card.
   var lastBackupAt = Number(loadJSON("lastBackupAt", 0)) || 0;
+  // v0.1.6: fingerprint of what that export carried, for the "지금과 같음" / "이후 변경됨" hint.
+  var lastBackupSig = String(loadJSON("lastBackupSig", "") || "");
   var scrollMode = false;
   var dragLock = false;
 
@@ -105,7 +107,7 @@
   var rttMs = -1;
   var hadConnection = !!conn.connected;
 
-  function saveSettings() { saveJSON("settings", settings); }
+  function saveSettings() { saveJSON("settings", settings); renderBackupLast(); }
   function saveConn() { saveJSON("conn", conn); }
 
   // Pairing URL from the PC: http://192.168.x.x:8765/?token=...
@@ -1085,6 +1087,7 @@
   function saveUrlChips() { saveJSON("urlChips", urlChips); }
 
   function renderUrlChips() {
+    renderBackupLast();
     var box = $("urlChips");
     if (!box) return;
     box.innerHTML = "";
@@ -1265,6 +1268,7 @@
   function saveKeyChips() { saveJSON("keyChips", keyChips); }
 
   function renderKeyChips() {
+    renderBackupLast();
     var box = $("keyChips");
     if (!box) return;
     box.innerHTML = "";
@@ -1671,7 +1675,33 @@
       ? backupStampText(lastBackupAt) + " (" + backupAgeText(lastBackupAt) + ")"
       : "아직 없음";
     var pcs = conn.host ? 1 : 0;
-    el.textContent = "마지막 JSON 백업: " + when + " · 저장된 PC " + pcs + "대";
+    var hint = "";
+    if (lastBackupAt > 0 && lastBackupSig) {
+      var nowSig = "";
+      try { nowSig = backupSignature(buildBackupJson(false)); } catch (e) { nowSig = ""; }
+      if (nowSig) hint = " · " + (lastBackupSig === nowSig ? "지금과 같음" : "이후 변경됨");
+    }
+    el.textContent = "마지막 JSON 백업: " + when + " · 저장된 PC " + pcs + "대" + hint;
+  }
+  /**
+   * v0.1.6: works the same as Android's RemoteBackup.backupSignature — a text fingerprint of
+   * what a backup carries (PC profile without its token, URL/shortcut chips, trackpad settings),
+   * so the fingerprint saved at export tells "지금과 같음" from "이후 변경됨" on the backup card.
+   */
+  function backupSignature(doc) {
+    var parts = [];
+    ((doc && doc.profiles) || []).forEach(function (p) {
+      parts.push(["P", p.id || "", p.label || "", p.host || "", p.port || 0, p.mac || ""].join("|"));
+    });
+    ((doc && doc.urlChips) || []).forEach(function (c) {
+      parts.push(["U", c.label || "", c.url || ""].join("|"));
+    });
+    ((doc && doc.keyChips) || []).forEach(function (c) {
+      parts.push(["K", c.label || "", c.action || ""].join("|"));
+    });
+    var s = (doc && doc.settings) || {};
+    parts.push(["S", s.cursorSens, s.scrollSens, !!s.tapClick, !!s.naturalScroll, !!s.haptics].join("|"));
+    return parts.join("\n");
   }
 
   // Same document shape as the Android RemoteBackup (app / version / profiles / urlChips /
@@ -1979,6 +2009,9 @@
         // v0.1.5: remember when the last JSON backup was exported for the backup card line.
         lastBackupAt = Date.now();
         saveJSON("lastBackupAt", lastBackupAt);
+        // v0.1.6: remember what it carried so the card can say 지금과 같음 / 이후 변경됨.
+        lastBackupSig = backupSignature(doc);
+        saveJSON("lastBackupSig", lastBackupSig);
         renderBackupLast();
         toast("백업을 저장했어요: " + a.download + " — PC " + doc.profiles.length + "개 · 칩 " +
           (doc.urlChips.length + doc.keyChips.length) + "개", 3200);

@@ -46,7 +46,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.5";
+  public static final String USER_AGENT = "PadRemote/0.1.6";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -2091,14 +2091,12 @@ public final class AppUpdater {
           // v0.1.0: only plain hex digits (no sign, no non-ASCII digits).
           String digits = ref.substring(2);
           if (digits.length() > 0 && digits.length() <= 6 && allHexDigits(digits)) {
-            int cp = Integer.parseInt(digits, 16);
-            if (cp > 0 && cp <= 0x10FFFF) rep = new String(Character.toChars(cp));
+            rep = numericReference(Integer.parseInt(digits, 16));
           }
         } else if (ref.startsWith("#")) {
           String digits = ref.substring(1);
           if (digits.length() > 0 && digits.length() <= 7 && allAsciiDigits(digits)) {
-            int cp = Integer.parseInt(digits, 10);
-            if (cp > 0 && cp <= 0x10FFFF) rep = new String(Character.toChars(cp));
+            rep = numericReference(Integer.parseInt(digits, 10));
           }
         }
         if (rep != null) {
@@ -2112,6 +2110,26 @@ public final class AppUpdater {
     }
     return out.toString();
   }
+
+  /**
+   * v0.1.6: the character an HTML5 numeric character reference stands for. U+0000, a surrogate
+   * (U+D800..U+DFFF) and anything past U+10FFFF become U+FFFD (a lone surrogate is not a
+   * character and used to leak into tag comparisons); the C1 range 0x80..0x9F maps through
+   * windows-1252 exactly like a browser reading a UTF-8 document.
+   */
+  private static String numericReference(int cp) {
+    if (cp == 0 || (cp >= 0xD800 && cp <= 0xDFFF) || cp > 0x10FFFF) return "\uFFFD";
+    if (cp >= 0x80 && cp <= 0x9F) return new String(Character.toChars(CP1252_C1[cp - 0x80]));
+    return new String(Character.toChars(cp));
+  }
+
+  /** windows-1252 replacements for U+0080..U+009F (HTML5 numeric character reference table). */
+  private static final int[] CP1252_C1 = {
+    0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
+    0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178
+  };
 
   private static boolean allHexDigits(String s) {
     for (int i = 0; i < s.length(); i++) {
@@ -2306,6 +2324,107 @@ public final class AppUpdater {
         mode = 0;
         continue;
       }
+      if (mode == 5) {
+        // Element tag header (v0.1.6): a quote-aware scan of the tag's attributes. A `<!--`,
+        // `<![CDATA[`, `<!DOCTYPE` or `<?` sequence spelled inside a quoted attribute value
+        // (e.g. <div title="<!--">) is text in HTML5, not markup, so it no longer opens a
+        // comment / CDATA section that swallowed the real /releases/tag/ link after the tag.
+        // The tag still ends at the first '>' outside a quoted value, and a marker inside an
+        // attribute value (href="…/releases/tag/…") is still read. st[3] holds the open quote
+        // byte (0, '"' or '\'') and, in bit 8, whether a quote may open the next value (just
+        // after '='); an unquoted value's quote character is an ordinary byte, as in HTML5.
+        // The state is resumable across every chunk cut.
+        int quote = st[3] & 0xff;
+        int valStart = (st[3] >>> 8) & 1;
+        int i = st[0];
+        if (st[1] >= 0) {
+          // Continue a marker run that touched the previous buffer end.
+          int start = i + markerLen;
+          int p = st[1];
+          while (p < len && isTagByte(data[p])) p++;
+          if (p == len && !eof) {
+            st[1] = p;
+            return null;
+          }
+          String done = finishTagRun(data, start, p, len);
+          if (done != null) return done;
+          i = Math.max(start, p);
+          if (quote == 0) valStart = 0;
+          st[1] = -1;
+        }
+        boolean leave = false;
+        while (i < len) {
+          int c = data[i] & 0xff;
+          if (c == '/') {
+            int m = 0;
+            while (m < markerLen && i + m < len && data[i + m] == RELEASE_TAG_MARKER[m]) m++;
+            if (m == markerLen) {
+              int start = i + markerLen;
+              int p = start;
+              while (p < len && isTagByte(data[p])) p++;
+              if (p == len && !eof) {
+                // The run reaches the buffer end: wait for the next chunk.
+                st[0] = i;
+                st[1] = p;
+                st[2] = 5;
+                st[3] = quote | (valStart << 8);
+                return null;
+              }
+              String done = finishTagRun(data, start, p, len);
+              if (done != null) return done;
+              i = Math.max(start, p);
+              if (quote == 0) valStart = 0;
+              continue;
+            }
+            if (m > 0 && i + m >= len && !eof) {
+              // A marker split across the chunk boundary: wait for the rest.
+              st[0] = i;
+              st[1] = -1;
+              st[2] = 5;
+              st[3] = quote | (valStart << 8);
+              return null;
+            }
+            i++;
+            continue;
+          }
+          if (quote != 0) {
+            if (c == quote) quote = 0;
+            i++;
+            continue;
+          }
+          if (c == '>') {
+            i++;
+            leave = true;
+            break;
+          }
+          if (c == '=') {
+            valStart = 1;
+            i++;
+            continue;
+          }
+          if (c == '"' || c == '\'') {
+            if (valStart == 1) {
+              quote = c;
+              valStart = 0;
+            }
+            i++;
+            continue;
+          }
+          if (!isHtmlSpace((byte) c)) valStart = 0;
+          i++;
+        }
+        st[0] = i;
+        st[1] = -1;
+        if (!leave) {
+          st[2] = 5;
+          st[3] = quote | (valStart << 8);
+          return null;
+        }
+        st[2] = 0;
+        st[3] = 0;
+        mode = 0;
+        continue;
+      }
       if (st[1] >= 0) {
         // Continue the tag run that touched the previous buffer end (no rescan).
         int at = st[0];
@@ -2429,7 +2548,27 @@ public final class AppUpdater {
           mode = 2;
           continue;
         }
-        // An ordinary tag: a link inside it (href="…/releases/tag/…") still counts.
+        // v0.1.6: an ordinary start/end tag enters mode 5, which skips the tag header
+        // quote-aware (a comment/CDATA opener inside a quoted attribute value is text) while
+        // still reading a marker inside an attribute value (href="…/releases/tag/…").
+        if (b1 == '/' && lt + 2 >= len) {
+          if (!eof) {
+            st[0] = lt;
+            st[1] = -1;
+            st[2] = 0;
+            return null;
+          }
+        }
+        boolean tagStart = isAsciiLetter((byte) b1);
+        boolean tagEndName = b1 == '/' && lt + 2 < len && isAsciiLetter(data[lt + 2]);
+        if (tagStart || tagEndName) {
+          st[0] = lt + 1;
+          st[1] = -1;
+          st[2] = 5;
+          st[3] = 0;
+          mode = 5;
+          continue;
+        }
         st[0] = lt + 1;
         st[1] = -1;
         st[2] = 0;

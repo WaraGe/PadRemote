@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.5.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.6.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,13 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.6 additions
+
+- **Updater marker scanner is quote-aware inside tags**: `scanHtmlTagBytes` gained resumable mode 5 (element tag header): a `<!--`, `<![CDATA[`, `<!DOCTYPE` or `<?` sequence written inside a quoted attribute value (for example `<div title="<!--">`) is text in HTML5, not markup, so it can no longer open an unclosed comment / CDATA section that hid the page's real `/releases/tag/` link after that tag. A marker inside an attribute value (`href="…/releases/tag/…"`) is still read, an unquoted value's quote character is an ordinary byte, and every chunk cut gives the same result as one whole-buffer pass.
+- **HTML5 `rel` token list and numeric character references**: `rel="canonical alternate"`, `rel="alternate canonical"`, case variations, tab/newline/form-feed separators and entity-encoded separators (`&#9;`, `&#x20;`) all count as canonical; `notcanonical`, NBSP / ideographic space / vertical-tab separators and a second `rel` attribute do not. Numeric references to U+0000, a surrogate or past U+10FFFF become U+FFFD (never a lone surrogate), and C1 references 0x80–0x9F map through windows-1252 like a browser.
+- **PWA v0.1.6** (`web/`): service worker cache `padremote-v0.1.6`; `APP_VERSION = "0.1.6"`; `MIN_SERVER_COMPAT` stays `0.0.6`. The backup card line `마지막 JSON 백업: … · 저장된 PC N대` now ends with ` · 지금과 같음` or ` · 이후 변경됨`: a fingerprint of what the export carried (PC profile without its token, URL/shortcut chips, trackpad settings) is saved in `localStorage["padremote.lastBackupSig"]` at export and compared with the current setup on every connection / chip / settings change. An install that exported before v0.1.6 (time only, no fingerprint) shows the line without a hint.
+- **Server version**: `0.1.6` (`GET /api/status` → `version: "0.1.6"`, `GET /api/ping` → `serverVersion: "0.1.6"`). No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed (re-checked over real HTTP: `Transfer-Encoding` 400 + close, duplicate `Content-Length` 400, duplicate `Host`/`Origin` 403, `Sec-Fetch-Site: cross-site` 403, GET with a body 200 + `Connection: close`, no CORS header, U+2028/U+2029 flattened in the log, `config.json` symlink never followed).
 
 ## v0.1.5 additions
 

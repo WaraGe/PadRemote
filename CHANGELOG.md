@@ -2,6 +2,37 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.6) — 태그 속성 주석 인식·다중 rel·HTML5 문자 참조·백업 변경 감지 감사 (16번째 릴리스)
+
+**앱 업데이터의 폴백 링크 스캐너가 이제 태그 안의 따옴표 속성 값을 인식합니다. `<div title="<!--">`처럼 속성 값 안에 적힌 `<!--`·`<![CDATA[`·`<!DOCTYPE`·`<?`는 HTML5에서 텍스트이므로 주석/CDATA를 열어 뒤따르는 진짜 `/releases/tag/` 링크를 가리지 않고(같은 태그의 `href` 안 링크는 그대로 읽음, 어떤 청크 경계에서도 동일), 다중 토큰 `rel`(`canonical alternate`·`alternate canonical` 등)과 HTML5 숫자 문자 참조(U+0000·서로게이트·범위 초과는 `U+FFFD`, C1은 windows-1252)를 브라우저처럼 처리합니다. 백업 카드의 `마지막 JSON 백업` 한 줄에는 마지막 내보내기 내용(PC·칩·설정)과 지금을 비교한 `지금과 같음` / `이후 변경됨` 힌트가 붙습니다. `versionCode 16`·`versionName 0.1.6`.**
+
+### 1) 실용 개선 — 백업 카드 변경 감지 힌트 `지금과 같음` / `이후 변경됨` (Android · PWA)
+- **Android**: `RemoteBackup.backupSignature(Backup)`이 백업이 실제로 담는 내용 — `exportJson`이 쓰는 것과 같은 검증·상한을 거친 PC 프로필(개수·id·라벨·호스트·포트·MAC), URL 칩, 단축키 칩, 트랙패드 설정 5개 — 의 SHA-256 지문을 만듭니다(페어링 토큰과 내보낸 시각은 제외). 내보내기가 파일 쓰기를 마치면 `RemoteBackup.parse(json)`으로 되읽은 문서의 지문을 `RemotePrefs.KEY_LAST_BACKUP_SIG`(`last_backup_sig`, `SafePrefs.getString`으로만 읽음)에 저장하고, 백업 카드 줄은 `RemoteBackup.backupChangeState(저장된 지문, currentBackup())`으로 `지금과 같음`(`BACKUP_CHANGE_SAME`) 또는 `이후 변경됨`(`BACKUP_CHANGE_CHANGED`)을 덧붙입니다. 지문이 없는 이전 버전 내보내기(시각만 저장)는 힌트 없이 기존 줄 그대로입니다.
+- **PWA**: `backupSignature(doc)`이 같은 내용의 텍스트 지문을 만들고, 내보내기 성공 시 `localStorage["padremote.lastBackupSig"]`에 저장합니다. `renderBackupLast()`가 현재 `buildBackupJson(false)`와 비교해 ` · 지금과 같음` / ` · 이후 변경됨`을 붙이며, 연결 변경(`renderConnUI`)·칩 추가/삭제(`renderUrlChips`·`renderKeyChips`)·설정 변경(`saveSettings`) 때마다 갱신됩니다.
+- **6개 언어**: `backup_same_now`(`지금과 같음` / `same as now` / `与现在相同` / `現在と同じ` / `совпадает с текущим` / `ตรงกับตอนนี้`), `backup_changed_since`(`이후 변경됨` / `changed since` / `之后有变更` / `その後変更あり` / `изменено после` / `มีการเปลี่ยนแปลงภายหลัง`) 추가.
+
+### 2) 심층 감사 · 수정 (재현 + 회귀 테스트)
+
+#### `AppUpdater` — 태그 속성 값 안의 주석·CDATA, 다중 토큰 `rel`, HTML5 숫자 문자 참조
+- **폴백 스캐너의 속성 값 오인 수정**: `readHtmlTag`가 `<head>` 종료 뒤 또는 헤드가 없는 문서에서 쓰는 `scanHtmlTagBytes`(그리고 `tagFromReleasePage`의 폴백)는 `<`를 만나면 무조건 다음 태그/주석 열기로 봤습니다. 그래서 `<body><div title="<!--"><a href="/releases/tag/v0.1.6">`처럼 따옴표 속성 값 안에 닫히지 않은 `<!--`나 `<!DOCTYPE`·`<?…`가 있으면 그 뒤 문서 전체가 주석이 되어 실제 링크를 찾지 못했고(`null`), `<a title="<![CDATA[x" href="/releases/tag/…">`도 `]]>`가 없으면 같은 결과였습니다. 이제 일반 시작/종료 태그는 재개 가능한 **mode 5**(따옴표 인식 태그 헤더)로 들어가 `'`·`"` 값 안에서는 `>`와 `<`가 모두 텍스트이고(값 안의 `/releases/tag/…` 마커는 계속 읽음), 따옴표는 `=` 뒤에서만 열리며(HTML5: 인용 없는 값 안의 `'`는 보통 문자) 태그는 따옴표 밖 첫 `>`에서 끝납니다. 1바이트부터 문서 길이까지 모든 청크 컷에서 한 번에 읽은 결과와 같습니다.
+- **다중 토큰 `rel` 재확인**: `isCanonicalElement`/`hasRelToken`이 ASCII 공백(탭·개행·폼피드 포함)으로 나눈 토큰 목록에서 `canonical`을 찾고, 엔티티로 적은 구분자(`alternate&#9;canonical`, `&#x20;`)와 `&#99;anonical`도 디코딩 뒤 토큰으로 인정합니다. `notcanonical`·NBSP·전각 공백·수직 탭(`canonical<VT>x`, HTML5 공백 아님)·쉼표·슬래시·전각 문자·두 번째 `rel` 속성은 canonical이 아닙니다. 다른 속성 값에 `rel='canonical'`이 적혀 있어도, 값에 `>`나 `<!--`가 있어도 링크 자체의 `rel`을 읽습니다.
+- **HTML5 숫자 문자 참조**: `decodeHtmlEntities`가 `&#0;`·서로게이트(`&#xD800;`·`&#xDFFF;`)·`&#x110000;` 이상을 `U+FFFD`로 바꾸고(이전에는 0을 버리고 서로게이트를 고립된 char로 남겼음), C1(0x80~0x9F)은 windows-1252로 매핑합니다(`&#x80;` → `€`). `&#x2F;`·`&#47;`로 조립한 `/releases/tag/v0.1.6`이 canonical로 인정되고, `U+FFFD`가 섞인 태그는 거부됨을 테스트로 고정했습니다.
+- **`isSymlink`/`updatesDirSafe`/고아 `.part` 6시간 경계 재확인**: 정확히 6시간 된 `.part`는 남고 1ms 지나면 지워지며, `.part` 자리에 심어 둔 심볼릭 링크는 나이와 무관하게 즉시 풀리고(대상 파일은 그대로), 링크된 디렉터리는 거부됨을 다시 고정했습니다.
+
+#### PC 서버 (`pc-server/padremote_server.py`) · Win32 (`padremote_win.py`) — 경계 재점검
+- **프레이밍·가드**: `Transfer-Encoding`(빈 값 포함) 400 + 연결 종료, 중복 `Content-Length` 400 + 종료, 중복 `Host`/`Origin` 403, 외부 `Origin`·`Sec-Fetch-Site: cross-site` 403, 본문 있는 `GET`은 200 응답에 `Connection: close`를 붙이고 잔여 바이트를 드레인, CORS 헤더 없음, 정상 요청은 거절 뒤에도 200 `serverVersion: 0.1.6` — 실제 HTTP 소켓으로 재확인.
+- **로그·`config.json`**: `sanitize_log_path`가 `U+2028`/`U+2029`·CRLF를 `?`로 평탄화하고, `config.json`이 심볼릭 링크면 대상을 읽지도 바꾸지도 않은 채 새 토큰을 원자적으로(`O_EXCL` 임시 파일 → `os.replace`) 발급합니다.
+- **Win32**: `BaseException` 해제 정리와 `_volume_lock`/`_input_lock` 직렬화를 소스 불변식으로 재확인. `VERSION = "0.1.6"`.
+
+#### Android / PWA — SafePrefs·상태 일관성 재확인
+- **`SafePrefs` 전수 0건**: 모든 소스 파일 정적 스캔에서 `SafePrefs.java` 밖 원시 SharedPreferences getter는 0건이고, 새 `last_backup_sig`도 `snap(c).getString(...)`으로만 읽습니다.
+- **상태 일관성**: 회전·백그라운드 복귀 때 복사 피드백 복원, 백업 지문 비교는 `buildSettingsPage`가 현재 상태로 계산하므로 화면 재구성 뒤에도 최신입니다. PWA는 연결·칩·설정 변경 때마다 백업 카드 힌트를 다시 그립니다.
+- `APP_VERSION = "0.1.6"`, `sw.js` 캐시 `padremote-v0.1.6`(네트워크 우선 유지, `/setup.js` 제외, 이전 캐시 삭제), `MIN_SERVER_COMPAT 0.0.6` 유지.
+
+### 3) 버전·문서
+- `RemoteProtocol.VERSION 0.1.6`, `AppUpdater.USER_AGENT PadRemote/0.1.6`, manifest `versionCode 16`/`versionName 0.1.6`, `padremote_core.py VERSION 0.1.6`, `sw.js` 캐시 `padremote-v0.1.6`, `APP_VERSION 0.1.6`.
+- 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.1.6.md` 갱신.
+
 ## 변경점 (v0.1.5) — HTML5 따옴표 인식 canonical 파서·헤드 토크나이저·파이프라인 요청 기한·백업 스탬프 감사 (15번째 릴리스)
 
 **앱 업데이터가 이제 HTML5 토크나이저처럼 태그와 속성을 읽습니다. 다른 속성 값이나 `<script>`·`<style>`·`<title>`·`<textarea>` 내용 안의 가짜 `rel='canonical'` 링크와, 주석·속성 값·스크립트 문자열 안의 가짜 `</head>`는 더 이상 페이지의 진짜 canonical 링크를 이기지 못하고, 어떤 청크 경계에서 읽어도 결과가 같습니다. PC 서버의 요청 기한 리더는 버퍼에 이미 들어온 파이프라인 요청도 요청 시작부터 5초 시계를 돌리고, 동시 연결 상한 계산은 스레드 시작 실패 때 다른 연결의 슬롯을 두 번 놓지 않으며, 로그 경로의 U+2028/U+2029도 `?`로 바꿉니다. 연결 진단·라벨·칩·히스토리 자르기는 이모지(서로게이트 쌍)를 반으로 자르지 않고, Android·PWA의 `✓ 복사됨` 피드백은 백그라운드·회전·탭 숨김에서 즉시 복원되며, PC 연결 카드의 백업 영역에 `마지막 JSON 백업: 12월 26일 16:05 (방금 전) · 저장된 PC 2대` 한 줄이 표시됩니다. `versionCode 15`·`versionName 0.1.5`.**

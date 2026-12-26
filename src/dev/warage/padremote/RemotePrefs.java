@@ -32,6 +32,8 @@ final class RemotePrefs {
   static final String KEY_PROFILE_STATUS = "profile_status";
   /** v0.1.5: time (ms since epoch) of the last successful JSON backup export (0 = never). */
   static final String KEY_LAST_BACKUP = "last_backup_ms";
+  /** v0.1.6: RemoteBackup.backupSignature() of the last successful export (empty = none). */
+  static final String KEY_LAST_BACKUP_SIG = "last_backup_sig";
 
   private RemotePrefs() {}
 
@@ -162,6 +164,19 @@ final class RemotePrefs {
 
   static void setLastBackupMs(Context c, long ms) {
     p(c).edit().putLong(KEY_LAST_BACKUP, Math.max(0L, ms)).apply();
+  }
+
+  /** v0.1.6: backup fingerprint stored with the export; read only through SafePrefs. */
+  static String lastBackupSignature(Context c) {
+    try {
+      return snap(c).getString(KEY_LAST_BACKUP_SIG, "");
+    } catch (RuntimeException e) {
+      return "";
+    }
+  }
+
+  static void setLastBackupSignature(Context c, String sig) {
+    p(c).edit().putString(KEY_LAST_BACKUP_SIG, sig == null ? "" : sig).apply();
   }
 
   static boolean connected(Context c) {

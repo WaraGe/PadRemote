@@ -58,7 +58,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.5 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.6 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -2957,10 +2957,14 @@ public final class MainActivity extends Activity {
     Views.caption(card, Lang.t("backup_sec"));
     Views.caption(card, Lang.t("backup_caption"));
     // v0.1.5: one-line status — last JSON backup time (with age) and the saved PC count.
+    // v0.1.6: also "지금과 같음" / "이후 변경됨" against the setup saved at that export.
     Views.caption(
         card,
         RemoteBackup.lastBackupLine(
-            RemotePrefs.lastBackupMs(this), profiles.size(), System.currentTimeMillis()));
+            RemotePrefs.lastBackupMs(this),
+            profiles.size(),
+            System.currentTimeMillis(),
+            RemoteBackup.backupChangeState(RemotePrefs.lastBackupSignature(this), currentBackup())));
     Views.toggleRow(
         card,
         Lang.t("backup_tokens_title"),
@@ -3146,6 +3150,12 @@ public final class MainActivity extends Activity {
                             String.valueOf(exportedChips));
                     // v0.1.5: remember the export time for the backup card's last-backup line.
                     RemotePrefs.setLastBackupMs(this, System.currentTimeMillis());
+                    // v0.1.6: remember what the file carries (profiles, chips, settings; no
+                    // tokens) so the card says "지금과 같음" or "이후 변경됨" afterwards.
+                    RemoteBackup.Backup exported = RemoteBackup.parse(json);
+                    if (exported != null) {
+                      RemotePrefs.setLastBackupSignature(this, RemoteBackup.backupSignature(exported));
+                    }
                     toast(saved);
                     render();
                   } else {

@@ -187,15 +187,110 @@ public final class RemoteBackup {
    * how many PCs are saved ("마지막 JSON 백업: 12월 26일 16:05 (방금 전) · 저장된 PC 2대"). An
    * install that never exported shows "아직 없음" instead of a date. The clock is a parameter so
    * the desktop JVM tests can pin it.
+   *
+   * <p>v0.1.6: with a change state the line also says whether the saved setup still matches the
+   * backup ("지금과 같음") or has changed since ("이후 변경됨"). The two-argument change hint
+   * constants below are what {@link #backupChangeState} returns; {@link #BACKUP_CHANGE_UNKNOWN}
+   * (no fingerprint stored yet, e.g. a backup exported before v0.1.6) adds nothing.
    */
+  public static final int BACKUP_CHANGE_UNKNOWN = 0;
+  public static final int BACKUP_CHANGE_SAME = 1;
+  public static final int BACKUP_CHANGE_CHANGED = 2;
+
   public static String lastBackupLine(long lastBackupMs, int profileCount, long nowMs) {
+    return lastBackupLine(lastBackupMs, profileCount, nowMs, BACKUP_CHANGE_UNKNOWN);
+  }
+
+  /** Same line with the v0.1.6 "지금과 같음" / "이후 변경됨" suffix when a backup was exported. */
+  public static String lastBackupLine(
+      long lastBackupMs, int profileCount, long nowMs, int changeState) {
     String when;
     if (lastBackupMs <= 0L) {
       when = Lang.t("backup_last_never");
     } else {
       when = localStamp(lastBackupMs) + " (" + ProfileStatus.ageText(nowMs, lastBackupMs) + ")";
     }
-    return Lang.f("backup_last_line", when, String.valueOf(Math.max(0, profileCount)));
+    String line = Lang.f("backup_last_line", when, String.valueOf(Math.max(0, profileCount)));
+    if (lastBackupMs > 0L) {
+      if (changeState == BACKUP_CHANGE_SAME) line += " · " + Lang.t("backup_same_now");
+      else if (changeState == BACKUP_CHANGE_CHANGED) line += " · " + Lang.t("backup_changed_since");
+    }
+    return line;
+  }
+
+  /**
+   * v0.1.6: a SHA-256 fingerprint of everything {@link #exportJson} writes for this device — the
+   * profiles and chips that pass the same validation and per-list caps (invalid entries and
+   * extras over the cap are skipped), and the five trackpad settings. The pairing token is not
+   * part of it (a backup leaves tokens out by default) and neither is the export time, so the
+   * fingerprint stored at export can be compared with the device's current setup: any change to
+   * a PC profile (count, label, host, port, MAC), a URL / shortcut chip, or a trackpad setting
+   * moves it.
+   */
+  public static String backupSignature(Backup backup) {
+    Backup b = backup == null ? new Backup() : backup;
+    StringBuilder sb = new StringBuilder(256);
+    sb.append("v1\n");
+    int written = 0;
+    for (PcProfiles.Profile p : b.profiles) {
+      if (p == null || written >= PcProfiles.MAX_PROFILES) continue;
+      if (!RemoteLink.isValidHost(p.host) || !RemoteLink.isValidPort(p.port)) continue;
+      appendField(sb, "P");
+      appendField(sb, profileId(p));
+      appendField(sb, p.label);
+      appendField(sb, p.host);
+      appendField(sb, String.valueOf(p.port));
+      appendField(sb, p.mac);
+      sb.append('\n');
+      written++;
+    }
+    appendChipSignature(sb, "U", b.urlChips, true);
+    appendChipSignature(sb, "K", b.keyChips, false);
+    appendField(sb, "S");
+    appendField(sb, String.valueOf(TrackpadMath.clampSensitivity(b.cursorSens)));
+    appendField(sb, String.valueOf(TrackpadMath.clampSensitivity(b.scrollSens)));
+    appendField(sb, String.valueOf(b.tapClick));
+    appendField(sb, String.valueOf(b.naturalScroll));
+    appendField(sb, String.valueOf(b.haptics));
+    sb.append('\n');
+    return AppUpdater.sha256Hex(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+  }
+
+  /** Length-prefixed field so arbitrary labels can never run into the next value. */
+  private static void appendField(StringBuilder sb, String value) {
+    String v = value == null ? "" : value;
+    sb.append(v.length()).append(':').append(v).append('|');
+  }
+
+  private static void appendChipSignature(
+      StringBuilder sb, String tag, List<QuickChips.Chip> list, boolean wantUrl) {
+    int written = 0;
+    if (list == null) return;
+    for (QuickChips.Chip raw : list) {
+      if (raw == null || written >= QuickChips.MAX) continue;
+      if (raw.url != wantUrl) continue;
+      QuickChips.Chip c =
+          wantUrl ? QuickChips.urlChip(raw.label, raw.value) : QuickChips.keyChip(raw.label, raw.value);
+      if (c == null) continue;
+      appendField(sb, tag);
+      appendField(sb, c.label);
+      appendField(sb, c.value);
+      sb.append('\n');
+      written++;
+    }
+  }
+
+  /**
+   * v0.1.6: compares the fingerprint saved at the last export with the current setup. Returns
+   * {@link #BACKUP_CHANGE_UNKNOWN} when no fingerprint was ever saved (never exported, or an
+   * export from before v0.1.6), {@link #BACKUP_CHANGE_SAME} when the setup still matches the
+   * backup, otherwise {@link #BACKUP_CHANGE_CHANGED}.
+   */
+  public static int backupChangeState(String savedSignature, Backup current) {
+    if (savedSignature == null || savedSignature.isEmpty()) return BACKUP_CHANGE_UNKNOWN;
+    String now = backupSignature(current);
+    if (now.isEmpty()) return BACKUP_CHANGE_UNKNOWN;
+    return savedSignature.equals(now) ? BACKUP_CHANGE_SAME : BACKUP_CHANGE_CHANGED;
   }
 
   /** Local month/day + 24h time stamp in the active language ("12월 26일 16:05"). */
