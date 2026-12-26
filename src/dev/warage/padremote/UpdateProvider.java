@@ -9,8 +9,13 @@ import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 import java.io.File;
+import java.io.FileDescriptor;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.util.regex.Pattern;
 
 /**
@@ -139,7 +144,43 @@ public final class UpdateProvider extends ContentProvider {
     File f = resolveApk(getContext(), uri);
     if (f == null) throw new FileNotFoundException("not an update APK");
     if (mode != null && mode.contains("w")) throw new SecurityException("read-only");
-    return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
+    // v0.1.7: TOCTOU between resolveApk's NOFOLLOW check and the actual open. The old
+    // ParcelFileDescriptor.open(f, …) re-opened the path and followed a symbolic link planted in
+    // between. Open the path ONCE with O_NOFOLLOW (fails if the entry became a link), check
+    // fstat S_ISREG on that descriptor so only a regular file is served, and hand the caller a
+    // duplicate of the same descriptor (the original is closed).
+    FileDescriptor fd;
+    try {
+      fd = Os.open(f.getPath(), OsConstants.O_RDONLY | OsConstants.O_NOFOLLOW | OsConstants.O_CLOEXEC, 0);
+    } catch (ErrnoException | RuntimeException e) {
+      throw new FileNotFoundException("not an update APK");
+    }
+    int modeBits;
+    try {
+      modeBits = Os.fstat(fd).st_mode;
+    } catch (ErrnoException | RuntimeException e) {
+      closeQuietly(fd);
+      throw new FileNotFoundException("not an update APK");
+    }
+    if (!OsConstants.S_ISREG(modeBits)) {
+      closeQuietly(fd);
+      throw new FileNotFoundException("not a regular update APK");
+    }
+    try {
+      return ParcelFileDescriptor.dup(fd);
+    } catch (IOException | RuntimeException e) {
+      throw new FileNotFoundException("not an update APK");
+    } finally {
+      closeQuietly(fd);
+    }
+  }
+
+  /** v0.1.7: closes the fd checked by openFile after it was dup'ed (close failure is ignored). */
+  private static void closeQuietly(FileDescriptor fd) {
+    try {
+      Os.close(fd);
+    } catch (ErrnoException | RuntimeException ignored) {
+    }
   }
 
   @Override

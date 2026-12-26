@@ -58,7 +58,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.6 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.7 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -3218,6 +3218,7 @@ public final class MainActivity extends Activity {
       render();
       return;
     }
+    RemoteBackup.Backup beforeState = currentBackup();
     RemoteBackup.RestoreSummary sum = new RemoteBackup.RestoreSummary();
     sum.add(backup.parseSummary);
     profiles = RemoteBackup.mergeProfiles(profiles, backup.profiles, sum);
@@ -3234,7 +3235,12 @@ public final class MainActivity extends Activity {
     sum.settingsApplied = true;
     backupNoticeError = false;
     backupNoticeWarning = sum.skipped() > 0;
-    backupNotice = backupSummaryText(sum);
+    // v0.1.7: append the difference summary against this device before the restore (counts,
+    // content change when counts are equal, and the restored backup's own export stamp).
+    backupNotice =
+        backupSummaryText(sum)
+            + "\n\n"
+            + RestoreDelta.summaryBlock(beforeState, backup, currentBackup());
     toast(
         Lang.f(
             "backup_imported_toast",

@@ -6,7 +6,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
@@ -46,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.6";
+  public static final String USER_AGENT = "PadRemote/0.1.7";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -353,21 +352,32 @@ public final class AppUpdater {
     // whatever file it points at (and UpdateProvider.resolveApk then refuses the canonical path).
     // v0.1.4: a file inside a symbolic-linked directory (a link planted at cache/updates itself)
     // is not a pending APK either — isFile() would follow the directory link too.
-    if (file == null || isSymlink(file) || isSymlink(file.getParentFile()) || !file.isFile()) {
+    // v0.1.7: the old check-then-open (isSymlink → RandomAccessFile, which re-opens the path and
+    // follows a link planted in between) is replaced by ONE open with LinkOption.NOFOLLOW_LINKS
+    // (O_NOFOLLOW — opening fails if the entry became a link), a regular-file re-check right
+    // after it, and positional reads + size on the SAME channel. No second open of the path.
+    if (file == null || isSymlink(file) || isSymlink(file.getParentFile()) || !file.isFile()
+        || !isRegularNoFollow(file)) {
       return false;
     }
-    long length = file.length();
-    if (length < 22L) return false;
-    try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
-      byte[] head = new byte[4];
-      raf.readFully(head);
+    java.nio.channels.FileChannel ch = null;
+    try {
+      ch = java.nio.channels.FileChannel.open(file.toPath(),
+          java.nio.file.StandardOpenOption.READ, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+      // Opening a directory or a special file can succeed: confirm the entry is a plain file.
+      if (!isRegularNoFollow(file)) return false;
+      long length = ch.size();
+      if (length < 22L || length > MAX_APK_BYTES) return false;
+      java.nio.ByteBuffer headBuf = java.nio.ByteBuffer.allocate(4);
+      if (readAt(ch, headBuf, 0L) != 4) return false;
+      byte[] head = headBuf.array();
       boolean startZip = head[0] == 'P' && head[1] == 'K'
           && ((head[2] == 3 && head[3] == 4) || (head[2] == 5 && head[3] == 6));
       if (!startZip) return false;
       int tailLen = (int) Math.min(length, 22L + 0xFFFFL);
-      byte[] tail = new byte[tailLen];
-      raf.seek(length - tailLen);
-      raf.readFully(tail);
+      java.nio.ByteBuffer tailBuf = java.nio.ByteBuffer.allocate(tailLen);
+      if (readAt(ch, tailBuf, length - tailLen) != tailLen) return false;
+      byte[] tail = tailBuf.array();
       long base = length - tailLen;
       for (int i = tailLen - 22; i >= 0; i--) {
         if (tail[i] == 'P' && tail[i + 1] == 'K' && tail[i + 2] == 5 && tail[i + 3] == 6) {
@@ -375,9 +385,54 @@ public final class AppUpdater {
         }
       }
       return false;
-    } catch (IOException e) {
+    } catch (IOException | RuntimeException e) {
+      return false;
+    } finally {
+      if (ch != null) {
+        try {
+          ch.close();
+        } catch (IOException ignored) {
+        }
+      }
+    }
+  }
+
+  /**
+   * v0.1.7: true when the entry at {@code f} is a plain regular file, judged WITHOUT following a
+   * symbolic link (Files.readAttributes NOFOLLOW_LINKS, Android API 26+ / minSdk 28). Directories,
+   * special files, links and missing files are false.
+   */
+  static boolean isRegularNoFollow(File f) {
+    if (f == null) return false;
+    try {
+      return java.nio.file.Files.readAttributes(f.toPath(),
+              java.nio.file.attribute.BasicFileAttributes.class,
+              java.nio.file.LinkOption.NOFOLLOW_LINKS)
+          .isRegularFile();
+    } catch (Exception e) {
       return false;
     }
+  }
+
+  /**
+   * v0.1.7: positional read filling {@code buf} from {@code position} on one open channel; returns
+   * the bytes read (short at EOF). A stream that keeps returning 0 is bounded.
+   */
+  private static int readAt(
+      java.nio.channels.FileChannel ch, java.nio.ByteBuffer buf, long position) throws IOException {
+    int total = 0;
+    int zeroReads = 0;
+    while (buf.hasRemaining()) {
+      int n = ch.read(buf, position + total);
+      if (n < 0) break;
+      if (n == 0) {
+        if (++zeroReads > 64) break;
+        continue;
+      }
+      zeroReads = 0;
+      total += n;
+    }
+    return total;
   }
 
   /** EOCD check for a window that starts at absolute offset {@code base} of a file of {@code total} bytes. */
@@ -2759,7 +2814,20 @@ public final class AppUpdater {
     File dest = new File(dir, fileName);
     // v0.1.1: never open/write through a symbolic link planted at the .part path (it would
     // truncate the link's target outside the update directory). Remove the link itself first.
-    if (isSymlink(tmp) && !tmp.delete()) throw new IOException("unsafe part file");
+    // v0.1.7: a leftover regular .part (an interrupted save, or a .part that is a HARD LINK to
+    // another file) is also removed first and a fresh file is created: FileOutputStream(f)
+    // truncates in place, so a hard-linked .part used to wipe the file it shared an inode with.
+    // A real directory at the .part path is refused, and after the delete the path is re-checked
+    // so an entry that is still there (undeletable) is rejected before anything is opened.
+    if (!isSymlink(tmp) && tmp.isDirectory()) throw new IOException("unsafe part file");
+    try {
+      if (tmp.exists() || isSymlink(tmp)) java.nio.file.Files.delete(tmp.toPath());
+      if (tmp.exists() || isSymlink(tmp)) throw new IOException("unsafe part file");
+    } catch (IOException e) {
+      throw new IOException("unsafe part file");
+    } catch (RuntimeException e) {
+      throw new IOException("unsafe part file");
+    }
     if (isSymlink(dest)) {
       // The rename below replaces the link itself, never its target, but make sure a dangling
       // link cannot linger when the fallback path runs.
@@ -2767,6 +2835,9 @@ public final class AppUpdater {
     }
     try {
       try (FileOutputStream out = opener.open(tmp)) {
+        // v0.1.7: re-check after opening the fresh .part: if the entry turned into a link or a
+        // non-regular file before the write, refuse before writing a single byte.
+        if (isSymlink(tmp) || !isRegularNoFollow(tmp)) throw new IOException("unsafe part file");
         out.write(bytes);
         out.getFD().sync();
       }

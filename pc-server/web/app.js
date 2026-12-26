@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.6";
+  var APP_VERSION = "0.1.7";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -25,6 +25,30 @@
     var c = s.charCodeAt(end - 1);
     if (c >= 0xD800 && c <= 0xDBFF) end--;
     return s.slice(0, end);
+  }
+
+  /**
+   * v0.1.7: C0 (0x00-0x1F), DEL (0x7F), C1 (U+0080-U+009F — NEL U+0085, CSI U+009B…) and the
+   * Unicode line/paragraph separators (U+2028/U+2029) become a plain space in a label, so an
+   * imported chip / PC label cannot carry invisible line breaks or terminal controls.
+   */
+  function cleanLabelText(s) {
+    s = String(s === null || s === undefined ? "" : s);
+    var out = "";
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      out += (c < 0x20 || c === 0x7f || (c >= 0x80 && c <= 0x9f) || c === 0x2028 || c === 0x2029) ? " " : s.charAt(i);
+    }
+    return out.trim();
+  }
+
+  /** v0.1.7: JSON text with DEL / C1 / U+2028 / U+2029 escaped as \uXXXX (JSON.stringify leaves
+   *  them raw, which made a backup file carry invisible control characters). */
+  function backupJsonText(doc) {
+    return JSON.stringify(doc, null, 2)
+      .replace(/[\u007f-\u009f\u2028\u2029]/g, function (ch) {
+        return "\\u" + ("0000" + ch.charCodeAt(0).toString(16)).slice(-4);
+      }) + "\n";
   }
 
   // ------------------------------------------------------------------ settings
@@ -82,7 +106,7 @@
       if (!c || typeof c.label !== "string" || typeof c.url !== "string") return;
       var url = normalizeOpenUrl(c.url);
       if (!url || out.length >= MAX_CHIPS) return;
-      var label = cutUnits(c.label.trim(), 24) || hostOf(url);
+      var label = cutUnits(cleanLabelText(c.label), 24) || hostOf(url);
       out.push({ label: label, url: url });
     });
     return out;
@@ -94,7 +118,7 @@
     list.forEach(function (c) {
       if (!c || typeof c.action !== "string" || KEY_ACTIONS.indexOf(c.action) < 0) return;
       if (out.length >= MAX_CHIPS) return;
-      var label = (typeof c.label === "string" ? cutUnits(c.label.trim(), 24) : "") || KEY_LABELS[c.action] || c.action;
+      var label = cutUnits(cleanLabelText(c.label), 24) || KEY_LABELS[c.action] || c.action;
       out.push({ label: label, action: c.action });
     });
     return out;
@@ -1723,7 +1747,7 @@
   function buildBackupJson(includeTokens) {
     var profile = {
       id: "current",
-      label: cutUnits(conn.pcName || "", 40),
+      label: cutUnits(cleanLabelText(conn.pcName || ""), 40),
       host: conn.host || "",
       port: conn.port || 8765,
       token: includeTokens ? (conn.token || "") : "",
@@ -1790,11 +1814,11 @@
         if (typeof c.url !== "string") { summary.skippedInvalid++; skipped++; continue; }
         var u = normalizeOpenUrl(c.url);
         if (!u) { summary.skippedInvalid++; skipped++; continue; }
-        var label = (typeof c.label === "string" ? cutUnits(c.label.trim(), 24) : "") || hostOf(u);
+        var label = (typeof c.label === "string" ? cutUnits(cleanLabelText(c.label), 24) : "") || hostOf(u);
         chip = { label: label, url: u };
       } else {
         if (typeof c.action !== "string" || KEY_ACTIONS.indexOf(c.action) < 0) { summary.skippedInvalid++; skipped++; continue; }
-        var kl = (typeof c.label === "string" ? cutUnits(c.label.trim(), 24) : "") || KEY_LABELS[c.action] || c.action;
+        var kl = (typeof c.label === "string" ? cutUnits(cleanLabelText(c.label), 24) : "") || KEY_LABELS[c.action] || c.action;
         chip = { label: kl, action: c.action };
       }
       var dup = false;
@@ -1904,6 +1928,8 @@
     if (!backupOwn(obj, "app") || obj.app !== BACKUP_APP) return null;
     if (!backupOwn(obj, "version") || typeof obj.version !== "number" || obj.version < 1 || obj.version > BACKUP_VERSION) return null;
     if (backupOwn(obj, "schema") && obj.schema !== BACKUP_SCHEMA) return null;
+    // v0.1.7: capture this device's setup before the restore for the difference summary.
+    var beforeDoc = buildBackupJson(false);
     var summary = {
       profilesAdded: 0, profilesUpdated: 0, profilesSkipped: 0,
       urlChipsAdded: 0, urlChipsUpdated: 0, urlChipsSkipped: 0,
@@ -1920,6 +1946,7 @@
     summary.keyChipsAdded = keys.added;
     summary.keyChipsUpdated = keys.updated;
     summary.keyChipsSkipped = keys.skipped;
+    var restoredCounts = { profiles: 0, urlChips: urls.list.length, keyChips: keys.list.length };
     saveUrlChips();
     saveKeyChips();
     var rawSettings = backupOwn(obj, "settings") ? obj.settings : null;
@@ -1967,12 +1994,62 @@
       renderConnUI();
       if (configured()) { conn.connected = true; startPing(); }
       if (same) summary.profilesUpdated++; else summary.profilesAdded++;
+      restoredCounts.profiles = 1;
       applied = true;
     }
     renderUrlChips();
     renderKeyChips();
     renderServerCompat();
+    // v0.1.7: difference summary against this device before the restore.
+    summary.delta = restoreDeltaText(beforeDoc, obj, buildBackupJson(false), restoredCounts);
     return summary;
+  }
+
+  // v0.1.7: latest backup stamp shown (ms) — 9999-12-31 23:59 at UTC+14, so the local
+  // yyyy-MM-dd HH:mm date is always 16 characters with a four-digit year in every time zone.
+  var BACKUP_MAX_AT_MS = 253402250399999;
+
+  /** v0.1.7: backup stamp as "yyyy-MM-dd HH:mm" ("" when missing / out of range / not an integer). */
+  function backupExportedAtLabel(ms) {
+    var n = Number(ms);
+    if (!isFinite(n) || n <= 0 || Math.floor(n) !== n || n > BACKUP_MAX_AT_MS) return "";
+    var d = new Date(n);
+    if (!isFinite(d.getTime())) return "";
+    var y = d.getFullYear();
+    if (y < 1000 || y > 9999) return "";
+    function p2(v) { return (v < 10 ? "0" : "") + v; }
+    return ("000" + y).slice(-4) + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + ":" + p2(d.getMinutes());
+  }
+
+  /** v0.1.7: "PC 2대 · URL 칩 1개 · 단축키 칩 1개". */
+  function backupCountsText(c) {
+    return "PC " + Math.max(0, c.profiles | 0) + "대 · URL 칩 " + Math.max(0, c.urlChips | 0) + "개 · 단축키 칩 " + Math.max(0, c.keyChips | 0) + "개";
+  }
+
+  function backupSigned(n) { return n > 0 ? "+" + n : (n < 0 ? "-" + (-n) : "0"); }
+
+  /**
+   * v0.1.7: difference summary shown under the restore result (same wording as the Android
+   * RestoreDelta):
+   *   복원 전 이 기기: PC 1대 · URL 칩 2개 · 단축키 칩 1개
+   *   달라진 점: PC 1 → 2대 (+1) · URL 칩 2 → 3개 (+1)
+   *   이번에 복원한 백업: 2026-12-26 15:40 · PC 2대 · URL 칩 1개 · 단축키 칩 1개
+   * When counts are all equal, the content fingerprints decide (nothing changed vs 내용이 달라졌습니다).
+   */
+  function restoreDeltaText(beforeDoc, restoredDoc, afterDoc, restoredCounts) {
+    var b = { profiles: ((beforeDoc && beforeDoc.profiles) || []).length, urlChips: ((beforeDoc && beforeDoc.urlChips) || []).length, keyChips: ((beforeDoc && beforeDoc.keyChips) || []).length };
+    var a = { profiles: ((afterDoc && afterDoc.profiles) || []).length, urlChips: ((afterDoc && afterDoc.urlChips) || []).length, keyChips: ((afterDoc && afterDoc.keyChips) || []).length };
+    var lines = ["복원 전 이 기기: " + backupCountsText(b)];
+    var changed = [];
+    if (a.profiles !== b.profiles) changed.push("PC " + b.profiles + " → " + a.profiles + "대 (" + backupSigned(a.profiles - b.profiles) + ")");
+    if (a.urlChips !== b.urlChips) changed.push("URL 칩 " + b.urlChips + " → " + a.urlChips + "개 (" + backupSigned(a.urlChips - b.urlChips) + ")");
+    if (a.keyChips !== b.keyChips) changed.push("단축키 칩 " + b.keyChips + " → " + a.keyChips + "개 (" + backupSigned(a.keyChips - b.keyChips) + ")");
+    if (changed.length) lines.push("달라진 점: " + changed.join(" · "));
+    else if (backupSignature(beforeDoc) === backupSignature(afterDoc)) lines.push("달라진 점: 없음 — 복원 전 이 기기와 내용이 같습니다.");
+    else lines.push("달라진 점: 개수는 같지만 내용이 달라졌습니다");
+    var when = restoredDoc ? backupExportedAtLabel(restoredDoc.exportedAt) : "";
+    if (when && restoredCounts) lines.push("이번에 복원한 백업: " + when + " · " + backupCountsText(restoredCounts));
+    return lines.join("\n");
   }
 
   function backupSummaryText(summary) {
@@ -1994,7 +2071,7 @@
       // v0.1.0: the export toast shows how many PC profiles / chips were saved (same wording
       // as the Android export result).
       var doc = buildBackupJson(include);
-      var text = JSON.stringify(doc, null, 2) + "\n";
+      var text = backupJsonText(doc);
       try {
         var blob = new Blob([text], { type: "application/json" });
         var url = URL.createObjectURL(blob);
@@ -2034,7 +2111,7 @@
         var summary = applyBackupObject(obj);
         if (summary === null) { toast("백업 파일을 읽을 수 없어요. PadRemote 백업 JSON인지 확인하세요.", 3200); return; }
         var resultEl = $("backupResult");
-        if (resultEl) { resultEl.textContent = backupSummaryText(summary); resultEl.hidden = false; }
+        if (resultEl) { resultEl.textContent = backupSummaryText(summary) + (summary.delta ? "\n\n" + summary.delta : ""); resultEl.hidden = false; }
         var chips = summary.urlChipsAdded + summary.urlChipsUpdated + summary.keyChipsAdded + summary.keyChipsUpdated;
         var skipped = summary.profilesSkipped + summary.urlChipsSkipped + summary.keyChipsSkipped;
         toast("백업을 불러왔어요 — PC " + (summary.profilesAdded + summary.profilesUpdated) + "개 · 칩 " + chips + "개" +

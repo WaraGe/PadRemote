@@ -397,12 +397,26 @@ class PadRemoteServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.busy_rejections = 0
 
     def _reject_busy(self, request):
-        """Non-blocking 503: write the busy reply with a short timeout, then close (v0.1.4)."""
+        """Non-blocking 503: write the busy reply without blocking the accept thread, then close.
+
+        v0.1.7: the reply is written on a non-blocking socket first (the small reply fits the
+        send buffer, so it normally completes at once); only if that could not send it all does
+        it fall back to a 0.1 s blocking attempt. No thread is spawned and the accept loop is
+        never held by a stalled client.
+        """
         try:
-            request.settimeout(0.2)
-            request.sendall(_busy_response())
-        except OSError:
-            pass
+            try:
+                request.setblocking(False)
+            except OSError:
+                pass
+            try:
+                request.sendall(_busy_response())
+            except OSError:
+                try:
+                    request.settimeout(0.1)
+                    request.sendall(_busy_response())
+                except OSError:
+                    pass
         finally:
             try:
                 request.shutdown(socket.SHUT_WR)
@@ -814,22 +828,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
             super().finish()
 
     def _drain_leftover(self):
-        """Discards at most DRAIN_MAX_BYTES already pending on a closing connection (v0.1.3)."""
+        """Discards at most DRAIN_MAX_BYTES of left-over bytes within ONE 0.25 s deadline (v0.1.7).
+
+        The old loop only set a per-recv 0.25 s timeout, so a client dribbling bytes could stretch
+        the drain to (64 KiB / 8 KiB) × 0.25 s. The whole drain now shares a single
+        DRAIN_TIMEOUT_S deadline: each read is armed with only the time left and the loop stops
+        at the deadline. An idle socket (nothing pending) is detected with a zero select and does
+        not wait.
+        """
         try:
             conn = getattr(self, "connection", None)
             if conn is None:
                 return
-            try:
-                readable, _, _ = select.select([conn], [], [], 0)
-            except (OSError, ValueError):
-                return
-            if not readable:
-                return  # nothing left on the wire: a normal close, no delay
-            conn.settimeout(DRAIN_TIMEOUT_S)
+            reader = getattr(self, "rfile", None)
+            buffered = getattr(reader, "_buf", None)
+            if not buffered:
+                try:
+                    readable, _, _ = select.select([conn], [], [], 0)
+                except (OSError, ValueError):
+                    return
+                if not readable:
+                    return  # nothing left on the wire: a normal close, no delay
+            deadline = time.monotonic() + DRAIN_TIMEOUT_S
             remaining = DRAIN_MAX_BYTES
             while remaining > 0:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
                 try:
-                    chunk = self.rfile.read1(min(8192, remaining))
+                    conn.settimeout(max(0.001, left))
+                except OSError:
+                    break
+                try:
+                    chunk = reader.read1(min(8192, remaining))
                 except Exception:
                     break
                 if not chunk:

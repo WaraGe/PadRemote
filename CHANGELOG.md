@@ -2,6 +2,37 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.7) — TOCTOU 방어·MAX_AT_MS·C1 제어문자·복원 차이 요약 감사 (17번째 릴리스)
+
+**업데이트 APK를 내어 주는 `UpdateProvider.openFile`이 경로를 다시 열어 심볼릭 링크를 따라가던 TOCTOU를 `O_NOFOLLOW` + `fstat` `S_ISREG` + `ParcelFileDescriptor.dup`으로 없앴고, `storeVerifiedApk`는 남아 있던 `.part`(다른 파일과 하드 링크된 `.part` 포함)를 먼저 지우고 새 파일로 만든 뒤 연 직후 다시 확인하며, `apkFileIntact`는 `NOFOLLOW_LINKS` `FileChannel` 한 번 열기로 같은 채널에서 읽습니다.** 백업 JSON의 `exportedAt`에는 **`MAX_AT_MS` 시각 상한**(UTC+14에서도 9999년·16자)과 **C1 제어문자(U+0080–U+009F)** 정리·이스케이프를 넣었고, PC 서버의 잔여 바이트 드레인은 **0.25초 한 기한**을 공유하며 64개 초과 연결의 503 거절은 **비차단**으로 보냅니다. 실용 개선으로 **백업 복원 완료 요약**(복원 전 이 기기와 달라진 점)을 Android·PWA에 더했습니다. `versionCode 17`·`versionName 0.1.7`.**
+
+### 1) 실용 개선 — 백업 복원 완료 요약 `RestoreDelta` (Android · PWA)
+- **Android**: `RestoreDelta.summaryBlock(복원 전 스냅샷, 복원한 백업, 복원 후 스냅샷)`이 복원 결과 카드 아래에 `복원 전 이 기기: PC 1대 · URL 칩 2개 · 단축키 칩 0개` / `달라진 점: PC 1 → 2대 (+1) · URL 칩 2 → 3개 (+1)`을 붙입니다. 개수가 모두 같으면 내용 지문(`backupSignature`)을 비교해 `없음 — 복원 전 이 기기와 내용이 같습니다.` 또는 `개수는 같지만 내용이 달라졌습니다`. 복원한 파일에 `exportedAt`이 있으면 `이번에 복원한 백업: 2026-12-26 15:40 · PC 2대 · URL 칩 3개 · 단축키 칩 0개` 한 줄을 더합니다(16자 날짜). `MainActivity.applyBackup`은 병합 전에 `currentBackup()` 스냅샷을 잡고 `backupNotice`에 요약을 붙이며, 그 값은 `onSaveInstanceState`로 회전에도 보존됩니다.
+- **PWA**: `applyBackupObject`가 복원 전 `buildBackupJson(false)`을 캡처해 `restoreDeltaText(beforeDoc, obj, afterDoc, restoredCounts)`로 같은 문장을 만들고 `#backupResult`에 결과 요약과 함께 표시합니다(`backupExportedAtLabel`·`BACKUP_MAX_AT_MS = 253402250399999`).
+- **6개 언어**: `backup_delta_counts`·`backup_delta_before`·`backup_delta_changed`·`backup_delta_none`·`backup_delta_content`·`backup_delta_pc`·`backup_delta_url`·`backup_delta_key`·`backup_delta_restored` 추가.
+- **360dp·회전**: `lastBackupLine`·복원 요약 줄의 가장 긴 공백 없는 토큰이 6개 언어 모두 24자 이하이고(줄바꿈 가능), 캡션·콜아웃은 `Views.styled`의 일반 TextView로 감싸 자유롭게 줄바꿈됩니다. PWA `.backup-result`는 `white-space: pre-line`·`overflow-wrap: anywhere`·360px 규칙 유지.
+
+### 2) 심층 감사 · 수정 (재현 + 회귀 테스트)
+
+#### `UpdateProvider` · `AppUpdater` — TOCTOU·하드 링크·단일 NOFOLLOW 열기
+- **`UpdateProvider.openFile`**: `Os.open(f.getPath(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC, 0)`으로 한 번에 열고, `Os.fstat(fd).st_mode`가 `S_ISREG`일 때만 `ParcelFileDescriptor.dup(fd)`로 넘긴 뒤 확인한 fd를 닫습니다(링크로 바뀐 항목은 여는 순간 `ELOOP`, 디렉터리·특수 파일은 `S_ISREG`로 거절).
+- **`storeVerifiedApk` 하드 링크 `.part` 선삭제·재확인**: 남아 있던 `.part`를 그 자리에서 `O_TRUNC`로 열면 다른 파일과 하드 링크된 `.part`가 그 파일까지 잘랐습니다(재현). 이제 남은 `.part`(링크·일반 파일)는 먼저 `Files.delete`로 지우고, 지운 뒤에도 남아 있으면 `unsafe part file`로 거절하며(디렉터리도 거절), 연 직후에도 `isSymlink(tmp) || !isRegularNoFollow(tmp)`면 쓰기 전에 거절합니다. 링크된 `.part`의 대상 파일은 그대로입니다.
+- **`apkFileIntact` 단일 `NOFOLLOW_LINKS` 열기**: `FileChannel.open(file.toPath(), READ, LinkOption.NOFOLLOW_LINKS)`로 한 번만 열고 연 직후 일반 파일을 다시 확인한 뒤, 크기(`ch.size()`)와 머리 4바이트·EOCD 꼬리 창을 같은 채널의 위치 지정 읽기(`readAt`)로 읽습니다(길이 상한 `MAX_APK_BYTES` 포함, `RandomAccessFile` 제거).
+- **한글 제목 1400자 코드 포인트 예산 재확인**: 1400자(4,200바이트)·4200자(12,600바이트) 한글 제목을 속성·`<title>`에 넣은 canonical/og:url 페이지를 `readHtmlTag`·`tagFromReleasePage`·`extractPriorityTag`와 1·2·7·4200·4204·4205·4212바이트 청크로 고정했습니다(태그별 바이트 창 없음 — 2 MB 바이트 예산 하나).
+
+#### `RemoteBackup` — `MAX_AT_MS`·C1 제어문자
+- `MAX_AT_MS = 253402250399999`(UTC+14:00 기준 `9999-12-31 23:59`). `parse`는 `exportedAt`이 `MAX_AT_MS`를 넘거나 16자리 이상 시각(다섯~여덟 자리 연도)이면 0으로 무시하고, `exportJson`은 0~`MAX_AT_MS`로 보정합니다. `exportedAtLabel`은 UTC(`9999-12-31 09:59`)·KST(`18:59`)·UTC+14(`23:59`)·UTC−12·뉴욕 모두 16자 `yyyy-MM-dd HH:mm`입니다.
+- **C1 정리·이스케이프**: `TextLimits.isControlChar`(C0·DEL·C1·U+2028/U+2029)·`stripControls`를 추가하고 `PcProfiles.cleanLabel`·`QuickChips.cleanLabel`이 C1을 공백으로 바꿔 다듬습니다. `RemoteBackup.quote`는 C1·DEL·U+2028/U+2029를 `\uXXXX`로 이스케이프합니다. PWA는 `cleanLabelText`·`backupJsonText`로 같은 규칙을 적용합니다.
+
+#### PC 서버 · Win32
+- **드레인 기한 0.25초**: `_drain_leftover`가 `deadline = time.monotonic() + DRAIN_TIMEOUT_S` 하나를 공유해 남은 시간만큼만 읽습니다 — 한 바이트씩 흘려 보내는 클라이언트도 드레인을 늘리지 못합니다(실제 소켓으로 1초 이내 종료 확인).
+- **503 비차단**: `_reject_busy`가 `request.setblocking(False)`로 즉시 503을 쓰고(실패하면 0.1초 대체) 닫습니다. `MAX_CONCURRENT_CONNECTIONS = 64`.
+- `sanitize_log_path`가 C1(U+0080–U+009F) 32종 모두를 `?`로 바꾸는지, `config.json` 심링크 거부·`O_EXCL`·fsync·`os.replace` 원자적 쓰기, Win32 `BaseException`·`GlobalAlloc`/`GlobalLock`을 재확인했습니다. `VERSION = "0.1.7"`.
+
+### 3) 버전·문서
+- `RemoteProtocol.VERSION 0.1.7`, `AppUpdater.USER_AGENT PadRemote/0.1.7`, manifest `versionCode 17`/`versionName 0.1.7`, `padremote_core.py VERSION 0.1.7`, `sw.js` 캐시 `padremote-v0.1.7`, `APP_VERSION 0.1.7`.
+- 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.1.7.md` 갱신. 권한 4개 유지.
+
 ## 변경점 (v0.1.6) — 태그 속성 주석 인식·다중 rel·HTML5 문자 참조·백업 변경 감지 감사 (16번째 릴리스)
 
 **앱 업데이터의 폴백 링크 스캐너가 이제 태그 안의 따옴표 속성 값을 인식합니다. `<div title="<!--">`처럼 속성 값 안에 적힌 `<!--`·`<![CDATA[`·`<!DOCTYPE`·`<?`는 HTML5에서 텍스트이므로 주석/CDATA를 열어 뒤따르는 진짜 `/releases/tag/` 링크를 가리지 않고(같은 태그의 `href` 안 링크는 그대로 읽음, 어떤 청크 경계에서도 동일), 다중 토큰 `rel`(`canonical alternate`·`alternate canonical` 등)과 HTML5 숫자 문자 참조(U+0000·서로게이트·범위 초과는 `U+FFFD`, C1은 windows-1252)를 브라우저처럼 처리합니다. 백업 카드의 `마지막 JSON 백업` 한 줄에는 마지막 내보내기 내용(PC·칩·설정)과 지금을 비교한 `지금과 같음` / `이후 변경됨` 힌트가 붙습니다. `versionCode 16`·`versionName 0.1.6`.**

@@ -52,6 +52,14 @@ public final class RemoteBackup {
    * because a real backup never nests more than 3 levels (root → profiles → profile).
    */
   public static final int MAX_DEPTH = 16;
+  /**
+   * v0.1.7: the latest timestamp (ms) a backup file may carry — 9999-12-31 23:59 in UTC+14:00,
+   * so the local date {@code yyyy-MM-dd HH:mm} is always 16 characters with a four-digit year in
+   * EVERY time zone (UTC, KST, UTC+14, UTC−12, New York). A 16+ digit stamp (e.g.
+   * 9999999999999999) used to be accepted and formatted as a 5–8 digit year; parse() now treats
+   * anything above this bound as corrupt, and exportJson()/exportedAtLabel() clamp to it.
+   */
+  public static final long MAX_AT_MS = 253402300799999L - 14L * 60L * 60L * 1000L; // 9999-12-31 23:59 UTC+14
 
   private RemoteBackup() {}
 
@@ -324,6 +332,52 @@ public final class RemoteBackup {
     }
   }
 
+  /** v0.1.7: clamps a stamp to 0..{@link #MAX_AT_MS} (only four-digit-year dates are formatted). */
+  public static long clampAtMs(long atMs) {
+    if (atMs < 0L) return 0L;
+    return Math.min(atMs, MAX_AT_MS);
+  }
+
+  /**
+   * v0.1.7: the stamp of a backup in {@code zone} as "yyyy-MM-dd HH:mm" (always 16 characters
+   * with a four-digit year for 0..MAX_AT_MS, even at UTC+14). Returns "" for 0 (no stamp). The
+   * zone is a parameter (null = device zone) so the desktop tests pin UTC / KST / UTC+14 /
+   * UTC−12 / New York.
+   */
+  public static String exportedAtLabel(long atMs, java.time.ZoneId zone) {
+    long clamped = clampAtMs(atMs);
+    if (clamped <= 0L) return "";
+    try {
+      java.time.ZoneId z = zone == null ? java.time.ZoneId.systemDefault() : zone;
+      java.time.LocalDateTime t =
+          java.time.LocalDateTime.ofInstant(
+              java.time.Instant.ofEpochMilli(clamped), z == null ? java.time.ZoneId.systemDefault() : z);
+      if (t.getYear() < 1000 || t.getYear() > 9999) return "";
+      return String.format(
+          Locale.ROOT,
+          "%04d-%02d-%02d %02d:%02d",
+          t.getYear(),
+          t.getMonthValue(),
+          t.getDayOfMonth(),
+          t.getHour(),
+          t.getMinute());
+    } catch (RuntimeException e) {
+      return "";
+    }
+  }
+
+  /** Device-time-zone label of a backup stamp ("" when 0/unknown). */
+  public static String exportedAtLabel(long atMs) {
+    return exportedAtLabel(atMs, null);
+  }
+
+  // ---------------------------------------------------------------- counts
+
+  /** Number of PCs / URL chips / shortcut chips a backup actually carries (valid, capped). */
+  public static ExportCounts counts(Backup backup) {
+    return countExport(backup);
+  }
+
   // ---------------------------------------------------------------- export
 
   /** Serializes the backup as pretty-printed JSON (UTF-8 text; tokens only when opted in). */
@@ -337,7 +391,7 @@ public final class RemoteBackup {
    */
   public static String exportJson(Backup backup, long exportedAtMs) {
     Backup b = backup == null ? new Backup() : backup;
-    long stamp = exportedAtMs > 0L ? exportedAtMs : System.currentTimeMillis();
+    long stamp = exportedAtMs > 0L ? clampAtMs(exportedAtMs) : clampAtMs(System.currentTimeMillis());
     StringBuilder sb = new StringBuilder(1024);
     sb.append("{\n");
     sb.append("  \"app\": ").append(quote(APP_ID)).append(",\n");
@@ -458,7 +512,9 @@ public final class RemoteBackup {
     Object exportedAt = map.get("exportedAt");
     if (exportedAt instanceof Number) {
       double e = ((Number) exportedAt).doubleValue();
-      if (e == Math.rint(e) && !Double.isInfinite(e) && e >= 0 && e < 9.0e15) {
+      // v0.1.7: 0 .. MAX_AT_MS only (finite, whole number). A 16+ digit stamp or one that would
+      // format as a 5+ digit year in UTC+14 is ignored (kept as 0 = unknown).
+      if (e == Math.rint(e) && !Double.isInfinite(e) && e >= 0 && e <= (double) MAX_AT_MS) {
         b.exportedAtMs = (long) e;
       }
     }
@@ -778,7 +834,7 @@ public final class RemoteBackup {
           out.append("\\f");
           break;
         default:
-          if (ch < 0x20 || ch == 0x7F || (ch >= 0x80 && ch <= 0x9F)) {
+          if (ch < 0x20 || ch == 0x7F || (ch >= 0x80 && ch <= 0x9F) || ch == '\u2028' || ch == '\u2029') {
             out.append(String.format(Locale.ROOT, "\\u%04x", (int) ch));
           } else {
             out.append(ch);

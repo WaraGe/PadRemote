@@ -311,7 +311,15 @@ public final class PcProfiles {
 
   private static String cleanLabel(String label) {
     if (label == null) return "";
-    String s = label.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim();
+    // v0.1.7: tabs/newlines/CR and every other control character — C0, DEL, C1
+    // (U+0080–U+009F, e.g. U+0085 NEL, U+009B CSI) and U+2028/U+2029 — become a plain space, so
+    // an imported label cannot carry invisible line breaks or terminal controls into the UI.
+    StringBuilder b = new StringBuilder(label.length());
+    for (int i = 0; i < label.length(); i++) {
+      char c = label.charAt(i);
+      b.append(TextLimits.isControlChar(c) ? ' ' : c);
+    }
+    String s = b.toString().trim();
     if (s.length() > MAX_LABEL) s = TextLimits.cut(s, MAX_LABEL);
     return s;
   }

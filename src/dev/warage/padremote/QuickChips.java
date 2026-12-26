@@ -179,11 +179,12 @@ public final class QuickChips {
   static String cleanLabel(String label) {
     if (label == null) return "";
     String s = label.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').replace(SEP, ' ').trim();
-    // Drop any other C0 control (e.g. from a pasted label); keeps the stored format unambiguous.
+    // Drop any other control (e.g. from a pasted label); keeps the stored format unambiguous.
+    // v0.1.7: C1 (U+0080–U+009F), DEL and U+2028/U+2029 are replaced too, not only C0.
     StringBuilder b = new StringBuilder(s.length());
     for (int i = 0; i < s.length(); i++) {
       char c = s.charAt(i);
-      b.append(c < 0x20 || c == 0x7F ? ' ' : c);
+      b.append(TextLimits.isControlChar(c) ? ' ' : c);
     }
     s = b.toString().trim();
     if (s.length() > MAX_LABEL) s = TextLimits.cut(s, MAX_LABEL);

@@ -39,6 +39,25 @@ public final class TextLimits {
     return s.substring(0, end);
   }
 
+  /** v0.1.7: C0 (0x00–0x1F), DEL (0x7F), C1 (U+0080–U+009F — U+0085 NEL, U+009B CSI…) and the
+   * Unicode line/paragraph separators (U+2028/U+2029): characters a label must never carry.
+   * {@code Character.isISOControl} covers C0, DEL and C1 alike. */
+  public static boolean isControlChar(char c) {
+    return c < 0x20 || c == 0x7F || (c >= 0x80 && c <= 0x9F) || c == '\u2028' || c == '\u2029';
+  }
+
+  /** v0.1.7: drops control characters (C0/DEL/C1/U+2028/U+2029) from a label — used when a
+   * stored or imported label is turned into text for display / export. Surrogate pairs stay. */
+  public static String stripControls(String s) {
+    if (s == null) return "";
+    StringBuilder b = new StringBuilder(s.length());
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (!isControlChar(c)) b.append(c);
+    }
+    return b.toString();
+  }
+
   /** True when {@link #cut(String, int)} would drop anything from {@code s}. */
   public static boolean exceeds(String s, int maxChars) {
     return s != null && s.length() > maxChars;
