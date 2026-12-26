@@ -20,8 +20,9 @@
  * v0.1.6: cache bumped for the server 0.1.6 build (quote-aware tag header in the marker fallback scanner, HTML5 numeric character references, backup change hint 지금과 같음 / 이후 변경됨).
  * v0.1.7: cache bumped for the server 0.1.7 build (UpdateProvider O_NOFOLLOW+fstat, hard-link .part defense, single NOFOLLOW apkFileIntact, MAX_AT_MS / C1 cleanup, restore difference summary, 0.25 s drain deadline, non-blocking 503).
  * v0.1.8: cache bumped for the server 0.1.8 build (HTML5 tag opening / full tag-name range / ASCII-only rel folding in the updater scanner, Host/Origin OWS + port + ASCII host guards, AuthThrottle non-finite clock guard, selected-state accessibility).
+ * v0.1.9: cache bumped for the server 0.1.9 build (scrollable 85%-capped dialogs, edge-to-edge IME padding + focus kept across rebuilds, PWA landscape safe-area + theme-color, Windows PowerShell/batch launcher fixes).
  * The cache name is bumped every release and the old one is deleted on activate. */
-const CACHE = "padremote-v0.1.8";
+const CACHE = "padremote-v0.1.9";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

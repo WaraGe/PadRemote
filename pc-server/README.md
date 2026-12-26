@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.8.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.9.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,13 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.9 additions
+
+- **Windows launchers fixed**: `setup-windows.ps1` used `$python[1..($python.Length - 1)]`, which is the reversed range `1..0` (= `$null, 'python'`) when only `python` was found — Python exited with `can't open file ''`. It now uses `Select-Object -Skip 1` and `& $python[0] @($pyPrefix + $argsList)`. `-Firewall` checks an existing `PadRemote PC server` rule's `LocalPort` with `Get-NetFirewallPortFilter` and replaces the rule when it covers another port. `start-windows.bat` tests each launcher (`py -3`, then `python`) with the version check itself instead of trusting `where py`, and escapes the parentheses of the no-Python `echo` line (`^(`…`^)`), which used to close the `if not defined PY ( … )` block early in cmd.exe.
+- **First-run guidance**: when no LAN address is found (`lan_ip` is `127.0.0.1`, unreachable from a phone) the console banner and `/setup` show a warning. `/setup` now has a **연결이 안 될 때 확인하세요** checklist (same Wi‑Fi / guest Wi-Fi, Windows Defender Firewall Private networks + `powershell -ExecutionPolicy Bypass -File setup-windows.ps1 -Firewall`, Android paste the PAIRING URL, iPhone Safari → Add to Home Screen); the console first-run checklist also prints the firewall one-liner.
+- **PWA v0.1.9** (`web/`): service worker cache `padremote-v0.1.9`; `APP_VERSION = "0.1.9"`; `MIN_SERVER_COMPAT` stays `0.0.6`. `style.css` keeps the landscape notch Safe Area (`max(28px, env(safe-area-inset-left/right, 0px))` — the old fixed 28 px padding under a 640 px media query covered the ~44 px iPhone insets) and the opaque modal backdrop pads all four safe-area insets. `applyTheme` updates every `meta[name="theme-color"]` tag, so a manual Light theme on a dark phone no longer leaves the dark status bar colour.
+- **Server version**: `0.1.9` (`GET /api/status` → `version: "0.1.9"`, `GET /api/ping` → `serverVersion: "0.1.9"`). No `/api/*` route or token boundary changed.
 
 ## v0.1.8 additions
 

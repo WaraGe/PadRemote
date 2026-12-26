@@ -796,6 +796,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 '<p class="setup-warn">This computer is not Windows, so mouse/keyboard/clipboard '
                 "control is unavailable here (the HTTP API is running for development).</p>"
             )
+        # v0.1.9: when no LAN address was found the pairing URL is 127.0.0.1 — a phone cannot open
+        # it. Say so on the page instead of showing a QR that can never connect.
+        if core.is_loopback_address(host_hint):
+            backend_note = (
+                backend_note
+                + '<p class="setup-warn">LAN IP를 찾지 못했어요 — 위 페어링 URL이 127.0.0.1이라 '
+                "휴대폰에서 열 수 없습니다. PC를 휴대폰과 같은 Wi-Fi(공유기)에 연결한 뒤 서버를 다시 시작하세요.</p>"
+            )
         return """<!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -823,6 +831,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
     </div>
   </section>
   %(backend_note)s
+  <section class="setup-help">
+    <h2>연결이 안 될 때 확인하세요</h2>
+    <ol>
+      <li>PC와 휴대폰이 <b>같은 Wi-Fi</b>에 있어야 해요. 게스트 Wi-Fi·회사 Wi-Fi는 기기끼리 통신을 막는 경우가 많아요.</li>
+      <li>Windows Defender 방화벽이 물으면 Python을 <b>개인 네트워크(Private)</b>에서 허용하세요. 묻지 않았다면 관리자 PowerShell에서
+        <code>powershell -ExecutionPolicy Bypass -File setup-windows.ps1 -Firewall</code> 로 TCP %(port)d 규칙을 추가할 수 있어요.</li>
+      <li>Android: <b>PadRemote-%(ver)s.apk</b>를 설치하고 <b>연결 · 설정 → PC 연결</b>의 IP 칸에 위 PAIRING URL을 통째로 붙여넣은 뒤 <b>연결</b>을 누르세요.</li>
+      <li>iPhone: 위 QR을 Safari 카메라로 열고 <b>공유 → 홈 화면에 추가</b>. 열리지 않으면 Safari 주소창에 위 PAIRING URL을 직접 입력하세요.</li>
+    </ol>
+  </section>
   <p class="setup-warn">신뢰하는 집 Wi-Fi에서만 쓰세요. 공유기 포트 포워딩 등으로 인터넷에 열지 마세요.
   이 페이지는 이 PC(로컬)에서만 열립니다.</p>
 </main>
@@ -1001,6 +1019,14 @@ def print_banner(ip, port, token, backend, show_qr=True):
     url = pairing_url(ip, port, token)
     # v0.1.2: bracket IPv6 literals everywhere the address appears (URL and host column).
     host_for_url = core.format_host_for_url(ip)
+    extra = []
+    if core.is_loopback_address(ip):
+        # v0.1.9: no LAN address → the pairing URL is 127.0.0.1 and the phone cannot reach it.
+        extra = [
+            "",
+            "  WARNING: no LAN (Wi-Fi/Ethernet) address was found — the Pairing URL above is 127.0.0.1,",
+            "  which the phone cannot open. Connect this PC to the same Wi-Fi as the phone and restart.",
+        ]
     lines = [
         "",
         "  PadRemote PC server v%s" % core.VERSION,
@@ -1011,10 +1037,12 @@ def print_banner(ip, port, token, backend, show_qr=True):
         "    %s" % url,
         "  Host / Port / Token:",
         "    %s  /  %d  /  %s" % (host_for_url, port, token),
+        *extra,
         "",
         "  First-run check (v0.0.6):",
         "    1. If Windows Firewall asks, allow Python on Private networks (home Wi-Fi).",
         "       If the phone cannot connect, allow TCP %d in Windows Defender Firewall for Private." % port,
+        "       (or run  powershell -ExecutionPolicy Bypass -File setup-windows.ps1 -Firewall  as admin).",
         "    2. This PC's setup page: http://127.0.0.1:%d/setup  (QR, token and this URL again)" % port,
         "    3. Phone and PC must be on the same Wi-Fi; guest Wi-Fi often blocks device-to-device traffic.",
         "    4. Android app: 연결 · 설정 → PC 연결 (paste the Pairing URL) / iPhone: scan the QR",

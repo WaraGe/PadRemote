@@ -2,6 +2,36 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.9) — 실사용 화면·Windows·PWA 전수 감사 (19번째 릴리스)
+
+**Android의 세 다이얼로그(이름·프로필 편집·확인)가 제목 + 스크롤 본문 + 고정 하단 버튼 틀로 바뀌고 화면 높이의 85 %를 넘지 않습니다(`ScreenFit`).** 360 dp 폰을 가로로 돌리거나 키보드가 올라온 상태에서도 취소/저장/확인 버튼이 화면 안에 남고, 긴 업데이트 안내도 스크롤됩니다. **엣지 투 엔드(`setDecorFitsSystemWindows(false)`) 화면에 빠져 있던 키보드(IME) 인셋 패딩을 더해** IP·포트·토큰·MAC·클립보드·키보드 입력 칸이 키보드 위로 올라오며, 화면을 다시 그린 뒤에도 **편집 중인 칸의 포커스와 키보드가 유지**됩니다. **Windows `setup-windows.ps1`의 `python` 단독 설치 역순 범위(`1..0`) 인자 버그와 `start-windows.bat`의 괄호 블록 오류·`py` 우선 감지를 고쳤고**, 방화벽 규칙 포트 확인·교체, LAN IP 없음 경고, `/setup` 연결 확인 체크리스트를 더했습니다. PWA는 **가로 회전 노치 Safe Area**와 **수동 테마의 `theme-color` 메타**를 고쳤습니다. `versionCode 19`·`versionName 0.1.9`.**
+
+### 1) 실용 개선 — 다이얼로그 스크롤·85 % 상한·키보드 회피 (Android)
+- **다이얼로그 틀**: `startDialogFrame` / `showDialogFrame`이 불투명 상자 + 제목 + `CappedScrollView` 본문 + 스크롤 밖 고정 버튼 줄을 만듭니다. `DialogColumn.onMeasure`는 패딩·제목·버튼 줄(고정 크롬)을 먼저 재고, `ScreenFit.dialogBudgetPx(화면 높이, 창 가용 높이)`에서 크롬을 뺀 만큼만 본문 스크롤에 줍니다. 예산은 **화면의 85 %** 와 **키보드 때문에 줄어든 창 가용 높이** 중 작은 쪽입니다. 다이얼로그 창에는 `SOFT_INPUT_ADJUST_RESIZE`를 설정하고 제목을 `setAccessibilityPaneTitle`로 노출합니다.
+- **키보드 인셋·포커스 유지**: API 30+ 인셋 리스너가 `WindowInsets.Type.ime()` 아래 인셋을 포함해 `max(systemBars, ime)`로 프레임을 패딩하고(`ScreenFit.imeBottomPadding`), 키보드가 열리면 포커스된 입력 칸을 `requestRectangleOnScreen`으로 16 dp 여유를 두고 위로 스크롤합니다. `render()`는 `imeShown && hasWindowFocus()`일 때 편집 중이던 칸을 기억해 새 뷰에 포커스·커서·키보드를 되돌립니다.
+- **PWA**: `style.css`의 640 px 이상 `.pages` 고정 28 px 패딩을 `max(28px, env(safe-area-inset-left/right, 0px))`로 바꾸고 확인 모달 배경 패딩도 네 방향 Safe Area를 반영합니다. `applyTheme`이 모든 `meta[name="theme-color"]`를 현재 테마 색으로 맞춥니다.
+- **Windows 첫 실행 안내**: LAN IP를 못 찾으면(`127.0.0.1`) 콘솔 배너와 `/setup`에 경고를 띄우고, `/setup`에 연결이 안 될 때 확인 체크리스트(같은 Wi‑Fi·방화벽 개인 네트워크 + `setup-windows.ps1 -Firewall`·Android PAIRING URL 붙여넣기·iPhone 홈 화면 추가)를 추가했습니다. 콘솔 체크리스트에도 같은 방화벽 한 줄 명령을 넣었습니다.
+
+### 2) 실제 버그 재현·수정
+
+#### Android (`MainActivity.java`, `ScreenFit.java`)
+- **다이얼로그 높이 무제한**: 세 다이얼로그가 `LinearLayout` + `WRAP_CONTENT`뿐이라 360 dp 가로 화면(≈360 dp 높이)이나 키보드가 열린 폰에서 프로필 편집 다이얼로그(제목 + 라벨 3 + 입력 3 + 버튼 2 ≈ 443 dp)와 긴 업데이트 안내의 하단 버튼이 화면 밖으로 잘렸습니다 → `DialogColumn` + `CappedScrollView` + `ScreenFit` 85 % 상한·고정 버튼 줄로 수정(재현 시나리오를 JVM 테스트로 고정: 1080 px 가로 예산 918→스크롤 258, 키보드 열린 700 px 창→스크롤 40, 태블릿 1600 px→상한 1360).
+- **엣지 투 엔드 키보드 가림**: `setDecorFitsSystemWindows(false)`인데 인셋 패딩이 시스템 바만 고려해 `adjustResize`가 창을 줄이지 않았고, IP/포트/토큰/MAC·클립보드·키보드 입력 칸이 키보드 뒤에 남았습니다 → `ime()` 인셋 패딩 + 키보드가 열릴 때 포커스 칸 스크롤로 수정.
+- **한 글자 보내고 키보드가 닫힘**: `PC로 보내기` 성공 후 히스토리 갱신 `render()`, 수정 키 잠금 토글, 글자 키 조합 전송 뒤 뷰가 통째로 다시 만들어져 편집 중인 입력 칸이 사라지고 키보드가 내려갔습니다 → `render()`가 편집 중인 칸의 태그를 기억해 포커스·커서를 되돌리고 키보드를 다시 엽니다(다이얼로그에 포커스가 있으면 `hasWindowFocus()`가 거짓이라 동작하지 않음).
+- **다이얼로그 접근성**: 제목이 별도 뷰로만 있어 TalkBack이 창 이름을 읽지 않았습니다 → `setAccessibilityPaneTitle(titleText)`.
+
+#### Windows 스크립트 (`setup-windows.ps1`, `start-windows.bat`)
+- **`setup-windows.ps1` 역순 범위 인자 버그**: `python`만 찾은 경우(배열 길이 1) `$python[1..($python.Length - 1)]`은 PowerShell에서 `1..0`(역순)이라 `$null, 'python'`이 그대로 인자로 넘어가 `python "" python padremote_server.py …` → `can't open file ''`로 멈췄습니다 → `$pyPrefix = @($python | Select-Object -Skip 1)` + `& $python[0] @($pyPrefix + $argsList)`로 수정.
+- **`-Firewall` 기존 규칙 오판**: 다른 포트로 이미 있는 규칙을 그대로 두고 "허용됨"이라고 출력했습니다 → `Get-NetFirewallPortFilter`로 `LocalPort`를 확인하고 다르면 `Remove-NetFirewallRule` 후 새 포트로 다시 만듭니다.
+- **`start-windows.bat` 탐지·문법**: `where py`가 성공하면 버전을 확인하기 전에 `PY=py -3`으로 정해 `py`런처에 Python 3가 없거나 Store `python`만 있으면 실패했습니다 → 각 실행 파일에 직접 `sys.version_info >= (3, 9)` 검사를 붙이고 차례로 시도합니다. 또 Python이 없을 때 출력하는 `echo … (tick "Add python.exe to PATH")`의 이스케이프 안 된 `)`가 `if not defined PY ( … )` 블록을 조기에 닫았습니다 → `^(`·`^)`로 이스케이프.
+
+#### PC 서버 (`padremote_server.py`, `setup.css`)
+- LAN IP를 못 찾으면 `lan_ip`가 `127.0.0.1`이라 페어링 URL·QR이 휴대폰에서 열 수 없는 주소인데도 안내가 없었습니다 → 배너와 `/setup`에 경고. `/setup` 하단에 연결이 안 될 때 확인 체크리스트 섹션(`setup-help`)을 추가했습니다.
+
+### 3) 버전·문서
+- `RemoteProtocol.VERSION 0.1.9`, `AppUpdater.USER_AGENT PadRemote/0.1.9`, manifest `versionCode 19`/`versionName 0.1.9`, `padremote_core.py VERSION 0.1.9`, `sw.js` 캐시 `padremote-v0.1.9`, `APP_VERSION 0.1.9`.
+- 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.1.9.md` 갱신. 권한 4개 유지.
+
 ## 변경점 (v0.1.8) — HTML5 태그 열기·전체 태그 이름·ASCII rel 폴딩·Host/Origin OWS·선택 상태 접근성 감사 (18번째 릴리스)
 
 **앱 업데이터의 HTML 링크 스캐너가 이제 HTML5 토크나이저처럼 태그를 엽니다 — `<` 뒤에 ASCII 영문자가 와야 태그이고(`<3 <link …>`의 `<3`은 글자), 태그 이름은 공백·`/`·`>`까지의 전체 범위를 비교해(`<link<link …>`·`<link2 <link …>`·`</link <link …>`·`<script<x>`) 이름이 더 긴 가짜 `<link>`가 canonical을 가로채지 못하며, `</3 …>`는 첫 `>`까지의 보그스 주석, `</>`는 아무것도 아닌 것으로 건너뜁니다.** `rel` 토큰은 ASCII 화이트스페이스로만 나누고 **`asciiEqualsIgnoreCase`**로 접어 터키어 `ı`/`İ`·켈빈 기호 `K`(U+212A)의 유니코드 폴딩과 끝의 세로 탭·C0 제어문자 제거를 막았고, HTML5 공백에서 세로 탭(U+000B)을 뺐습니다. **PC 서버는 `Host`/`Origin`의 SP·HTAB만 OWS로 다듬고(`U+00A0`·`U+0085`·`U+000B` 거부), `Host` 포트는 1~5자리 ASCII 숫자 1~65535만 받으며, 허용 호스트 이름은 ASCII만·점 하나까지만 허용하고, `AuthThrottle`은 NaN/무한대 시계에도 잠금을 유지합니다.** 실용 개선으로 **선택 상태 접근성**(Android `setSelected` + TalkBack `(선택됨)`, PWA 테마 `aria-pressed`·칩 그룹)을 보강했습니다. `versionCode 18`·`versionName 0.1.8`.**

@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.8";
+  var APP_VERSION = "0.1.9";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -216,8 +216,13 @@
       auto.classList.toggle("is-selected", settings.theme === "system");
       auto.setAttribute("aria-pressed", settings.theme === "system" ? "true" : "false");
     }
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", dark ? "#0E1014" : "#F5F6F8");
+    // v0.1.9: update EVERY theme-color meta (the light-media and dark-media tags). Updating
+    // only the first one left the dark-media tag at #0E1014, so choosing 라이트 while the phone is
+    // in dark mode still painted a dark toolbar/status bar.
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    for (var mi = 0; mi < metas.length; mi++) {
+      metas[mi].setAttribute("content", dark ? "#0E1014" : "#F5F6F8");
+    }
   }
 
   function applyGlass() {

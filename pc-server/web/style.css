@@ -520,7 +520,8 @@ html[data-theme="light"] .dock-indicator {
   background: var(--backdrop);
   display: grid;
   place-items: center;
-  padding: 16px;
+  /* v0.1.9: keep the opaque dialog clear of the notch / home indicator in landscape. */
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
 }
 .modal-backdrop[hidden] { display: none; }
 .modal {
@@ -580,5 +581,7 @@ html[data-theme="light"] .dock-indicator {
   .status-row { flex-wrap: wrap; gap: 6px; }
 }
 @media (min-width: 640px) {
-  .pages { padding-left: 28px; padding-right: 28px; }
+  /* v0.1.9: on an iPhone in landscape the notch / home indicator takes ~44 px on each side —
+     the old fixed 28 px padding overrode the safe-area inset and put cards under the notch. */
+  .pages { padding-left: max(28px, env(safe-area-inset-left, 0px)); padding-right: max(28px, env(safe-area-inset-right, 0px)); }
 }

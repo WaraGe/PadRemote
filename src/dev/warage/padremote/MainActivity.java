@@ -12,6 +12,7 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -34,6 +35,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -58,7 +60,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.8 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.9 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -180,6 +182,10 @@ public final class MainActivity extends Activity {
   private boolean hadConnection;
   private boolean userPausedConnection;
   private boolean releaseDragOnResume;
+  // v0.1.9: keyboard (IME) inset state — drives the edge-to-edge bottom padding and keeps the
+  // caret (and keyboard) on the field being edited across render() rebuilds.
+  private boolean imeShown;
+  private int imeBottomPx;
 
   // Trackpad state.
   private boolean scrollMode;
@@ -241,7 +247,12 @@ public final class MainActivity extends Activity {
             android.graphics.Insets b =
                 insets.getInsets(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            v.setPadding(b.left, b.top, b.right, b.bottom);
+            // v0.1.9: edge-to-edge (setDecorFitsSystemWindows(false)) — adjustResize no longer
+            // shrinks the window for the keyboard, so the frame pads its bottom by the IME inset
+            // too and the page ends above the keyboard instead of behind it.
+            int ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            v.setPadding(b.left, b.top, b.right, ScreenFit.imeBottomPadding(b.bottom, ime));
+            onImeInset(ime);
             return insets;
           });
     }
@@ -505,9 +516,61 @@ public final class MainActivity extends Activity {
     return null;
   }
 
+  /**
+   * v0.1.9: remembers the keyboard inset and, when the keyboard opens (or changes height),
+   * scrolls the page so the focused input field sits above it — on API 30+ the edge-to-edge
+   * window is not resized by adjustResize, so a field at the bottom (IP / token / MAC, clipboard,
+   * keyboard) used to stay hidden behind the keyboard.
+   */
+  private void onImeInset(int imeBottom) {
+    boolean shown = ScreenFit.imeShown(imeBottom);
+    boolean changed = imeBottom != imeBottomPx;
+    imeBottomPx = Math.max(0, imeBottom);
+    imeShown = shown;
+    if (shown && changed && frame != null) {
+      frame.post(
+          () -> {
+            if (frame != null && imeShown) scrollFocusedFieldIntoView();
+          });
+    }
+  }
+
+  /** Scrolls the scrolling page so the field being edited is fully visible above the keyboard. */
+  private void scrollFocusedFieldIntoView() {
+    View f = getCurrentFocus();
+    if (f == null || scroll == null) return;
+    if (f != hostField
+        && f != portField
+        && f != tokenField
+        && f != macField
+        && f != clipField
+        && f != keyField) {
+      return;
+    }
+    if (f.getWidth() <= 0 || f.getHeight() <= 0) return;
+    Rect visible = new Rect(0, 0, f.getWidth(), f.getHeight() + Views.dp(this, 16));
+    f.requestRectangleOnScreen(visible, true);
+  }
+
+  /** v0.1.9: re-opens the keyboard for the field restored after a render() rebuild. */
+  private void showKeyboardForCurrentField() {
+    final View f = getCurrentFocus();
+    if (f == null) return;
+    f.post(
+        () -> {
+          if (f != getCurrentFocus()) return;
+          try {
+            InputMethodManager imm =
+                (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(f, InputMethodManager.SHOW_IMPLICIT);
+          } catch (RuntimeException ignored) {
+          }
+        });
+  }
+
   /** Puts focus (and the caret at the end) back on the field that was being edited. */
-  private void restoreFocus(String tag) {
-    if (tag == null) return;
+  private boolean restoreFocus(String tag) {
+    if (tag == null) return false;
     EditText target;
     switch (tag) {
       case "host":
@@ -531,9 +594,10 @@ public final class MainActivity extends Activity {
       default:
         target = null;
     }
-    if (target == null) return;
+    if (target == null) return false;
     target.requestFocus();
     if (target.getText() != null) target.setSelection(target.getText().length());
+    return true;
   }
 
   // ---------------------------------------------------------------- connection helpers
@@ -1515,6 +1579,9 @@ public final class MainActivity extends Activity {
     // v0.1.5: a rebuild (rotation, theme, language) drops the button a pending "✓ 복사됨" text
     // belonged to; restore it and drop the callback before the views are replaced.
     restoreCopyFeedback();
+    // v0.1.9: a rebuild (send result, modifier lock, theme…) used to drop the EditText the user
+    // was typing in and close the keyboard; remember the edited field so focus and keyboard stay.
+    String editingTag = (imeShown && hasWindowFocus()) ? focusedFieldTag() : null;
     int oldY = scrollToTopNext ? 0 : currentScrollY();
     scrollToTopNext = false;
     pendingScrollY = oldY;
@@ -1572,6 +1639,9 @@ public final class MainActivity extends Activity {
               if (target == scroll) target.scrollTo(0, oldY);
             }
           });
+    }
+    if (editingTag != null && restoreFocus(editingTag)) {
+      showKeyboardForCurrentField();
     }
   }
 
@@ -3362,6 +3432,131 @@ public final class MainActivity extends Activity {
         });
   }
 
+  // ------------------------------------------------ v0.1.9 dialog frame (scroll + 85% cap)
+
+  /**
+   * v0.1.9: every app dialog is built on this frame — an opaque box with a title, a scrolling
+   * body (add content to {@code body}) and a fixed action row at the bottom (취소 / 저장 / 확인)
+   * added to {@code box} after the scroll. {@link #showDialogFrame} caps the window height.
+   */
+  private static final class DialogFrame {
+    Dialog dialog;
+    DialogColumn box;
+    LinearLayout body;
+  }
+
+  /**
+   * v0.1.9: vertical dialog column. On every measure pass it reserves the fixed chrome (padding +
+   * title + action row) first, then caps the scrolling body so title + body + buttons never
+   * exceed {@link ScreenFit#dialogBudgetPx} (85 % of the screen, or less when the window was
+   * shrunk above the keyboard). The action row therefore always stays on screen.
+   */
+  private static final class DialogColumn extends LinearLayout {
+    CappedScrollView bodyScroll;
+
+    DialogColumn(Context c) {
+      super(c);
+      setOrientation(LinearLayout.VERTICAL);
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+      int width = MeasureSpec.getSize(widthMeasureSpec);
+      int innerW = Math.max(0, width - getPaddingLeft() - getPaddingRight());
+      int chrome = getPaddingTop() + getPaddingBottom();
+      int childW = MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.AT_MOST);
+      int childH = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+      for (int i = 0; i < getChildCount(); i++) {
+        View child = getChildAt(i);
+        if (child == bodyScroll) continue;
+        child.measure(childW, childH);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) child.getLayoutParams();
+        chrome += child.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
+      }
+      int displayH = getResources().getDisplayMetrics().heightPixels;
+      int avail =
+          MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED
+              ? 0
+              : MeasureSpec.getSize(heightMeasureSpec);
+      int budget = ScreenFit.dialogBudgetPx(displayH, avail);
+      if (bodyScroll != null) {
+        bodyScroll.setMaxHeight(ScreenFit.dialogScrollMaxHeightPx(budget, chrome));
+      }
+      super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+    }
+  }
+
+  /** v0.1.9: ScrollView whose measured height is capped by the dialog column's budget. */
+  private static final class CappedScrollView extends ScrollView {
+    private int maxHeightPx = -1;
+
+    CappedScrollView(Context c) {
+      super(c);
+    }
+
+    void setMaxHeight(int px) {
+      maxHeightPx = Math.max(0, px);
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+      if (maxHeightPx >= 0) {
+        heightMeasureSpec = MeasureSpec.makeMeasureSpec(maxHeightPx, MeasureSpec.AT_MOST);
+      }
+      super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+    }
+  }
+
+  /** Builds a dialog frame: opaque box, title, scrollable body, capped measure (v0.1.9). */
+  private DialogFrame startDialogFrame(String titleText, int padDp) {
+    DialogFrame f = new DialogFrame();
+    f.dialog = new Dialog(this);
+    f.dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+    DialogColumn box = new DialogColumn(this);
+    resetDialogPaletteHooks();
+    trackDialogBackground(box);
+    int pad = Views.dp(this, padDp);
+    box.setPadding(pad, pad, pad, pad);
+    f.box = box;
+
+    TextView title = new TextView(this);
+    title.setText(titleText);
+    title.setTextSize(Views.TITLE);
+    title.setTypeface(Views.medium());
+    trackDialogText(title, R.color.op_text);
+    // v0.1.9: TalkBack announces the dialog's title when its window opens.
+    box.setAccessibilityPaneTitle(titleText == null ? "" : titleText);
+    box.addView(title, new LinearLayout.LayoutParams(-1, -2));
+
+    CappedScrollView scroll = new CappedScrollView(this);
+    scroll.setVerticalScrollBarEnabled(false);
+    scroll.setFillViewport(false);
+    LinearLayout body = new LinearLayout(this);
+    body.setOrientation(LinearLayout.VERTICAL);
+    scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
+    box.bodyScroll = scroll;
+    box.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+    f.body = body;
+    return f;
+  }
+
+  /** Shows a dialog frame: fixed width, WRAP_CONTENT height capped by DialogColumn, resize for IME. */
+  private void showDialogFrame(DialogFrame f) {
+    if (f == null || f.dialog == null || f.box == null) return;
+    f.dialog.setContentView(f.box);
+    Window w = f.dialog.getWindow();
+    if (w != null) {
+      w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+      int screenW = getResources().getDisplayMetrics().widthPixels;
+      int width = Math.min(Views.dp(this, 520), screenW - Views.dp(this, 32));
+      w.setLayout(Math.max(1, width), WindowManager.LayoutParams.WRAP_CONTENT);
+      // v0.1.9: let the dialog window shrink above the keyboard; DialogColumn hands the freed
+      // height to the scrolling body so 취소/저장/확인 stay visible.
+      w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    }
+    showTrackedDialog(f.dialog);
+  }
+
   /** Small opaque dialog that asks for a profile label (defaults to the PC name / host). */
   private void showProfileNameDialog(String suggestion, final NameDone done) {
     showNameDialog(
@@ -3380,27 +3575,16 @@ public final class MainActivity extends Activity {
       String suggestion,
       final NameDone done) {
     if (!alive()) return;
-    final Dialog dialog = new Dialog(this);
-    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-    LinearLayout box = new LinearLayout(this);
-    box.setOrientation(LinearLayout.VERTICAL);
-    resetDialogPaletteHooks();
-    trackDialogBackground(box);
-    int pad = Views.dp(this, 26);
-    box.setPadding(pad, pad, pad, pad);
-
-    TextView title = new TextView(this);
-    title.setText(dialogTitle);
-    title.setTextSize(Views.TITLE);
-    title.setTypeface(Views.medium());
-    trackDialogText(title, R.color.op_text);
-    box.addView(title);
+    // v0.1.9: scrollable body + fixed 취소/저장 row, window capped (85 % of screen / above keyboard).
+    final DialogFrame tf = startDialogFrame(dialogTitle, 26);
+    final Dialog dialog = tf.dialog;
+    LinearLayout box = tf.box;
 
     final String fallback = suggestion == null ? "" : suggestion.trim();
     final EditText name =
         trackDialogField(
             editField(
-                box,
+                tf.body,
                 fallback,
                 hint,
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
@@ -3422,17 +3606,7 @@ public final class MainActivity extends Activity {
           if (done != null) done.done(value);
         });
 
-    dialog.setContentView(box);
-    Window w = dialog.getWindow();
-    if (w != null) {
-      w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-      int width =
-          Math.min(
-              Views.dp(this, 520),
-              getResources().getDisplayMetrics().widthPixels - Views.dp(this, 32));
-      w.setLayout(Math.max(1, width), WindowManager.LayoutParams.WRAP_CONTENT);
-    }
-    showTrackedDialog(dialog);
+    showDialogFrame(tf);
   }
 
   /**
@@ -3442,48 +3616,39 @@ public final class MainActivity extends Activity {
    */
   private void showProfileEditDialog(final PcProfiles.Profile source, final boolean asCopy) {
     if (source == null || !alive()) return;
-    final Dialog dialog = new Dialog(this);
-    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-    LinearLayout box = new LinearLayout(this);
-    box.setOrientation(LinearLayout.VERTICAL);
-    resetDialogPaletteHooks();
-    trackDialogBackground(box);
-    int pad = Views.dp(this, 26);
-    box.setPadding(pad, pad, pad, pad);
+    // v0.1.9: 3 fields + 취소/저장 — the scrollable body keeps the buttons on screen on a phone
+    // in landscape and while the keyboard is open.
+    final DialogFrame tf = startDialogFrame(Lang.t("profile_edit_title"), 26);
+    final Dialog dialog = tf.dialog;
+    LinearLayout box = tf.box;
+    LinearLayout body = tf.body;
 
-    TextView title = new TextView(this);
-    title.setText(Lang.t("profile_edit_title"));
-    title.setTextSize(Views.TITLE);
-    title.setTypeface(Views.medium());
-    trackDialogText(title, R.color.op_text);
-    box.addView(title);
-
-    trackDialogText(fieldLabel(box, Lang.t("profile_save_title")), R.color.op_text_secondary);
+    trackDialogText(fieldLabel(body, Lang.t("profile_save_title")), R.color.op_text_secondary);
     final EditText nameF =
         trackDialogField(
             editField(
-                box,
+                body,
                 asCopy ? PcProfiles.copyLabel(source, Lang.t("profile_copy_suffix")) : source.label,
                 Lang.t("profile_save_hint"),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
                 false,
                 1));
-    trackDialogText(fieldLabel(box, "IP"), R.color.op_text_secondary);
+    trackDialogText(fieldLabel(body, "IP"), R.color.op_text_secondary);
     final EditText hostF =
         trackDialogField(
             editField(
-                box,
+                body,
                 source.host,
                 Lang.t("conn_host_hint"),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
                 false,
                 1));
     hostF.setContentDescription(Lang.t("conn_host_hint"));
-    trackDialogText(fieldLabel(box, Lang.t("conn_port_hint")), R.color.op_text_secondary);
+    trackDialogText(fieldLabel(body, Lang.t("conn_port_hint")), R.color.op_text_secondary);
     final EditText portF =
         trackDialogField(
             editField(
-                box,
+                body,
                 String.valueOf(source.port),
                 Lang.t("conn_port_hint"),
                 InputType.TYPE_CLASS_NUMBER,
@@ -3540,17 +3705,7 @@ public final class MainActivity extends Activity {
           render();
         });
 
-    dialog.setContentView(box);
-    Window w = dialog.getWindow();
-    if (w != null) {
-      w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-      int width =
-          Math.min(
-              Views.dp(this, 520),
-              getResources().getDisplayMetrics().widthPixels - Views.dp(this, 32));
-      w.setLayout(Math.max(1, width), WindowManager.LayoutParams.WRAP_CONTENT);
-    }
-    showTrackedDialog(dialog);
+    showDialogFrame(tf);
   }
 
   /** v0.0.7: opens the edit dialog prefilled as a copy of {@code p} (new id, copy label). */
@@ -4151,21 +4306,11 @@ public final class MainActivity extends Activity {
       final Runnable onNegative,
       final boolean alwaysColumn) {
     if (!alive()) return;
-    final Dialog dialog = new Dialog(this);
-    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-    LinearLayout box = new LinearLayout(this);
-    box.setOrientation(LinearLayout.VERTICAL);
-    resetDialogPaletteHooks();
-    trackDialogBackground(box);
-    int pad = Views.dp(this, 28);
-    box.setPadding(pad, pad, pad, pad);
-
-    TextView t = new TextView(this);
-    t.setText(title);
-    t.setTextSize(Views.TITLE);
-    t.setTypeface(Views.medium());
-    trackDialogText(t, R.color.op_text);
-    box.addView(t);
+    // v0.1.9: title + scrollable message body + fixed button row; long update notes scroll
+    // instead of pushing 취소/확인 off a landscape or small screen.
+    final DialogFrame tf = startDialogFrame(title, 28);
+    final Dialog dialog = tf.dialog;
+    LinearLayout box = tf.box;
 
     TextView m = new TextView(this);
     m.setText(message);
@@ -4174,7 +4319,7 @@ public final class MainActivity extends Activity {
     m.setLineSpacing(0f, 1.18f);
     LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
     mp.setMargins(0, Views.dp(this, 10), 0, 0);
-    box.addView(m, mp);
+    tf.body.addView(m, mp);
 
     LinearLayout row = alwaysColumn ? Views.buttonColumn(box) : Views.actions(box);
     dialogButton(
@@ -4195,17 +4340,7 @@ public final class MainActivity extends Activity {
           if (onPositive != null) onPositive.run();
         });
 
-    dialog.setContentView(box);
-    Window w = dialog.getWindow();
-    if (w != null) {
-      w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-      int width =
-          Math.min(
-              Views.dp(this, 520),
-              getResources().getDisplayMetrics().widthPixels - Views.dp(this, 32));
-      w.setLayout(Math.max(1, width), WindowManager.LayoutParams.WRAP_CONTENT);
-    }
-    showTrackedDialog(dialog);
+    showDialogFrame(tf);
   }
 
   private void handleAdoptedCheckResult(

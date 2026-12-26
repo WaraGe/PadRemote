@@ -57,7 +57,15 @@ if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'padremote_server.py')
 if ($Firewall) {
   try {
     $existing = Get-NetFirewallRule -DisplayName 'PadRemote PC server' -ErrorAction SilentlyContinue
-    if (-not $existing) {
+    # v0.1.9: an older rule for another port (e.g. the default 8765 after -Port 9000) does not
+    # open the new port. Check the rule's port filter and replace the rule when it differs.
+    $portOpen = $false
+    if ($existing) {
+      $portFilter = $existing | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue
+      if ($portFilter -and (@($portFilter.LocalPort) -contains "$Port")) { $portOpen = $true }
+    }
+    if (-not $portOpen) {
+      if ($existing) { Remove-NetFirewallRule -DisplayName 'PadRemote PC server' -ErrorAction SilentlyContinue | Out-Null }
       New-NetFirewallRule -DisplayName 'PadRemote PC server' -Direction Inbound -Protocol TCP -LocalPort $Port -Profile Private -Action Allow | Out-Null
     }
     Write-Host "Firewall: inbound TCP $Port allowed on the Private (home Wi-Fi) profile only."
@@ -70,6 +78,10 @@ if ($Firewall) {
 $argsList = @('padremote_server.py', '--port', "$Port")
 if ($NoBrowser) { $argsList += '--no-browser' }
 if ($NoQr) { $argsList += '--no-qr' }
+# v0.1.9: the old `$python[1..($python.Length - 1)]` range was `1..0` (reversed, not empty) when
+# only `python` was found, so it passed $null + 'python' as arguments and Python exited with
+# "can't open file ''". Select-Object -Skip 1 returns an empty list for a 1-element array.
+$pyPrefix = @($python | Select-Object -Skip 1)
 
 Write-Host "Starting PadRemote PC server on port $Port ..."
-& $python[0] @($python[1..($python.Length - 1)] + $argsList)
+& $python[0] @($pyPrefix + $argsList)
