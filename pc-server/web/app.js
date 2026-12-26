@@ -7,9 +7,25 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.4";
+  var APP_VERSION = "0.1.5";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+
+  /**
+   * v0.1.5: slice at most max UTF-16 code units without splitting a surrogate pair (an emoji is
+   * two code units). A plain slice(0, max) that stopped between the halves left a lone high
+   * surrogate: the emoji showed as a broken glyph and the broken unit travelled into backups
+   * and diagnostics.
+   */
+  function cutUnits(s, max) {
+    s = String(s === null || s === undefined ? "" : s);
+    if (!(max > 0)) return "";
+    if (s.length <= max) return s;
+    var end = max;
+    var c = s.charCodeAt(end - 1);
+    if (c >= 0xD800 && c <= 0xDBFF) end--;
+    return s.slice(0, end);
+  }
 
   // ------------------------------------------------------------------ settings
 
@@ -40,6 +56,8 @@
   var history = loadJSON("history", []);
   if (!Array.isArray(history)) history = [];
   var volume = typeof loadJSON("volume", 50) === "number" ? loadJSON("volume", 50) : 50;
+  // v0.1.5: time of the last successful JSON backup export shown on the backup card.
+  var lastBackupAt = Number(loadJSON("lastBackupAt", 0)) || 0;
   var scrollMode = false;
   var dragLock = false;
 
@@ -62,7 +80,7 @@
       if (!c || typeof c.label !== "string" || typeof c.url !== "string") return;
       var url = normalizeOpenUrl(c.url);
       if (!url || out.length >= MAX_CHIPS) return;
-      var label = c.label.trim().slice(0, 24) || hostOf(url);
+      var label = cutUnits(c.label.trim(), 24) || hostOf(url);
       out.push({ label: label, url: url });
     });
     return out;
@@ -74,14 +92,14 @@
     list.forEach(function (c) {
       if (!c || typeof c.action !== "string" || KEY_ACTIONS.indexOf(c.action) < 0) return;
       if (out.length >= MAX_CHIPS) return;
-      var label = (typeof c.label === "string" ? c.label.trim().slice(0, 24) : "") || KEY_LABELS[c.action] || c.action;
+      var label = (typeof c.label === "string" ? cutUnits(c.label.trim(), 24) : "") || KEY_LABELS[c.action] || c.action;
       out.push({ label: label, action: c.action });
     });
     return out;
   }
 
   function hostOf(url) {
-    try { return new URL(url).hostname || url.slice(0, 24); } catch (e) { return url.slice(0, 24); }
+    try { return new URL(url).hostname || cutUnits(url, 24); } catch (e) { return cutUnits(url, 24); }
   }
   // Round-trip time of the last status ping (ms), -1 when unknown / disconnected.
   var rttMs = -1;
@@ -266,6 +284,7 @@
     $("padHint").textContent = state === "on" ? "손가락으로 움직이세요" : "먼저 연결 · 설정에서 PC를 연결하세요";
     renderConnLast();
     renderServerCompat();
+    renderBackupLast();
   }
 
   // ------------------------------------------------------------------ server compatibility (v0.0.6)
@@ -515,6 +534,8 @@
       releaseDragLock(true);
       clearMods(true);
       resetPointerGesture();
+      // v0.1.5: a pending "✓ 복사됨" button goes back to its label when the tab leaves the screen.
+      restoreAllCopyFeedback();
       pingSeq++;
       pingBusy = false;
       stopPing();
@@ -532,6 +553,7 @@
     releaseDragLock(true);
     clearMods(true);
     resetPointerGesture();
+    restoreAllCopyFeedback();
   });
 
   // ------------------------------------------------------------------ trackpad
@@ -1015,7 +1037,7 @@
   }
 
   function remember(text) {
-    var t = (text || "").trim().slice(0, 400);
+    var t = cutUnits((text || "").trim(), 400);
     if (!t) return;
     history = [t].concat(history.filter(function (x) { return x !== t; })).slice(0, 12);
     saveJSON("history", history);
@@ -1508,14 +1530,29 @@
   var DIAG_MIN_COMPAT = MIN_SERVER_COMPAT;
 
   function diagOneLine(value, max) {
-    if (value === null || value === undefined) return "";
+    if (value === null || value === undefined || !(max > 0)) return "";
     var s = String(value);
     var out = "";
-    for (var i = 0; i < s.length && out.length < max; i++) {
+    for (var i = 0; i < s.length; ) {
+      if (out.length >= max) break;
       var c = s.charCodeAt(i);
+      // v0.1.5: keep a surrogate pair (emoji) whole and only when both units fit; a cut between
+      // the halves left a lone high surrogate in the copied diagnostics block.
+      if (c >= 0xD800 && c <= 0xDBFF) {
+        var d = i + 1 < s.length ? s.charCodeAt(i + 1) : 0;
+        if (d >= 0xDC00 && d <= 0xDFFF) {
+          if (out.length + 2 > max) break;
+          out += s.charAt(i) + s.charAt(i + 1);
+          i += 2;
+          continue;
+        }
+        out += "?"; i++; continue;
+      }
+      if (c >= 0xDC00 && c <= 0xDFFF) { out += "?"; i++; continue; }
       // v0.1.3: U+2028 / U+2029 are line breaks even though they are not C0/C1 controls.
       if (c < 0x20 || c === 0x7f || (c >= 0x80 && c <= 0x9f) || c === 0x2028 || c === 0x2029) out += " ";
       else out += s.charAt(i);
+      i++;
     }
     return out.replace(/^\s+|\s+$/g, "");
   }
@@ -1609,6 +1646,34 @@
 
   // ------------------------------------------------------------------ JSON backup (v0.0.5)
 
+  /**
+   * v0.1.5: one-line backup card status — the last JSON backup time (local stamp + age) and how
+   * many PCs are saved (the PWA keeps one PC connection). Saved in localStorage only after an
+   * export actually started; "아직 없음" until then.
+   */
+  function backupStampText(ms) {
+    var d = new Date(ms);
+    if (!isFinite(d.getTime())) return "";
+    function p2(n) { return (n < 10 ? "0" : "") + n; }
+    return (d.getMonth() + 1) + "월 " + d.getDate() + "일 " + p2(d.getHours()) + ":" + p2(d.getMinutes());
+  }
+  function backupAgeText(ms) {
+    var s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    if (s < 60) return "방금 전";
+    if (s < 3600) return Math.max(1, Math.floor(s / 60)) + "분 전";
+    if (s < 86400) return Math.max(1, Math.floor(s / 3600)) + "시간 전";
+    return Math.max(1, Math.floor(s / 86400)) + "일 전";
+  }
+  function renderBackupLast() {
+    var el = $("backupLast");
+    if (!el) return;
+    var when = lastBackupAt > 0
+      ? backupStampText(lastBackupAt) + " (" + backupAgeText(lastBackupAt) + ")"
+      : "아직 없음";
+    var pcs = conn.host ? 1 : 0;
+    el.textContent = "마지막 JSON 백업: " + when + " · 저장된 PC " + pcs + "대";
+  }
+
   // Same document shape as the Android RemoteBackup (app / version / profiles / urlChips /
   // keyChips / settings). Pairing tokens are left out unless the user ticks "백업에 토큰 포함".
   var BACKUP_APP = "PadRemote";
@@ -1628,7 +1693,7 @@
   function buildBackupJson(includeTokens) {
     var profile = {
       id: "current",
-      label: (conn.pcName || "").slice(0, 40),
+      label: cutUnits(conn.pcName || "", 40),
       host: conn.host || "",
       port: conn.port || 8765,
       token: includeTokens ? (conn.token || "") : "",
@@ -1695,11 +1760,11 @@
         if (typeof c.url !== "string") { summary.skippedInvalid++; skipped++; continue; }
         var u = normalizeOpenUrl(c.url);
         if (!u) { summary.skippedInvalid++; skipped++; continue; }
-        var label = (typeof c.label === "string" ? c.label.trim().slice(0, 24) : "") || hostOf(u);
+        var label = (typeof c.label === "string" ? cutUnits(c.label.trim(), 24) : "") || hostOf(u);
         chip = { label: label, url: u };
       } else {
         if (typeof c.action !== "string" || KEY_ACTIONS.indexOf(c.action) < 0) { summary.skippedInvalid++; skipped++; continue; }
-        var kl = (typeof c.label === "string" ? c.label.trim().slice(0, 24) : "") || KEY_LABELS[c.action] || c.action;
+        var kl = (typeof c.label === "string" ? cutUnits(c.label.trim(), 24) : "") || KEY_LABELS[c.action] || c.action;
         chip = { label: kl, action: c.action };
       }
       var dup = false;
@@ -1847,7 +1912,7 @@
       if (!prof || typeof prof !== "object" || typeof prof.host !== "string") {
         summary.profilesSkipped++; summary.skippedInvalid++; continue;
       }
-      var host = prof.host.trim().slice(0, 253);
+      var host = cutUnits(prof.host.trim(), 253);
       if (!/^[A-Za-z0-9._:\[\]-]{1,253}$/.test(host)) {
         summary.profilesSkipped++; summary.skippedInvalid++; continue;
       }
@@ -1911,6 +1976,10 @@
         setTimeout(function () {
           try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch (e) {}
         }, 500);
+        // v0.1.5: remember when the last JSON backup was exported for the backup card line.
+        lastBackupAt = Date.now();
+        saveJSON("lastBackupAt", lastBackupAt);
+        renderBackupLast();
         toast("백업을 저장했어요: " + a.download + " — PC " + doc.profiles.length + "개 · 칩 " +
           (doc.urlChips.length + doc.keyChips.length) + "개", 3200);
       } catch (e) {
@@ -1960,24 +2029,44 @@
   // v0.1.4: how long a copy button shows "✓ 복사됨" after a successful copy.
   var COPY_FEEDBACK_MS = 1800;
 
+  // v0.1.5: buttons currently showing "✓ 복사됨" (disabled). A timer throttled while the tab is
+  // hidden used to leave the button disabled with "✓ 복사됨" long after the copy; hiding the tab
+  // / page now restores them at once, and the original label is remembered on the element so a
+  // second copy can never capture "✓ 복사됨" itself as the label to restore.
+  var copyFeedbackButtons = [];
+
+  function restoreCopyButton(btn) {
+    if (!btn) return;
+    if (btn.__copyTimer) { clearTimeout(btn.__copyTimer); btn.__copyTimer = null; }
+    btn.disabled = false;
+    if (typeof btn.__copyOriginal === "string") btn.textContent = btn.__copyOriginal;
+    btn.__copyOriginal = null;
+    var at = copyFeedbackButtons.indexOf(btn);
+    if (at >= 0) copyFeedbackButtons.splice(at, 1);
+  }
+
+  function restoreAllCopyFeedback() {
+    copyFeedbackButtons.slice().forEach(restoreCopyButton);
+  }
+
   /**
    * v0.1.4: copies {"text"} and flips {"btn"} to "✓ 복사됨" for COPY_FEEDBACK_MS on success (toast
    * included). On failure the button keeps its label and "복사하지 못했어요." is toasted, so the
-   * UI never claims a copy that never happened.
+   * UI never claims a copy that never happened. v0.1.5: state is restored immediately when the
+   * tab/page is hidden.
    */
   function copyFromButton(btn, text, okToast) {
     if (!btn) return;
-    var original = btn.textContent;
+    var original = btn.__copyOriginal || btn.textContent;
     copyTextCompat(text).then(function (ok) {
       if (!ok) { toast("복사하지 못했어요."); return; }
       if (okToast) toast(okToast);
+      btn.__copyOriginal = original;
       btn.textContent = "✓ 복사됨";
       btn.disabled = true;
       if (btn.__copyTimer) clearTimeout(btn.__copyTimer);
-      btn.__copyTimer = setTimeout(function () {
-        btn.disabled = false;
-        btn.textContent = original;
-      }, COPY_FEEDBACK_MS);
+      if (copyFeedbackButtons.indexOf(btn) < 0) copyFeedbackButtons.push(btn);
+      btn.__copyTimer = setTimeout(function () { restoreCopyButton(btn); }, COPY_FEEDBACK_MS);
     });
   }
 

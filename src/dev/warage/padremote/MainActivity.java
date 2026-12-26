@@ -58,7 +58,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.4 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.5 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -169,6 +169,10 @@ public final class MainActivity extends Activity {
   private static final long PING_RETRY_UNAUTHORIZED_MS = 15000L;
   /** v0.1.4: how long a copy button shows "✓ 복사됨" after a successful copy. */
   private static final long COPY_FEEDBACK_MS = 1800L;
+  /** v0.1.5: the one copy button currently showing "✓ 복사됨" and its pending restore. */
+  private Button copyFeedbackButton;
+  private String copyFeedbackLabel;
+  private Runnable copyFeedbackTask;
   private final Runnable pingTask = this::sendPing;
   private int rttMs = -1;
   private boolean resumedActivity;
@@ -345,6 +349,8 @@ public final class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     resumedActivity = true;
+    // v0.1.5: coming back from the background never leaves a copy button stuck on "✓ 복사됨".
+    restoreCopyFeedback();
     if (UpdateCenter.waitingInstallPermission(this)
         && UpdateCenter.canInstall(this)
         && !UpdateCenter.pendingApk(this).isEmpty()) {
@@ -363,6 +369,9 @@ public final class MainActivity extends Activity {
   protected void onPause() {
     super.onPause();
     resumedActivity = false;
+    // v0.1.5: leaving the screen restores the copy button now instead of relying on a delayed
+    // callback that may be frozen while paused.
+    restoreCopyFeedback();
     main.removeCallbacks(pingTask);
     pinging = false;
     if (padView != null) padView.cancelGesture();
@@ -1013,24 +1022,47 @@ public final class MainActivity extends Activity {
    * v0.1.4: the copy buttons' success feedback. On a successful copy the button itself turns into
    * "✓ 복사됨" for COPY_FEEDBACK_MS (in addition to the toast), then returns to its label; a
    * failed copy keeps the button and shows the failure toast from {@link #copyText(boolean,
-   * String)}. Buttons are rebuilt on every render, so the delayed restore only ever touches this
-   * instance's button (and onDestroy clears the handler callbacks).
+   * String)}.
+   *
+   * <p>v0.1.5 state consistency: only one button shows the confirmation at a time, and
+   * {@link #restoreCopyFeedback()} puts it back immediately on pause / resume, on a render rebuild
+   * (rotation, theme) and when the delayed restore fires — so a backgrounded or rotated screen
+   * never leaves a disabled "✓ 복사됨" button behind. The delayed restore only touches the button
+   * it was scheduled for (and onDestroy clears all handler callbacks).
    */
   private void copyFromButton(final Button b, final String text, final String okToast) {
     if (b == null) return;
+    restoreCopyFeedback();
     final String original = String.valueOf(b.getText());
     boolean copied = copyToClipboard(text);
     copyText(copied, okToast);
     if (!copied) return;
     b.setText(Lang.t("copy_done_label"));
     b.setEnabled(false);
-    main.postDelayed(
+    copyFeedbackButton = b;
+    copyFeedbackLabel = original;
+    copyFeedbackTask =
         () -> {
+          if (copyFeedbackButton != b) return;
           if (!alive()) return;
-          b.setEnabled(true);
-          b.setText(original);
-        },
-        COPY_FEEDBACK_MS);
+          restoreCopyFeedback();
+        };
+    main.postDelayed(copyFeedbackTask, COPY_FEEDBACK_MS);
+  }
+
+  /**
+   * v0.1.5: restores the copy button that is showing "✓ 복사됨" to its original label and enabled
+   * state at once, and cancels its pending delayed restore. Safe to call when none is pending.
+   */
+  private void restoreCopyFeedback() {
+    if (copyFeedbackTask != null) main.removeCallbacks(copyFeedbackTask);
+    if (copyFeedbackButton != null) {
+      copyFeedbackButton.setEnabled(true);
+      if (copyFeedbackLabel != null) copyFeedbackButton.setText(copyFeedbackLabel);
+    }
+    copyFeedbackButton = null;
+    copyFeedbackLabel = null;
+    copyFeedbackTask = null;
   }
 
   private void copyServerCommand(Button b) {
@@ -1480,6 +1512,9 @@ public final class MainActivity extends Activity {
 
   private void render() {
     if (frame == null) return;
+    // v0.1.5: a rebuild (rotation, theme, language) drops the button a pending "✓ 복사됨" text
+    // belonged to; restore it and drop the callback before the views are replaced.
+    restoreCopyFeedback();
     int oldY = scrollToTopNext ? 0 : currentScrollY();
     scrollToTopNext = false;
     pendingScrollY = oldY;
@@ -2921,6 +2956,11 @@ public final class MainActivity extends Activity {
     Views.divider(card);
     Views.caption(card, Lang.t("backup_sec"));
     Views.caption(card, Lang.t("backup_caption"));
+    // v0.1.5: one-line status — last JSON backup time (with age) and the saved PC count.
+    Views.caption(
+        card,
+        RemoteBackup.lastBackupLine(
+            RemotePrefs.lastBackupMs(this), profiles.size(), System.currentTimeMillis()));
     Views.toggleRow(
         card,
         Lang.t("backup_tokens_title"),
@@ -3104,6 +3144,8 @@ public final class MainActivity extends Activity {
                             "backup_export_notice",
                             String.valueOf(exportedProfiles),
                             String.valueOf(exportedChips));
+                    // v0.1.5: remember the export time for the backup card's last-backup line.
+                    RemotePrefs.setLastBackupMs(this, System.currentTimeMillis());
                     toast(saved);
                     render();
                   } else {
@@ -3353,7 +3395,7 @@ public final class MainActivity extends Activity {
         true,
         () -> {
           String value = name.getText() == null ? "" : name.getText().toString().trim();
-          if (value.length() > PcProfiles.MAX_LABEL) value = value.substring(0, PcProfiles.MAX_LABEL);
+          value = TextLimits.cut(value, PcProfiles.MAX_LABEL);
           if (value.isEmpty()) value = fallback;
           dialog.dismiss();
           if (done != null) done.done(value);
@@ -3454,7 +3496,7 @@ public final class MainActivity extends Activity {
             return;
           }
           String label = nameF.getText() == null ? "" : nameF.getText().toString().trim();
-          if (label.length() > PcProfiles.MAX_LABEL) label = label.substring(0, PcProfiles.MAX_LABEL);
+          label = TextLimits.cut(label, PcProfiles.MAX_LABEL);
           String id = editingId == null ? PcProfiles.newId(profiles) : editingId;
           PcProfiles.Profile edited =
               new PcProfiles.Profile(id, label, host, port, source.token, source.mac);

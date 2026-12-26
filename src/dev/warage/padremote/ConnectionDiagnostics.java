@@ -126,10 +126,29 @@ public final class ConnectionDiagnostics {
 
   /** Single-line, control-character-free copy of {@code s}, cut to {@code max} chars. */
   static String oneLine(String s, int max) {
-    if (s == null) return "";
-    StringBuilder b = new StringBuilder(Math.min(s.length(), max));
-    for (int i = 0; i < s.length() && b.length() < max; i++) {
+    if (s == null || max <= 0) return "";
+    StringBuilder b = new StringBuilder(Math.min(s.length(), max) + 2);
+    for (int i = 0; i < s.length(); ) {
+      if (b.length() >= max) break;
       char c = s.charAt(i);
+      // v0.1.5: a surrogate pair (emoji) is kept whole and only when both chars fit in the
+      // budget; cutting between them used to leave a lone high surrogate in the copied block.
+      if (Character.isHighSurrogate(c)) {
+        if (i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+          if (b.length() + 2 > max) break;
+          b.append(c).append(s.charAt(i + 1));
+          i += 2;
+          continue;
+        }
+        b.append('?'); // a lone surrogate would corrupt the shared diagnostic text
+        i++;
+        continue;
+      }
+      if (Character.isLowSurrogate(c)) {
+        b.append('?');
+        i++;
+        continue;
+      }
       // v0.1.3: Unicode line/paragraph separators (U+2028, U+2029) are line breaks even though
       // they are not C0/C1 controls — a PC name carrying one used to split the copied block
       // into a forged extra line. They become a space like every other break character.
@@ -139,6 +158,7 @@ public final class ConnectionDiagnostics {
       } else {
         b.append(c);
       }
+      i++;
     }
     return b.toString().trim();
   }

@@ -46,7 +46,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.4";
+  public static final String USER_AGENT = "PadRemote/0.1.5";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -433,10 +433,16 @@ public final class AppUpdater {
     if (dir == null || isSymlink(dir)) return false;
     if (dir.exists() && !dir.isDirectory()) return false;
     try {
+      // v0.1.5: the immediate parent must not be a symbolic link either. Comparing canonical
+      // paths alone (below) resolves symlinks on both sides, so a linked parent directory — the
+      // cache dir replaced by a link to another location — used to pass and every write/delete
+      // landed in the link's target. The parent of cache/updates is the app's own cache dir,
+      // which is a real directory on Android, so a link there is always an attack or corruption.
+      File pathParent = dir.getAbsoluteFile().getParentFile();
+      if (pathParent == null || isSymlink(pathParent)) return false;
       File canonical = dir.getCanonicalFile();
       File parent = canonical.getParentFile();
-      File pathParent = dir.getAbsoluteFile().getParentFile();
-      if (parent == null || pathParent == null) return false;
+      if (parent == null) return false;
       return parent.equals(pathParent.getCanonicalFile());
     } catch (Exception e) {
       return false;
@@ -1078,14 +1084,17 @@ public final class AppUpdater {
     int total = 0;
     // v0.1.0: scan state shared by every chunk:
     //   st[0] headEnd (just past </head>, -1 while the head is still open),
-    //   st[1] where the next </head search resumes,
-    //   st[2] index of a </head found whose '>' has not arrived yet (-1 none),
-    //   st[3] where the '>' search of that </head resumes,
+    //   st[1] head tokenizer position (next byte scanHeadClose inspects),
+    //   st[2], st[3] reserved (0),
     //   st[4] 1 once the canonical/og/twitter priority pass has run,
     //   st[5] next byte to inspect, st[6] open tag-run scan position (-1 none),
     //   st[7] scanner mode (0 normal, 1 comment, 2 bogus/declaration, 3 DOCTYPE, 4 CDATA),
-    //   st[8] sub-state of that mode (comment state, DOCTYPE quote, CDATA ']' count).
-    int[] st = new int[] {-1, 0, -1, 0, 0, 0, -1, 0, 0};
+    //   st[8] sub-state of that mode (comment state, DOCTYPE quote, CDATA ']' count),
+    //   st[9] head tokenizer state (0 text, 1 comment, 2 bogus, 3 DOCTYPE, 4 CDATA, 5 tag, 6 rawtext),
+    //   st[10] sub-state (comment state / DOCTYPE quote / CDATA ']' count / tag state / rawtext match),
+    //   st[11], st[12] lowercase tag-name bytes 0..3 and 4..7, st[13] name length (9 = longer),
+    //   st[14] tag kind (0 start tag, 1 end tag, 2 the </head> end tag itself).
+    int[] st = new int[] {-1, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0};
     int zeroReads = 0;
     while (true) {
       int n = in.read(buf);
@@ -1097,6 +1106,10 @@ public final class AppUpdater {
           // No </head> in the whole document: metadata first, then the first link.
           String priority = extractPriorityTag(data, len);
           if (priority != null) return priority;
+          // v0.1.5: the document ended inside a raw-text element (script/style/title/…). In
+          // HTML5 nothing after it is an element, so a /releases/tag/ string inside that script
+          // must not be picked up by the marker fallback.
+          if (st[9] == 6) return null;
           return scanHtmlTagBytes(data, len, new int[] {0, -1, 0, 0}, true);
         }
         return null;
@@ -1136,8 +1149,10 @@ public final class AppUpdater {
         if (st[0] < 0 && st[4] == 0) {
           String priority = extractPriorityTag(data, len);
           if (priority != null) return priority;
-          tag = scanHtmlTagBytes(data, len, new int[] {0, -1, 0, 0}, false);
-          if (tag != null) return tag;
+          if (st[9] != 6) {
+            tag = scanHtmlTagBytes(data, len, new int[] {0, -1, 0, 0}, false);
+            if (tag != null) return tag;
+          }
         }
         throw new IOException("response too large");
       }
@@ -1145,38 +1160,20 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.0: one incremental scan step over the buffered HTML. While the page head is still open
-   * the {@code </head>} search resumes where the previous chunk stopped, and once the close tag
-   * is found its {@code '>'} search keeps its own position (st[2]/st[3]) so an unterminated
-   * {@code "</head"} followed by megabytes is scanned once, not once per chunk. After the head is
-   * complete the canonical/og:url/twitter:url metadata is read from it, then the fallback marker
-   * scan runs from the start of the document. {@code streamEnd} is true only at real EOF: a tag
-   * run that touches the buffer end is held back for the next chunk otherwise.
+   * v0.1.0, v0.1.5: one incremental scan step over the buffered HTML. While the page head is
+   * still open, {@link #scanHeadClose} tokenizes the document like the HTML5 parser until the
+   * real {@code </head>} end tag has arrived (state in st[1], st[9..14], resumed on the next
+   * chunk). After the head is complete the canonical/og:url/twitter:url metadata is read from
+   * it, then the fallback marker scan runs from the start of the document. {@code streamEnd} is
+   * true only at real EOF: a tag run that touches the buffer end is held back for the next
+   * chunk otherwise.
    */
   private static String scanHtmlBuffered(byte[] data, int len, int[] st, boolean streamEnd) {
     if (st[4] == 0) {
       if (st[0] < 0) {
-        if (st[2] < 0) {
-          int closeAt = indexOfHeadClose(data, len, st[1]);
-          if (closeAt < 0) {
-            st[1] = Math.max(st[1], len - 7);
-          } else {
-            st[2] = closeAt;
-            st[3] = closeAt;
-          }
-        }
-        if (st[2] >= 0) {
-          int gt = Math.max(st[3], st[2]);
-          while (gt < len && data[gt] != '>') gt++;
-          if (gt < len) {
-            st[0] = gt + 1;
-            st[2] = -1;
-            st[3] = 0;
-          } else {
-            st[3] = gt;
-          }
-        }
+        st[0] = scanHeadClose(data, len, st);
         if (st[0] < 0) return null;
+        st[1] = 0;
       }
       // <head> is complete: <link rel="canonical"> → og:url → twitter:url, in that order.
       String priority = extractPriorityTag(data, st[0]);
@@ -1197,21 +1194,453 @@ public final class AppUpdater {
     return tag;
   }
 
-  /** Index of the start of a case-insensitive {@code </head} tag (followed by '>' or space), or -1. */
-  private static int indexOfHeadClose(byte[] data, int len, int from) {
-    int i = Math.max(0, from);
-    int last = len - 6;
-    for (; i <= last; i++) {
-      if (data[i] != '<' || data[i + 1] != '/') continue;
-      if (lowerAscii(data[i + 2]) != 'h' || lowerAscii(data[i + 3]) != 'e'
-          || lowerAscii(data[i + 4]) != 'a' || lowerAscii(data[i + 5]) != 'd') {
+  /** Tag names whose content the HTML5 tokenizer reads as raw text (no child elements). */
+  private static final String[] RAW_TEXT_TAGS = {
+    "script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript"
+  };
+
+  private static boolean isRawTextName(String tagName) {
+    for (String n : RAW_TEXT_TAGS) {
+      if (n.equals(tagName)) return true;
+    }
+    return false;
+  }
+
+  /** Lower-case letters of a tag name as stored in st[11..13], compared with {@code name}. */
+  private static boolean headTagNameIs(int[] st, String name) {
+    if (st[13] != name.length()) return false;
+    for (int k = 0; k < name.length(); k++) {
+      int packed = k < 4
+          ? ((st[11] >>> (8 * k)) & 0xff)
+          : ((st[12] >>> (8 * (k - 4))) & 0xff);
+      if (packed != (name.charAt(k) & 0xff)) return false;
+    }
+    return true;
+  }
+
+  private static boolean isRawTextTag(int[] st) {
+    for (String n : RAW_TEXT_TAGS) {
+      if (headTagNameIs(st, n)) return true;
+    }
+    return false;
+  }
+
+  private static int rawNameByte(int[] st, int k) {
+    return k < 4 ? ((st[11] >>> (8 * k)) & 0xff) : ((st[12] >>> (8 * (k - 4))) & 0xff);
+  }
+
+  /**
+   * v0.1.5: resumable HTML5-aware head tokenizer. Returns the index just past the '>' of the
+   * document's real {@code </head>} end tag, or -1 while it has not arrived yet. Comments,
+   * declarations, processing instructions, quoted attribute values and raw-text elements
+   * (script, style, title, textarea, …) are tokenized the way the HTML5 parser does, so a
+   * literal {@code </head>} inside a comment, inside a {@code content="</head>"} attribute or
+   * inside a script string no longer closes the head early — that cut the canonical link out of
+   * the head scan (extractPriorityTag saw an unclosed comment/tag at the cut and returned null)
+   * and let an earlier alternate link win. The state lives in st[1] and st[9..14], so any chunk
+   * cut gives the same result as one whole-buffer pass.
+   */
+  private static int scanHeadClose(byte[] data, int len, int[] st) {
+    int i = st[1];
+    int state = st[9];
+    int sub = st[10];
+    while (true) {
+      if (state == 0) {
+        // Text: find the next '<'.
+        while (i < len && data[i] != '<') i++;
+        if (i >= len) break;
+        if (i + 1 >= len) break; // a lone '<' at the buffer end: wait for the next chunk
+        int b1 = data[i + 1] & 0xff;
+        if (b1 == '!') {
+          if (i + 2 >= len) break;
+          int b2 = data[i + 2] & 0xff;
+          if (b2 == '-') {
+            if (i + 3 >= len) break;
+            if ((data[i + 3] & 0xff) == '-') {
+              i += 4;
+              state = 1;
+              sub = 0;
+              continue;
+            }
+            i += 2;
+            state = 2;
+            sub = 0;
+            continue;
+          }
+          if (b2 == '[') {
+            int r = matchAscii(data, len, i + 2, "[CDATA[", false);
+            if (r == 1) {
+              i += 9;
+              state = 4;
+              sub = 0;
+              continue;
+            }
+            if (r < 0) break;
+            i += 2;
+            state = 2;
+            sub = 0;
+            continue;
+          }
+          int r = matchAscii(data, len, i + 2, "doctype", true);
+          if (r == 1) {
+            if (i + 9 >= len) break;
+            int next = data[i + 9] & 0xff;
+            if (next == '>' || isHtmlSpace((byte) next)) {
+              i += 9;
+              state = 3;
+              sub = 0;
+              continue;
+            }
+          } else if (r < 0) {
+            break;
+          }
+          i += 2;
+          state = 2;
+          sub = 0;
+          continue;
+        }
+        if (b1 == '?') {
+          i += 2;
+          state = 2;
+          sub = 0;
+          continue;
+        }
+        if (b1 == '/') {
+          if (i + 2 >= len) break;
+          if (!isAsciiLetter(data[i + 2])) {
+            i += 2;
+            state = 2;
+            sub = 0;
+            continue;
+          }
+          i += 2;
+          state = 5;
+          sub = 7; // reading the tag name
+          st[11] = 0;
+          st[12] = 0;
+          st[13] = 0;
+          st[14] = 1;
+          continue;
+        }
+        if (isAsciiLetter((byte) b1)) {
+          i += 1;
+          state = 5;
+          sub = 7;
+          st[11] = 0;
+          st[12] = 0;
+          st[13] = 0;
+          st[14] = 0;
+          continue;
+        }
+        i += 1; // a bare '<' in text
         continue;
       }
-      if (i + 6 < len) {
-        byte b = data[i + 6];
-        if (b == '>' || isHtmlSpace(b)) return i;
+      if (state == 1) {
+        // HTML5 comment (same machine as indexOfCommentEnd and scanHtmlTagBytes mode 1).
+        int cs = sub;
+        boolean closed = false;
+        while (i < len) {
+          int c = data[i] & 0xff;
+          if (cs == 0) {
+            if (c == '-') cs = 1;
+            else if (c == '>') {
+              i++;
+              closed = true;
+              break;
+            } else cs = 2;
+          } else if (cs == 1) {
+            if (c == '-') cs = 4;
+            else if (c == '>') {
+              i++;
+              closed = true;
+              break;
+            } else cs = 2;
+          } else if (cs == 2) {
+            if (c == '-') cs = 3;
+          } else if (cs == 3) {
+            cs = (c == '-') ? 4 : 2;
+          } else if (cs == 4) {
+            if (c == '>') {
+              i++;
+              closed = true;
+              break;
+            }
+            if (c == '!') cs = 5;
+            else if (c != '-') cs = 2;
+          } else {
+            if (c == '>') {
+              i++;
+              closed = true;
+              break;
+            }
+            cs = (c == '-') ? 3 : 2;
+          }
+          i++;
+        }
+        sub = cs;
+        if (!closed) break;
+        state = 0;
+        sub = 0;
+        continue;
+      }
+      if (state == 2) {
+        // Bogus comment / processing instruction: ends at the first '>'.
+        while (i < len && data[i] != '>') i++;
+        if (i >= len) break;
+        i++;
+        state = 0;
+        sub = 0;
+        continue;
+      }
+      if (state == 3) {
+        // DOCTYPE: quoted public/system identifiers may hold '>'.
+        int quote = sub;
+        boolean closed = false;
+        while (i < len) {
+          int c = data[i] & 0xff;
+          if (quote != 0) {
+            if (c == quote) quote = 0;
+          } else if (c == '"' || c == '\'') {
+            quote = c;
+          } else if (c == '>') {
+            i++;
+            closed = true;
+            break;
+          }
+          i++;
+        }
+        sub = quote;
+        if (!closed) break;
+        state = 0;
+        sub = 0;
+        continue;
+      }
+      if (state == 4) {
+        // CDATA section: up to and including "]]>".
+        int brackets = sub;
+        boolean closed = false;
+        while (i < len) {
+          int c = data[i] & 0xff;
+          if (c == ']') {
+            if (brackets < 2) brackets++;
+          } else if (c == '>' && brackets == 2) {
+            i++;
+            closed = true;
+            break;
+          } else {
+            brackets = 0;
+          }
+          i++;
+        }
+        sub = brackets;
+        if (!closed) break;
+        state = 0;
+        sub = 0;
+        continue;
+      }
+      if (state == 5) {
+        // Inside a tag: name then attributes, quote-aware, ending at '>'.
+        if (sub == 7) {
+          while (i < len && isAsciiLetter(data[i])) {
+            int k = st[13];
+            int c = lowerAscii(data[i]) & 0xff;
+            if (k < 4) st[11] |= c << (8 * k);
+            else if (k < 8) st[12] |= c << (8 * (k - 4));
+            if (k < 9) st[13] = k + 1;
+            i++;
+          }
+          if (i >= len) break;
+          if (st[14] == 1 && headTagNameIs(st, "head")) {
+            int b = data[i] & 0xff;
+            if (b == '>' || isHtmlSpace(data[i]) || b == '/') st[14] = 2;
+          }
+          sub = 0;
+          // fall through: the attribute state re-examines the current byte
+        }
+        boolean done = false;
+        while (i < len) {
+          int c = data[i] & 0xff;
+          if (sub == 0) {
+            if (c == '>') {
+              i++;
+              done = true;
+              break;
+            }
+            if (isHtmlSpace(data[i]) || c == '/') {
+              i++;
+              continue;
+            }
+            if (c == '=') {
+              i++;
+              continue;
+            }
+            sub = 1;
+            continue;
+          }
+          if (sub == 1) {
+            if (c == '=') {
+              sub = 3;
+              i++;
+              continue;
+            }
+            if (isHtmlSpace(data[i])) {
+              sub = 2;
+              i++;
+              continue;
+            }
+            if (c == '/') {
+              sub = 0;
+              i++;
+              continue;
+            }
+            if (c == '>') {
+              i++;
+              done = true;
+              break;
+            }
+            i++;
+            continue;
+          }
+          if (sub == 2) {
+            if (isHtmlSpace(data[i])) {
+              i++;
+              continue;
+            }
+            if (c == '=') {
+              sub = 3;
+              i++;
+              continue;
+            }
+            if (c == '>') {
+              i++;
+              done = true;
+              break;
+            }
+            sub = 0;
+            continue;
+          }
+          if (sub == 3) {
+            if (isHtmlSpace(data[i])) {
+              i++;
+              continue;
+            }
+            if (c == '"') {
+              sub = 4;
+              i++;
+              continue;
+            }
+            if (c == '\'') {
+              sub = 5;
+              i++;
+              continue;
+            }
+            if (c == '>') {
+              i++;
+              done = true;
+              break;
+            }
+            sub = 6;
+            continue;
+          }
+          if (sub == 4) {
+            if (c == '"') sub = 0;
+            i++;
+            continue;
+          }
+          if (sub == 5) {
+            if (c == '\'') sub = 0;
+            i++;
+            continue;
+          }
+          // sub == 6: unquoted attribute value ends at whitespace or '>'.
+          if (c == '>') {
+            i++;
+            done = true;
+            break;
+          }
+          if (isHtmlSpace(data[i])) {
+            sub = 0;
+            i++;
+            continue;
+          }
+          i++;
+        }
+        if (!done) break;
+        int kind = st[14];
+        if (kind == 2) {
+          st[1] = i;
+          st[9] = 0;
+          st[10] = 0;
+          st[11] = 0;
+          st[12] = 0;
+          st[13] = 0;
+          st[14] = 0;
+          return i;
+        }
+        boolean raw = kind == 0 && isRawTextTag(st);
+        st[14] = 0;
+        if (raw) {
+          state = 6;
+          sub = 0;
+          continue;
+        }
+        st[11] = 0;
+        st[12] = 0;
+        st[13] = 0;
+        state = 0;
+        sub = 0;
+        continue;
+      }
+      if (state == 6) {
+        // Raw-text / RCDATA element content: skip to the matching end tag.
+        int plen = st[13] + 2;
+        int m = sub;
+        while (i < len) {
+          int c = data[i] & 0xff;
+          if (m == plen) {
+            if (c == '>') {
+              i++;
+              state = 0;
+              sub = 0;
+              st[11] = 0;
+              st[12] = 0;
+              st[13] = 0;
+              break;
+            }
+            if (isHtmlSpace(data[i]) || c == '/') {
+              i++;
+              // An end tag with attributes: skip it with the quote-aware tag state.
+              st[14] = 1;
+              state = 5;
+              sub = 0;
+              break;
+            }
+            m = (c == '<') ? 1 : 0;
+            i++;
+            continue;
+          }
+          int expect;
+          if (m == 0) expect = '<';
+          else if (m == 1) expect = '/';
+          else expect = rawNameByte(st, m - 2);
+          if (c == expect) {
+            m++;
+            i++;
+            continue;
+          }
+          m = (c == '<') ? 1 : 0;
+          i++;
+        }
+        if (state == 6) {
+          sub = m;
+          break;
+        }
+        continue;
       }
     }
+    st[1] = i;
+    st[9] = state;
+    st[10] = sub;
     return -1;
   }
 
@@ -1277,23 +1706,30 @@ public final class AppUpdater {
           .toLowerCase(Locale.ROOT);
       boolean link = tagName.equals("link");
       boolean meta = tagName.equals("meta");
-      if (!link && !meta) {
-        i++;
-        continue;
-      }
       if (j < len && !(isHtmlSpace(data[j]) || data[j] == '>' || data[j] == '/')) {
         i++;
         continue;
       }
       int tagEnd = findTagEnd(data, j, len);
       if (tagEnd < 0) break; // incomplete tag at the end of the buffered data
+      if (!link && !meta) {
+        // v0.1.5: skip the whole element header (quote-aware) and, for raw-text elements such
+        // as script/style/title/textarea, their content too. A fake <link rel='canonical'>
+        // written inside another element's attribute value (div title="<link rel='canonical'
+        // href='/releases/tag/v9.9.9'>") or inside a script string is text, not an element, so
+        // it can no longer beat the page's real canonical link.
+        i = tagEnd + 1;
+        if (isRawTextName(tagName)) {
+          int rawEnd = indexOfRawTextEnd(data, i, len, tagName);
+          if (rawEnd < 0) break; // unclosed raw text runs to the end of the document
+          i = rawEnd;
+        }
+        continue;
+      }
       if (link) {
-        if (canonical == null) {
-          String rel = elementAttr(data, j, tagEnd, "rel");
-          if (rel != null && hasRelToken(rel, "canonical")) {
-            String t = tagFromMetaUrl(elementAttr(data, j, tagEnd, "href"));
-            if (t != null) canonical = t;
-          }
+        if (canonical == null && isCanonicalElement(data, j, tagEnd)) {
+          String t = tagFromMetaUrl(elementAttr(data, j, tagEnd, "href"));
+          if (t != null) canonical = t;
         }
       } else {
         String key = elementAttr(data, j, tagEnd, "property");
@@ -1476,16 +1912,74 @@ public final class AppUpdater {
 
   /** Index of the closing '>' of a tag, skipping quoted attribute values, or -1 if cut off. */
   private static int findTagEnd(byte[] data, int from, int len) {
-    int quote = 0;
-    for (int i = from; i < len; i++) {
+    int i = Math.max(0, from);
+    while (i < len) {
       int c = data[i] & 0xff;
-      if (quote != 0) {
-        if (c == quote) quote = 0;
-      } else if (c == '"' || c == '\'') {
-        quote = c;
-      } else if (c == '>') {
-        return i;
+      if (c == '>') return i;
+      if (isHtmlSpace(data[i]) || c == '/' || c == '=') {
+        i++;
+        continue;
       }
+      // Attribute name: runs until whitespace, '=', '/' or '>'.
+      while (i < len) {
+        c = data[i] & 0xff;
+        if (c == '=' || c == '/' || c == '>' || isHtmlSpace(data[i])) break;
+        i++;
+      }
+      while (i < len && isHtmlSpace(data[i])) i++;
+      if (i < len && data[i] == '=') {
+        i++; // '='
+        while (i < len && isHtmlSpace(data[i])) i++;
+        if (i >= len) return -1;
+        int q = data[i] & 0xff;
+        if (q == '"' || q == '\'') {
+          // Quoted value: '>' inside it is plain text.
+          i++;
+          while (i < len && (data[i] & 0xff) != q) i++;
+          if (i >= len) return -1;
+          i++;
+        } else if (q != '>') {
+          // Unquoted value (v0.1.5): ends at whitespace or '>'; a quote character here is an
+          // ordinary value byte, not the start of a quoted string (HTML5 attribute value
+          // unquoted state), so <link rel=canonical href=/releases/tag/x data-a=a'b> ends
+          // at the real '>' just like a browser reads it.
+          while (i < len && !isHtmlSpace(data[i]) && data[i] != '>') i++;
+        }
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * v0.1.5: true when the <link> element header {@code data[from, tagEnd)} carries a rel
+   * attribute whose whitespace-separated token list contains "canonical". Attributes are read
+   * with the quote-aware HTML5 attribute parser ({@link #elementAttr}), so a rel='canonical'
+   * spelled inside another attribute's value (title="rel='canonical'") is never mistaken for
+   * the element's own rel, and the first rel attribute wins like in HTML5.
+   */
+  static boolean isCanonicalElement(byte[] data, int from, int tagEnd) {
+    if (data == null || from < 0 || tagEnd < from || tagEnd > data.length) return false;
+    String rel = elementAttr(data, from, tagEnd, "rel");
+    return rel != null && hasRelToken(rel, "canonical");
+  }
+
+  /**
+   * v0.1.5: index just past the end tag that closes a raw-text element whose content starts at
+   * {@code from}, or -1 when it is not closed inside {@code data[..len)}. The end tag name is
+   * matched ASCII case-insensitively and must be followed by '>', whitespace or '/' — so
+   * {@code </scriptx>} inside a script string does not end the element.
+   */
+  private static int indexOfRawTextEnd(byte[] data, int from, int len, String tagName) {
+    int n = tagName.length();
+    for (int i = Math.max(0, from); i + 2 + n <= len; i++) {
+      if (data[i] != '<' || data[i + 1] != '/') continue;
+      if (!equalsAsciiIgnoreCase(data, i + 2, i + 2 + n, tagName)) continue;
+      int k = i + 2 + n;
+      if (k >= len) return -1; // the delimiter has not arrived yet
+      byte b = data[k];
+      if (b != '>' && !isHtmlSpace(b) && b != '/') continue;
+      int end = findTagEnd(data, k, len);
+      return end < 0 ? -1 : end + 1;
     }
     return -1;
   }
@@ -2245,7 +2739,9 @@ public final class AppUpdater {
     }
     String out = sb.toString();
     if (maxChars > 0 && out.length() > maxChars) {
-      out = out.substring(0, Math.max(0, maxChars - 1)).trim() + "…";
+      // v0.1.5: cut at a surrogate boundary so an emoji at the edge is dropped whole, never
+      // left as a lone high surrogate before the ellipsis.
+      out = TextLimits.cut(out, Math.max(0, maxChars - 1)).trim() + "…";
     }
     return out;
   }

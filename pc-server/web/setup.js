@@ -40,6 +40,27 @@
     return Promise.resolve(legacyCopy(text));
   }
 
+  // v0.1.5: buttons showing "✓ 복사됨" / "복사 실패" go back to their label when the page is
+  // hidden (a throttled timer in a background tab used to leave a disabled button on return).
+  var pending = [];
+
+  function restore(btn) {
+    if (!btn) return;
+    if (btn.__copyTimer) { clearTimeout(btn.__copyTimer); btn.__copyTimer = null; }
+    btn.disabled = false;
+    var original = btn.getAttribute("data-label");
+    if (original) btn.textContent = original;
+    var at = pending.indexOf(btn);
+    if (at >= 0) pending.splice(at, 1);
+  }
+
+  function restoreAll() {
+    pending.slice().forEach(restore);
+  }
+
+  document.addEventListener("visibilitychange", function () { if (document.hidden) restoreAll(); });
+  window.addEventListener("pagehide", restoreAll);
+
   var buttons = document.querySelectorAll("[data-copy]");
   Array.prototype.forEach.call(buttons, function (btn) {
     btn.addEventListener("click", function () {
@@ -51,10 +72,8 @@
         btn.textContent = ok ? "✓ 복사됨" : "복사 실패";
         btn.disabled = true;
         if (btn.__copyTimer) clearTimeout(btn.__copyTimer);
-        btn.__copyTimer = setTimeout(function () {
-          btn.disabled = false;
-          btn.textContent = original;
-        }, COPY_FEEDBACK_MS);
+        if (pending.indexOf(btn) < 0) pending.push(btn);
+        btn.__copyTimer = setTimeout(function () { restore(btn); }, COPY_FEEDBACK_MS);
       });
     });
   });

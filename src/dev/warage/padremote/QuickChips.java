@@ -186,7 +186,7 @@ public final class QuickChips {
       b.append(c < 0x20 || c == 0x7F ? ' ' : c);
     }
     s = b.toString().trim();
-    if (s.length() > MAX_LABEL) s = s.substring(0, MAX_LABEL);
+    if (s.length() > MAX_LABEL) s = TextLimits.cut(s, MAX_LABEL);
     return s;
   }
 
@@ -196,12 +196,12 @@ public final class QuickChips {
       URI u = new URI(url);
       String h = u.getHost();
       if (h != null && !h.isEmpty()) {
-        return h.length() > MAX_LABEL ? h.substring(0, MAX_LABEL) : h;
+        return TextLimits.cut(h, MAX_LABEL);
       }
     } catch (Exception ignored) {
     }
     if (url == null) return "";
-    return url.length() > MAX_LABEL ? url.substring(0, MAX_LABEL) : url;
+    return TextLimits.cut(url, MAX_LABEL);
   }
 
   private static String escape(String s) {

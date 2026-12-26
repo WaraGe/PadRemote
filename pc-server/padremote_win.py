@@ -395,17 +395,21 @@ class WindowsBackend(UnsupportedBackend):
         self._send([self._key_input(vk, 0, KEYEVENTF_KEYUP if up else 0)])
 
     def _try_keyup(self, vk):
-        """Best-effort key-up that never raises (used while unwinding a failed combo)."""
+        """Best-effort key-up that never raises (used while unwinding a failed combo).
+
+        v0.1.5: catches BaseException (not only Exception) so an interrupt arriving during the
+        unwind cannot skip the remaining key / mouse releases of the same cleanup sweep.
+        """
         try:
             self._vk(vk, True)
-        except Exception:
+        except BaseException:
             pass
 
     def _try_mouse_up(self, up_flag):
         """Best-effort mouse button-up that never raises (v0.1.4, failed click recovery)."""
         try:
             self._mouse(up_flag)
-        except Exception:
+        except BaseException:
             pass
 
     def _tap(self, vk):
@@ -734,16 +738,24 @@ class WindowsBackend(UnsupportedBackend):
         # escape) must not be written as invalid UTF-16 into the PC clipboard.
         data = (text or "").encode("utf-16-le", "replace") + b"\x00\x00"
         with self._clipboard_lock:
-            handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+            try:
+                handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+            except Exception as exc:
+                raise BackendError("GlobalAlloc failed: %s" % exc)
             if not handle:
                 raise BackendError("GlobalAlloc failed")
             owned = True  # we must GlobalFree the HGLOBAL unless SetClipboardData takes ownership
             try:
-                ptr = kernel32.GlobalLock(handle)
+                try:
+                    ptr = kernel32.GlobalLock(handle)
+                except Exception as exc:
+                    raise BackendError("GlobalLock failed: %s" % exc)
                 if not ptr:
                     raise BackendError("GlobalLock failed")
                 try:
                     ctypes.memmove(ptr, data, len(data))
+                except Exception as exc:
+                    raise BackendError("clipboard write failed: %s" % exc)
                 finally:
                     try:
                         kernel32.GlobalUnlock(handle)

@@ -30,6 +30,8 @@ final class RemotePrefs {
   static final String KEY_CHIPS = "chips";
   /** v0.0.4: per-PC last connection status (host / port / last success / last tag). */
   static final String KEY_PROFILE_STATUS = "profile_status";
+  /** v0.1.5: time (ms since epoch) of the last successful JSON backup export (0 = never). */
+  static final String KEY_LAST_BACKUP = "last_backup_ms";
 
   private RemotePrefs() {}
 
@@ -146,6 +148,20 @@ final class RemotePrefs {
 
   static void saveProfileStatuses(Context c, List<ProfileStatus.Entry> list) {
     p(c).edit().putString(KEY_PROFILE_STATUS, ProfileStatus.encode(list)).apply();
+  }
+
+  /** v0.1.5: last successful JSON backup export time in ms, or 0 when never exported. */
+  static long lastBackupMs(Context c) {
+    try {
+      long v = snap(c).getLong(KEY_LAST_BACKUP, 0L);
+      return v > 0L ? v : 0L;
+    } catch (RuntimeException e) {
+      return 0L;
+    }
+  }
+
+  static void setLastBackupMs(Context c, long ms) {
+    p(c).edit().putLong(KEY_LAST_BACKUP, Math.max(0L, ms)).apply();
   }
 
   static boolean connected(Context c) {

@@ -230,7 +230,7 @@ public final class PcProfiles {
     String base = source.displayLabel();
     String sfx = suffix == null ? "" : suffix;
     int room = Math.max(0, MAX_LABEL - sfx.length());
-    if (base.length() > room) base = base.substring(0, room);
+    if (base.length() > room) base = TextLimits.cut(base, room);
     return (base + sfx).trim();
   }
 
@@ -312,7 +312,7 @@ public final class PcProfiles {
   private static String cleanLabel(String label) {
     if (label == null) return "";
     String s = label.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim();
-    if (s.length() > MAX_LABEL) s = s.substring(0, MAX_LABEL);
+    if (s.length() > MAX_LABEL) s = TextLimits.cut(s, MAX_LABEL);
     return s;
   }
 

@@ -200,12 +200,14 @@ def sanitize_log_path(path):
 
     A request target can carry raw control bytes inside one request line; printing them
     verbatim would let a client rewrite the previous log line or inject terminal escapes.
+    v0.1.5: U+2028 / U+2029 (Unicode line/paragraph separators) are line breaks too — they are
+    replaced just like C0/C1 controls so a log line cannot be split into a forged extra line.
     """
     text = str(path or "")
     out = []
     for ch in text:
         code = ord(ch)
-        if code < 0x20 or code == 0x7F or 0x80 <= code <= 0x9F:
+        if code < 0x20 or code == 0x7F or 0x80 <= code <= 0x9F or ch in ("\u2028", "\u2029"):
             out.append("?")
         else:
             out.append(ch)
@@ -262,9 +264,23 @@ class _RequestDeadlineReader(object):
         self._deadline = None
 
     def begin_request(self):
-        """Called before each request is read: the deadline starts at its first byte."""
+        """Called before each request is read: the deadline starts at its first byte.
+
+        v0.1.5: a pipelined request whose first bytes are already in the buffer has effectively
+        received its first byte already (the previous request's read pulled them in together).
+        Its clock therefore starts now, at request begin, instead of waiting for the next recv —
+        otherwise a client could send one request plus a single byte of the next and hold the
+        connection for the full 30 s idle timeout before the 5 s deadline even started.
+        """
         self._deadline = None
         self._active = True
+        if self._buf:
+            now = time.monotonic()
+            self._deadline = now + self._deadline_s
+            try:
+                self._conn.settimeout(max(0.001, self._deadline_s))
+            except OSError:
+                pass
 
     def end_request(self):
         """Called once a request was read/handled: idle timeout for the next keep-alive wait."""
@@ -298,6 +314,12 @@ class _RequestDeadlineReader(object):
             if self._active and self._deadline is not None and time.monotonic() >= self._deadline:
                 raise TimeoutError("request deadline exceeded")
             raise
+        except OSError:
+            # v0.1.5: a peer that resets the connection (tab closed, Wi-Fi dropped) is an ordinary
+            # disconnect, not a server fault. Treat it like EOF so the handler closes quietly
+            # instead of letting socketserver print a traceback for every dropped phone.
+            self._eof = True
+            return False
         if not chunk:
             self._eof = True
             return False
@@ -392,7 +414,14 @@ class PadRemoteServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
                 pass
 
     def process_request(self, request, client_address):
-        """Over the concurrent-connection cap: answer 503 at once instead of spawning a thread."""
+        """Over the concurrent-connection cap: answer 503 at once instead of spawning a thread.
+
+        v0.1.5: a slot taken here is released in exactly one place, {@link #shutdown_request}.
+        When starting the worker thread raised (e.g. the OS refused a new thread),
+        socketserver's _handle_request_noblock calls shutdown_request for the failed request, so
+        decrementing here as well released someone else's slot and let the cap be exceeded by
+        one. Now the exception simply propagates to that single release point.
+        """
         cap = max(1, int(self.max_connections))
         with self._conn_lock:
             if self._active_connections >= cap:
@@ -404,15 +433,10 @@ class PadRemoteServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         if over:
             self._reject_busy(request)
             return
-        try:
-            super().process_request(request, client_address)
-        except Exception:
-            with self._conn_lock:
-                if self._active_connections > 0:
-                    self._active_connections -= 1
-            raise
+        super().process_request(request, client_address)
 
     def shutdown_request(self, request):
+        """Closes the connection and returns its slot (the only place the count goes down)."""
         try:
             super().shutdown_request(request)
         finally:

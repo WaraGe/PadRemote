@@ -27,7 +27,7 @@ public final class RemoteProtocol {
   /** Default PC server port. */
   public static final int DEFAULT_PORT = 8765;
   /** Current server/app protocol version. */
-  public static final String VERSION = "0.1.4";
+  public static final String VERSION = "0.1.5";
   /** v0.0.7: maximum JSON nesting depth accepted when parsing a server reply (objects + arrays). */
   public static final int MAX_JSON_DEPTH = 64;
   /** v0.0.6: oldest PC server release that answers GET /api/ping with serverVersion/capabilities. */
@@ -160,7 +160,7 @@ public final class RemoteProtocol {
   /** Types {@code text} on the PC (newlines allowed, capped at {@link #MAX_TEXT} characters). */
   public static Request typeText(String text) {
     if (text == null) return null;
-    String capped = text.length() > MAX_TEXT ? text.substring(0, MAX_TEXT) : text;
+    String capped = TextLimits.cut(text, MAX_TEXT);
     return post("/api/key", "{\"action\":\"type\",\"text\":" + quote(capped) + "}");
   }
 
@@ -178,7 +178,7 @@ public final class RemoteProtocol {
 
   public static Request clipboardSet(String text) {
     if (text == null) return null;
-    String capped = text.length() > MAX_TEXT ? text.substring(0, MAX_TEXT) : text;
+    String capped = TextLimits.cut(text, MAX_TEXT);
     return post("/api/clipboard", "{\"op\":\"set\",\"text\":" + quote(capped) + "}");
   }
 

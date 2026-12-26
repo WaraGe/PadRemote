@@ -2,6 +2,52 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.5) — HTML5 따옴표 인식 canonical 파서·헤드 토크나이저·파이프라인 요청 기한·백업 스탬프 감사 (15번째 릴리스)
+
+**앱 업데이터가 이제 HTML5 토크나이저처럼 태그와 속성을 읽습니다. 다른 속성 값이나 `<script>`·`<style>`·`<title>`·`<textarea>` 내용 안의 가짜 `rel='canonical'` 링크와, 주석·속성 값·스크립트 문자열 안의 가짜 `</head>`는 더 이상 페이지의 진짜 canonical 링크를 이기지 못하고, 어떤 청크 경계에서 읽어도 결과가 같습니다. PC 서버의 요청 기한 리더는 버퍼에 이미 들어온 파이프라인 요청도 요청 시작부터 5초 시계를 돌리고, 동시 연결 상한 계산은 스레드 시작 실패 때 다른 연결의 슬롯을 두 번 놓지 않으며, 로그 경로의 U+2028/U+2029도 `?`로 바꿉니다. 연결 진단·라벨·칩·히스토리 자르기는 이모지(서로게이트 쌍)를 반으로 자르지 않고, Android·PWA의 `✓ 복사됨` 피드백은 백그라운드·회전·탭 숨김에서 즉시 복원되며, PC 연결 카드의 백업 영역에 `마지막 JSON 백업: 12월 26일 16:05 (방금 전) · 저장된 PC 2대` 한 줄이 표시됩니다. `versionCode 15`·`versionName 0.1.5`.**
+
+### 1) 실용 개선 — 백업 카드의 `마지막 JSON 백업` 한 줄 (Android · PWA)
+- **Android**: 연결 · 설정의 PC 연결 카드 백업 영역에 `마지막 JSON 백업: 12월 26일 16:05 (방금 전) · 저장된 PC 2대` 한 줄을 표시합니다. 내보내기가 실제로 파일에 쓰기를 마치면 시각을 `RemotePrefs.KEY_LAST_BACKUP`(`last_backup_ms`, `SafePrefs.getLong`으로만 읽음)에 `long`으로 저장하고, 아직 내보낸 적 없으면 `마지막 JSON 백업: 아직 없음 · 저장된 PC N대`를 보여 줍니다. 시각은 활성 언어의 `M월 d일 HH:mm`(영어 `MMM d, HH:mm` 등) 형식에 상대 나이(`방금 전`, `3분 전`…)를 괄호로 덧붙입니다(`RemoteBackup.lastBackupLine`, `localStamp`).
+- **PWA**: PC 연결 카드의 백업 영역에 `마지막 JSON 백업: 12월 26일 16:05 (방금 전) · 저장된 PC 1대`(또는 `0대`) 한 줄을 표시합니다(`#backupLast`). 내보내기 버튼의 저장이 성공하면 `localStorage["padremote.lastBackupAt"]`에 시각을 기록하고, 연결 정보가 바뀌면(`renderConnUI`) 함께 갱신합니다.
+- **6개 언어**: `backup_last_line`, `backup_last_never` 추가.
+
+### 2) 심층 감사 · 수정 (재현 + 회귀 테스트)
+
+#### `AppUpdater` — HTML5 canonical 파서 · 헤드 토크나이저
+- **가짜 `rel='canonical'` 차단**: 이전 `extractPriorityTag`는 `<link>`·`<meta>`가 아닌 태그에서 다음 바이트로만 넘어가서, `<div title="<link rel='canonical' href='/releases/tag/v9.9.9'>">`처럼 다른 요소의 속성 값 안에 적힌 가짜 링크나 `<script>`·`<style>`·`<title>`·`<textarea>` 문자열 안의 가짜 링크를 실제 요소로 착각해 진짜 canonical보다 먼저 채택했습니다. 이제 비-`<link>`/`<meta>` 요소는 인용 부호를 인식하는 HTML5 속성 파서(`findTagEnd`)로 태그 끝까지 건너뛰고, `script`·`style`·`textarea`·`title`·`xmp`·`iframe`·`noembed`·`noframes`·`noscript`는 짝이 맞는 종료 태그까지(대소문자 무시, `</scriptx>` 같은 접두는 제외) 내용을 건너뜁니다. `isCanonicalElement(data, from, tagEnd)`가 요소의 `rel` 토큰 목록에 `canonical`이 있는지 판정하며, 다른 속성 값 안의 `rel='canonical'` 텍스트·`data-rel`·중복 `rel`(HTML5처럼 첫 값 우선)에 속지 않습니다.
+- **가짜 `</head>` 차단**: 이전 헤드 종료 찾기는 바이트 검색이라 주석·속성 값·스크립트 문자열 안의 `</head>`에서 헤드를 일찍 닫았고, 그러면 앞선 `extractPriorityTag`가 잘린 지점에서 열린 주석/태그를 만나 `null`을 돌려주어 폴백 스캔이 먼저 나오는 alternate 링크(v9.9.9)를 집었습니다. 이제 `scanHeadClose`가 HTML5처럼 헤드를 토큰화합니다 — 주석(`<!-->`·`<!--->`·`--!>` 포함), DOCTYPE(따옴표 안 `>` 무시), CDATA, 처리 명령/보그스 주석, 따옴표 인식 태그, raw text — 상태가 `st`에 남아 1바이트씩 읽어도 전체 버퍼 한 번 읽기와 같은 결과를 냅니다. `</HEAD >`, `</head foo=">">`도 처리합니다.
+- **혼합 매트릭스 청크 경계**: 주석·DOCTYPE·CDATA·PI·보그스 주석·인용 속성(`>` 포함)·`script`/`style`/`title`/`textarea`·가짜 canonical·가짜 `</head>`·abrupt comment·진짜 alternate·진짜 canonical을 한 문서에 섞은 페이지를 **1바이트부터 문서 길이까지 모든 컷**으로 읽어 `v0.1.5`가 나오는지 회귀 테스트로 고정했습니다.
+- **`updatesDirSafe` 부모 심링크**: 정규화 경로 비교만으로는 양쪽이 모두 정규화되어 `updates`의 바로 위 부모가 심볼릭 링크인 경우를 잡지 못했습니다. 이제 `dir.getAbsoluteFile().getParentFile()`이 링크면 거부합니다(`cleanupStaleApks`·`storeVerifiedApk`·`apkFileIntact` 모두 같은 검사 사용).
+- **고아 `.part` 6시간 경계 재확인**: 실제 파일 mtime으로 정확히 6시간이면 남고 1ms 지나면 지워지는지 `cleanupStaleApks(…, nowMs)`로 고정했습니다.
+
+#### PC 서버 (`pc-server/padremote_server.py`)
+- **파이프라인 버퍼 요청의 기한 누락 수정**: 첫 요청과 함께 다음 요청의 첫 바이트 1개를 보내면 그 바이트는 첫 요청의 `recv`에 함께 들어와 버퍼에 남습니다. `begin_request()`가 `_deadline`을 `None`으로 되돌리므로 다음 요청은 추가 `recv`가 돌아올 때까지 5초 기한 없이 30초 유휴 타임아웃을 기다렸습니다(테스트로 확인). 이제 버퍼에 요청 바이트가 있으면 `begin_request()` 시점에 5초 기한을 시작하고 소켓 타임아웃도 남은 시간으로 맞춥니다. 빈 유휴 keep-alive 연결은 기존대로 첫 바이트 전까지 기한이 없습니다.
+- **동시 연결 슬롯 이중 감소 수정**: `process_request()`가 슬롯을 잡은 뒤 워커 스레드 시작이 실패하면 `except`에서 한 번 감소시키고 다시 던졌고, socketserver의 `_handle_request_noblock`이 `shutdown_request()`를 호출해 한 번 더 감소시켰습니다. 다른 연결이 살아 있을 때 이 이중 감소는 상한보다 1개 더 허용하는 결과로 이어집니다. 이제 슬롯은 `shutdown_request()` 한 곳에서만 반환합니다.
+- **로그 줄 위조 방어 보강**: `sanitize_log_path()`가 C0/C1 제어문자와 함께 U+2028/U+2029도 `?`로 바꿉니다.
+- **클라이언트 연결 리셋 조용히 종료**: `_RequestDeadlineReader._recv_more`가 `ConnectionResetError` 같은 `OSError`를 EOF로 다뤄, 탭을 닫거나 Wi-Fi가 끊긴 폰의 리셋마다 socketserver가 트레이스백을 찍지 않습니다(시간 초과는 기존대로 기한 판정).
+- **긴 URL·헤더·비UTF-8 요청**: 70,000자 URL은 414 `Request-URI Too Long`, 70,000자 헤더는 431과 `Connection: close`, 비UTF-8 경로 `/ÿþ`는 404, 비UTF-8 메서드는 501, 비UTF-8 헤더가 붙은 정상 API 요청은 200으로 처리되고 서버가 계속 정상 동작함을 HTTP 테스트로 고정했습니다.
+- `VERSION = "0.1.5"`.
+
+#### Win32 (`pc-server/padremote_win.py`)
+- `_try_keyup`·`_try_mouse_up`이 `Exception`만 잡아 해제 도중 `KeyboardInterrupt` 같은 `BaseException`이 나오면 같은 정리 루프의 나머지 키/버튼 해제가 건너뛰어질 수 있었습니다. 이제 `BaseException`까지 삼킵니다.
+- `clipboard_set()`의 `GlobalAlloc`·`GlobalLock`·`memmove` 예외가 그대로 전파되던 것을 `BackendError`로 매핑하고, `GlobalLock` 실패 시 `GlobalFree`로 핸들을 해제하는 동작은 그대로 유지합니다.
+
+#### Android — 서로게이트 쌍 절단 안전 · 복사 피드백 상태 일관성
+- **`TextLimits` 신규**: `cut(s, maxChars)`가 UTF-16 서로게이트 쌍(이모지) 사이를 자르려 하면 한 칸 앞으로 물러납니다. `AppUpdater.summarizeBody`(릴리스 노트 말줄임), `RemoteProtocol.typeText`/`clipboardSet`(MAX_TEXT 200,000), `ClipHistory.clean`(MAX_ENTRY 400), `PcProfiles` 라벨/복제 라벨, `QuickChips` 라벨/hostOf, `MainActivity` 프로필 이름 자르기가 모두 이 함수를 씁니다.
+- **연결 진단 `oneLine`**: 서로게이트 쌍은 두 char가 모두 예산 안에 들어갈 때만 유지하고, 예산에 반만 들어가면 통째로 버리고, 짝 없는 서로게이트는 `?`로 바꿉니다. U+2028/U+2029는 공백 유지.
+- **복사 피드백 상태 일관성**: `copyFromButton`은 새 복사 전에 `restoreCopyFeedback()`으로 이전 버튼을 먼저 복원합니다(한 번에 하나만 `✓ 복사됨`). `onPause()`·`onResume()`과 `render()`(회전·테마·언어 재구성) 앞에서도 즉시 복원하고 예약 콜백을 취소해, 백그라운드나 회전 뒤 `✓ 복사됨`·비활성 상태로 남지 않습니다. 지연 복원 콜백은 자신이 예약된 버튼일 때만 동작합니다.
+- **`Lang.format` 단일 패스 재확인**: 치환값 안의 `{2}`는 다시 치환되지 않고, 같은 자리표시자 반복·범위 밖 `{3}`·`{0}`·닫히지 않은 `{1`는 리터럴로 남음을 테스트로 고정했습니다.
+
+#### PWA (`pc-server/web/`)
+- **서로게이트 쌍 절단 안전**: `cutUnits(s, max)`를 추가해 URL·단축키 칩 라벨(24), 호스트 폴백(24), 보낸 기록(400), PC 이름(40), 백업 프로필 라벨(40), 가져온 라벨(24), 호스트(253) 자르기에 사용합니다. `diagOneLine`도 쌍이 예산에 반만 들어가면 통째로 버리고 짝 없는 서로게이트는 `?`로 바꿉니다.
+- **복사 피드백 상태 일관성**: `copyFromButton`이 원래 라벨을 버튼 요소(`__copyOriginal`)에 기억하고, `restoreCopyButton`/`restoreAllCopyFeedback`이 `visibilitychange`(숨김)과 `pagehide`에서 대기 중인 `✓ 복사됨` 버튼을 즉시 되돌립니다. `/setup`의 `setup.js`도 같은 방식으로 복원합니다.
+- **백업 카드 한 줄**: `#backupLast`에 마지막 JSON 백업 시각·나이와 저장된 PC 수를 표시합니다(위 실용 개선).
+- `APP_VERSION = "0.1.5"`, `sw.js` 캐시 `padremote-v0.1.5`(네트워크 우선 유지, `/setup.js` 제외, 이전 캐시 삭제), `MIN_SERVER_COMPAT 0.0.6` 유지. 360px 규칙·뉴트럴 팔레트 유지.
+
+### 3) 버전·문서
+- `RemoteProtocol.VERSION 0.1.5`, `AppUpdater.USER_AGENT PadRemote/0.1.5`, manifest `versionCode 15`/`versionName 0.1.5`, `padremote_core.py VERSION 0.1.5`, `sw.js` 캐시 `padremote-v0.1.5`, `APP_VERSION 0.1.5`.
+- 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.1.5.md` 갱신.
+
 ## 변경점 (v0.1.4) — slowloris 5초 요청 기한·503 동시 연결 상한·config.json 심링크 방어·복사 ✓ 피드백 감사 (14번째 릴리스)
 
 **PC 서버가 요청 첫 바이트부터 5초 안에 요청 전체(요청 줄·헤더·본문)를 받지 못하면 연결을 닫아 한 바이트씩 흘리는 slowloris를 막고, 동시 연결 상한(64)을 넘는 연결은 스레드를 만들지 않고 즉시 503 `server_busy`로 거절합니다. `config.json`은 심볼릭 링크를 따라 읽지 않고 배타적 임시 파일(`O_EXCL`·0600·fsync)을 원자적으로 교체하며, Win32 입력·클립보드·절전 예외는 안전하게 복구합니다. 앱 업데이터는 링크된 `updates` 디렉터리를 거부하고 6시간이 지난 고아 `.part`만 정리하며, 0바이트만 돌려주는 스트림에서 멈추지 않고, SHA-256 줄의 제어문자·BOM을 엄격히 거부합니다. Android·PWA의 복사 버튼과 PC `/setup` 페이지의 페어링 URL·토큰 복사 버튼은 복사 직후 버튼이 `✓ 복사됨`으로 바뀌고, 탭을 숨겼다 돌아와도 멈춘 핑·이동 루프와 실패한 수정 키 해제가 복구됩니다. `versionCode 14`·`versionName 0.1.4`.**

@@ -786,6 +786,8 @@ public final class Lang {
     // ---- v0.0.5 JSON backup (PC profiles, quick chips, trackpad settings; tokens opt-in) ----
     row("backup_sec", "백업 · 복원", "Backup & restore", "备份与恢复", "バックアップと復元", "Резервная копия и восстановление", "สำรองและกู้คืน");
     row("backup_caption", "PC 프로필 · URL 칩 · 단축키 칩 · 트랙패드 설정을 JSON 파일로 저장하고 불러와요.", "Save and restore PC profiles, URL chips, shortcut chips and trackpad settings in a JSON file.", "将 PC 配置、URL 芯片、快捷键芯片和触控板设置保存为 JSON 文件并恢复。", "PC プロフィール・URL チップ・ショートカットチップ・トラックパッド設定を JSON ファイルに保存して読み込みます。", "Сохраняйте и загружайте профили ПК, URL-чипы, чипы-сочетания и настройки трекпада в JSON-файле.", "บันทึกและโหลดโปรไฟล์ PC ชิป URL ชิปคีย์ลัด และการตั้งค่าแทร็กแพดเป็นไฟล์ JSON");
+    row("backup_last_never", "아직 없음", "never", "尚未备份", "まだありません", "ещё не было", "ยังไม่มี");
+    row("backup_last_line", "마지막 JSON 백업: {1} · 저장된 PC {2}대", "Last JSON backup: {1} · saved PCs: {2}", "上次 JSON 备份：{1} · 已保存 PC {2} 台", "最後の JSON バックアップ: {1} · 保存済み PC {2} 台", "Последняя JSON-копия: {1} · сохранено ПК: {2}", "สำรองข้อมูล JSON ล่าสุด: {1} · คอมพิวเตอร์ที่บันทึกไว้ {2} เครื่อง");
     row("backup_tokens_title", "백업에 토큰 포함", "Include tokens in backup", "备份中包含令牌", "バックアップにトークンを含める", "Включить токены в копию", "รวมโทเค็นในไฟล์สำรอง");
     row("backup_tokens_sub", "끄면 PC 페어링 토큰을 파일에 쓰지 않아요 (기본값, 안전).", "When off, PC pairing tokens are not written to the file (default, safer).", "关闭时不会把 PC 配对令牌写入文件（默认，更安全）。", "オフにすると PC のペアリングトークンをファイルに書きません（既定・安全）。", "Выключено — токены сопряжения ПК не записываются в файл (по умолчанию, безопаснее).", "ปิดไว้จะไม่เขียนโทเค็นจับคู่ PC ลงในไฟล์ (ค่าเริ่มต้น ปลอดภัยกว่า)");
     row("backup_export_btn", "백업 내보내기", "Export backup", "导出备份", "バックアップを書き出す", "Экспорт копии", "ส่งออกไฟล์สำรอง");

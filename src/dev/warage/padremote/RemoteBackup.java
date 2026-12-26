@@ -182,6 +182,53 @@ public final class RemoteBackup {
     return "PadRemote-backup-" + stamp + ".json";
   }
 
+  /**
+   * v0.1.5: one-line status for the backup card — when the last JSON backup was exported and
+   * how many PCs are saved ("마지막 JSON 백업: 12월 26일 16:05 (방금 전) · 저장된 PC 2대"). An
+   * install that never exported shows "아직 없음" instead of a date. The clock is a parameter so
+   * the desktop JVM tests can pin it.
+   */
+  public static String lastBackupLine(long lastBackupMs, int profileCount, long nowMs) {
+    String when;
+    if (lastBackupMs <= 0L) {
+      when = Lang.t("backup_last_never");
+    } else {
+      when = localStamp(lastBackupMs) + " (" + ProfileStatus.ageText(nowMs, lastBackupMs) + ")";
+    }
+    return Lang.f("backup_last_line", when, String.valueOf(Math.max(0, profileCount)));
+  }
+
+  /** Local month/day + 24h time stamp in the active language ("12월 26일 16:05"). */
+  public static String localStamp(long ms) {
+    String lang = Lang.language();
+    String pattern;
+    Locale locale;
+    if ("ko".equals(lang)) {
+      pattern = "M월 d일 HH:mm";
+      locale = Locale.KOREAN;
+    } else if ("ja".equals(lang)) {
+      pattern = "M月d日 HH:mm";
+      locale = Locale.JAPANESE;
+    } else if ("zh".equals(lang)) {
+      pattern = "M月d日 HH:mm";
+      locale = Locale.SIMPLIFIED_CHINESE;
+    } else if ("ru".equals(lang)) {
+      pattern = "d MMM HH:mm";
+      locale = new Locale("ru");
+    } else if ("th".equals(lang)) {
+      pattern = "d MMM HH:mm";
+      locale = new Locale("th", "TH");
+    } else {
+      pattern = "MMM d, HH:mm";
+      locale = Locale.ENGLISH;
+    }
+    try {
+      return new SimpleDateFormat(pattern, locale).format(new Date(ms));
+    } catch (RuntimeException e) {
+      return "";
+    }
+  }
+
   // ---------------------------------------------------------------- export
 
   /** Serializes the backup as pretty-printed JSON (UTF-8 text; tokens only when opted in). */

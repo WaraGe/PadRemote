@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.4.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.5.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,15 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.5 additions
+
+- **Pipelined request deadline + slot bookkeeping**: `_RequestDeadlineReader.begin_request()` starts the 5 s whole-request clock at request begin when the buffer already holds bytes of a pipelined request (pulled in by the previous request's read), so a client sending one request plus a single byte of the next can no longer hold the connection for the 30 s idle timeout. The connection-cap slot is released only in `shutdown_request()`; a worker-thread start failure is released there once by socketserver instead of being decremented twice (which used to free another connection's slot and let the cap be exceeded).
+- **Client reset is a quiet disconnect**: `_RequestDeadlineReader._recv_more` treats an `OSError` such as `ConnectionResetError` from `recv` as EOF, so a phone that closed its tab or dropped Wi-Fi no longer makes socketserver print a traceback (the deadline check on `TimeoutError` is unchanged).
+- **Log-line and request-edge guards**: `sanitize_log_path()` flattens U+2028 / U+2029 to `?` like C0/C1 controls. Requests over the http.server line limits answer 414 (long URL) / 431 (long header) with `Connection: close`; a non-UTF-8 request target answers 404 and a non-UTF-8 method 501 without disturbing later requests.
+- **Win32 exception boundaries**: `_try_keyup` / `_try_mouse_up` catch `BaseException` so an interrupt during the unwind cannot skip the remaining releases; `clipboard_set()` maps `GlobalAlloc` / `GlobalLock` exceptions to `BackendError` and still frees the HGLOBAL.
+- **PWA v0.1.5** (`web/`): service worker cache `padremote-v0.1.5`; `APP_VERSION = "0.1.5"`; `MIN_SERVER_COMPAT` stays `0.0.6`; `/setup.js` stays excluded from the shell cache. The backup card shows one line — `마지막 JSON 백업: 12월 26일 16:05 (방금 전) · 저장된 PC 2대` — from `localStorage["padremote.lastBackupAt"]` (written after a successful export) and the saved connection count. Copy feedback (`✓ 복사됨` / `복사 실패`) on the PWA and `/setup` restores immediately on `visibilitychange` (hidden) / `pagehide`; surrogate-safe cuts (`cutUnits`, `diagOneLine`) keep emoji whole in diagnostics, chip labels and backups.
+- **Server version**: `0.1.5` (`GET /api/status` → `version: "0.1.5"`, `GET /api/ping` → `serverVersion: "0.1.5"`). No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
 
 ## v0.1.4 additions
 

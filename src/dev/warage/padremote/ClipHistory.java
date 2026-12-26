@@ -70,7 +70,7 @@ public final class ClipHistory {
   static String clean(String s) {
     if (s == null) return "";
     String t = s.trim();
-    if (t.length() > MAX_ENTRY) t = t.substring(0, MAX_ENTRY);
+    if (t.length() > MAX_ENTRY) t = TextLimits.cut(t, MAX_ENTRY);
     return t;
   }
 
