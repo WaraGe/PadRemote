@@ -1,3 +1,5 @@
+<div align="center">
+
 # PadRemote
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)
@@ -98,3 +100,5 @@ JVM과 Python 자동 테스트로 제어 명령과 서버 응답을 확인했습
 ## 크레딧 · 라이선스
 
 - GPL-3.0-only. UI 디자인 시스템은 PadFont/PadCTS를 거쳐 [wolfdate25/ember](https://github.com/wolfdate25/ember)(GPL-3.0-only)에서 적응했습니다 — [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+</div>
