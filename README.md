@@ -4,10 +4,11 @@
 
 **Wi‑Fi 하나로 PC를 트랙패드·리모컨·클립보드/링크 전송으로 다루는 세트** — Windows PC 동반 서버(Python 표준 라이브러리만), PC가 직접 서빙하는 iPhone 웹 앱(PWA), 그리고 PadFont·PadCTS와 같은 리퀴드 글래스 프레임의 Android 태블릿 앱.
 
-- 최신 버전: **v0.1.14** (`versionCode 24`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.14.apk`, `PadRemote-0.1.14.apk.sha256`, `PadRemote-pc-server.zip`
+- 최신 버전: **v0.1.15** (`versionCode 25`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.15.apk`, `PadRemote-0.1.15.apk.sha256`, `PadRemote-pc-server.zip`
 - 서명 지문 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- v0.1.14 변경점: PC 연결 품질 한 줄 요약 — 연결 배지 아래에 현재 지연(`12ms · 양호` / `85ms · 보통` / `210ms · 느림`)을 보여 주고, 최근 성공 5회의 중앙값과 비교해 `평소 12ms` 또는 `평소보다 느림`을 덧붙여요(`ConnectionQuality`, RustDesk 품질 모니터·Remotle 벤치마크). 연결에 실패하면 가장 흔한 원인(토큰 확인 필요 · 응답 없음(PC 절전·방화벽) · 연결 거부 · 주소 확인 · 서버 오류)을 한 줄로 알려 주고 바로 아래 `빠른 재연결` 버튼으로 원터치 복구를 실행해요(Android·PWA, 360dp 줄바꿈 안전). 교차 보안·파서 감사로 진단 보고서가 `access_token=`·`refresh_token=`·`client_secret=`·`id_token=`·`my_password=`·`x-api-key`·`x-session-id` 같은 접두사 붙은 비밀 키를 가리고(Android·PWA), `AppUpdater` JSON은 비문자열 `tag_name`·자산 필드, 비불리언 `prerelease`/`draft`, `1e999`(Infinity)를 거부하며, `RemoteBackup`·`RemoteProtocol`도 비유한 숫자와 잘못된 쉼표 문법을 거부해요. PWA 원터치 복구의 지연 표시가 `/api/status` 한 왕복만 재도록 고쳤어요 — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.15 변경점: PC 연결 품질 줄이 최근 성공 표본의 최소~최대 지연 범위·흔들림·표본 수를 함께 보여 줘요 — `12ms · 양호 · 평소 12ms (8~19ms · 흔들림 3ms · 표본 5개)`(표본 2개 미만은 요약만, Remotle Jitter 벤치마크). 내 단축키 칩은 `고정한 단축키 3/8 · 순서: Enter → Esc → Ctrl+C` 상태 줄, 한 번 누르면 해제되는 편집 모드, 확인 창을 거치는 `전체 초기화`로 관리해요(Android·PWA, 360dp 줄바꿈 안전). 교차 보안 감사로 진단 보고서가 `accessToken=`·`refreshToken=`·`clientSecret=`·`idToken=`·`myPassword=`·`sessionId=`·`xApiKey=`·`privateKey=` 같은 lowerCamelCase 비밀 키를 가리고(`mytoken=`·`privacy key`는 그대로), `AppUpdater`·`RemoteProtocol`은 숫자 없는 태그(`"v"`, `"vv"`, `"v-"`, `"v."`)를 버전으로 받지 않으며(`isVersionToken`), `ConnectionQuality.addSample`·PWA RTT 측정·`qualityValidSamples`의 추가 발굴 버그도 고쳤어요 — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.15 변경점: PC 연결 품질 한 줄 요약 — 연결 배지 아래에 현재 지연(`12ms · 양호` / `85ms · 보통` / `210ms · 느림`)을 보여 주고, 최근 성공 5회의 중앙값과 비교해 `평소 12ms` 또는 `평소보다 느림`을 덧붙여요(`ConnectionQuality`, RustDesk 품질 모니터·Remotle 벤치마크). 연결에 실패하면 가장 흔한 원인(토큰 확인 필요 · 응답 없음(PC 절전·방화벽) · 연결 거부 · 주소 확인 · 서버 오류)을 한 줄로 알려 주고 바로 아래 `빠른 재연결` 버튼으로 원터치 복구를 실행해요(Android·PWA, 360dp 줄바꿈 안전). 교차 보안·파서 감사로 진단 보고서가 `access_token=`·`refresh_token=`·`client_secret=`·`id_token=`·`my_password=`·`x-api-key`·`x-session-id` 같은 접두사 붙은 비밀 키를 가리고(Android·PWA), `AppUpdater` JSON은 비문자열 `tag_name`·자산 필드, 비불리언 `prerelease`/`draft`, `1e999`(Infinity)를 거부하며, `RemoteBackup`·`RemoteProtocol`도 비유한 숫자와 잘못된 쉼표 문법을 거부해요. PWA 원터치 복구의 지연 표시가 `/api/status` 한 왕복만 재도록 고쳤어요 — [CHANGELOG.md](CHANGELOG.md)
 - v0.1.13 변경점: 단축키 프리셋 — 키보드 카드 맨 위에 한 줄 컴팩트 프리셋(`Alt+Tab`, `Win+Shift+S 캡처`, `Ctrl+C`/`V`, `바탕 화면`, 미디어 이전/재생/다음)과 멀티 모니터 프리셋(`Win+Shift+←/→` 현재 창 이동, `Win+P` 화면 모드)을 더했어요. 360dp 폰에서는 가로로 스크롤되고 태블릿 가로모드에서는 한 줄에 다 들어가며, 모든 조합은 PC 서버가 이미 허용하는 키 표(`parse_combo_action`) 안에서만 보내요. 프리셋을 길게 누르면 `내 단축키 칩`으로 고정돼요(Unified Remote Quick Actions 벤치마크, Android·PWA). 교차 보안 감사로 `AppUpdater`·`RemoteBackup` JSON 파서가 `01`·`1.`·`.5`·`+1` 같은 비표준 숫자를 RFC 8259대로 거부하고, `RemoteProtocol` 서버 응답 파서도 같은 엄격 규칙과 잘못된 escape 거부를 따르며, 진단 보고서가 `"password":"…"` 같은 따옴표로 닫힌 비밀 값과 `cookie`·`session_id`·`Cookie:` 헤더를 가려요. 버전 비교는 아랍어·전각 숫자를 무시하고 아주 긴 숫자도 넘침 없이 비교하며(`compareNumeric`) `beta.2 < beta.10` 프리릴리스 순서를 고쳤어요 — [CHANGELOG.md](CHANGELOG.md)
 - v0.1.12 변경점: 교차 감사·라이브 리핏 — 업데이터 JSON 파서가 문자열 안의 날것 제어 문자(U+0000–U+001F)를 RFC 8259대로 거부하고, 진단 보고서가 PEM 개인 키 블록(`-----BEGIN … PRIVATE KEY-----`, 잘린 블록·PGP 포함)을 `[REDACTED]`로 가리며 짝 없는 서로게이트를 먼저 버려요. 다운로드 진행률은 `done*100` Long 넘침 없이 99%로 계산하고(`AppUpdater.progressPercent`), APK 제공자 projection에서 NBSP·전각 공백·BOM·제로폭 같은 보이지 않는 열 이름을 버려요. 태블릿(≥600dp)의 세로 카드·팝업 버튼은 내용 폭 알약(WRAP_CONTENT)으로 바뀌고, 팝업이 열린 채 시스템 글꼴 크기·화면 밀도를 바꾸면 팝업 글자를 1.25/1.2배 상한으로 다시 계산해 창을 다시 재며(`refitActiveDialogText`·`resizeActiveDialog`) 회전·크기 변경 때도 팝업 폭이 새 화면을 따라가요. PWA도 진단 보고서의 PEM 가림·13자리 이상 hex MAC 완전 마스킹·넓은 화면 `.btn.full` 알약을 맞췄어요 — [CHANGELOG.md](CHANGELOG.md)
 - v0.1.11 변경점: 버튼·팝업 글자 크기 전수 감사 — 팝업 제목 20→17sp·본문 15→14sp·버튼 15sp/50dp→14sp/40dp·여백 28→20dp, 페이지 버튼 50→40dp·키 그리드 48→40dp(12sp)·선택 칸 46→40dp, 시스템 글꼴 배율은 팝업 1.25배·버튼/머리줄 1.2배까지만 반영해요(`UiScale`·`Views.cappedText`·`sizeDialogText`). 업데이트 팝업 요약은 화면에 보이는 만큼만(폰 ≈ 320자·태블릿 480자 상한, 고정 700자 제거), 태블릿 가로 액션 줄은 420dp로 묶고(`CappedRow`), 설정 8묶음 머리줄은 14sp 두 줄 줄바꿈+11sp 부제로 바꿨어요. PWA는 버튼 40px/14px·확인 창 85dvh 상한 스크롤·여백 20px·제목 17px/본문 14px. 감사 수정: `summarizeBody` 표 구분선·가로줄 정리, `DiagnosticReport.maskMac`의 13자리 이상 hex 부분 노출 차단, PWA DST 날짜 계산, 연결 테스트 후 배지 갱신, 다운로드 진행률 마지막 100% 누락 수정 — [CHANGELOG.md](CHANGELOG.md)
@@ -30,7 +31,7 @@
 |---|---|---|
 | Windows PC 서버 | `pc-server/` | Python 3.9+ 표준 라이브러리만 사용(서드파티 패키지 0). Win32 `ctypes`로 실제 마우스 이동/클릭/스크롤, 키보드, 볼륨·미디어 키, 클립보드 읽기/쓰기, URL 열기, 화면 잠금/끄기/절전/재시작/종료. 콘솔과 설정 페이지에 QR 코드·LAN IP 표시. `start-windows.bat` / `setup-windows.ps1` 원클릭 실행. |
 | iPhone 웹 앱 (PWA) | `pc-server/web/` | PC 서버가 그대로 서빙. `manifest.webmanifest`, 홈 화면 추가(iOS), 트랙패드·미디어·전송·설정 3탭, 순수 뉴트럴 라이트/다크. |
-| Android 태블릿 앱 | `src/` → `PadRemote-0.1.14.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
+| Android 태블릿 앱 | `src/` → `PadRemote-0.1.15.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
 
 ## 기능 (3개 탭, 섹션 분리)
 
@@ -68,6 +69,7 @@
 - **백업 스탬프 한 줄 (v0.1.5)**: PC 연결 카드의 백업 영역에 `마지막 JSON 백업: 12월 26일 16:05 (방금 전) · 저장된 PC 2대` 한 줄을 표시해요. 내보내기가 실제로 성공하면 시각을 기억하고(Android는 `SafePrefs`의 `long`, PWA는 `localStorage`), 아직 백업한 적 없으면 `아직 없음`으로 보여 줘요.
 - **백업 변경 감지 힌트 (v0.1.6)**: PC 연결 카드의 `마지막 JSON 백업` 줄이 마지막 내보내기 내용(PC 프로필·URL/단축키 칩·트랙패드 설정, 토큰 제외)의 지문과 지금을 비교해 같은 내용이면 `· 지금과 같음`, PC·칩·설정이 바뀌었으면 `· 이후 변경됨`을 덧붙여요(Android·PWA).
 - **버튼·팝업 글자 크기 감사 (v0.1.11)**: 40dp 버튼·17/14sp 팝업·20dp 여백·글꼴 배율 1.25/1.2배 상한(`UiScale`), 업데이트 팝업 요약 화면별 한도, 태블릿 가로 버튼 줄 420dp 상한, 설정 8묶음 머리줄 두 줄 줄바꿈, PWA 버튼 40px·85dvh 스크롤 확인 창, PC `/setup` 컴팩트 규칙.
+- **지연 범위·흔들림 · 고정 단축키 칩 관리 (v0.1.15)**: 연결 품질 줄에 최근 표본의 `8~19ms` 범위·`흔들림 3ms` 지터·`표본 5개`를 덧붙이고(`ConnectionQuality.minMs`·`maxMs`·`jitterMs`·`sampleCount`), 고정한 내 단축키 칩 위에 개수·순서 상태 줄과 `칩 편집 (원탭 해제)`·`전체 초기화`(확인 창) 버튼을 두었어요(Android·PWA).
 - **연결 품질 한 줄 요약 · 빠른 재연결 (v0.1.14)**: 트랙패드 연결 배지 아래와 PC 연결 카드에 `12ms · 양호` / `85ms · 보통` / `210ms · 느림`을 표시하고, 최근 성공 5회 중앙값과 비교해 `평소 12ms` / `평소보다 느림`을 덧붙여요(`ConnectionQuality`). 실패 시에는 원인 힌트(토큰·PC 절전·방화벽·같은 Wi‑Fi)와 `빠른 재연결` 버튼을 보여 줘요(Android·PWA).
 - **단축키 프리셋 · 멀티 모니터 (v0.1.13)**: 키보드 카드 맨 위 한 줄 컴팩트 프리셋(`Alt+Tab` · `Win+Shift+S 캡처` · `Ctrl+C`/`V` · `바탕 화면` · 이전/재생/다음)과 멀티 모니터 프리셋(`Win+Shift+←/→` 창 이동 · `Win+P` 화면 모드). 가로 스크롤 한 줄이라 360dp에서도 줄바꿈·잘림이 없고, 길게 누르면 내 단축키 칩으로 고정돼요(Android·PWA).
 - **교차 감사·라이브 리핏 (v0.1.12)**: 업데이터 JSON 파서의 날것 제어 문자 거부(RFC 8259), PEM 개인 키 블록(`[REDACTED]`, 잘린 블록·PGP 포함) 가림과 짝 없는 서로게이트 제거, `AppUpdater.progressPercent`의 `done*100` Long 넘침 수정, `UpdateProvider` projection의 보이지 않는 열 이름(NBSP·U+3000·BOM·제로폭) 제거, 태블릿 세로 버튼 WRAP_CONTENT 알약(`UiScale.verticalButtonWidthSpec`), 열려 있는 팝업 글꼴 배율·밀도 실시간 재계산과 회전 시 팝업 폭 재조정(`refitActiveDialogText`·`resizeActiveDialog`·`dialogWidthPx`), `GlassDock` null-safe 접근성 조회, PWA PEM 가림·MAC 마스킹 Android 정합·넓은 화면 `.btn.full` 알약.
@@ -94,7 +96,7 @@
 Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 화면에 추가**.
 
 ### 3) Android (OPD2515 등)
-`PadRemote-0.1.14.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
+`PadRemote-0.1.15.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
 
 ## 보안
 

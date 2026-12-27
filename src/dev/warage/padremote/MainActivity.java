@@ -61,7 +61,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.14 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.15 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -142,6 +142,8 @@ public final class MainActivity extends Activity {
   // v0.0.4: modifier lock ("ctrl+shift"), quick chips (URL + shortcut) and per-PC last status.
   private String modifierLock = "";
   private List<QuickChips.Chip> chips = new ArrayList<>();
+  // v0.1.15: pinned shortcut chip edit mode — a tap on a pinned chip unpins it right away.
+  private boolean chipEditMode = false;
   private List<ProfileStatus.Entry> profileStatuses = new ArrayList<>();
   private String wolNotice;
   private boolean wolNoticeError;
@@ -357,6 +359,8 @@ public final class MainActivity extends Activity {
       tokenRevealed = state.getBoolean("tokenRevealed", false);
       recoveryStep = state.getInt("recoveryStep", ConnectionRecovery.STEP_NONE);
       recoveryAttempted = state.getBoolean("recoveryAttempted", false);
+      // v0.1.15: chip edit mode survives a recreate (rotation while unpinning).
+      chipEditMode = state.getBoolean("chipEditMode", false);
       // v0.1.14: restore the recent RTT samples so the typical-latency note survives a recreate.
       ArrayList<Integer> savedSamples = state.getIntegerArrayList("rttSamples");
       if (savedSamples != null) {
@@ -421,6 +425,7 @@ public final class MainActivity extends Activity {
     out.putBoolean("tokenRevealed", tokenRevealed);
     out.putInt("recoveryStep", recoveryStep);
     out.putBoolean("recoveryAttempted", recoveryAttempted);
+    out.putBoolean("chipEditMode", chipEditMode);
     out.putIntegerArrayList("rttSamples", new ArrayList<>(rttSamples));
     out.putString("settingsGroup", settingsGroup == null ? "" : settingsGroup);
     out.putString("updateRetryVersion", updateRetryVersion == null ? "" : updateRetryVersion);
@@ -3096,27 +3101,60 @@ public final class MainActivity extends Activity {
         () -> pinKeyChip("ctrl_s", Lang.t("key_ctrl_s")));
 
     // ---- v0.0.4 quick shortcut chips: long-press any key above to pin it here ----
+    // v0.1.15: one-glance count / order line, one-tap unpin edit mode and reset-all (confirm).
     Views.divider(card);
     Views.caption(card, Lang.t("chips_key_sec"));
     List<QuickChips.Chip> keyChips = QuickChips.keys(chips);
     if (keyChips.isEmpty()) {
+      chipEditMode = false;
       Views.caption(card, Lang.t("chips_key_empty"));
     } else {
+      TextView keyChipOrder =
+          Views.caption(
+              card,
+              Lang.f(
+                  "chips_key_status",
+                  String.valueOf(keyChips.size()),
+                  String.valueOf(QuickChips.MAX),
+                  QuickChips.keyOrder(keyChips, " → ")));
+      // Wraps inside the card at 360dp and tablet landscape (no singleLine / ellipsize).
+      keyChipOrder.setContentDescription(keyChipOrder.getText());
+      if (chipEditMode) Views.caption(card, Lang.t("chips_key_edit_hint"));
       for (int start = 0; start < keyChips.size(); start += 4) {
         LinearLayout row = hrow(card, start == 0 ? 2 : 0);
         int end = Math.min(start + 4, keyChips.size());
         for (int i = start; i < end; i++) {
           final QuickChips.Chip chip = keyChips.get(i);
-          Button cb = gridButton(row, chip.displayLabel(), false, () -> keyTap(chip.value, chip.displayLabel()));
-          cb.setContentDescription(Lang.f("a11y_chip_key", chip.displayLabel()));
-          cb.setOnLongClickListener(
-              v -> {
-                confirmDeleteChip(chip);
-                return true;
-              });
+          if (chipEditMode) {
+            // v0.1.15: edit mode — one tap unpins the chip immediately (no confirm dialog).
+            Button cb =
+                gridButton(
+                    row, "✕ " + chip.displayLabel(), true, () -> removeKeyChipOneTap(chip));
+            cb.setContentDescription(Lang.f("chips_key_remove_a11y", chip.displayLabel()));
+          } else {
+            Button cb =
+                gridButton(
+                    row, chip.displayLabel(), false, () -> keyTap(chip.value, chip.displayLabel()));
+            cb.setContentDescription(Lang.f("a11y_chip_key", chip.displayLabel()));
+            cb.setOnLongClickListener(
+                v -> {
+                  confirmDeleteChip(chip);
+                  return true;
+                });
+          }
         }
         for (int i = end - start; i < 4; i++) addSpacer(row);
       }
+      LinearLayout keyChipManageRow = Views.actions(card);
+      Views.button(
+          keyChipManageRow,
+          Lang.t(chipEditMode ? "chips_key_edit_done" : "chips_key_edit_btn"),
+          () -> {
+            chipEditMode = !chipEditMode;
+            haptic(8);
+            render();
+          });
+      Views.button(keyChipManageRow, Lang.t("chips_reset_btn"), this::confirmResetKeyChips);
     }
     Views.caption(card, Lang.t("chips_key_hint"));
 
@@ -3266,7 +3304,45 @@ public final class MainActivity extends Activity {
         () -> {
           chips = QuickChips.remove(chips, chip);
           RemotePrefs.saveChips(this, chips);
+          if (QuickChips.keys(chips).isEmpty()) chipEditMode = false;
           toast(Lang.f("chips_deleted_toast", chip.displayLabel()));
+          render();
+        },
+        null,
+        true);
+  }
+
+  /**
+   * v0.1.15: one-tap unpin in chip edit mode — removes the chip right away (no confirmation
+   * dialog) and leaves the edit mode once the last pinned chip is gone.
+   */
+  private void removeKeyChipOneTap(final QuickChips.Chip chip) {
+    if (chip == null) return;
+    chips = QuickChips.remove(chips, chip);
+    RemotePrefs.saveChips(this, chips);
+    if (QuickChips.keys(chips).isEmpty()) chipEditMode = false;
+    haptic(8);
+    toast(Lang.f("chips_key_removed_toast", chip.displayLabel()));
+    render();
+  }
+
+  /**
+   * v0.1.15: reset-all for pinned shortcut chips behind an opaque confirmation dialog. Only the
+   * shortcut chips are removed; fast URL chips stay as they are.
+   */
+  private void confirmResetKeyChips() {
+    final int count = QuickChips.keys(chips).size();
+    if (count == 0) return;
+    showGlassDialog(
+        Lang.t("chips_reset_title"),
+        Lang.f("chips_reset_body", String.valueOf(count)),
+        Lang.t("chips_reset_ok"),
+        Lang.t("power_cancel"),
+        () -> {
+          chips = QuickChips.clearKeys(chips);
+          RemotePrefs.saveChips(this, chips);
+          chipEditMode = false;
+          toast(Lang.t("chips_reset_done_toast"));
           render();
         },
         null,

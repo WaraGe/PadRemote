@@ -4,10 +4,11 @@
 
 **1 つの Wi‑Fi で PC をトラックパッド・リモコン・クリップボード/リンク送信に使うセット** — Windows PC の常駐サーバー（Python 標準ライブラリのみ）、PC が直接配信する iPhone ウェブアプリ（PWA）、そして PadFont・PadCTS と同じリキッドグラス枠の Android タブレットアプリ。
 
-- 最新バージョン: **v0.1.14**（`versionCode 24`）· パッケージ `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- ダウンロード: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.14.apk`、`PadRemote-0.1.14.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新バージョン: **v0.1.15**（`versionCode 25`）· パッケージ `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- ダウンロード: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.15.apk`、`PadRemote-0.1.15.apk.sha256`、`PadRemote-pc-server.zip`
 - 署名証明書の指紋 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release、RSA 2048、v3 のみ）
-- v0.1.14 の変更点：PC 接続品質の 1 行要約 — 接続バッジの下に現在の遅延（`12ms · 양호` / `85ms · 보통` / `210ms · 느림`）を表示し、直近 5 回の成功の中央値と比べて `평소 12ms`（普段 12ms）または `평소보다 느림`（普段より遅い）を添えます（`ConnectionQuality`、RustDesk 品質モニター・Remotle ベンチマーク）。失敗時は最有力の原因（トークン・PC スリープ・ファイアウォール・同じ Wi‑Fi・サーバーエラー）を 1 行で示し、直下の `빠른 재연결`（クイック再接続）ボタンでワンタップ復旧を実行します（Android・PWA、360dp で安全に折り返し）。クロス監査：診断レポートは接頭辞付きの秘密キー（`access_token=`・`refresh_token=`・`client_secret=`・`id_token=`・`my_password=`・`x-api-key`・`x-session-id`）も隠し（Android・PWA）、`AppUpdater` JSON は文字列でない `tag_name`・アセット項目、ブールでない `prerelease`/`draft`、`1e999`（Infinity）を拒否し、`RemoteBackup`・`RemoteProtocol` も非有限の数値と壊れたカンマ区切りを拒否します。PWA ワンタップ復旧の遅延は `/api/status` の 1 往復だけを計測するよう修正しました — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.15 の変更点：接続品質の行が直近の成功サンプルの最小〜最大遅延範囲・揺らぎ・サンプル数を表示します — `12ms · 양호 · 평소 12ms (8~19ms · 흔들림 3ms · 표본 5개)`（2 サンプル未満は要約のみ、Remotle Jitter ベンチマーク）。固定したショートカットチップには件数・順番の要約行（`고정한 단축키 3/8 · 순서: Enter → Esc → Ctrl+C`）、タップで外れる編集モード、確認画面付きの `전체 초기화` を追加（Android·PWA、360dp 折り返し安全）。交差セキュリティ監査で診断レポートが lowerCamelCase の秘密キー（`accessToken=`・`refreshToken=`・`clientSecret=`・`idToken=`・`myPassword=`・`sessionId=`・`xApiKey=`・`privateKey=`）を伏せ、`mytoken=`・`privacy key` はそのまま残し、`AppUpdater`・`RemoteProtocol` は数字のないタグ（`"v"`・`"vv"`・`"v-"`・`"v."`）を `isVersionToken` で拒否、`ConnectionQuality.addSample`・PWA の RTT 計測・`qualityValidSamples` の追加不具合も修正しました — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.15 の変更点：PC 接続品質の 1 行要約 — 接続バッジの下に現在の遅延（`12ms · 양호` / `85ms · 보통` / `210ms · 느림`）を表示し、直近 5 回の成功の中央値と比べて `평소 12ms`（普段 12ms）または `평소보다 느림`（普段より遅い）を添えます（`ConnectionQuality`、RustDesk 品質モニター・Remotle ベンチマーク）。失敗時は最有力の原因（トークン・PC スリープ・ファイアウォール・同じ Wi‑Fi・サーバーエラー）を 1 行で示し、直下の `빠른 재연결`（クイック再接続）ボタンでワンタップ復旧を実行します（Android・PWA、360dp で安全に折り返し）。クロス監査：診断レポートは接頭辞付きの秘密キー（`access_token=`・`refresh_token=`・`client_secret=`・`id_token=`・`my_password=`・`x-api-key`・`x-session-id`）も隠し（Android・PWA）、`AppUpdater` JSON は文字列でない `tag_name`・アセット項目、ブールでない `prerelease`/`draft`、`1e999`（Infinity）を拒否し、`RemoteBackup`・`RemoteProtocol` も非有限の数値と壊れたカンマ区切りを拒否します。PWA ワンタップ復旧の遅延は `/api/status` の 1 往復だけを計測するよう修正しました — [CHANGELOG.md](CHANGELOG.md)
 - v0.1.13 の変更点：ショートカットプリセット — キーボードカードの先頭に 1 行のコンパクトなプリセット列（`Alt+Tab`、`Win+Shift+S` キャプチャ、`Ctrl+C`/`V`、デスクトップ、メディアの前へ/再生/次へ）とマルチモニタープリセット（`Win+Shift+←/→` 現在のウィンドウを移動、`Win+P` 表示モード）を追加しました。360dp のスマホでは横にスクロールし、タブレット横画面では 1 行に収まり、どの組み合わせも PC サーバーがすでに許可しているキー表（`parse_combo_action`）の中だけから送ります。プリセットを長押しすると「マイショートカットチップ」に固定できます（Unified Remote Quick Actions ベンチマーク、Android・PWA）。クロスセキュリティ監査：`AppUpdater`・`RemoteBackup` の JSON パーサーが `01`・`1.`・`.5`・`+1` などの非標準の数値を RFC 8259 どおりに拒否し、`RemoteProtocol` のサーバー応答パーサーも同じ厳格な数値・エスケープ規則に従います。診断レポートは `"password":"…"` のような引用符で囲まれた秘密の値と `cookie`・`session_id`・`Cookie:` ヘッダーを隠します。バージョン比較はアラビア数字・全角数字を無視し、桁の大きい数字もオーバーフローせず比較し（`compareNumeric`）、`beta.2 < beta.10` のプレリリース順も直しました — [CHANGELOG.md](CHANGELOG.md)
 - v0.1.12 の変更点：クロス監査とライブ再レイアウト — アップデータの JSON パーサーが文字列内の生の制御文字（U+0000–U+001F）を RFC 8259 どおりに拒否し、診断レポートは PEM 秘密鍵ブロック（`-----BEGIN … PRIVATE KEY-----`、途中で切れたブロック・PGP を含む）を `[REDACTED]` に隠し、対になっていないサロゲートを先に除去します。ダウンロード進捗は `done*100` の Long オーバーフローをせず 99% で計算し（`AppUpdater.progressPercent`）、APK プロバイダーの projection は NBSP・全角空白・BOM・ゼロ幅といった見えない列名を捨てます。タブレット（≥600dp）の縦並びカード/ポップアップのボタンは内容幅のピル（WRAP_CONTENT）になり、ポップアップを開いたままシステムの文字サイズ・画面密度を変えると 1.25/1.2 倍上限で文字を再計算して窓を測り直し（`refitActiveDialogText` · `resizeActiveDialog`）、回転・サイズ変更でもポップアップ幅が新しい画面に追従します。PWA も PEM の隠蔽・13 桁以上の hex MAC の完全マスク・ワイド画面の `.btn.full` ピルを合わせました — [CHANGELOG.md](CHANGELOG.md)
 - v0.1.11 の変更点：ボタン・ポップアップの文字サイズを全面監査 — ポップアップ見出し 20→17sp・本文 15→14sp・ボタン 15sp/50dp→14sp/40dp・余白 28→20dp、ページボタン 50→40dp、キーグリッド 48→40dp（12sp）、選択セル 46→40dp。システム文字サイズはポップアップ 1.25 倍・ボタン/見出し 1.2 倍までのみ反映（UiScale・Views.cappedText・sizeDialogText）。更新ポップアップの要約は画面に見える分だけ（スマホ約 320 字・タブレット上限 480 字、固定 700 字は廃止）、タブレットの横ボタン行は 420dp に制限（CappedRow）、設定 8 グループ見出しは 14sp の 2 行折り返し＋11sp ステータス。PWA はボタン 40px/14px・確認ダイアログ 85dvh スクロール（余白 20px、見出し 17px/本文 14px）。修正：summarizeBody の Markdown 区切り線整理、DiagnosticReport.maskMac の 13 桁以上 hex の先頭 6 桁漏えい防止、PWA の夏時間日付計算、接続テスト後のバッジ更新、ダウンロード進捗の最後の 100% 取りこぼし — [CHANGELOG.md](CHANGELOG.md)
@@ -30,7 +31,7 @@
 |---|---|---|
 | Windows PC サーバー | `pc-server/` | Python 3.9+ 標準ライブラリのみ（サードパーティ 0）。Win32 `ctypes` で実際のマウス移動/クリック/スクロール、キーボード、音量・メディアキー、クリップボード読み書き、URL を開く、画面ロック/オフ/スリープ/再起動/シャットダウン。コンソールと設定ページに QR コードと LAN IP を表示。`start-windows.bat` / `setup-windows.ps1` でワンクリック起動。 |
 | iPhone ウェブアプリ（PWA） | `pc-server/web/` | PC サーバーがそのまま配信。`manifest.webmanifest`、iOS のホーム画面に追加、3 タブ（トラックパッド · メディア/送信 · 接続/設定）、純中立のライト/ダーク。 |
-| Android タブレットアプリ | `src/` → `PadRemote-0.1.14.apk` | PadFont/PadCTS v1.2.2+ のリキッドグラス枠（3 タブのフローティングドック、アイコン 5 種、アプリ内更新）。 |
+| Android タブレットアプリ | `src/` → `PadRemote-0.1.15.apk` | PadFont/PadCTS v1.2.2+ のリキッドグラス枠（3 タブのフローティングドック、アイコン 5 種、アプリ内更新）。 |
 
 ## 機能（3 タブ、セクションを明確に分離）
 
@@ -67,6 +68,7 @@
 - **バックアップ時刻の 1 行 (v0.1.5)**: PC 接続カードのバックアップ欄に `最後の JSON バックアップ: … · 保存済み PC N 台` を 1 行で表示します。書き出しが実際に成功すると時刻を記憶し（Android は `SafePrefs` の `long`、PWA は `localStorage`）、未書き出しなら「まだありません」と表示します。
 - **バックアップ変更ヒント (v0.1.6)**: PC 接続カードの「最後の JSON バックアップ」行が、書き出し時点の内容（PC プロフィール・URL/ショートカットチップ・トラックパッド設定、トークンは含まない）の指紋と現在を比べ、同じなら ` · 現在と同じ`、PC・チップ・設定が変わっていれば ` · その後変更あり` を付けます（Android・PWA）。
 - **ボタン・ポップアップ文字サイズ監査 (v0.1.11)**：40dp ボタン・17/14sp ポップアップ・20dp 余白・文字拡大 1.25/1.2 倍上限（UiScale）、画面別の更新要約上限、420dp のタブレット横ボタン行、2 行設定見出し、PWA 40px ボタン／85dvh スクロール確認ダイアログ、PC /setup のコンパクト化。
+- **遅延範囲・揺らぎ · 固定ショートカットチップ管理 (v0.1.15)**：接続品質の行に直近サンプルの `8~19ms` 範囲・`흔들림 3ms` の揺らぎ・`표본 5개` を追加し（`ConnectionQuality.minMs`・`maxMs`・`jitterMs`・`sampleCount`）、固定したショートカットチップに件数・順番の状態行と `칩 편집 (원탭 해제)`・`전체 초기화`（確認画面）ボタンを置きました（Android·PWA）。
 - **接続品質の 1 行要約・クイック再接続 (v0.1.14)**：トラックパッドの接続バッジ下と PC 接続カードに `12ms · 양호` / `85ms · 보통` / `210ms · 느림` を表示し、直近 5 回の成功の中央値と比較して `평소 12ms` / `평소보다 느림` を添えます（`ConnectionQuality`）。失敗時は原因ヒント（トークン・PC スリープ・ファイアウォール・同じ Wi‑Fi）と `빠른 재연결` ボタンを表示します（Android・PWA）。
 - **ショートカットプリセット・マルチモニター (v0.1.13)**：キーボードカード先頭の 1 行コンパクトプリセット（`Alt+Tab` · `Win+Shift+S` キャプチャ · `Ctrl+C`/`V` · デスクトップ · 前へ/再生/次へ）とマルチモニタープリセット（`Win+Shift+←/→` ウィンドウ移動 · `Win+P` 表示モード）。横スクロールの 1 行なので 360dp でも折り返しや切れがなく、長押しでマイショートカットチップに固定できます（Android・PWA）。
 - **クロス監査・ライブ再レイアウト (v0.1.12)**：アップデータ JSON パーサーの生の制御文字拒否（RFC 8259）、PEM 秘密鍵ブロックの隠蔽（`[REDACTED]`、切れたブロック・PGP 含む）と対にならないサロゲート除去、`AppUpdater.progressPercent` の `done*100` Long オーバーフロー修正、見えない projection 列名（NBSP · U+3000 · BOM · ゼロ幅）の除去、タブレットの縦ボタンを WRAP_CONTENT ピルに（`UiScale.verticalButtonWidthSpec`）、開いているポップアップの文字サイズ/密度のライブ再計算と回転時の幅再調整（`refitActiveDialogText` · `resizeActiveDialog` · `dialogWidthPx`）、`GlassDock` のヌル安全なアクセシビリティ照会、PWA の PEM 隠蔽・Android と揃えた MAC マスク・ワイド画面の `.btn.full` ピル。
@@ -93,7 +95,7 @@
 Safari で QR/URL（`http://<PC IP>:8765/?token=...`）を開き、**共有 → ホーム画面に追加**。
 
 ### 3) Android（OPD2515 など）
-`PadRemote-0.1.14.apk` をインストール → **接続 · 設定 → PC 接続** でペアリング URL を丸ごと貼るか、IP · ポート · トークンを入力 → **接続**。
+`PadRemote-0.1.15.apk` をインストール → **接続 · 設定 → PC 接続** でペアリング URL を丸ごと貼るか、IP · ポート · トークンを入力 → **接続**。
 
 ## セキュリティ
 

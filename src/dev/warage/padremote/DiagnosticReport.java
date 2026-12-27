@@ -73,6 +73,24 @@ public final class DiagnosticReport {
    * {@code foo_}/{@code foo-} prefixes, kept whole in the output. The separator allows only
    * spaces/tabs around {@code :}/{@code =} so it never swallows the next line.
    */
+  /**
+   * v0.1.15: lowerCamelCase secret keys ({@code accessToken=}, {@code refreshToken=},
+   * {@code clientSecret=}, {@code idToken=}, {@code myPassword=}, {@code sessionId=},
+   * {@code xApiKey=}, {@code privateKey=} … including JSON quoted keys).
+   *
+   * <p>{@link #KEY_VALUE_SECRET} is case-insensitive, so it cannot tell "myToken" from the plain
+   * word "mytoken" (existing rule keeps {@code mytoken=5} untouched) and its prefix rule requires
+   * {@code _}/{@code -}. This separate case-sensitive rule masks only a key that contains a
+   * capitalised secret word (Token / Secret / Password / ApiKey / PrivateKey / SessionId …) after
+   * an optional lower prefix, keeps the whole key name, and runs before KEY_VALUE_SECRET. Plain
+   * lowercase words ({@code mytoken=5}, {@code privacy key note}, {@code tokenize}) stay as they
+   * are. Ported from NextStop's v0.1.16 audit.
+   */
+  private static final Pattern CAMEL_SECRET_PAIR = Pattern.compile(
+      "(?<![A-Za-z0-9_])((?:[a-z0-9]+[_-])*(?:(?:[A-Za-z][a-zA-Z0-9]*)?(?:Token|Secret|Password|Passwd"
+          + "|ApiKey|PrivateKey|SessionId|SessionID|Credential|Signature)|sessionId|sessionID|SessionID|apiKey))"
+          + "([\"']?[ \\t]*[:=][ \\t]*)"
+          + "(\"(?:[^\"\\\\\\r\\n]|\\\\.)*\"|'(?:[^'\\\\\\r\\n]|\\\\.)*'|[^\\s,;&\"']+)");
   private static final Pattern KEY_VALUE_SECRET = Pattern.compile(
       "(?i)(?<![A-Za-z0-9])((?:[a-z0-9]+[_-])*(?:token|secret|password|passwd|pwd|auth|authorization"
           + "|x-padremote-token|api[_-]?key|apikey|cookie|set-cookie|session[_-]?id|sessionid"
@@ -339,6 +357,18 @@ public final class DiagnosticReport {
     }
     cm.appendTail(cb);
     s = cb.toString();
+    // v0.1.15: lowerCamelCase secret keys first (case-sensitive; leaves mytoken=5 / privacy key alone).
+    Matcher cs = CAMEL_SECRET_PAIR.matcher(s);
+    StringBuffer csb = new StringBuffer(s.length() + 16);
+    while (cs.find()) {
+      String val = cs.group(3);
+      char q = val.length() >= 2 ? val.charAt(0) : 0;
+      boolean quoted = (q == '"' || q == '\'') && val.charAt(val.length() - 1) == q;
+      String replaced = cs.group(1) + cs.group(2) + (quoted ? q + "[REDACTED]" + q : "[REDACTED]");
+      cs.appendReplacement(csb, Matcher.quoteReplacement(replaced));
+    }
+    cs.appendTail(csb);
+    s = csb.toString();
     Matcher km = KEY_VALUE_SECRET.matcher(s);
     StringBuffer kb = new StringBuffer(s.length() + 16);
     while (km.find()) {

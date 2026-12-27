@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote — pure-Java one-line connection quality summary + failure hint (v0.1.14).
+// PadRemote — pure-Java one-line connection quality summary + failure hint (v0.1.14, v0.1.15).
 package dev.warage.padremote;
 
 import java.util.ArrayList;
@@ -22,6 +22,13 @@ import java.util.List;
  *       or {@code 평소보다 느림} when the round trip is at least twice the usual value and
  *       40 ms slower (RustDesk quality monitor / Remotle "delay … typically" benchmark).
  * </ul>
+ *
+ * <p>v0.1.15: the baseline note now carries the spread of the recent successful samples —
+ * {@code 평소 12ms (8~19ms · 흔들림 3ms · 표본 5개)} — and {@link #jitterMs} reports the
+ * average change between consecutive samples (Remotle connection stats "Jitter — how much the
+ * delay varies"). With fewer than {@link #MIN_BASELINE} samples nothing beyond the summary is
+ * shown. {@link #addSample} also no longer drops the oldest stored sample when it is handed an
+ * invalid (negative) RTT.
  *
  * <p>Thresholds: 0–40 ms 양호, 41–120 ms 보통, 121 ms+ 느림 (clamped to {@link
  * ProfileStatus#MAX_RTT_MS}). No Android imports: the desktop JVM tests drive every branch.
@@ -70,18 +77,16 @@ public final class ConnectionQuality {
 
   /**
    * Appends one successful RTT sample (newest last), keeping only the last {@link
-   * #MAX_SAMPLES} valid samples. A negative RTT is ignored and returns an unchanged copy.
+   * #MAX_SAMPLES} valid samples. A negative RTT is ignored and returns the valid stored
+   * samples unchanged (newest {@link #MAX_SAMPLES} kept).
+   *
+   * <p>v0.1.15: the old loop trimmed the list to {@code MAX_SAMPLES - 1} before looking at the
+   * new RTT, so an invalid (-1) RTT removed the oldest valid sample and returned only four
+   * samples. The trim now happens only when a sample is actually appended.
    */
   public static List<Integer> addSample(List<Integer> samples, int rttMs) {
-    List<Integer> out = new ArrayList<>();
-    if (samples != null) {
-      for (Integer s : samples) {
-        if (s == null) continue;
-        int v = ProfileStatus.clampRtt(s);
-        if (v >= 0) out.add(v);
-      }
-    }
-    while (out.size() > MAX_SAMPLES - 1) out.remove(0);
+    List<Integer> out = validSamples(samples);
+    while (out.size() > MAX_SAMPLES) out.remove(0);
     int ms = ProfileStatus.clampRtt(rttMs);
     if (ms >= 0) {
       out.add(ms);
@@ -100,6 +105,45 @@ public final class ConnectionQuality {
       if (v >= 0) out.add(v);
     }
     return out;
+  }
+
+  /** Number of valid samples (0 when null / all invalid). */
+  public static int sampleCount(List<Integer> samples) {
+    return validSamples(samples).size();
+  }
+
+  /** Lowest valid sample, or -1 when there is none. */
+  public static int minMs(List<Integer> samples) {
+    List<Integer> valid = validSamples(samples);
+    if (valid.isEmpty()) return -1;
+    int min = valid.get(0);
+    for (int v : valid) if (v < min) min = v;
+    return min;
+  }
+
+  /** Highest valid sample, or -1 when there is none. */
+  public static int maxMs(List<Integer> samples) {
+    List<Integer> valid = validSamples(samples);
+    if (valid.isEmpty()) return -1;
+    int max = valid.get(0);
+    for (int v : valid) if (v > max) max = v;
+    return max;
+  }
+
+  /**
+   * v0.1.15: latency spread across the recent samples — the mean absolute change between
+   * consecutive samples, rounded to ms (Remotle connection stats "Jitter — how much the delay
+   * varies"), or -1 with fewer than {@link #MIN_BASELINE} valid samples. A steady LAN link
+   * reads 0–2 ms; a wobbly Wi‑Fi link reads tens of ms.
+   */
+  public static int jitterMs(List<Integer> samples) {
+    List<Integer> valid = validSamples(samples);
+    if (valid.size() < MIN_BASELINE) return -1;
+    long sum = 0L;
+    for (int i = 1; i < valid.size(); i++) {
+      sum += Math.abs(valid.get(i) - valid.get(i - 1));
+    }
+    return (int) Math.round((double) sum / (valid.size() - 1));
   }
 
   /**
@@ -121,14 +165,30 @@ public final class ConnectionQuality {
     return ms >= typical * 2 && ms - typical >= SPIKE_MIN_DELTA_MS;
   }
 
-  /** "평소 12ms" or "평소보다 느림", or "" when there is no baseline yet. */
+  /**
+   * Typical note with the sample spread and count: {@code 평소 12ms (8~19ms · 흔들림 3ms ·
+   * 표본 5개)}, or {@code 평소보다 느림 (평소 12ms · 8~19ms · 흔들림 3ms · 표본 5개)} for a spike.
+   * Empty when there are fewer than {@link #MIN_BASELINE} samples (nothing to compare yet).
+   */
   public static String baselineNote(int rttMs, List<Integer> samples) {
-    if (typicalMs(samples) < 0) return "";
-    if (slowerThanUsual(rttMs, samples)) return Lang.t("quality_spike");
-    return Lang.f("quality_typical", String.valueOf(typicalMs(samples)));
+    int typical = typicalMs(samples);
+    if (typical < 0) return "";
+    int min = minMs(samples);
+    int max = maxMs(samples);
+    int jitter = jitterMs(samples);
+    int count = sampleCount(samples);
+    if (jitter < 0) jitter = 0;
+    String key = slowerThanUsual(rttMs, samples) ? "quality_spike_range" : "quality_typical_range";
+    return Lang.f(
+        key,
+        String.valueOf(typical),
+        String.valueOf(min),
+        String.valueOf(max),
+        String.valueOf(jitter),
+        String.valueOf(count));
   }
 
-  /** Connected line: "12ms · 양호" plus the typical note when a baseline exists. */
+  /** Connected line: "12ms · 양호" plus the typical note (with range, jitter, count) when available. */
   public static String connectedLine(int rttMs, List<Integer> samples) {
     String base = summary(rttMs);
     String note = baselineNote(rttMs, samples);

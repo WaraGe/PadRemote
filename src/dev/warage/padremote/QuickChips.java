@@ -128,6 +128,28 @@ public final class QuickChips {
     return out;
   }
 
+  /**
+   * v0.1.15: drops every pinned shortcut chip and keeps the URL chips in order (the "전체 초기화"
+   * action of the pinned shortcut chip section; fast URL chips stay untouched).
+   */
+  public static List<Chip> clearKeys(List<Chip> list) {
+    return urls(list);
+  }
+
+  /**
+   * v0.1.15: the pinned shortcut chip labels in order, joined by {@code sep} ("Enter → Esc →
+   * Ctrl+C") — the one-glance order line above the chips. Null / empty list gives "".
+   */
+  public static String keyOrder(List<Chip> list, String separator) {
+    String sep = separator == null ? "" : separator;
+    StringBuilder b = new StringBuilder();
+    for (Chip c : keys(list)) {
+      if (b.length() > 0) b.append(sep);
+      b.append(c.displayLabel());
+    }
+    return b.toString();
+  }
+
   public static String encode(List<Chip> list) {
     if (list == null || list.isEmpty()) return "";
     StringBuilder b = new StringBuilder();

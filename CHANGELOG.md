@@ -2,6 +2,32 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.15) — 지연 범위·고정 단축키 칩 관리 + 교차 보안 감사 (25번째 릴리스)
+
+**PC 연결 품질 줄이 최근 성공 표본의 최소~최대 지연 범위와 흔들림(지터)·표본 수를 함께 보여 주고, 고정한 내 단축키 칩을 한눈에 보고 원탭으로 해제하거나 전체 초기화하는 릴리스입니다.** `평소 12ms (8~19ms · 흔들림 3ms · 표본 5개)`처럼 최근 5회 표본의 범위·흔들림·개수를 덧붙이고(표본 2개 미만일 때는 요약만 유지, Remotle 연결 통계 Jitter 벤치마크), 내 단축키 칩 위에 `고정한 단축키 3/8 · 순서: Enter → Esc → Ctrl+C` 상태 줄과 `칩 편집 (원탭 해제)`·`전체 초기화`(불투명 확인 창) 흐름을 넣었어요(Android·PWA). 교차 보안 감사로 진단 보고서가 `accessToken=`·`refreshToken=`·`clientSecret=`·`idToken=`·`myPassword=`·`sessionId=`·`xApiKey=`·`privateKey=` 같은 lowerCamelCase 비밀 키를 가리고(`mytoken=`·`privacy key`는 유지), `AppUpdater`가 숫자 없는 태그(`"v"`·`"vv"`·`"v-"`·`"v."`)를 거부하며(`isVersionToken`), `RemoteProtocol.serverVersion`도 같은 검증으로 가짜 서버 버전을 `COMPAT_OK`로 오보고하지 않아요. 추가 발굴로 `ConnectionQuality.addSample`이 잘못된 RTT에서 오래된 표본을 잃던 버그, PWA `qualityValidSamples`의 `null`→0ms 변환, PWA `api()`/`recoveryProbe` RTT 타이밍이 UI 작업까지 포함하던 문제를 고쳤어요.
+
+### 1) 고정 단축키 칩 관리 개선 (Android · PWA)
+- **상태 줄**: `chips_key_status` — `고정한 단축키 {1}/{2} · 순서: {3}`(6개 언어). Android는 `Views.caption`(줄바꿈 안전, 말줄임 없음), PWA는 `#keyChipStatus`(`overflow-wrap: anywhere`).
+- **원탭 해제 편집 모드**: Android `chipEditMode`(인스턴스 상태 저장)·`removeKeyChipOneTap`·`칩 편집 (원탭 해제)`/`편집 끝내기` 버튼, 편집 모드에서 칩은 `✕ 이름`(위험 색)으로 바뀌어 누르면 확인 없이 바로 해제돼요. PWA는 칩의 `×` 버튼이 이미 원탭 해제로 동작해요.
+- **전체 초기화**: Android `confirmResetKeyChips`(불투명 확인 창, `QuickChips.clearKeys`로 단축키 칩만 제거·URL 칩 유지), PWA `#keyChipReset` → 공용 확인 모달 `openConfirmDialog`(PC 전원 확인과 같은 불투명 `#confirmBackdrop`).
+- **배치**: Android `Views.actions`(폰 세로 스택 / 태블릿 가로 420dp 행), PWA `.chip-manage` + 360px 규칙(버튼 `flex: 1 1 auto`).
+
+### 2) PC 연결 품질 기록 확장 — 지연 범위·흔들림·표본 수 (Android · PWA)
+- `ConnectionQuality.minMs`·`maxMs`·`sampleCount`·`jitterMs` 추가, `baselineNote`가 `평소 12ms (8~19ms · 흔들림 3ms · 표본 5개)` / 스파이크 `평소보다 느림 (평소 13ms · 12~14ms · 흔들림 2ms · 표본 3개)`를 돌려줘요(`quality_typical_range`·`quality_spike_range`, 6개 언어). 표본 2개 미만은 요약만.
+- PWA `qualityMin`·`qualityMax`·`qualityJitter`·`qualityBaselineNote` 같은 규칙. 벤치마크: Remotle Connection Status의 "Delay … with its typical value"와 "Jitter — how much the delay varies, in milliseconds".
+
+### 3) 교차 보안·파서 정밀 감사
+- **`DiagnosticReport.CAMEL_SECRET_PAIR` / PWA `REPORT_CAMEL_SECRET`**: 대소문자 구분 규칙을 `KEY_VALUE_SECRET`보다 먼저 적용해 `accessToken=`·`refreshToken=`·`clientSecret=`·`idToken=`·`myPassword=`·`sessionId=`·`xApiKey=`·`privateKey=`(JSON 따옴표 키 포함)를 `[REDACTED]`로 가려요. `mytoken=5`·`privacy key note`·`tokenize` 같은 평범한 소문자 말은 그대로 둬요. PWA는 lookbehind 없이 앞 문자를 캡처해 되돌려요(구형 Safari 안전).
+- **`AppUpdater.isVersionToken`**: 정규화한 버전이 비지 않고 64자 이하, 릴리스 태그 문자(`a-z A-Z 0-9 . _ - +`)만 쓰며 ASCII 숫자를 1개 이상 포함해야 해요. `parseReleaseJson`·`fallbackRelease`·`apkFileName`(빈 문자열 반환)·`pickApkAsset`이 `"v"`·`"vv"`·`"v-"`·`"v."`·`"v+"`를 거부해요.
+- **`RemoteProtocol.serverVersion` / `serverCompatibility`**: `isVersionToken`로 검증하고 앞 `v`를 떼어 정규화해요 — 숫자 없는 서버 버전이 `COMPAT_OK`로 오보고되던 것 수정. PWA `noteServerVersion`도 `isServerVersionToken`으로 같은 검증.
+- **Android `ConnectionQuality.addSample`(추가 발굴)**: 음수 RTT를 받을 때 새 표본을 넣지 않으면서 오래된 표본을 지워 5→4개로 줄이던 버그를 고쳤어요.
+- **PWA `qualityValidSamples` / `recordRttSample`(추가 발굴)**: `Number(null)`·`Number("")`·`Number(false)`가 0/1ms 표본이 되던 타입 변환을 막아 실제 `number`만 받아요(Android와 동일).
+- **PWA RTT 측정(추가 발굴)**: `api()`가 fetch+JSON 왕복만 재어 돌려주는 `r.ms`를 `pingNow`·`testConnection`·`connConnect`가 사용하고, `recoveryProbe`는 스스로 타이밍해 `runOneTapRecovery`가 `s.ms`만 사용해요 — UI 저장·렌더 시간이 RTT에 섞이지 않아요.
+
+### 4) 버전·문서
+- `RemoteProtocol.VERSION 0.1.15`, `AppUpdater.USER_AGENT PadRemote/0.1.15`, manifest `versionCode 25`/`versionName 0.1.15`, `padremote_core.py VERSION 0.1.15`, `sw.js` 캐시 `padremote-v0.1.15`, `APP_VERSION 0.1.15`. 권한 정확히 4개(INTERNET·ACCESS_NETWORK_STATE·VIBRATE·REQUEST_INSTALL_PACKAGES) 유지, 기존 서명키(`f6f996…19d2`) v3-only 유지, 순수 단색 배경·불투명 다이얼로그·앱 아이콘 5종·접이식 설정 유지.
+- 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.1.15.md` 갱신.
+
 ## 변경점 (v0.1.14) — PC 연결 품질 한 줄 요약·빠른 재연결 + 교차 보안·파서 감사 (24번째 릴리스)
 
 **연결 상태 배지 아래에 지금 연결이 얼마나 빠른지 한 줄로 보여 주는 릴리스입니다.** `12ms · 양호` / `85ms · 보통` / `210ms · 느림`처럼 현재 지연을 품질 말로 정리하고, 최근 성공 5회의 중앙값과 비교해 `평소 12ms` 또는 `평소보다 느림`을 덧붙여요. 연결에 실패하면 가장 흔한 원인(토큰 확인 필요 · 응답 없음(PC 절전·방화벽) · 연결 거부 · 주소 확인 · 서버 오류)을 한 줄로 알려 주고 바로 아래 `빠른 재연결` 버튼으로 원터치 복구를 실행해요(Android·PWA, 360dp 줄바꿈 안전). 교차 보안·파서 감사로 진단 보고서가 `access_token=`·`refresh_token=`·`client_secret=`·`id_token=`·`my_password=`·`x-api-key`·`x-session-id` 같은 접두사 붙은 비밀 키를 가리고, `AppUpdater` JSON은 비문자열 `tag_name`·자산 필드, 비불리언 `prerelease`/`draft`, `1e999`(Infinity)를 거부하며, `RemoteBackup`·`RemoteProtocol`도 비유한 숫자와 잘못된 쉼표 문법을 거부해요. PWA 원터치 복구의 지연 표시가 `/api/status` 한 왕복만 재도록 고쳤어요.

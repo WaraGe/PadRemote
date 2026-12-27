@@ -27,7 +27,7 @@ public final class RemoteProtocol {
   /** Default PC server port. */
   public static final int DEFAULT_PORT = 8765;
   /** Current server/app protocol version. */
-  public static final String VERSION = "0.1.14";
+  public static final String VERSION = "0.1.15";
   /** v0.0.7: maximum JSON nesting depth accepted when parsing a server reply (objects + arrays). */
   public static final int MAX_JSON_DEPTH = 64;
   /** v0.0.6: oldest PC server release that answers GET /api/ping with serverVersion/capabilities. */
@@ -318,12 +318,21 @@ public final class RemoteProtocol {
     return "true".equalsIgnoreCase(String.valueOf(v));
   }
 
-  /** Server version reported by a /api/ping or /api/status reply ("serverVersion", else "version"). */
+  /**
+   * Server version reported by a /api/ping or /api/status reply ("serverVersion", else "version").
+   *
+   * <p>v0.1.15: only a real version token is accepted (at least one ASCII digit, release-tag
+   * characters, at most 64 chars) and returned normalized without a leading "v". Digit-less
+   * values such as "v", "vv", "v-" or "v." used to reach compareVersions, which read them as
+   * 0.0.0 … 0 — not older than MIN_SERVER_COMPAT — so a bogus reply was reported as
+   * {@link #COMPAT_OK}. Such values now report "" (unknown compatibility).
+   */
   public static String serverVersion(Map<String, Object> json) {
     if (json == null) return "";
     String v = str(json, "serverVersion").trim();
     if (v.isEmpty()) v = str(json, "version").trim();
-    return v;
+    if (!AppUpdater.isVersionToken(v)) return "";
+    return AppUpdater.normalizeVersion(v);
   }
 
   /** String list field (e.g. "capabilities") of a reply; empty when missing or malformed. */

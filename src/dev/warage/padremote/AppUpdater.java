@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.14";
+  public static final String USER_AGENT = "PadRemote/0.1.15";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -190,8 +190,34 @@ public final class AppUpdater {
     return v.trim();
   }
 
+  /**
+   * v0.1.15: true when the normalized version is a real version token — non-empty, at most 64
+   * characters, only release-tag characters (a-z A-Z 0-9 . _ - +) and at least one ASCII digit.
+   *
+   * <p>Digit-less tags {@code "v"}, {@code "vv"} (normalized → {@code "v"}), {@code "v-"} and
+   * {@code "v."} used to pass as versions, so {@code apkFileName("v")} produced
+   * {@code "PadRemote-v.apk"} and a release tagged "vv" became an update candidate. Ported from
+   * NextStop's v0.1.16 audit.
+   */
+  public static boolean isVersionToken(String version) {
+    if (version == null) return false;
+    String v = normalizeVersion(version);
+    if (v.isEmpty() || v.length() > 64) return false;
+    boolean digit = false;
+    for (int i = 0; i < v.length(); i++) {
+      char c = v.charAt(i);
+      if (c >= '0' && c <= '9') {
+        digit = true;
+        continue;
+      }
+      if (!isTagChar(c)) return false;
+    }
+    return digit;
+  }
+
   /** Builds the APK file name for a version ("1.0.0" → "PadRemote-1.0.0.apk"). */
   public static String apkFileName(String version) {
+    if (!isVersionToken(version)) return "";
     return APK_PREFIX + normalizeVersion(version) + APK_SUFFIX;
   }
 
@@ -688,6 +714,8 @@ public final class AppUpdater {
     if (!(tagRaw instanceof String)) return null;
     String tag = ((String) tagRaw).trim();
     if (tag.isEmpty()) return null;
+    // v0.1.15: a full version token is required — "v", "vv", "v-", "v.", "v+" are refused.
+    if (!isVersionToken(tag)) return null;
     String version = normalizeVersion(tag);
     if (version.isEmpty()) return null;
     // v0.1.14: name / body / html_url are strings (null is allowed — GitHub may send body:null).
@@ -1050,6 +1078,7 @@ public final class AppUpdater {
   public static Asset pickApkAsset(ReleaseInfo release, String version) {
     if (release == null) return null;
     String expected = apkFileName(version == null || version.isEmpty() ? release.version : version);
+    if (expected.isEmpty()) return null;
     for (Asset a : release.assets) {
       if (a.name.equals(expected) && !a.url.isEmpty()) return a;
     }
@@ -1253,6 +1282,8 @@ public final class AppUpdater {
     for (int k = 0; k < t.length(); k++) {
       if (!isTagChar(t.charAt(k))) return null;
     }
+    // The tag is syntactic here; whether it is a real version (at least one digit…) is decided by
+    // isVersionToken in parseReleaseJson / fallbackRelease / apkFileName (v0.1.15).
     return t;
   }
 
@@ -2994,6 +3025,8 @@ public final class AppUpdater {
   public static ReleaseInfo fallbackRelease(String tag) {
     if (tag == null || tag.trim().isEmpty()) return null;
     String t = tag.trim();
+    // v0.1.15: digit-less tags ("v", "vv", "v-", "v.", "v+") are not versions.
+    if (!isVersionToken(t)) return null;
     String version = normalizeVersion(t);
     if (version.isEmpty()) return null;
     String apkName = apkFileName(version);

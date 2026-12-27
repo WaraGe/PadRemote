@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.14.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.15.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,15 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.15 additions
+
+- **Pinned shortcut chip management (PWA)**: above `#keyChips` a `#keyChipStatus` line shows the pinned count and order (`고정한 단축키 3/8 · 순서: Enter → Esc → Ctrl+C`, `.chip-status` wraps with `overflow-wrap: anywhere`), each chip's `×` unpins it in one tap, and a `#keyChipReset` (`전체 초기화`) button inside `#keyChipManage` asks through the shared opaque confirm dialog (`openConfirmDialog` — also used by the PC restart/shutdown confirm) before clearing only the shortcut chips (`keyChips = []`, URL chips stay). `.chip-manage` hides when nothing is pinned and the 360px rule lets its button fill the row.
+- **Latency range · jitter · sample count (PWA)**: `qualityMin` / `qualityMax` / `qualityJitter` (mean absolute change between consecutive samples, rounded ms — Remotle connection-stats jitter benchmark) and `qualityBaselineNote` now render `평소 12ms (8~19ms · 흔들림 3ms · 표본 5개)` or `평소보다 느림 (평소 13ms · 12~14ms · 흔들림 2ms · 표본 3개)`; with fewer than 2 valid samples only the summary line is shown. Parity with Android `ConnectionQuality` v0.1.15.
+- **lowerCamelCase secret redaction (PWA)**: `reportRedactSecrets` applies `REPORT_CAMEL_SECRET` before `REPORT_KV_SECRET` — `accessToken=`, `refreshToken=`, `clientSecret=`, `idToken=`, `myPassword=`, `sessionId=`, `xApiKey=`, `privateKey=` (JSON quoted keys too) are redacted while plain lowercase words (`mytoken=5`, `privacy key note`, `tokenize`) are untouched. No lookbehind (older Safari safe).
+- **RTT measured inside the request (PWA)**: `api()` now times fetch + JSON only and returns it as `r.ms`; `pingNow`, `testConnection` and `connConnect` use `r.ms`, and `recoveryProbe` times itself so `runOneTapRecovery` uses only the `/api/status` round trip (`s.ms`) — state saving / DOM rendering no longer inflates the RTT. `qualityValidSamples` / `recordRttSample` accept real numbers only (`null` / `""` / booleans are no longer turned into 0 ms samples by `Number()`).
+- **Server version validation (PWA)**: `noteServerVersion` ignores digit-less or malformed server versions (`isServerVersionToken`: release-tag characters only, at least one digit, ≤65 chars, leading `v` stripped) — parity with Android `AppUpdater.isVersionToken` / `RemoteProtocol.serverVersion`.
+- **PWA v0.1.15** (`web/`): service worker cache `padremote-v0.1.15`; `APP_VERSION = "0.1.15"`. Server version `0.1.15` (`GET /api/status` → `version: "0.1.15"`, `GET /api/ping` → `serverVersion: "0.1.15"`). No `/api/*` route, key table or token boundary changed.
 
 ## v0.1.14 additions
 

@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.14";
+  var APP_VERSION = "0.1.15";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -333,7 +333,7 @@
 
   function qualityBucket(ms) {
     var n = Number(ms);
-    if (!isFinite(n) || n < 0) return "unknown";
+    if (typeof ms !== "number" || !isFinite(n) || n < 0) return "unknown";
     if (n <= QUALITY_GOOD_MAX_MS) return "good";
     if (n <= QUALITY_FAIR_MAX_MS) return "fair";
     return "slow";
@@ -346,19 +346,54 @@
 
   function qualitySummary(ms) {
     var n = Number(ms);
-    if (!isFinite(n) || n < 0) return "측정 중…";
+    if (typeof ms !== "number" || !isFinite(n) || n < 0) return "측정 중…";
     n = Math.min(60000, Math.round(n));
     return n + "ms · " + qualityLabel(n);
   }
 
+  // v0.1.15: only real numbers are samples — Number(null) / Number("") / Number(false) used to
+  // turn a missing value into a valid 0 ms (or 1 ms) sample, unlike Android which drops nulls.
   function qualityValidSamples(samples) {
     var out = [];
     if (!samples || !samples.length) return out;
     for (var i = 0; i < samples.length; i++) {
-      var n = Number(samples[i]);
-      if (isFinite(n) && n >= 0) out.push(Math.min(60000, Math.round(n)));
+      var raw = samples[i];
+      var n = Number(raw);
+      if (typeof raw !== "number" || !isFinite(n) || n < 0) continue;
+      out.push(Math.min(60000, Math.round(n)));
     }
     return out;
+  }
+
+  /** Lowest valid sample, or -1 when there is none. */
+  function qualityMin(samples) {
+    var valid = qualityValidSamples(samples);
+    if (!valid.length) return -1;
+    var min = valid[0];
+    for (var i = 1; i < valid.length; i++) if (valid[i] < min) min = valid[i];
+    return min;
+  }
+
+  /** Highest valid sample, or -1 when there is none. */
+  function qualityMax(samples) {
+    var valid = qualityValidSamples(samples);
+    if (!valid.length) return -1;
+    var max = valid[0];
+    for (var i = 1; i < valid.length; i++) if (valid[i] > max) max = valid[i];
+    return max;
+  }
+
+  /**
+   * v0.1.15: latency spread — mean absolute change between consecutive valid samples, rounded
+   * to ms (Remotle connection stats "Jitter — how much the delay varies"); -1 below 2 samples.
+   * Same rule as Android ConnectionQuality.jitterMs.
+   */
+  function qualityJitter(samples) {
+    var valid = qualityValidSamples(samples);
+    if (valid.length < QUALITY_MIN_BASELINE) return -1;
+    var sum = 0;
+    for (var i = 1; i < valid.length; i++) sum += Math.abs(valid[i] - valid[i - 1]);
+    return Math.round(sum / (valid.length - 1));
   }
 
   /** Lower median of the valid samples, or -1 with fewer than 2 samples. */
@@ -370,16 +405,27 @@
   }
 
   function qualitySlowerThanUsual(ms, samples) {
+    if (typeof ms !== "number") return false;
     var n = Number(ms);
     var typical = qualityTypical(samples);
     if (!isFinite(n) || n < 0 || typical < 0) return false;
     return n >= typical * 2 && n - typical >= QUALITY_SPIKE_MIN_DELTA_MS;
   }
 
+  /**
+   * v0.1.15: typical note with the recent sample spread, jitter and count —
+   * "평소 12ms (8~19ms · 흔들림 3ms · 표본 5개)" or "평소보다 느림 (평소 12ms · …)"; "" below 2 samples.
+   */
   function qualityBaselineNote(ms, samples) {
-    if (qualityTypical(samples) < 0) return "";
-    if (qualitySlowerThanUsual(ms, samples)) return "평소보다 느림";
-    return "평소 " + qualityTypical(samples) + "ms";
+    var typical = qualityTypical(samples);
+    if (typical < 0) return "";
+    var min = qualityMin(samples);
+    var max = qualityMax(samples);
+    var jitter = qualityJitter(samples);
+    if (jitter < 0) jitter = 0;
+    var count = qualityValidSamples(samples).length;
+    var head = qualitySlowerThanUsual(ms, samples) ? "평소보다 느림 (평소 " + typical + "ms · " : "평소 " + typical + "ms (";
+    return head + min + "~" + max + "ms · 흔들림 " + jitter + "ms · 표본 " + count + "개)";
   }
 
   function qualityConnectedLine(ms, samples) {
@@ -405,9 +451,10 @@
 
   /** Appends one successful RTT sample, keeping the last QUALITY_MAX_SAMPLES valid samples. */
   function recordRttSample(ms) {
+    if (typeof ms !== "number") return;
     var n = Number(ms);
     if (!isFinite(n) || n < 0) return;
-    rttSamples = qualityValidSamples(rttSamples.concat([Math.round(n)]));
+    rttSamples = qualityValidSamples(rttSamples.concat([Math.min(60000, Math.round(n))]));
     while (rttSamples.length > QUALITY_MAX_SAMPLES) rttSamples.shift();
   }
 
@@ -492,9 +539,19 @@
     el.hidden = false;
   }
 
+  // v0.1.15: a server version must contain a digit and use release-tag characters only
+  // (parity with Android AppUpdater.isVersionToken — "v", "vv", "v-", "v." are not versions).
+  function isServerVersionToken(v) {
+    var s = String(v === null || v === undefined ? "" : v).trim();
+    if (!s || s.length > 65 || !/^[vV]?[0-9A-Za-z._+-]+$/.test(s)) return false;
+    return /[0-9]/.test(s.replace(/^[vV]/, ""));
+  }
+
   function noteServerVersion(data) {
     if (!data || typeof data !== "object") return;
     var sv = String(data.serverVersion || data.version || "").trim();
+    if (sv && !isServerVersionToken(sv)) sv = "";
+    if (sv) sv = sv.replace(/^[vV]/, "");
     if (!sv) { if (!conn.serverCompat) setServerCompat("", "unknown"); return; }
     setServerCompat(sv, compareServerVersions(sv, MIN_SERVER_COMPAT) < 0 ? "outdated" : "ok");
   }
@@ -627,7 +684,14 @@
     return new Promise(function (resolve) {
       var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
       var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 3500) : null;
-      function finish(r) { if (timer) clearTimeout(timer); resolve(r); }
+      // v0.1.15: the probe times itself (fetch + JSON only) — the caller no longer wraps the
+      // promise in its own timer, which also counted the callback / scheduling delay.
+      var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
+      function finish(r) {
+        if (timer) clearTimeout(timer);
+        r.ms = Math.max(0, Math.round(((window.performance && performance.now) ? performance.now() : Date.now()) - t0));
+        resolve(r);
+      }
       try {
         fetch(path, { headers: { "X-PadRemote-Token": token }, cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
           .then(function (res) {
@@ -666,12 +730,10 @@
     recoveryStep = REC_STEP_NONE;
     renderRecovery();
     recoveryProbe("/api/ping", conn.token).then(function (p) {
-      // v0.1.14: time only the /api/status round trip (like Android) — the old t0 was taken
-      // before /api/ping too, so the reported RTT was the sum of two round trips.
-      var s0 = (window.performance && performance.now) ? performance.now() : Date.now();
+      // v0.1.15: the /api/status round trip is timed by recoveryProbe itself (status.ms) —
+      // still only that one request, never the /api/ping before it.
       return recoveryProbe("/api/status", conn.token).then(function (s) {
-        var s1 = (window.performance && performance.now) ? performance.now() : Date.now();
-        return { ping: p, status: s, statusMs: Math.max(0, s1 - s0) };
+        return { ping: p, status: s, statusMs: Math.max(0, Math.round(Number(s.ms) || 0)) };
       });
     }).then(function (res) {
       var ping = res.ping;
@@ -753,6 +815,10 @@
     }
     var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 3500) : null;
+    // v0.1.15: time the round trip inside api() itself — fetch + response JSON only, before any
+    // state save / DOM render — so callers get the real RTT from r.ms instead of measuring from
+    // before the call to inside their own .then (which used to include the UI work).
+    var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
     var opts = {
       method: body === undefined ? "GET" : "POST",
       headers: { "X-PadRemote-Token": conn.token },
@@ -768,12 +834,13 @@
     }
     return fetch(path, opts).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
+        var rtt = Math.max(0, Math.round(((window.performance && performance.now) ? performance.now() : Date.now()) - t0));
         if (timer) clearTimeout(timer);
         if (!res.ok || !data || !data.ok) {
           var tag = (data && data.error) || ("http_" + res.status);
           setConnState(false, res.status === 401 ? "unauthorized" : tag);
           if (!silent) toast(errorText(res.status, data));
-          return { ok: false, status: res.status, data: data };
+          return { ok: false, status: res.status, data: data, ms: rtt };
         }
         setConnState(true, "", data.name || "");
         if (path === "/api/status" || path === "/api/ping") noteServerVersion(data);
@@ -789,7 +856,7 @@
         if (!pingBusy && !document.hidden && configured()) {
           scheduleNextPing(PING_MS);
         }
-        return { ok: true, status: res.status, data: data };
+        return { ok: true, status: res.status, data: data, ms: rtt };
       });
     }).catch(function (err) {
       if (timer) clearTimeout(timer);
@@ -828,14 +895,13 @@
     if (conn.error === "unauthorized") { scheduleNextPing(PING_MAX_MS); return; }
     pingBusy = true;
     var gen = pingSeq;
-    var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
     var wasOn = connStatus() === "on";
     api("/api/status", undefined, true).then(function (r) {
       if (gen !== pingSeq) return; // v0.1.4: stale ping from before hide / resume
       pingBusy = false;
       if (r.ok) {
-        var t1 = (window.performance && performance.now) ? performance.now() : Date.now();
-        rttMs = Math.max(0, Math.round(t1 - t0));
+        // v0.1.15: the round trip comes from api() (r.ms: fetch + JSON only, no UI work).
+        rttMs = Math.max(0, Math.round(Number(r.ms) || 0));
         recordRttSample(rttMs);
         pingDelay = PING_MS;
         if (hadConnection && !wasOn && conn.connected) toast("PC에 다시 연결됐어요.");
@@ -1606,6 +1672,16 @@
     var box = $("keyChips");
     if (!box) return;
     box.innerHTML = "";
+    // v0.1.15: one-glance pinned count + order ("고정한 단축키 3/8 · 순서: Enter → Esc → Ctrl+C")
+    // and the reset-all button (hidden while there is nothing pinned).
+    var statusEl = $("keyChipStatus");
+    if (statusEl) {
+      statusEl.textContent = keyChips.length
+        ? "고정한 단축키 " + keyChips.length + "/" + MAX_CHIPS + " · 순서: " + keyChips.map(function (c) { return c.label; }).join(" → ")
+        : "";
+      statusEl.hidden = !keyChips.length;
+    }
+    if ($("keyChipManage")) $("keyChipManage").hidden = !keyChips.length;
     if (!keyChips.length) {
       var empty = document.createElement("span");
       empty.className = "chip-empty";
@@ -1660,6 +1736,24 @@
       toast("단축키 칩을 저장했어요: " + (KEY_LABELS[action] || action));
     });
   })();
+
+  // v0.1.15: reset-all for pinned shortcut chips behind the opaque confirm dialog. Only the
+  // shortcut chips are cleared; quick URL chips stay.
+  if ($("keyChipReset")) {
+    $("keyChipReset").addEventListener("click", function () {
+      if (!keyChips.length) return;
+      openConfirmDialog(
+        "단축키 칩을 모두 초기화할까요?",
+        "고정한 단축키 칩 " + keyChips.length + "개를 모두 해제해요. 빠른 URL 칩은 그대로 남아요.",
+        "초기화",
+        function () {
+          keyChips = [];
+          saveKeyChips();
+          renderKeyChips();
+          toast("단축키 칩을 모두 해제했어요");
+        });
+    });
+  }
 
   // ------------------------------------------------------------------ shortcut presets (v0.1.13)
   // Unified Remote "Quick Actions" benchmark: a favourite button can be pinned as a chip.
@@ -1728,7 +1822,7 @@
 
   // ------------------------------------------------------------------ power + opaque confirm dialog
 
-  var pendingPower = null;
+  var pendingConfirm = null;
 
   function runPower(action) {
     haptic(12);
@@ -1746,14 +1840,23 @@
     b.addEventListener("click", function () { runPower(b.getAttribute("data-power")); });
   });
 
-  function openConfirm(action) {
-    pendingPower = action;
-    $("confirmTitle").textContent = action === "restart" ? "PC를 재시작할까요?" : "PC를 종료할까요?";
-    $("confirmBody").textContent = "저장하지 않은 작업이 사라질 수 있어요. 계속하려면 [확인]을 누르세요.";
+  /** v0.1.15: shared opaque confirm dialog (PC power + chip reset); okLabel defaults to 확인. */
+  function openConfirmDialog(titleText, bodyText, okLabel, onOk) {
+    pendingConfirm = onOk || null;
+    $("confirmTitle").textContent = titleText;
+    $("confirmBody").textContent = bodyText;
+    $("confirmOk").textContent = okLabel || "확인";
     $("confirmBackdrop").hidden = false;
   }
+  function openConfirm(action) {
+    openConfirmDialog(
+      action === "restart" ? "PC를 재시작할까요?" : "PC를 종료할까요?",
+      "저장하지 않은 작업이 사라질 수 있어요. 계속하려면 [확인]을 누르세요.",
+      "확인",
+      function () { runPower(action); });
+  }
   function closeConfirm() {
-    pendingPower = null;
+    pendingConfirm = null;
     $("confirmBackdrop").hidden = true;
   }
   $$("[data-power-confirm]").forEach(function (b) {
@@ -1764,9 +1867,9 @@
   });
   $("confirmCancel").addEventListener("click", closeConfirm);
   $("confirmOk").addEventListener("click", function () {
-    var action = pendingPower;
+    var fn = pendingConfirm;
     closeConfirm();
-    if (action) runPower(action);
+    if (fn) fn();
   });
   $("confirmBackdrop").addEventListener("click", function (e) {
     if (e.target === $("confirmBackdrop")) closeConfirm();
@@ -1913,13 +2016,12 @@
     conn.connected = true; // allow the status call itself
     conn.error = "";
     rttMs = -1;
-    var tc0 = (window.performance && performance.now) ? performance.now() : Date.now();
     api("/api/status").then(function (r) {
       if (r.ok) {
         noteServerVersion(r.data);
         probeServerCompat();
-        var tc1 = (window.performance && performance.now) ? performance.now() : Date.now();
-        rttMs = Math.max(0, Math.round(tc1 - tc0));
+        // v0.1.15: use the RTT measured inside api() (fetch + JSON only).
+        rttMs = Math.max(0, Math.round(Number(r.ms) || 0));
         recordRttSample(rttMs);
         // v0.1.11: refresh the badge/pill right away — conn.connected was pre-set above to let
         // the status call through, so setConnState() alone may not mark the UI as changed.
@@ -1944,14 +2046,13 @@
     $("hostInput").value = conn.host;
     $("portInput").value = String(conn.port);
     $("tokenInput").value = conn.token;
-    var cc0 = (window.performance && performance.now) ? performance.now() : Date.now();
     api("/api/status").then(function (r) {
       if (r.ok) {
         saveConn();
         noteServerVersion(r.data);
         probeServerCompat();
-        var cc1 = (window.performance && performance.now) ? performance.now() : Date.now();
-        rttMs = Math.max(0, Math.round(cc1 - cc0));
+        // v0.1.15: use the RTT measured inside api() (fetch + JSON only).
+        rttMs = Math.max(0, Math.round(Number(r.ms) || 0));
         recordRttSample(rttMs);
         toast("PC에 연결됐어요: " + (conn.pcName || conn.host));
         renderConnUI();
@@ -2783,6 +2884,11 @@
   // my_password=, x-api-key, x-session-id) used to slip past the old \b boundary because _ and -
   // are word characters. The boundary is now the previous character (^ or not [A-Za-z0-9]) and
   // the key may carry foo_/foo- prefixes, kept whole in the output. No lookbehind (older Safari).
+  // v0.1.15: lowerCamelCase secret keys (accessToken=, refreshToken=, clientSecret=, idToken=,
+  // myPassword=, sessionId=, xApiKey=, privateKey= — quoted JSON keys too). Case-sensitive so it
+  // can tell myToken from the plain word "mytoken" (parity with Android DiagnosticReport.
+  // CAMEL_SECRET_PAIR). No lookbehind (older Safari): the previous character is the prefix group.
+  var REPORT_CAMEL_SECRET = /(^|[^A-Za-z0-9_])((?:[a-z0-9]+[_-])*(?:(?:[A-Za-z][a-zA-Z0-9]*)?(?:Token|Secret|Password|Passwd|ApiKey|PrivateKey|SessionId|SessionID|Credential|Signature)|sessionId|sessionID|SessionID|apiKey))(["']?[ \t]*[:=][ \t]*)("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|[^\s,;&"']+)/g;
   var REPORT_KV_SECRET = /(^|[^A-Za-z0-9])((?:[a-z0-9]+[_-])*(?:token|secret|password|passwd|pwd|auth|authorization|x-padremote-token|api[_-]?key|apikey|cookie|set-cookie|session[_-]?id|sessionid|private[_-]?key|access[_-]?token|refresh[_-]?token))(\b["']?[ \t]*[:=][ \t]*)("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|[^\s,;&"']+)/gi;
   // v0.1.13: an HTTP Cookie / Set-Cookie header holds several name=value pairs on one line;
   // the whole header value is redacted (parity with Android DiagnosticReport.COOKIE_HEADER).
@@ -2823,6 +2929,11 @@
     s = s.replace(/\b(bearer)\s+([A-Za-z0-9._~+/=-]{6,})/gi, "$1 [REDACTED]");
     s = s.replace(/([?&](?:token|key|secret|auth|password|passwd|pwd)=)([^&#\s]+)/gi, "$1[REDACTED]");
     s = s.replace(REPORT_COOKIE_HEADER, "$1[REDACTED]");
+    // v0.1.15: lowerCamelCase secret keys first (case-sensitive; leaves mytoken=5 / privacy key).
+    s = s.replace(REPORT_CAMEL_SECRET, function (m, pre, key, sep, val) {
+      var q = (val.length >= 2 && (val.charAt(0) === "\"" || val.charAt(0) === "'") && val.charAt(val.length - 1) === val.charAt(0)) ? val.charAt(0) : "";
+      return pre + key + sep + (q ? q + "[REDACTED]" + q : "[REDACTED]");
+    });
     // v0.1.13: one key/value rule for bare AND quoted pairs ("password":"…", "token": "…",
     // "cookie":"…", session_id …). A quoted value keeps its quotes around [REDACTED].
     s = s.replace(REPORT_KV_SECRET, function (m, pre, key, sep, val) {

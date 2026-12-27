@@ -166,10 +166,14 @@
         <p class="caption" id="modHint">수정 키 잠금 꺼짐</p>
         <div class="divider"></div>
         <p class="caption">내 단축키 칩 — 자주 쓰는 단축키를 저장해 한 번에 보내요</p>
+        <p class="caption chip-status" id="keyChipStatus" hidden></p>
         <div class="chip-row" id="keyChips" role="group" aria-label="빠른 단축키 칩"></div>
         <div class="chip-add">
           <select class="field" id="keyChipSelect" aria-label="단축키 칩으로 추가할 키"></select>
           <button class="btn" id="keyChipAdd" type="button">칩 추가</button>
+        </div>
+        <div class="chip-manage" id="keyChipManage" hidden>
+          <button class="btn" id="keyChipReset" type="button">전체 초기화</button>
         </div>
         <div class="divider"></div>
         <div class="keygrid" id="keyGrid">

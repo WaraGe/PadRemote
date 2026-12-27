@@ -403,6 +403,12 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
 .chip-add { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .chip-add .field { flex: 1; margin: 0; min-width: 0; }
 .chip-add .btn { flex: none; min-height: 40px; }
+/* v0.1.15: pinned shortcut chip status line + reset-all row (hidden when empty). */
+.chip-status { margin: 4px 0 0; overflow-wrap: anywhere; }
+.chip-status[hidden] { display: none; }
+.chip-manage { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chip-manage[hidden] { display: none; }
+.chip-manage .btn { min-height: 40px; }
 
 /* ---------- sliders ---------- */
 .slider-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; font-weight: 600; font-size: 14px; }
@@ -656,6 +662,8 @@ html[data-theme="light"] .dock-indicator {
   .slider-head { flex-wrap: wrap; }
   .chip-add { flex-wrap: wrap; }
   .chip-add .btn { flex: 1 1 auto; }
+  /* v0.1.15: 360px — chip status wraps and the reset button fills the row instead of overflowing. */
+  .chip-manage .btn { flex: 1 1 auto; }
   .toast { max-width: calc(100vw - 24px); font-size: 12.5px; }
   .status-row { flex-wrap: wrap; gap: 6px; }
   /* v0.1.14: 360px — the quality hint wraps and the quick reconnect pill stays compact. */
@@ -686,7 +694,7 @@ html[data-theme="light"] .dock-indicator {
   .status-card { min-height: 44px; padding: 8px 14px; }
 }
 @media (min-width: 640px) {
-  /* v0.1.14 (kept from v0.1.9): on an iPhone in landscape the notch / home indicator takes ~44 px on each side —
+  /* v0.1.15 (kept from v0.1.9): on an iPhone in landscape the notch / home indicator takes ~44 px on each side —
      the old fixed 28 px padding overrode the safe-area inset and put cards under the notch. */
   .pages { padding-left: max(28px, env(safe-area-inset-left, 0px)); padding-right: max(28px, env(safe-area-inset-right, 0px)); }
 }
