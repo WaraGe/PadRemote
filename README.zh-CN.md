@@ -6,16 +6,24 @@
 
 将同一 Wi-Fi 下的安卓设备或 iPhone 变成 Windows 电脑的触控板和媒体遥控器，也可传送剪贴板文字和链接。仅在可信网络使用，请勿分享配对网址或二维码。
 
+<div align="left">
+
 - 最新版本：**v0.1.15**（`versionCode 25`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
 - 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.15.apk`、`PadRemote-0.1.15.apk.sha256`、`PadRemote-pc-server.zip`
 - 签名证书指纹（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，仅 v3）
 
+</div>
+
 ## 快速开始
 
 ### 1) Windows PC
+<div align="left">
+
 1. 解压 `PadRemote-pc-server.zip`，运行 `start-windows.bat`（或 `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`）。
 2. 控制台显示 **Pairing URL** 和 **二维码**，PC 浏览器打开设置页面（`/setup`）。
 3. 使用期间保持窗口开启。（需要 Python 3.9+，无需安装任何额外包。）
+
+</div>
 
 ### 2) iPhone
 在 Safari 打开二维码/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 添加到主屏幕**。
@@ -24,33 +32,69 @@
 安装 `PadRemote-0.1.15.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
 
 ### 1. 触控板
+<div align="left">
+
 - 大尺寸触摸区域：单指移动、轻点=左键、双击=双击、双指拖动=滚动、双指轻点=右键
+
+</div>
+
+<div align="left">
 
 - **双指缩放**：两指张开或捏合即向 PC 发送 **Ctrl+滚轮** 缩放
 
+</div>
+
 ### 2. 媒体 · 传输
+<div align="left">
+
 - **媒体控制**：上一首 / 播放·暂停 / 下一首 + **4 个播放操作键**：后退 5 秒（`←`）· 播放/暂停（`Space`）· 前进 5 秒（`→`）· M 静音（`M`）（YouTube·Netflix）
 - **音量**：静音 / − / + / 滑块
 - **剪贴板 · 链接传输**：发送文本/链接到 PC、在 PC 上直接打开 URL、获取 PC 剪贴板、最近发送记录
 
+</div>
+
+<div align="left">
+
 - **PC 电源**：屏幕锁定 / 关闭屏幕 / 睡眠 / 重启 / 关机 — 重启和关机始终先弹出不透明确认对话框
 
+</div>
+
 ### 3. 连接 · 设置
+<div align="left">
+
 - **已保存的 PC 配置文件**：最多保存 12 台 PC，点按芯片一键切换名称·主机·端口·令牌·MAC；`保存当前 PC`、删除、v0.0.2 单 PC 设置自动迁移
+
+</div>
+
+<div align="left">
 
 - **Wake-on-LAN（可选）**：输入 MAC（`AA:BB:CC:DD:EE:FF` / `AA-BB-CC-DD-EE-FF`）后点按 **唤醒 PC（WOL）** — 纯 Java UDP 魔术包（102 字节，UDP 9），不新增权限
 
+</div>
+
+<div align="left">
+
 - **JSON 备份 · 恢复（v0.0.5）**：在 PC 连接卡片中，`导出备份` / `导入备份` 将已保存的 PC 配置（最多 12 个）、快捷 URL 芯片、快捷键芯片和触控板设置（光标/滚动灵敏度、点按点击、自然滚动、触觉反馈）保存或恢复为一个 JSON 文件。`备份中包含令牌` 默认关闭（不把配对令牌写入文件），不带令牌导入时同一 PC 的现有令牌会保留。Android 使用系统文件选择器（不新增存储权限），PWA 通过文件下载/选择操作，两者格式互通。
 
+</div>
+
 ## 安全
+
+<div align="left">
 
 - 所有 `/api/*` 都要求 **配对令牌**（每次安装随机生成一次，保存在 `%APPDATA%\PadRemote\config.json`），通过 `X-PadRemote-Token` 请求头传递并以**常量时间比较**校验。缺失或错误返回 401。
 - 默认绑定局域网（`0.0.0.0:8765`）。**仅在可信的家庭 Wi‑Fi 中使用**，切勿通过路由器端口转发暴露到互联网。
 - 显示二维码与令牌的 `/setup` 页面**仅本机（回环）可访问**（IPv4 `127.0.0.0/8`、IPv6 `::1`、IPv4 映射 `::ffff:127.0.0.1`，以 `ipaddress` 判定）。
 
+</div>
+
+<div align="left">
+
 - “在 PC 上打开 URL”**只允许 `http://` 与 `https://`** — `file://`、`cmd://`、`javascript:`、`data:` 等都会被应用与服务器双方拒绝。反斜杠（`http://host\@evil`）、零宽/双向等不可见 Unicode 格式字符、C1 控制字符和超出范围的端口同样拒绝。
 - 重启与关机在 API 层必须带 JSON 布尔值 `"confirm": true`（`"true"`、`1` 均无效），否则返回 400；应用/PWA 始终先显示不透明确认对话框。
 - Android 权限恰好四个：`INTERNET`、`ACCESS_NETWORK_STATE`、`VIBRATE`、`REQUEST_INSTALL_PACKAGES`。无 root、无钩子、无前台服务。
+
+</div>
 
 <details>
 <summary>构建与测试</summary>
@@ -83,6 +127,8 @@
 
 ## 从源码构建
 
+<div align="left">
+
 ```bash
 # Android（JDK 17 + Android SDK 35 build-tools 35.0.0，不使用 Gradle）
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
@@ -94,11 +140,17 @@ JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 python3 pc-server/padremote_server.py --port 8765 --no-browser
 ```
 
+</div>
+
 </details>
 
 ## 致谢 · 许可证
 
+<div align="left">
+
 - GPL-3.0-only。UI 设计系统经由 PadFont/PadCTS 改编自 [wolfdate25/ember](https://github.com/wolfdate25/ember)（GPL-3.0-only）——见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+</div>
 
 [旧版说明](https://github.com/WaraGe/PadRemote/blob/c66e30f822858588bdbea8b01ad0d7fad61e75f7/README.zh-CN.md)
 

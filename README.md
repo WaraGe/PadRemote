@@ -6,9 +6,13 @@
 
 같은 Wi-Fi에 연결된 Android 기기나 iPhone을 Windows PC의 트랙패드와 미디어 리모컨으로 사용합니다. 텍스트와 링크도 주고받을 수 있습니다.
 
+<div align="left">
+
 - 최신 버전: **v0.1.15** (`versionCode 25`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
 - 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.15.apk`, `PadRemote-0.1.15.apk.sha256`, `PadRemote-pc-server.zip`
 - 서명 지문 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
+
+</div>
 
 [변경 이력](CHANGELOG.md) · [이전 README 전문](https://github.com/WaraGe/PadRemote/blob/435cab04e333520ad3fbe33a018543fab139c739/README.md)
 
@@ -17,9 +21,13 @@
 ## 빠른 시작
 
 ### 1) Windows PC
+<div align="left">
+
 1. `PadRemote-pc-server.zip`을 풀고 `start-windows.bat` 실행 (또는 `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 2. 콘솔에 **Pairing URL**과 **QR 코드**가 나오고, PC 브라우저에 설정 페이지(`/setup`)가 열립니다.
 3. 창을 켜 둔 채로 사용합니다. (Python 3.9+ 필요, 추가 패키지 설치 없음)
+
+</div>
 
 ### 2) iPhone
 Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 화면에 추가**.
@@ -39,15 +47,23 @@ PC 프로필과 단축키, 트랙패드 설정은 JSON으로 백업해 Android�
 
 ## 보안
 
+<div align="left">
+
 - 모든 `/api/*`는 **페어링 토큰**(설치당 1회 랜덤 생성, `%APPDATA%\PadRemote\config.json`)을 `X-PadRemote-Token` 헤더로 요구하고 **상수 시간 비교**로 검증합니다. 없거나 틀리면 401.
 - 기본 바인딩은 LAN(`0.0.0.0:8765`). **신뢰하는 집 Wi‑Fi에서만 사용**하고 공유기 포트 포워딩으로 인터넷에 열지 마세요.
 - QR·토큰을 보여 주는 `/setup` 페이지는 **PC 자신(루프백)에서만** 열립니다(IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1` — `ipaddress` 판정).
 - **CSRF·Origin·DNS 리바인딩 가드**: `/api/*`는 다른 오리진의 `Origin`(403 `forbidden_origin`), `Sec-Fetch-Site: cross-site`, LAN이 아닌 공용 도메인 `Host`(403 `forbidden_host`)를 거부하고 `Access-Control-Allow-Origin`을 절대 보내지 않으며 `OPTIONS`는 405입니다.
 - **인증 브루트포스 방어 (v0.0.4)**: 같은 기기에서 토큰을 60초에 10번 틀리면 30초(반복 시 최대 5분) 동안 429 `too_many_attempts` + `Retry-After`로 차단하고, 성공하면 기록을 지워요. 청크 본문(`Transfer-Encoding`)은 400으로 거부하고 연결을 닫으며, 유휴 keep-alive 연결은 30초에 정리해요.
 
+</div>
+
+<div align="left">
+
 - PC에서 URL 열기는 **`http://`·`https://`만 허용** — `file://`, `cmd://`, `javascript:`, `data:` 등은 앱과 서버 양쪽에서 거부합니다. 백슬래시(`http://host\@evil`), 제로폭·양방향 같은 유니코드 포맷 문자, C1 제어문자, 포트 범위 밖도 거부합니다.
 - 재시작·종료는 API에서도 JSON 불리언 `"confirm": true`(`"true"`, `1` 불가)가 없으면 400으로 거부하고, 앱/PWA는 항상 불투명 확인 창을 먼저 띄웁니다.
 - Android 권한은 정확히 4개: `INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`. 루팅·훅·포그라운드 서비스 없음.
+
+</div>
 
 <details>
 <summary>구성, 서버 API 및 빌드 방법</summary>
@@ -80,6 +96,8 @@ PC 프로필과 단축키, 트랙패드 설정은 JSON으로 백업해 Android�
 
 ## 소스에서 빌드
 
+<div align="left">
+
 ```bash
 # Android (JDK 17 + Android SDK 35 build-tools 35.0.0, Gradle 없음)
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
@@ -91,6 +109,8 @@ JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 python3 pc-server/padremote_server.py --port 8765 --no-browser
 ```
 
+</div>
+
 </details>
 
 ## 테스트 범위
@@ -99,6 +119,10 @@ JVM과 Python 자동 테스트로 제어 명령과 서버 응답을 확인했습
 
 ## 크레딧 · 라이선스
 
+<div align="left">
+
 - GPL-3.0-only. UI 디자인 시스템은 PadFont/PadCTS를 거쳐 [wolfdate25/ember](https://github.com/wolfdate25/ember)(GPL-3.0-only)에서 적응했습니다 — [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+</div>
 
 </div>

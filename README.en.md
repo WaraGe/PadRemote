@@ -6,16 +6,24 @@
 
 Turn your Android device or iPhone into a trackpad and media remote for a Windows PC on the same Wi-Fi network. Share clipboard text and links. Use trusted networks only and keep the pairing URL and QR code private.
 
+<div align="left">
+
 - Latest version: **v0.1.15** (`versionCode 25`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
 - Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.15.apk`, `PadRemote-0.1.15.apk.sha256`, `PadRemote-pc-server.zip`
 - Signer fingerprint (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
 
+</div>
+
 ## Quick start
 
 ### 1) Windows PC
+<div align="left">
+
 1. Unzip `PadRemote-pc-server.zip` and run `start-windows.bat` (or `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 2. The console prints the **Pairing URL** and a **QR code**, and the PC browser opens the setup page (`/setup`).
 3. Keep the window open while using PadRemote. (Python 3.9+ required, no extra packages to install.)
+
+</div>
 
 ### 2) iPhone
 Open the QR/URL (`http://<PC IP>:8765/?token=...`) in Safari → **Share → Add to Home Screen**.
@@ -24,33 +32,69 @@ Open the QR/URL (`http://<PC IP>:8765/?token=...`) in Safari → **Share → Add
 Install `PadRemote-0.1.15.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
 
 ### 1. Trackpad
+<div align="left">
+
 - Large touch canvas: one-finger move, tap = left click, double tap = double click, two-finger drag = scroll, two-finger tap = right click
+
+</div>
+
+<div align="left">
 
 - **Pinch to zoom**: spread or pinch two fingers to send **Ctrl+wheel** zoom on the PC
 
+</div>
+
 ### 2. Media · Share
+<div align="left">
+
 - **Media controls**: previous / play-pause / next + **4 playback presets**: −5 s (`←`) · play/pause (`Space`) · +5 s (`→`) · mute (`M`) for YouTube / Netflix
 - **Volume**: mute / − / + / slider
 - **Clipboard · link share**: send text/link to the PC, open URL on the PC, fetch the PC clipboard, recent sent history
 
+</div>
+
+<div align="left">
+
 - **PC power**: lock / screen off / sleep / restart / shut down — restart and shutdown always go through an opaque confirmation dialog
 
+</div>
+
 ### 3. Connect · Settings
+<div align="left">
+
 - **Saved PC profiles**: keep up to 12 PCs (home, shop, laptop…) and tap a chip to switch label / host / port / token / MAC in one tap; `Save current PC`, delete, automatic migration of the v0.0.2 single-PC settings
+
+</div>
+
+<div align="left">
 
 - **Wake-on-LAN (optional)**: enter the MAC (`AA:BB:CC:DD:EE:FF` / `AA-BB-CC-DD-EE-FF`) and tap **Wake PC (WOL)** — pure-Java UDP magic packet (102 bytes, UDP 9), no new permission
 
+</div>
+
+<div align="left">
+
 - **JSON backup · restore (v0.0.5)**: the PC connection card's `Export backup` / `Import backup` saves and restores saved PC profiles (up to 12), quick URL chips, shortcut chips and trackpad settings (cursor/scroll sensitivity, tap click, natural scroll, haptics) as one JSON file. `Include tokens in backup` is off by default (pairing tokens are never written); importing a token-free backup keeps the existing token for the same PC. Android uses the system file picker (no storage permission), the PWA downloads/selects a file, and the two formats are interchangeable.
 
+</div>
+
 ## Security
+
+<div align="left">
 
 - Every `/api/*` call requires the **pairing token** (random once per install, `%APPDATA%\PadRemote\config.json`) in the `X-PadRemote-Token` header, checked with a **constant-time comparison**. Missing or wrong → 401.
 - Binds to the LAN by default (`0.0.0.0:8765`). **Use it only on a trusted home Wi‑Fi** and never open it to the internet with router port forwarding.
 - The `/setup` page that shows the QR code and token is served to **this computer only (loopback)** — IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1`, checked with `ipaddress`.
 
+</div>
+
+<div align="left">
+
 - "Open URL on PC" accepts **`http://` and `https://` only** — `file://`, `cmd://`, `javascript:`, `data:` and every other scheme are rejected by both the app and the server. Backslashes (`http://host\@evil`), invisible Unicode format characters, C1 controls and out-of-range ports are refused too.
 - Restart and shutdown are rejected with 400 unless the JSON boolean `"confirm": true` is sent (`"true"` and `1` do not count), and the app/PWA always shows an opaque confirmation dialog first.
 - Android permissions are exactly four: `INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`. No root, no hooks, no foreground service.
+
+</div>
 
 <details>
 <summary>Build and tests</summary>
@@ -83,6 +127,8 @@ Install `PadRemote-0.1.15.apk` → **Connect · Settings → PC connection**: pa
 
 ## Build from source
 
+<div align="left">
+
 ```bash
 # Android (JDK 17 + Android SDK 35 build-tools 35.0.0, no Gradle)
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
@@ -94,11 +140,17 @@ JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 python3 pc-server/padremote_server.py --port 8765 --no-browser
 ```
 
+</div>
+
 </details>
 
 ## Credits · License
 
+<div align="left">
+
 - GPL-3.0-only. The UI design system was adapted through PadFont/PadCTS from [wolfdate25/ember](https://github.com/wolfdate25/ember) (GPL-3.0-only) — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+</div>
 
 [Previous README](https://github.com/WaraGe/PadRemote/blob/c66e30f822858588bdbea8b01ad0d7fad61e75f7/README.en.md)
 
