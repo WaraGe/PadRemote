@@ -238,6 +238,14 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* v0.1.14: one-line connection quality / failure hint under the status card + quick reconnect.
+   The line wraps (overflow-wrap: anywhere) so a 360px phone never clips the hint. */
+.quality-row { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: -6px 0 14px; padding: 0 4px; }
+.quality-row[hidden] { display: none; }
+.quality-line { margin: 0; color: var(--text-2); font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+.quality-line[hidden] { display: none; }
+.btn.quality-retry { min-height: 36px; padding: 6px 12px; font-size: 12.5px; }
+.btn.quality-retry[hidden] { display: none; }
 
 .pill {
   display: inline-flex;
@@ -650,6 +658,9 @@ html[data-theme="light"] .dock-indicator {
   .chip-add .btn { flex: 1 1 auto; }
   .toast { max-width: calc(100vw - 24px); font-size: 12.5px; }
   .status-row { flex-wrap: wrap; gap: 6px; }
+  /* v0.1.14: 360px — the quality hint wraps and the quick reconnect pill stays compact. */
+  .quality-row { gap: 6px; }
+  .btn.quality-retry { font-size: 12px; padding: 6px 10px; }
   .modal { padding: 16px; }
   .group-sub { max-width: 46%; }
 }
@@ -675,7 +686,7 @@ html[data-theme="light"] .dock-indicator {
   .status-card { min-height: 44px; padding: 8px 14px; }
 }
 @media (min-width: 640px) {
-  /* v0.1.13 (kept from v0.1.9): on an iPhone in landscape the notch / home indicator takes ~44 px on each side —
+  /* v0.1.14 (kept from v0.1.9): on an iPhone in landscape the notch / home indicator takes ~44 px on each side —
      the old fixed 28 px padding overrode the safe-area inset and put cards under the notch. */
   .pages { padding-left: max(28px, env(safe-area-inset-left, 0px)); padding-right: max(28px, env(safe-area-inset-right, 0px)); }
 }

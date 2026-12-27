@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.13";
+  public static final String USER_AGENT = "PadRemote/0.1.14";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -681,26 +681,59 @@ public final class AppUpdater {
     }
     if (!(root instanceof Map)) return null;
     Map<?, ?> map = (Map<?, ?>) root;
-    String tag = str(map.get("tag_name"));
+    // v0.1.14: tag_name must be a JSON string — numbers / arrays / booleans used to be turned
+    // into text with String.valueOf, and a whitespace-only or "v"-only tag produced an empty
+    // version ("PadRemote-.apk"). Reject both.
+    Object tagRaw = map.get("tag_name");
+    if (!(tagRaw instanceof String)) return null;
+    String tag = ((String) tagRaw).trim();
     if (tag.isEmpty()) return null;
     String version = normalizeVersion(tag);
+    if (version.isEmpty()) return null;
+    // v0.1.14: name / body / html_url are strings (null is allowed — GitHub may send body:null).
+    if (!isOptionalString(map.get("name"))
+        || !isOptionalString(map.get("body"))
+        || !isOptionalString(map.get("html_url"))) {
+      return null;
+    }
     String name = str(map.get("name"));
     String body = str(map.get("body"));
     String htmlUrl = str(map.get("html_url"));
-    boolean prerelease = bool(map.get("prerelease"));
-    boolean draft = bool(map.get("draft"));
+    // v0.1.14: prerelease / draft must be JSON booleans — "true" (string) and 1 (number) are
+    // rejected instead of being read as true / silently as false.
+    if (!isOptionalBoolean(map.get("prerelease")) || !isOptionalBoolean(map.get("draft"))) {
+      return null;
+    }
+    boolean prerelease = Boolean.TRUE.equals(map.get("prerelease"));
+    boolean draft = Boolean.TRUE.equals(map.get("draft"));
     List<Asset> assets = new ArrayList<>();
     Object rawAssets = map.get("assets");
+    if (rawAssets != null && !(rawAssets instanceof List)) return null;
     if (rawAssets instanceof List) {
       for (Object o : (List<?>) rawAssets) {
         if (!(o instanceof Map)) continue;
         Map<?, ?> m = (Map<?, ?>) o;
-        String assetName = str(m.get("name"));
+        // v0.1.14: asset fields must carry their JSON types — name is a string,
+        // browser_download_url and digest are strings (or null), size is a JSON number.
+        // A non-string / non-number field skips that asset instead of being stringified.
+        Object assetNameRaw = m.get("name");
+        if (!(assetNameRaw instanceof String)) continue;
+        String assetName = ((String) assetNameRaw).trim();
         if (assetName.isEmpty()) continue;
-        String url = str(m.get("browser_download_url"));
-        long size = num(m.get("size"));
-        String digest = str(m.get("digest"));
-        assets.add(new Asset(assetName, url, size, digest));
+        Object urlRaw = m.get("browser_download_url");
+        if (urlRaw != null && !(urlRaw instanceof String)) continue;
+        Object digestRaw = m.get("digest");
+        if (digestRaw != null && !(digestRaw instanceof String)) continue;
+        Object sizeRaw = m.get("size");
+        if (sizeRaw != null && !(sizeRaw instanceof Number)) continue;
+        long size = sizeRaw instanceof Number ? sizeOf((Number) sizeRaw) : 0L;
+        if (size < 0L) continue;
+        assets.add(
+            new Asset(
+                assetName,
+                urlRaw == null ? "" : (String) urlRaw,
+                size,
+                digestRaw == null ? "" : (String) digestRaw));
       }
     }
     return new ReleaseInfo(
@@ -712,6 +745,28 @@ public final class AppUpdater {
         Collections.unmodifiableList(assets),
         prerelease,
         draft);
+  }
+
+  private static boolean isOptionalString(Object o) {
+    return o == null || o instanceof String;
+  }
+
+  private static boolean isOptionalBoolean(Object o) {
+    return o == null || o instanceof Boolean;
+  }
+
+  /** v0.1.14: a JSON asset size — non-negative integral finite number, otherwise -1 (rejected). */
+  private static long sizeOf(Number n) {
+    if (n instanceof Long || n instanceof Integer || n instanceof Short || n instanceof Byte) {
+      return n.longValue() < 0 ? -1L : n.longValue();
+    }
+    double d = n.doubleValue();
+    if (Double.isNaN(d) || Double.isInfinite(d) || d < 0 || d != Math.rint(d)) {
+      return -1L;
+    }
+    // A valid JSON integer wider than 64 bits was kept as a double before; keep accepting it
+    // and clamp to Long.MAX_VALUE (apkProblem treats any positive size as a sanity check).
+    return d > Long.MAX_VALUE ? Long.MAX_VALUE : (long) d;
   }
 
   private static boolean bool(Object o) {
@@ -961,11 +1016,22 @@ public final class AppUpdater {
         } catch (NumberFormatException overflow) {
           // Valid JSON integer wider than 64 bits: keep it as a double rather than refusing a
           // legal document (callers cap sizes / compare numerically anyway).
-          return Double.valueOf(Double.parseDouble(n));
+          double d = Double.parseDouble(n);
+          // v0.1.14: a 400-digit integer becomes Infinity — not representable, reject.
+          if (Double.isNaN(d) || Double.isInfinite(d)) {
+            throw new IllegalArgumentException("bad number " + n);
+          }
+          return Double.valueOf(d);
         }
       }
       try {
-        return Double.valueOf(Double.parseDouble(n));
+        double d = Double.parseDouble(n);
+        // v0.1.14: 1e999 overflows to Infinity (NaN is impossible under the grammar) — RFC 8259
+        // numbers must be finite, so refuse instead of carrying Infinity into the update path.
+        if (Double.isNaN(d) || Double.isInfinite(d)) {
+          throw new IllegalArgumentException("bad number " + n);
+        }
+        return Double.valueOf(d);
       } catch (NumberFormatException e) {
         throw new IllegalArgumentException("bad number " + n);
       }

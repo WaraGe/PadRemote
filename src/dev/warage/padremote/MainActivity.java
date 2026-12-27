@@ -61,7 +61,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.13 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.14 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -218,6 +218,11 @@ public final class MainActivity extends Activity {
   private Runnable copyFeedbackTask;
   private final Runnable pingTask = this::sendPing;
   private int rttMs = -1;
+  // v0.1.14: recent successful status RTT samples (newest last) for the typical-latency note,
+  // plus the one-line connection quality / failure hint views (trackpad badge + PC 연결 card).
+  private final List<Integer> rttSamples = new ArrayList<>();
+  private TextView badgeQualityView;
+  private TextView connQualityView;
   private boolean resumedActivity;
   private boolean pinging;
   private boolean hadConnection;
@@ -352,6 +357,12 @@ public final class MainActivity extends Activity {
       tokenRevealed = state.getBoolean("tokenRevealed", false);
       recoveryStep = state.getInt("recoveryStep", ConnectionRecovery.STEP_NONE);
       recoveryAttempted = state.getBoolean("recoveryAttempted", false);
+      // v0.1.14: restore the recent RTT samples so the typical-latency note survives a recreate.
+      ArrayList<Integer> savedSamples = state.getIntegerArrayList("rttSamples");
+      if (savedSamples != null) {
+        rttSamples.clear();
+        rttSamples.addAll(savedSamples);
+      }
       settingsGroup = state.getString("settingsGroup", "");
       if (settingsGroup == null) settingsGroup = "";
       updateRetryVersion = state.getString("updateRetryVersion", "");
@@ -410,6 +421,7 @@ public final class MainActivity extends Activity {
     out.putBoolean("tokenRevealed", tokenRevealed);
     out.putInt("recoveryStep", recoveryStep);
     out.putBoolean("recoveryAttempted", recoveryAttempted);
+    out.putIntegerArrayList("rttSamples", new ArrayList<>(rttSamples));
     out.putString("settingsGroup", settingsGroup == null ? "" : settingsGroup);
     out.putString("updateRetryVersion", updateRetryVersion == null ? "" : updateRetryVersion);
   }
@@ -1000,6 +1012,7 @@ public final class MainActivity extends Activity {
                 if (step == ConnectionRecovery.STEP_OK) {
                   boolean changed = applyConnectionState(status, sv, pingMs);
                   rttMs = ms;
+                  recordRttSample(ms);
                   applyServerCompat(status, ping);
                   if (!changed) refreshStatusLabels();
                   toast(Lang.t("recover_ok_toast"));
@@ -1150,12 +1163,40 @@ public final class MainActivity extends Activity {
     return Lang.t("pad_tap_to_settings");
   }
 
+  /** v0.1.14: remembers one successful status RTT for the typical-latency note. */
+  private void recordRttSample(int ms) {
+    List<Integer> next = ConnectionQuality.addSample(rttSamples, ms);
+    rttSamples.clear();
+    rttSamples.addAll(next);
+  }
+
+  /**
+   * v0.1.14: one-line quality summary / failure hint. Empty until a PC is configured, and empty
+   * after a manual disconnect (connected=false, no error) so it never claims "연결할 수 없음"
+   * when the user chose to disconnect.
+   */
+  private String qualityLine() {
+    if (!configured()) return "";
+    if (!connected && (lastErrorTag == null || lastErrorTag.isEmpty())) return "";
+    return ConnectionQuality.line(connected, rttMs, rttSamples, lastErrorTag);
+  }
+
+  /** Sets the quality line text and hides it while there is nothing to say (not configured). */
+  private void applyQualityText(TextView v) {
+    if (v == null) return;
+    String q = qualityLine();
+    v.setText(q);
+    v.setVisibility(q.isEmpty() ? View.GONE : View.VISIBLE);
+  }
+
   /** Refreshes the pills / subtitle in place (no full render, so typing is never interrupted). */
   private void refreshStatusLabels() {
     String label = statusText();
     if (badgePillView != null) badgePillView.setText(label);
     if (connPillView != null) connPillView.setText(label);
     if (badgeSubView != null) badgeSubView.setText(badgeSubtitle());
+    applyQualityText(badgeQualityView);
+    applyQualityText(connQualityView);
     refreshConnLast();
     refreshProfileSummary();
     if (padView != null) {
@@ -1200,6 +1241,7 @@ public final class MainActivity extends Activity {
                   boolean changed = applyConnectionState(r, sv, pingMs);
                   if (r.ok()) {
                     rttMs = ms;
+                    recordRttSample(ms);
                     if (applyServerCompat(r, ping)) changed = true;
                     if (hadConnection && !wasConnected) toast(Lang.t("conn_reconnected_toast"));
                     hadConnection = true;
@@ -1320,6 +1362,7 @@ public final class MainActivity extends Activity {
                 if (!alive()) return;
                 boolean changed = applyConnectionState(r, sv, pingMs);
                 rttMs = r.ok() ? ms : -1;
+                if (r.ok()) recordRttSample(ms);
                 if (r.ok()) {
                   applyServerCompat(r, ping);
                   RemoteProtocol.Reply okReply = r;
@@ -1364,6 +1407,7 @@ public final class MainActivity extends Activity {
     connected = false;
     lastErrorTag = null;
     rttMs = -1;
+    rttSamples.clear();
     hadConnection = false;
     userPausedConnection = true;
     modifierLock = "";
@@ -1889,7 +1933,7 @@ public final class MainActivity extends Activity {
    */
   private void sizeDialogText(TextView v, int sp) {
     Views.cappedText(v, this, sp, UiScale.DIALOG_MAX_FONT_SCALE);
-    // v0.1.13: remember it so a live font-scale / density change re-fits the open dialog.
+    // v0.1.14: remember it so a live font-scale / density change re-fits the open dialog.
     rememberDialogText(v, sp, UiScale.DIALOG_MAX_FONT_SCALE);
   }
 
@@ -1981,6 +2025,8 @@ public final class MainActivity extends Activity {
     scrollBtn = null;
     badgePillView = null;
     badgeSubView = null;
+    badgeQualityView = null;
+    connQualityView = null;
     connPillView = null;
     connLastView = null;
     connLastConnectedView = null;
@@ -2421,6 +2467,36 @@ public final class MainActivity extends Activity {
     badgeRow.addView(sub, sp);
     badgeCard.addView(badgeRow, new LinearLayout.LayoutParams(-1, -2));
     lastBadgeText = sub.getText().toString();
+
+    // v0.1.14: one-line connection quality (12ms · 양호 / 85ms · 보통 / 210ms · 느림 · 평소 12ms)
+    // or, after a failure, the likely cause (same Wi‑Fi · PC sleep · firewall) + quick reconnect.
+    // The line wraps (no singleLine / ellipsis) so it stays readable on a 360dp phone.
+    TextView quality = new TextView(this);
+    badgeQualityView = quality;
+    quality.setText(qualityLine());
+    quality.setTextSize(Views.CAPTION);
+    quality.setTextColor(ink(R.color.op_text_secondary));
+    quality.setLineSpacing(0, 1.18f);
+    quality.setMaxLines(3);
+    quality.setVisibility(qualityLine().isEmpty() ? View.GONE : View.VISIBLE);
+    LinearLayout.LayoutParams qp = new LinearLayout.LayoutParams(-1, -2);
+    qp.setMargins(0, Views.dp(this, 6), 0, 0);
+    badgeCard.addView(quality, qp);
+    String qText = qualityLine();
+    badgeCard.setContentDescription(
+        qText.isEmpty() ? Lang.t("pad_tap_to_settings") : Lang.t("pad_tap_to_settings") + " · " + qText);
+    if (configured() && !connected && lastErrorTag != null) {
+      LinearLayout quickRow = Views.actions(badgeCard);
+      Button quickRetry =
+          Views.button(
+              quickRow,
+              Lang.t("quality_retry_btn"),
+              () -> {
+                if (!recoveryBusy) runOneTapRecovery();
+              });
+      quickRetry.setEnabled(!recoveryBusy);
+      quickRetry.setAlpha(recoveryBusy ? 0.45f : 1f);
+    }
 
     // The touch canvas.
     final TrackpadView pad = new TrackpadView(this);
@@ -3678,6 +3754,11 @@ public final class MainActivity extends Activity {
             ConnectionRecovery.lastConnectedText(
                 System.currentTimeMillis(), activeStat == null ? 0L : activeStat.lastOkMs));
     connLastView = Views.caption(card, connLastText());
+    // v0.1.14: one-line connection quality / failure hint under the last-connection lines.
+    connQualityView = Views.caption(card, qualityLine());
+    connQualityView.setTextColor(ink(R.color.op_text_secondary));
+    connQualityView.setLineSpacing(0, 1.18f);
+    applyQualityText(connQualityView);
     if (!connected && lastErrorTag != null && configured()) {
       // v0.1.10: one-tap recovery — the clearest next step for this failure (token / same Wi‑Fi &
       // firewall / Wake-on-LAN when a MAC is saved / retry).

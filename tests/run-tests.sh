@@ -43,6 +43,7 @@ mkdir -p build/test-classes
   src/dev/warage/padremote/ScreenFit.java \
   src/dev/warage/padremote/SecretMask.java \
   src/dev/warage/padremote/ConnectionRecovery.java \
+  src/dev/warage/padremote/ConnectionQuality.java \
   src/dev/warage/padremote/DiagnosticReport.java \
   tests/dev/warage/padremote/PadRemoteTest.java
 

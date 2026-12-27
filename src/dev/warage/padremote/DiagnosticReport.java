@@ -64,12 +64,20 @@ public final class DiagnosticReport {
    * key and the colon — was not redacted at all, and {@code cookie} / {@code session_id} were
    * missing from the keyword list. The value may be a double/single-quoted string (escapes kept
    * inside it) or a bare token; a quoted value keeps its quotes around {@code [REDACTED]}.
+   *
+   * <p>v0.1.14: prefixed secret keys ({@code access_token=}, {@code refresh_token=},
+   * {@code client_secret=}, {@code id_token=}, {@code my_password=}, {@code x-api-key},
+   * {@code x-session-id}) were missed by the old leading {@code \b}: {@code _} and {@code -} are
+   * word characters, so there was no boundary between the prefix and the keyword. The boundary
+   * is now the previous character (not {@code [A-Za-z0-9]}) and the key may carry
+   * {@code foo_}/{@code foo-} prefixes, kept whole in the output. The separator allows only
+   * spaces/tabs around {@code :}/{@code =} so it never swallows the next line.
    */
   private static final Pattern KEY_VALUE_SECRET = Pattern.compile(
-      "(?i)\\b(token|secret|password|passwd|pwd|auth|authorization|x-padremote-token|api[_-]?key"
-          + "|cookie|set-cookie|session[_-]?id|sessionid|private[_-]?key|access[_-]?token"
-          + "|refresh[_-]?token)"
-          + "(\"?\\s*[:=]\\s*)"
+      "(?i)(?<![A-Za-z0-9])((?:[a-z0-9]+[_-])*(?:token|secret|password|passwd|pwd|auth|authorization"
+          + "|x-padremote-token|api[_-]?key|apikey|cookie|set-cookie|session[_-]?id|sessionid"
+          + "|private[_-]?key|access[_-]?token|refresh[_-]?token))"
+          + "([\"']?[ \\t]*[:=][ \\t]*)"
           + "(\"(?:[^\"\\\\\\r\\n]|\\\\.)*\"|'(?:[^'\\\\\\r\\n]|\\\\.)*'|[^\\s,;&\"']+)");
   /**
    * v0.1.13: an HTTP {@code Cookie:} / {@code Set-Cookie:} header carries several name=value

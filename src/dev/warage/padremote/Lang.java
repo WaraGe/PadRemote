@@ -899,6 +899,22 @@ public final class Lang {
     row("recover_wol_btn", "PC 깨우기(WOL)", "Wake PC (WOL)", "唤醒 PC（WOL）", "PC を起こす (WOL)", "Разбудить ПК (WOL)", "ปลุก PC (WOL)");
     row("recover_wol_sent", "PC 깨우기 신호를 보냈어요. 10초 뒤 원터치 복구를 다시 눌러 보세요.", "Wake-on-LAN sent. Tap One-tap recovery again in 10 seconds.", "已发送唤醒信号。10 秒后请再次点按一键恢复。", "起動信号を送りました。10 秒後にワンタップ復旧をもう一度押してください。", "Сигнал Wake-on-LAN отправлен. Через 10 секунд снова нажмите восстановление.", "ส่งสัญญาณปลุก PC แล้ว อีก 10 วินาทีให้แตะกู้คืนในแตะเดียวอีกครั้ง");
     row("recover_wol_missing", "MAC 주소를 입력해야 PC 깨우기를 보낼 수 있어요.", "Enter a MAC address to send Wake-on-LAN.", "输入 MAC 地址后才能发送网络唤醒。", "MAC アドレスを入力すると Wake-on-LAN を送れます。", "Введите MAC-адрес, чтобы отправить Wake-on-LAN.", "ต้องกรอกที่อยู่ MAC ก่อนจึงจะส่ง Wake-on-LAN ได้");
+    // ---- v0.1.14 connection quality one-liner + failure hints ----
+    row("quality_good", "양호", "Good", "良好", "良好", "Хорошо", "ดี");
+    row("quality_fair", "보통", "Fair", "一般", "普通", "Средне", "ปานกลาง");
+    row("quality_slow", "느림", "Slow", "慢", "遅い", "Медленно", "ช้า");
+    row("quality_unknown", "측정 안 됨", "Not measured", "未测量", "未計測", "Не измерено", "ยังไม่ได้วัด");
+    row("quality_measuring", "측정 중…", "Measuring…", "测量中…", "計測中…", "Измерение…", "กำลังวัด…");
+    row("quality_line", "{1}ms · {2}", "{1} ms · {2}", "{1}ms · {2}", "{1}ms · {2}", "{1} мс · {2}", "{1}ms · {2}");
+    row("quality_typical", "평소 {1}ms", "typical {1} ms", "平时 {1}ms", "普段 {1}ms", "обычно {1} мс", "ปกติ {1}ms");
+    row("quality_spike", "평소보다 느림", "slower than usual", "比平时慢", "普段より遅い", "медленнее обычного", "ช้ากว่าปกติ");
+    row("quality_hint_token", "토큰이 올바르지 않음 — 새 토큰 입력", "Token is wrong — enter the new token", "令牌不正确 — 请输入新令牌", "トークンが正しくありません — 新しいトークンを入力", "Неверный токен — введите новый токен", "โทเคนไม่ถูกต้อง — ใส่โทเคนใหม่");
+    row("quality_hint_timeout", "응답 없음 — PC 절전·방화벽·같은 Wi‑Fi 확인", "No reply — check PC sleep, firewall, same Wi‑Fi", "无响应 — 请检查 PC 睡眠、防火墙、同一 Wi‑Fi", "応答なし — PC のスリープ・ファイアウォール・同じ Wi‑Fi を確認", "Нет ответа — проверьте сон ПК, брандмауэр, ту же Wi‑Fi", "ไม่ตอบกลับ — ตรวจการพักเครื่อง PC ไฟร์วอลล์ และ Wi‑Fi เดียวกัน");
+    row("quality_hint_refused", "연결 거부 — PC 서버 실행·방화벽 확인", "Connection refused — check the PC server and firewall", "连接被拒绝 — 请检查 PC 服务器和防火墙", "接続拒否 — PC サーバーの実行とファイアウォールを確認", "Подключение отклонено — проверьте запуск сервера ПК и брандмауэр", "การเชื่อมต่อถูกปฏิเสธ — ตรวจเซิร์ฟเวอร์ PC และไฟร์วอลล์");
+    row("quality_hint_host", "PC 주소를 찾을 수 없음 — IP·같은 Wi‑Fi 확인", "PC address not found — check the IP and same Wi‑Fi", "找不到 PC 地址 — 请检查 IP 和同一 Wi‑Fi", "PC アドレスが見つかりません — IP と同じ Wi‑Fi を確認", "Адрес ПК не найден — проверьте IP и ту же Wi‑Fi", "ไม่พบที่อยู่ PC — ตรวจ IP และ Wi‑Fi เดียวกัน");
+    row("quality_hint_network", "연결할 수 없음 — 같은 Wi‑Fi·PC 절전·방화벽 확인", "Cannot connect — check same Wi‑Fi, PC sleep, firewall", "无法连接 — 请检查同一 Wi‑Fi、PC 睡眠、防火墙", "接続できません — 同じ Wi‑Fi・PC のスリープ・ファイアウォールを確認", "Нет подключения — проверьте ту же Wi‑Fi, сон ПК, брандмауэр", "เชื่อมต่อไม่ได้ — ตรวจ Wi‑Fi เดียวกัน การพักเครื่อง PC และไฟร์วอลล์");
+    row("quality_hint_http", "PC 서버 오류 — 잠시 후 재시도", "PC server error — retry in a moment", "PC 服务器错误 — 请稍后重试", "PC サーバーのエラー — 少し後で再試行", "Ошибка сервера ПК — повторите через мгновение", "เซิร์ฟเวอร์ PC ผิดพลาด — ลองใหม่ในอีกสักครู่");
+    row("quality_retry_btn", "빠른 재연결", "Quick reconnect", "快速重连", "クイック再接続", "Быстрое переподключение", "เชื่อมต่อใหม่อย่างรวดเร็ว");
     row("diag_export_btn", "진단 로그 내보내기", "Export diagnostic log", "导出诊断日志", "診断ログを書き出す", "Экспорт журнала диагностики", "ส่งออกบันทึกการวินิจฉัย");
     row("diag_export_copied", "진단 로그를 복사했어요 (토큰·MAC·IP 마스킹)", "Diagnostic log copied (token, MAC and IP masked)", "已复制诊断日志（令牌、MAC、IP 已遮蔽）", "診断ログをコピーしました（トークン・MAC・IP はマスク）", "Журнал диагностики скопирован (токен, MAC и IP скрыты)", "คัดลอกบันทึกการวินิจฉัยแล้ว (มาสก์โทเคน MAC และ IP)");
     row("report_title", "PadRemote 진단 보고서 (민감 정보 마스킹)", "PadRemote diagnostic report (sensitive data masked)", "PadRemote 诊断报告（敏感信息已遮蔽）", "PadRemote 診断レポート（機密情報はマスク）", "Отчёт диагностики PadRemote (чувствительные данные скрыты)", "รายงานการวินิจฉัย PadRemote (มาสก์ข้อมูลอ่อนไหว)");

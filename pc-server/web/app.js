@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.13";
+  var APP_VERSION = "0.1.14";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -145,6 +145,8 @@
   }
   // Round-trip time of the last status ping (ms), -1 when unknown / disconnected.
   var rttMs = -1;
+  // v0.1.14: recent successful status RTT samples (newest last) for the typical-latency note.
+  var rttSamples = [];
   var hadConnection = !!conn.connected;
   // v0.1.10: the pairing token is masked by default; one-tap recovery clears a stale error and
   // re-probes /api/ping + /api/status, then picks the clearest next step.
@@ -321,6 +323,94 @@
     return s === "off" ? "연결 안 됨" : "미확인";
   }
 
+  // ------------------------------------------------------------------ connection quality (v0.1.14)
+  // Same rules as Android's ConnectionQuality (pure Java): 0–40ms 양호, 41–120ms 보통, 121ms+ 느림.
+  // A negative RTT says 측정 중… (never invents a number), a failure shows the likely cause, and
+  // the last five RTT samples give a typical value (median) to flag "평소보다 느림" spikes — the
+  // RustDesk quality monitor / Remotle "delay … typically" benchmark.
+  var QUALITY_GOOD_MAX_MS = 40, QUALITY_FAIR_MAX_MS = 120, QUALITY_MAX_SAMPLES = 5;
+  var QUALITY_MIN_BASELINE = 2, QUALITY_SPIKE_MIN_DELTA_MS = 40;
+
+  function qualityBucket(ms) {
+    var n = Number(ms);
+    if (!isFinite(n) || n < 0) return "unknown";
+    if (n <= QUALITY_GOOD_MAX_MS) return "good";
+    if (n <= QUALITY_FAIR_MAX_MS) return "fair";
+    return "slow";
+  }
+
+  function qualityLabel(ms) {
+    var b = qualityBucket(ms);
+    return b === "good" ? "양호" : b === "fair" ? "보통" : b === "slow" ? "느림" : "측정 안 됨";
+  }
+
+  function qualitySummary(ms) {
+    var n = Number(ms);
+    if (!isFinite(n) || n < 0) return "측정 중…";
+    n = Math.min(60000, Math.round(n));
+    return n + "ms · " + qualityLabel(n);
+  }
+
+  function qualityValidSamples(samples) {
+    var out = [];
+    if (!samples || !samples.length) return out;
+    for (var i = 0; i < samples.length; i++) {
+      var n = Number(samples[i]);
+      if (isFinite(n) && n >= 0) out.push(Math.min(60000, Math.round(n)));
+    }
+    return out;
+  }
+
+  /** Lower median of the valid samples, or -1 with fewer than 2 samples. */
+  function qualityTypical(samples) {
+    var valid = qualityValidSamples(samples);
+    if (valid.length < QUALITY_MIN_BASELINE) return -1;
+    valid.sort(function (a, b) { return a - b; });
+    return valid[(valid.length - 1) >> 1];
+  }
+
+  function qualitySlowerThanUsual(ms, samples) {
+    var n = Number(ms);
+    var typical = qualityTypical(samples);
+    if (!isFinite(n) || n < 0 || typical < 0) return false;
+    return n >= typical * 2 && n - typical >= QUALITY_SPIKE_MIN_DELTA_MS;
+  }
+
+  function qualityBaselineNote(ms, samples) {
+    if (qualityTypical(samples) < 0) return "";
+    if (qualitySlowerThanUsual(ms, samples)) return "평소보다 느림";
+    return "평소 " + qualityTypical(samples) + "ms";
+  }
+
+  function qualityConnectedLine(ms, samples) {
+    var base = qualitySummary(ms);
+    var note = qualityBaselineNote(ms, samples);
+    return note ? base + " · " + note : base;
+  }
+
+  /** Failure cause hint from the last error tag (token / timeout / refused / host / http / network). */
+  function qualityHint(tag) {
+    var t = String(tag === null || tag === undefined ? "" : tag).toLowerCase().replace(/[^a-z0-9_-]/g, "");
+    if (t === "unauthorized") return "토큰이 올바르지 않음 — 새 토큰 입력";
+    if (t === "timeout") return "응답 없음 — PC 절전·방화벽·같은 Wi‑Fi 확인";
+    if (t === "refused") return "연결 거부 — PC 서버 실행·방화벽 확인";
+    if (t === "unknown_host") return "PC 주소를 찾을 수 없음 — IP·같은 Wi‑Fi 확인";
+    if (t === "http" || t.indexOf("http") === 0 || t.indexOf("too_many") >= 0) return "PC 서버 오류 — 잠시 후 재시도";
+    return "연결할 수 없음 — 같은 Wi‑Fi·PC 절전·방화벽 확인";
+  }
+
+  function qualityLine(connected, ms, samples, tag) {
+    return connected ? qualityConnectedLine(ms, samples) : qualityHint(tag);
+  }
+
+  /** Appends one successful RTT sample, keeping the last QUALITY_MAX_SAMPLES valid samples. */
+  function recordRttSample(ms) {
+    var n = Number(ms);
+    if (!isFinite(n) || n < 0) return;
+    rttSamples = qualityValidSamples(rttSamples.concat([Math.round(n)]));
+    while (rttSamples.length > QUALITY_MAX_SAMPLES) rttSamples.shift();
+  }
+
   function paintPill(el, label, state) {
     if (!el) return;
     var span = el.querySelector("span:last-child");
@@ -343,6 +433,20 @@
           : (state === "off" && configured() ? "다시 연결 시도 중…" : "눌러서 연결 설정 열기"));
     $("padBadgeSub").textContent = sub || "눌러서 연결 설정 열기";
     $("padHint").textContent = state === "on" ? "손가락으로 움직이세요" : "먼저 연결 · 설정에서 PC를 연결하세요";
+    // v0.1.14: one-line connection quality / failure hint + quick reconnect on the trackpad page.
+    // Hidden after a manual disconnect (not connected, no error tag) so it never claims a failure
+    // the user did not have.
+    var qTag = conn.error || conn.lastFailTag || "";
+    var q = configured() && (state === "on" || qTag) ? qualityLine(state === "on", rttMs, rttSamples, qTag) : "";
+    if ($("padQuality")) { $("padQuality").textContent = q; $("padQuality").hidden = !q; }
+    if ($("padQualityRow")) $("padQualityRow").hidden = !q;
+    if ($("connQuality")) { $("connQuality").textContent = q; $("connQuality").hidden = !q; }
+    if ($("padQuickRetry")) {
+      var showQuickRetry = configured() && state !== "on" && !!qTag;
+      $("padQuickRetry").hidden = !showQuickRetry;
+      $("padQuickRetry").disabled = recoveryBusy;
+      $("padQuickRetry").textContent = recoveryBusy ? "복구 확인 중…" : "빠른 재연결";
+    }
     renderConnLast();
     renderLastConnected();
     renderRecovery();
@@ -561,10 +665,13 @@
     recoveryBusy = true;
     recoveryStep = REC_STEP_NONE;
     renderRecovery();
-    var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
     recoveryProbe("/api/ping", conn.token).then(function (p) {
+      // v0.1.14: time only the /api/status round trip (like Android) — the old t0 was taken
+      // before /api/ping too, so the reported RTT was the sum of two round trips.
+      var s0 = (window.performance && performance.now) ? performance.now() : Date.now();
       return recoveryProbe("/api/status", conn.token).then(function (s) {
-        return { ping: p, status: s };
+        var s1 = (window.performance && performance.now) ? performance.now() : Date.now();
+        return { ping: p, status: s, statusMs: Math.max(0, s1 - s0) };
       });
     }).then(function (res) {
       var ping = res.ping;
@@ -581,7 +688,8 @@
         setConnState(true, "", status.data.name || "");
         noteServerVersion(status.data);
         probeServerCompat();
-        rttMs = Math.max(0, Math.round(((window.performance && performance.now) ? performance.now() : Date.now()) - t0));
+        rttMs = Math.max(0, Math.round(res.statusMs));
+        recordRttSample(rttMs);
         pingDelay = PING_MS;
         hadConnection = true;
         toast("다시 연결됐어요");
@@ -728,6 +836,7 @@
       if (r.ok) {
         var t1 = (window.performance && performance.now) ? performance.now() : Date.now();
         rttMs = Math.max(0, Math.round(t1 - t0));
+        recordRttSample(rttMs);
         pingDelay = PING_MS;
         if (hadConnection && !wasOn && conn.connected) toast("PC에 다시 연결됐어요.");
         hadConnection = true;
@@ -1804,10 +1913,14 @@
     conn.connected = true; // allow the status call itself
     conn.error = "";
     rttMs = -1;
+    var tc0 = (window.performance && performance.now) ? performance.now() : Date.now();
     api("/api/status").then(function (r) {
       if (r.ok) {
         noteServerVersion(r.data);
         probeServerCompat();
+        var tc1 = (window.performance && performance.now) ? performance.now() : Date.now();
+        rttMs = Math.max(0, Math.round(tc1 - tc0));
+        recordRttSample(rttMs);
         // v0.1.11: refresh the badge/pill right away — conn.connected was pre-set above to let
         // the status call through, so setConnState() alone may not mark the UI as changed.
         renderConnUI();
@@ -1831,11 +1944,15 @@
     $("hostInput").value = conn.host;
     $("portInput").value = String(conn.port);
     $("tokenInput").value = conn.token;
+    var cc0 = (window.performance && performance.now) ? performance.now() : Date.now();
     api("/api/status").then(function (r) {
       if (r.ok) {
         saveConn();
         noteServerVersion(r.data);
         probeServerCompat();
+        var cc1 = (window.performance && performance.now) ? performance.now() : Date.now();
+        rttMs = Math.max(0, Math.round(cc1 - cc0));
+        recordRttSample(rttMs);
         toast("PC에 연결됐어요: " + (conn.pcName || conn.host));
         renderConnUI();
       }
@@ -1848,10 +1965,12 @@
     recoveryStep = REC_STEP_NONE;
     conn.connected = false;
     conn.error = "";
+    conn.lastFailTag = "";
     conn.pcName = "";
     conn.serverVersion = "";
     conn.serverCompat = "";
     rttMs = -1;
+    rttSamples = [];
     hadConnection = false;
     saveConn();
     renderConnUI();
@@ -1883,6 +2002,10 @@
   }
   if ($("oneTapRecover")) {
     $("oneTapRecover").addEventListener("click", function () { runOneTapRecovery(); });
+  }
+  // v0.1.14: quick reconnect button under the trackpad status card.
+  if ($("padQuickRetry")) {
+    $("padQuickRetry").addEventListener("click", function () { runOneTapRecovery(); });
   }
 
   $("connCopyCmd").addEventListener("click", function () {
@@ -2656,7 +2779,11 @@
   // v0.1.13: quoted secret key/value pairs ("password":"…", "token": "…", "cookie":"…",
   // session_id) — parity with Android DiagnosticReport.KEY_VALUE_SECRET. The separator may be
   // preceded by the key's closing quote; a quoted value keeps its quotes around [REDACTED].
-  var REPORT_KV_SECRET = /\b(token|secret|password|passwd|pwd|auth|authorization|x-padremote-token|api[_-]?key|cookie|set-cookie|session[_-]?id|sessionid|private[_-]?key|access[_-]?token|refresh[_-]?token)("?\s*[:=]\s*)("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|[^\s,;&"']+)/gi;
+  // v0.1.14: prefixed secret keys (access_token=, refresh_token=, client_secret=, id_token=,
+  // my_password=, x-api-key, x-session-id) used to slip past the old \b boundary because _ and -
+  // are word characters. The boundary is now the previous character (^ or not [A-Za-z0-9]) and
+  // the key may carry foo_/foo- prefixes, kept whole in the output. No lookbehind (older Safari).
+  var REPORT_KV_SECRET = /(^|[^A-Za-z0-9])((?:[a-z0-9]+[_-])*(?:token|secret|password|passwd|pwd|auth|authorization|x-padremote-token|api[_-]?key|apikey|cookie|set-cookie|session[_-]?id|sessionid|private[_-]?key|access[_-]?token|refresh[_-]?token))(\b["']?[ \t]*[:=][ \t]*)("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|[^\s,;&"']+)/gi;
   // v0.1.13: an HTTP Cookie / Set-Cookie header holds several name=value pairs on one line;
   // the whole header value is redacted (parity with Android DiagnosticReport.COOKIE_HEADER).
   var REPORT_COOKIE_HEADER = /\b((?:set-)?cookie\s*:\s*)([^\r\n]+)/gi;
@@ -2698,9 +2825,9 @@
     s = s.replace(REPORT_COOKIE_HEADER, "$1[REDACTED]");
     // v0.1.13: one key/value rule for bare AND quoted pairs ("password":"…", "token": "…",
     // "cookie":"…", session_id …). A quoted value keeps its quotes around [REDACTED].
-    s = s.replace(REPORT_KV_SECRET, function (m, key, sep, val) {
+    s = s.replace(REPORT_KV_SECRET, function (m, pre, key, sep, val) {
       var q = (val.length >= 2 && (val.charAt(0) === "\"" || val.charAt(0) === "'") && val.charAt(val.length - 1) === val.charAt(0)) ? val.charAt(0) : "";
-      return key + sep + (q ? q + "[REDACTED]" + q : "[REDACTED]");
+      return pre + key + sep + (q ? q + "[REDACTED]" + q : "[REDACTED]");
     });
     s = s.replace(/[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(\.[A-Za-z0-9_-]{4,})?/g, "[REDACTED]");
     s = s.replace(/\b[0-9a-fA-F]{24,}\b/g, "[REDACTED]");

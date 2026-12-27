@@ -2,6 +2,26 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.14) — PC 연결 품질 한 줄 요약·빠른 재연결 + 교차 보안·파서 감사 (24번째 릴리스)
+
+**연결 상태 배지 아래에 지금 연결이 얼마나 빠른지 한 줄로 보여 주는 릴리스입니다.** `12ms · 양호` / `85ms · 보통` / `210ms · 느림`처럼 현재 지연을 품질 말로 정리하고, 최근 성공 5회의 중앙값과 비교해 `평소 12ms` 또는 `평소보다 느림`을 덧붙여요. 연결에 실패하면 가장 흔한 원인(토큰 확인 필요 · 응답 없음(PC 절전·방화벽) · 연결 거부 · 주소 확인 · 서버 오류)을 한 줄로 알려 주고 바로 아래 `빠른 재연결` 버튼으로 원터치 복구를 실행해요(Android·PWA, 360dp 줄바꿈 안전). 교차 보안·파서 감사로 진단 보고서가 `access_token=`·`refresh_token=`·`client_secret=`·`id_token=`·`my_password=`·`x-api-key`·`x-session-id` 같은 접두사 붙은 비밀 키를 가리고, `AppUpdater` JSON은 비문자열 `tag_name`·자산 필드, 비불리언 `prerelease`/`draft`, `1e999`(Infinity)를 거부하며, `RemoteBackup`·`RemoteProtocol`도 비유한 숫자와 잘못된 쉼표 문법을 거부해요. PWA 원터치 복구의 지연 표시가 `/api/status` 한 왕복만 재도록 고쳤어요.
+
+### 1) PC 연결 품질 한 줄 요약 · 빠른 재연결 (Android · PWA)
+- **새 `ConnectionQuality`(순수 Java)**: 지연을 `0–40ms 양호` / `41–120ms 보통` / `121ms+ 느림`으로 분류하고(음수 RTT는 숫자를 지어내지 않고 `측정 중…`), `addSample`이 최근 성공 5회를 유지해 `typicalMs`(중앙값, 최소 2회)와 비교합니다. 현재 지연이 평소의 2배 이상이면서 40ms 이상 느리면 `slowerThanUsual`로 스파이크를 표시해요 — RustDesk 품질 모니터(`Delay`)와 Remotle의 "delay … typically" 패턴 벤치마크예요.
+- **Android `MainActivity`**: 트랙패드 연결 배지 카드에 품질 한 줄(`badgeQualityView`, `setMaxLines(3)`으로 360dp에서도 줄바꿈, `singleLine`/말줄임 없음)과 실패 시 `빠른 재연결` 버튼(`quality_retry_btn` → `runOneTapRecovery`)을 두고, PC 연결 카드에도 같은 줄(`connQualityView`)을 표시해요. 성공한 지연은 `recordRttSample`이 모아 회전·재생성(`onSaveInstanceState`의 `rttSamples`)에도 유지되고, 수동 `해제` 시 샘플을 비워요. 연결되지 않았고 오류도 없는(수동 해제) 상태에서는 품질 줄을 숨겨요.
+- **PWA (`padremote-v0.1.14`)**: `app.js`에 같은 규칙의 `qualityBucket`·`qualitySummary`·`qualityTypical`·`qualitySlowerThanUsual`·`qualityBaselineNote`·`qualityHint`·`qualityLine`·`recordRttSample`을 두고, 트랙패드 상태 카드 아래 `#padQualityRow`(`#padQuality`, `#padQuickRetry`)와 PC 연결 카드의 `#connQuality`에 표시해요. `.quality-line`은 `overflow-wrap: anywhere`로 줄바꿈되고 360px 규칙에서 버튼을 압축해요. `빠른 재연결`은 `runOneTapRecovery()`를 그대로 실행해요.
+- **실패 원인 힌트(6개 언어)**: `unauthorized` → 토큰 확인, `timeout` → 응답 없음(PC 절전·방화벽·같은 Wi‑Fi), `refused` → 연결 거부(서버 실행·방화벽), `unknown_host` → 주소 확인, `http*`/`too_many*` → 서버 오류·재시도, 그 밖의 `network` → 같은 Wi‑Fi·PC 절전·방화벽 확인.
+
+### 2) 교차 보안·파서 정밀 감사
+- **`DiagnosticReport` / PWA `reportRedactSecrets` 접두사 비밀 키**: `\b` 경계는 `_`·`-`를 단어 문자로 봐서 `access_token=`·`refresh_token=`·`client_secret=`·`id_token=`·`my_password=`·`x-api-key`·`x-session-id`가 빠졌어요 → 경계를 "앞 글자가 `[A-Za-z0-9]`가 아님"으로 바꾸고 `foo_`/`foo-` 접두사를 허용해 키 전체를 보존한 채 값을 `[REDACTED]`로 가려요(따옴표 유지). 키/값 구분자 주변은 공백·탭만 허용해 다음 줄을 삼키지 않아요. PWA는 구형 Safari 호환을 위해 lookbehind 없이 앞 문자를 캡처해 되돌려요.
+- **`AppUpdater` JSON 엄격화**: `String.valueOf`로 숫자·배열·불리언을 문자열로 바꿔 받던 `tag_name`·`name`/`body`/`html_url`·자산 `name`/`browser_download_url`/`digest`를 타입 검사하고, `"v"`처럼 정규화 후 빈 버전도 거부해요. `prerelease:"true"`·`draft:1` 같은 비불리언은 거부(불리언/없음/null만). 자산 `size`는 유한한 음이 아닌 정수 JSON 숫자만 받아요. `1e999`(Infinity)·400자리 정수 넘침·`NaN`/`Infinity` 리터럴을 거부해요.
+- **`RemoteBackup`·`RemoteProtocol`**: 엄격 객체 쉼표 문법(`{"a":1 "b":2}`, `{"a":1,}`, 배열 `[1,]`)이 이미 거부됨을 회귀 테스트로 고정하고, 같은 `1e999`·넘침 Infinity를 세 파서 모두에서 거부해요(추가 발굴).
+- **PWA 원터치 복구 RTT(추가 발굴)**: 성공 시 표시 지연이 `/api/ping`+`/api/status` 두 왕복의 합으로 측정되던 것을 `/api/status` 한 왕복만 재도록 고쳤어요(Android와 동일). `testConnection`·`connConnect` 성공 직후에도 지연을 즉시 측정해요.
+
+### 3) 버전·문서
+- `RemoteProtocol.VERSION 0.1.14`, `AppUpdater.USER_AGENT PadRemote/0.1.14`, manifest `versionCode 24`/`versionName 0.1.14`, `padremote_core.py VERSION 0.1.14`, `sw.js` 캐시 `padremote-v0.1.14`, `APP_VERSION 0.1.14`. 권한 정확히 4개(INTERNET·ACCESS_NETWORK_STATE·VIBRATE·REQUEST_INSTALL_PACKAGES) 유지, 기존 서명키(`f6f996…19d2`) v3-only 유지, 순수 단색 배경·불투명 다이얼로그·앱 아이콘 5종·접이식 설정 유지.
+- 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.1.14.md` 갱신, 새 파일 `src/dev/warage/padremote/ConnectionQuality.java`.
+
 ## 변경점 (v0.1.13) — 단축키 프리셋·멀티 모니터 전환 + 교차 보안·파서 감사 (23번째 릴리스)
 
 **키보드 카드 맨 위에 한 줄 컴팩트 단축키 프리셋과 멀티 모니터 프리셋을 더한 실용 릴리스입니다.** `Alt+Tab` 창 전환, `Win+Shift+S` 캡처, `Ctrl+C`/`Ctrl+V`, `Win+D` 바탕 화면, 미디어 이전/재생/다음과 함께 `Win+Shift+←/→` 현재 창 이동 · `Win+P` 화면 모드를 한 번에 눌러요. 모든 조합은 PC 서버가 이미 허용하는 키 표(`padremote_core.parse_combo_action`) 안에서만 보내고, 360dp 폰에서는 가로로 스크롤되고 태블릿 가로모드에서는 한 줄에 다 들어가요. 프리셋을 길게 누르면 `내 단축키 칩`으로 고정돼요(Unified Remote Quick Actions 벤치마크). 교차 감사로 `AppUpdater`·`RemoteBackup`·`RemoteProtocol` JSON 파서가 RFC 8259 숫자 문법(`01`·`-01`·`1.`·`.5`·`+1` 거부)과 잘못된 escape·날것 제어 문자·뒤따라오는 쓰레기를 거부하고, 진단 보고서(Android·PWA)가 따옴표로 닫힌 비밀 키-값(`"password":"…"`, `"token": "…"`, `"cookie":"…"`, `session_id`)과 `Cookie:`/`Set-Cookie:` 헤더를 가려요. 버전 비교는 아랍어·전각 숫자를 차단하고 아주 긴 숫자도 넘침 없이 비교하며(`compareNumeric`), `beta.2 < beta.10` 프리릴리스 순서를 고쳤습니다.

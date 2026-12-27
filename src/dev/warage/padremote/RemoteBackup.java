@@ -1219,11 +1219,22 @@ public final class RemoteBackup {
         try {
           return Long.valueOf(Long.parseLong(n));
         } catch (NumberFormatException overflow) {
-          return Double.valueOf(Double.parseDouble(n));
+          double d = Double.parseDouble(n);
+          // v0.1.14: an integer wider than a double's range becomes Infinity — reject it.
+          if (Double.isNaN(d) || Double.isInfinite(d)) {
+            throw new IllegalArgumentException("bad number");
+          }
+          return Double.valueOf(d);
         }
       }
       try {
-        return Double.valueOf(Double.parseDouble(n));
+        double d = Double.parseDouble(n);
+        // v0.1.14: 1e999 (Infinity) is a valid RFC 8259 token but not a finite number — reject,
+        // like AppUpdater / RemoteProtocol.
+        if (Double.isNaN(d) || Double.isInfinite(d)) {
+          throw new IllegalArgumentException("bad number");
+        }
+        return Double.valueOf(d);
       } catch (NumberFormatException e) {
         throw new IllegalArgumentException("bad number");
       }

@@ -27,7 +27,7 @@ public final class RemoteProtocol {
   /** Default PC server port. */
   public static final int DEFAULT_PORT = 8765;
   /** Current server/app protocol version. */
-  public static final String VERSION = "0.1.13";
+  public static final String VERSION = "0.1.14";
   /** v0.0.7: maximum JSON nesting depth accepted when parsing a server reply (objects + arrays). */
   public static final int MAX_JSON_DEPTH = 64;
   /** v0.0.6: oldest PC server release that answers GET /api/ping with serverVersion/capabilities. */
@@ -568,7 +568,13 @@ public final class RemoteProtocol {
         while (i < s.length() && asciiDigit(s.charAt(i))) i++;
         if (i == exp) throw new IllegalArgumentException("bad number at " + start);
       }
-      return Double.valueOf(s.substring(start, i));
+      // v0.1.14: 1e999 overflows to Infinity (NaN is impossible under the grammar) — a server
+      // reply must carry finite JSON numbers, so treat the whole reply as malformed.
+      double d = Double.parseDouble(s.substring(start, i));
+      if (Double.isNaN(d) || Double.isInfinite(d)) {
+        throw new IllegalArgumentException("bad number at " + start);
+      }
+      return Double.valueOf(d);
     }
 
     void expect(char ch) {

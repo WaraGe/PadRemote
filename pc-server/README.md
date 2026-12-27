@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.13.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.14.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,14 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.14 additions
+
+- **Connection quality one-liner + quick reconnect (PWA)**: `app.js` adds the pure helpers `qualityBucket` (≤40 ms good, ≤120 ms fair, 121 ms+ slow), `qualitySummary` (`12ms · 양호` / `85ms · 보통` / `210ms · 느림`, `측정 중…` when no RTT was measured yet), `qualityTypical` / `qualitySlowerThanUsual` / `qualityBaselineNote` (median of the last five successful pings; `평소 12ms`, or `평소보다 느림` when the RTT is ≥2× the typical value and ≥40 ms slower — RustDesk quality monitor / Remotle "delay … typically" benchmark), `qualityHint` (unauthorized / timeout / refused / unknown_host / http / network cause hint) and `qualityLine`. `renderConnUI` writes `#padQuality` (under the trackpad status card), `#connQuality` (PC 연결 card) and shows `#padQuickRetry` (`빠른 재연결` → `runOneTapRecovery()`) after a failure; both are hidden when not configured or after a manual disconnect. `.quality-line` wraps with `overflow-wrap: anywhere` and the 360px rule compacts the retry pill. The same thresholds/messages exist on Android as `ConnectionQuality`.
+- **Prefixed secret-key redaction (PWA)**: `REPORT_KV_SECRET` no longer starts with `\b` (which missed `access_token=`, `refresh_token=`, `client_secret=`, `id_token=`, `my_password=`, `x-api-key`, `x-session-id` because `_` and `-` are word characters). It now keeps the previous character as a capture group (no lookbehind, older Safari safe), allows `foo_` / `foo-` prefixes and keeps the whole key; the separator allows only spaces/tabs so a match cannot swallow the next line — parity with Android `DiagnosticReport` v0.1.14.
+- **PWA RTT fixes**: `runOneTapRecovery` now times only the `/api/status` round trip (previously the reported RTT was `/api/ping` + `/api/status`); `testConnection` and `connConnect` record the measured RTT right away. Every successful ping records an RTT sample (`recordRttSample`, last 5 kept); `connDisconnect` clears the samples and `lastFailTag`.
+- **PWA v0.1.14** (`web/`): service worker cache `padremote-v0.1.14`; `APP_VERSION = "0.1.14"`. Server version `0.1.14` (`GET /api/status` → `version: "0.1.14"`, `GET /api/ping` → `serverVersion: "0.1.14"`). No `/api/*` route, key table or token boundary changed.
+- **Android strict JSON parity**: `AppUpdater` release JSON now requires string `tag_name` / metadata / asset fields, boolean `prerelease` / `draft`, finite JSON numbers (`1e999` / overflow rejected) and rejects missing/trailing commas; `RemoteBackup` and `RemoteProtocol` also reject non-finite numbers (`1e999`), and all three parsers' strict object/array comma grammar is pinned by tests.
 
 ## v0.1.13 additions
 

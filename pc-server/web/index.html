@@ -36,6 +36,12 @@
         <span class="status-sub" id="padBadgeSub">눌러서 연결 설정 열기</span>
       </button>
 
+      <!-- v0.1.14: one-line connection quality (12ms · 양호 / 보통 / 느림 · 평소 12ms) or failure hint + quick reconnect -->
+      <div class="quality-row" id="padQualityRow" hidden>
+        <p class="quality-line" id="padQuality" role="status" aria-live="polite"></p>
+        <button class="btn tonal quality-retry" id="padQuickRetry" type="button" hidden>빠른 재연결</button>
+      </div>
+
       <div class="trackpad" id="pad" role="application" aria-label="트랙패드 터치 영역">
         <span class="pad-hint" id="padHint">먼저 연결 · 설정에서 PC를 연결하세요</span>
       </div>
@@ -244,6 +250,7 @@
         <div class="status-row"><span>상태</span><span class="pill" id="connBadgePill"><span class="dot"></span><span>미확인</span></span></div>
         <p class="caption" id="connLastConnected"></p>
         <p class="caption" id="connLast">아직 연결 기록이 없어요.</p>
+        <p class="caption quality-line" id="connQuality" hidden></p>
         <p class="caption compat-note" id="serverCompat" hidden></p>
         <div class="recovery-box" id="recoveryBox" hidden>
           <p class="recovery-title" id="recoveryTitle"></p>
