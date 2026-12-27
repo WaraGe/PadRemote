@@ -62,4 +62,41 @@ public final class TextLimits {
   public static boolean exceeds(String s, int maxChars) {
     return s != null && s.length() > maxChars;
   }
+
+  /**
+   * v0.1.12: removes unpaired UTF-16 surrogates from {@code s}. A lone high or low surrogate
+   * (for example a broken {@code \uD83D} escape in JSON, or the remainder of a value cut by
+   * something other than {@link #cut}) is not a character: it shows as a broken glyph in the UI,
+   * breaks UTF-8 encoders and keeps {@code indexOf} / regex passes from lining up. Paired
+   * surrogates (emoji, CJK extension B) are kept whole. Returns the same instance when nothing
+   * had to be dropped.
+   */
+  public static String stripLoneSurrogates(String s) {
+    if (s == null || s.isEmpty()) return s == null ? "" : s;
+    StringBuilder b = null;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (Character.isHighSurrogate(c)) {
+        if (i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+          if (b != null) b.append(c).append(s.charAt(i + 1));
+          i++;
+          continue;
+        }
+        if (b == null) {
+          b = new StringBuilder(s.length());
+          b.append(s, 0, i);
+        }
+        continue;
+      }
+      if (Character.isLowSurrogate(c)) {
+        if (b == null) {
+          b = new StringBuilder(s.length());
+          b.append(s, 0, i);
+        }
+        continue;
+      }
+      if (b != null) b.append(c);
+    }
+    return b == null ? s : b.toString();
+  }
 }

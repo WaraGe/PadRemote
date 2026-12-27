@@ -19,7 +19,7 @@ import time
 import unicodedata
 import urllib.parse
 
-VERSION = "0.1.11"
+VERSION = "0.1.12"
 # v0.0.6: wire API level reported by GET /api/ping and GET /api/status. An older PC server
 # (0.0.5 and earlier) answers /api/ping with 405 and has no serverVersion/capabilities fields,
 # so the Android app and the PWA can tell the user to update the PC server.
@@ -791,6 +791,25 @@ def normalize_open_url(raw):
     return candidate if is_valid_open_url(candidate) else None
 
 
+def _drop_lone_surrogates(text):
+    """Drops unpaired UTF-16 surrogates from a Python string (v0.1.12).
+
+    Python strings hold code points, but text read from a Windows UTF-16 clipboard (or a JSON
+    payload with a half-escaped ``\\ud83d``) can contain a lone surrogate code point in
+    U+D800..U+DFFF. ``json.dumps(..., ensure_ascii=False)`` turns it into invalid UTF-8 bytes
+    that the HTTP layer had to replace with U+FFFD. Dropping the lone halves keeps the reply
+    valid and matches Android TextLimits.stripLoneSurrogates / the PWA stripLoneSurrogates.
+    """
+    if not isinstance(text, str):
+        return ""
+    out = []
+    for ch in text:
+        if 0xD800 <= ord(ch) <= 0xDFFF:
+            continue
+        out.append(ch)
+    return "".join(out)
+
+
 def _num(value, limit=10000.0):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError("bad_number")
@@ -974,6 +993,11 @@ def _dispatch_post(backend, route, data):
             text = backend.clipboard_get()
             if not isinstance(text, str):
                 text = ""
+            # v0.1.12: a Windows clipboard read can carry a lone UTF-16 surrogate (an unpaired
+            # half of an emoji). json.dumps(ensure_ascii=False) would encode it to invalid UTF-8,
+            # which the server replaces with U+FFFD — drop the lone half here instead so the
+            # phone gets clean text.
+            text = _drop_lone_surrogates(text)
             truncated = len(text) > MAX_TEXT_CHARS
             if truncated:
                 text = text[:MAX_TEXT_CHARS]

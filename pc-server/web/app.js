@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.11";
+  var APP_VERSION = "0.1.12";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -2546,13 +2546,52 @@
     return clean || "?";
   }
 
+  /**
+   * v0.1.12: drops unpaired UTF-16 surrogates (a broken \uD83D escape, a cut value) so redacted
+   * text is always valid UTF-16; paired surrogates (emoji) are kept whole. Same rule as Android
+   * TextLimits.stripLoneSurrogates.
+   */
+  function stripLoneSurrogates(s) {
+    s = String(s === null || s === undefined ? "" : s);
+    var out = "";
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c >= 0xD800 && c <= 0xDBFF) {
+        var d = i + 1 < s.length ? s.charCodeAt(i + 1) : 0;
+        if (d >= 0xDC00 && d <= 0xDFFF) { out += s.charAt(i) + s.charAt(i + 1); i++; }
+        continue;
+      }
+      if (c >= 0xDC00 && c <= 0xDFFF) continue;
+      out += s.charAt(i);
+    }
+    return out;
+  }
+
+  /**
+   * v0.1.12: PEM private key blocks (including a truncated block without END and PGP
+   * "PRIVATE KEY BLOCK") — same rule as Android DiagnosticReport.PRIVATE_KEY_BLOCK.
+   */
+  var REPORT_PEM_KEY = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/gi;
+
   /** Masks a MAC: keeps the first three octets (AA:BB:CC:••:••:••). */
   function reportMaskMac(mac) {
     var raw = String(mac === null || mac === undefined ? "" : mac).trim();
     if (!raw) return "";
+    // v0.1.12: every character must be a hex digit or a MAC separator (: - . or space) and the
+    // total hex digits must be exactly 12. The old loop stopped at 12 digits, so a 13+ hex string
+    // (e.g. a token pasted into the MAC field) showed its first 6 digits instead of being fully
+    // masked. Parity with Android DiagnosticReport.maskMac (v0.1.11).
     var hex = "";
-    for (var i = 0; i < raw.length && hex.length < 12; i++) {
-      if (/[0-9a-fA-F]/.test(raw.charAt(i))) hex += raw.charAt(i);
+    for (var i = 0; i < raw.length; i++) {
+      var ch = raw.charAt(i);
+      if (/[0-9a-fA-F]/.test(ch)) {
+        hex += ch;
+        if (hex.length > 12) return "••••";
+      } else if (ch === ":" || ch === "-" || ch === "." || ch === " ") {
+        continue;
+      } else {
+        return "••••";
+      }
     }
     if (hex.length !== 12) return "••••";
     hex = hex.toUpperCase();
@@ -2561,8 +2600,11 @@
 
   /** Removes tokens, URL secrets, auth-header values and token-like runs; masks MACs and IPv4s. */
   function reportRedactSecrets(text) {
-    var s = String(text === null || text === undefined ? "" : text);
+    // v0.1.12: unpaired surrogates first, then PEM private key blocks (a cut block runs to the
+    // end of the text) — before any other rule could leave part of the key body visible.
+    var s = stripLoneSurrogates(text);
     if (!s) return "";
+    s = s.replace(REPORT_PEM_KEY, "[REDACTED]");
     s = s.replace(/\b(bearer)\s+([A-Za-z0-9._~+/=-]{6,})/gi, "$1 [REDACTED]");
     s = s.replace(/([?&](?:token|key|secret|auth|password|passwd|pwd)=)([^&#\s]+)/gi, "$1[REDACTED]");
     s = s.replace(/\b(token|secret|password|passwd|pwd|auth|authorization|x-padremote-token|api[_-]?key)(\s*[:=]\s*)([^\s,;]+)/gi, "$1$2[REDACTED]");

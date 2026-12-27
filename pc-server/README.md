@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.11.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.12.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,14 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.12 additions
+
+- **Diagnostic report (PWA)**: `reportRedactSecrets` strips unpaired UTF-16 surrogates first (`stripLoneSurrogates`) and redacts PEM private-key blocks to `[REDACTED]` before any other rule — `-----BEGIN [RSA|EC|OPENSSH|ENCRYPTED|PGP … ]PRIVATE KEY[ BLOCK]-----` up to the matching `END` line, and a truncated block (no `END`) to the end of the text (`REPORT_PEM_KEY`).
+- **MAC masking parity (PWA)**: `reportMaskMac` now accepts only hex digits plus MAC separators (`:` `-` `.` space) and exactly 12 hex digits; a 13+ hex string or any foreign character becomes `••••` instead of leaking the first 6 digits (mirrors Android `DiagnosticReport.maskMac`, v0.1.11).
+- **Wide-screen card buttons (PWA CSS)**: inside `@media (min-width: 700px)`, a single stacked full-width card button `.btn.full` becomes a content-width pill (`display: flex; width: fit-content; min-width: 120px; max-width: 480px`) instead of stretching across an 800px+ card; phones keep the full-width tap target (mirrors Android `UiScale.verticalButtonWidthSpec`).
+- **Clipboard get (server core)**: `POST /api/clipboard` `op:get` drops lone surrogate code points (`_drop_lone_surrogates`) from the PC clipboard text before it is JSON-encoded, so a half UTF-16 emoji from Windows never turns into invalid UTF-8 / U+FFFD.
+- **PWA v0.1.12** (`web/`): service worker cache `padremote-v0.1.12`; `APP_VERSION = "0.1.12"`. Server version `0.1.12` (`GET /api/status` → `version: "0.1.12"`, `GET /api/ping` → `serverVersion: "0.1.12"`). No `/api/*` route or token boundary changed.
 
 ## v0.1.11 additions
 

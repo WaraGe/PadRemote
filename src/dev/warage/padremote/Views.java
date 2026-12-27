@@ -410,7 +410,10 @@ final class Views {
       p = new LinearLayout.LayoutParams(0, -2, 1);
       p.setMargins(0, dp(c, 4), dp(c, 8), dp(c, 4));
     } else {
-      p = new LinearLayout.LayoutParams(-1, -2);
+      // v0.1.12: on a tablet (≥600dp) a stacked button in a card or dialog is a compact pill
+      // (WRAP_CONTENT) instead of stretching across the whole 800dp+ card; phones keep the
+      // full-width tap target.
+      p = new LinearLayout.LayoutParams(UiScale.verticalButtonWidthSpec(wide(c)), -2);
       p.setMargins(0, dp(c, 4), 0, dp(c, 4));
     }
     l.addView(b, p);

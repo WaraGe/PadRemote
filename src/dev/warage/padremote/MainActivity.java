@@ -60,7 +60,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.11 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.12 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -175,6 +175,30 @@ public final class MainActivity extends Activity {
   // v0.0.8: stylers for the views of the tracked dialog, re-run when the light/dark theme
   // changes while a dialog is still open (Auto theme flipping at sunset, system dark mode…).
   private final List<Runnable> dialogPaletteHooks = new ArrayList<>();
+  /**
+   * v0.1.12: capped text views of the open dialog (view, sp, font-scale cap). Manifest
+   * {@code configChanges} includes {@code fontScale|density}, so changing the system font size
+   * or display size mid-dialog does not recreate the activity: those views are re-applied with
+   * the new scale (still capped at 1.25x / 1.2x) by {@link #refitActiveDialogText()}. Cleared
+   * with the palette hooks when the dialog closes or a new one is built.
+   */
+  private final List<DialogTextSize> dialogTextSizes = new ArrayList<>();
+  /** v0.1.12: the system font scale / density reflected by the last configuration we handled. */
+  private float lastFontScale = 1f;
+  private float lastDensity = 1f;
+
+  /** v0.1.12: one capped dialog text view (sp + font-scale cap) remembered for live refit. */
+  private static final class DialogTextSize {
+    final TextView view;
+    final int sp;
+    final float maxScale;
+
+    DialogTextSize(TextView view, int sp, float maxScale) {
+      this.view = view;
+      this.sp = sp;
+      this.maxScale = maxScale;
+    }
+  }
   private TextView profileSummaryView;
   private TrackpadView padView;
   private String lastBadgeText = "";
@@ -254,6 +278,8 @@ public final class MainActivity extends Activity {
   protected void onCreate(Bundle state) {
     super.onCreate(state);
     Languages.apply(this);
+    lastFontScale = getResources().getConfiguration().fontScale;
+    lastDensity = getResources().getDisplayMetrics().density;
     if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
     frame = new FrameLayout(this);
     frame.setBackground(new AmbientBackground(this));
@@ -510,11 +536,26 @@ public final class MainActivity extends Activity {
   public void onConfigurationChanged(Configuration newConfig) {
     super.onConfigurationChanged(newConfig);
     Languages.apply(this);
+    // v0.1.12: fontScale and density are in the manifest's configChanges, so the activity is not
+    // recreated when the system font size / display size changes mid-session. Remember the live
+    // values (configSignature includes them, so the page rebuilds once), re-fit the open dialog
+    // text with the same 1.25x / 1.2x caps and re-measure the dialog window (rotation /
+    // multi-window resize keeps the 520dp-capped width in step with the new screen too).
+    Configuration cfgNow = newConfig == null ? getResources().getConfiguration() : newConfig;
+    float scaleNow = cfgNow.fontScale;
+    float densityNow = getResources().getDisplayMetrics().density;
+    boolean textMetricsChanged = Math.abs(scaleNow - lastFontScale) > 0.001f
+        || Math.abs(densityNow - lastDensity) > 0.001f;
+    lastFontScale = scaleNow;
+    lastDensity = densityNow;
+    resizeActiveDialog();
+    if (textMetricsChanged) refitActiveDialogText();
     // v0.0.3: only rebuild when something the page depends on actually changed (language,
-    // dark mode, column class). A keyboardHidden / fontScale-only change used to rebuild the
-    // whole page mid-typing and drop the cursor, and an active trackpad gesture was replaced
-    // without being cancelled. Now we cancel the gesture first and restore the focused field.
-    String signature = configSignature(newConfig.screenWidthDp);
+    // dark mode, column class, font scale / density). A keyboardHidden-only change used to
+    // rebuild the whole page mid-typing and drop the cursor, and an active trackpad gesture was
+    // replaced without being cancelled. Now we cancel the gesture first and restore the focused
+    // field.
+    String signature = configSignature(cfgNow.screenWidthDp);
     if (signature.equals(renderedSignature)) return;
     String focusTag = focusedFieldTag();
     if (padView != null) padView.cancelGesture();
@@ -525,13 +566,20 @@ public final class MainActivity extends Activity {
   }
 
   private String configSignature(int widthDp) {
+    Configuration cfg = getResources().getConfiguration();
     return Lang.language()
         + "|"
         + ThemePreference.dark(this)
         + "|"
         + NarrowLayout.languageColumns(widthDp)
         + "|"
-        + NarrowLayout.iconColumns(widthDp);
+        + NarrowLayout.iconColumns(widthDp)
+        // v0.1.12: font scale and density rebuild the page once so its capped text is redrawn
+        // with the new metrics instead of keeping the px sizes of the previous setting.
+        + "|"
+        + UiScale.scaleKey(cfg.fontScale)
+        + "@"
+        + UiScale.densityKey(getResources().getDisplayMetrics().density);
   }
 
   /** Which text field held focus before a rebuild ("host" … "key"), or null. */
@@ -1738,6 +1786,7 @@ public final class MainActivity extends Activity {
           if (activeDialog == dialog) {
             activeDialog = null;
             dialogPaletteHooks.clear();
+            dialogTextSizes.clear();
           }
         });
     if (previous != null && previous != dialog) {
@@ -1757,6 +1806,7 @@ public final class MainActivity extends Activity {
     Dialog d = activeDialog;
     activeDialog = null;
     dialogPaletteHooks.clear();
+    dialogTextSizes.clear();
     if (d != null) {
       try {
         d.dismiss();
@@ -1770,6 +1820,7 @@ public final class MainActivity extends Activity {
   /** Clears the palette stylers of the dialog being built (called before its views are made). */
   private void resetDialogPaletteHooks() {
     dialogPaletteHooks.clear();
+    dialogTextSizes.clear();
   }
 
   /** Sets a dialog text color from the current theme and records how to re-apply it. */
@@ -1804,8 +1855,17 @@ public final class MainActivity extends Activity {
     if (e != null) {
       applyDialogFieldPalette(e);
       dialogPaletteHooks.add(() -> applyDialogFieldPalette(e));
+      // v0.1.12: dialog fields are 14sp capped at 1.2x — remembered for a live font refit.
+      rememberDialogText(e, UiScale.INPUT_SP, UiScale.BUTTON_MAX_FONT_SCALE);
     }
     return e;
+  }
+
+  /** v0.1.12: dialog field label — theme color + palette hook + capped text remembered for refit. */
+  private TextView trackDialogLabel(TextView v, int colorRes) {
+    trackDialogText(v, colorRes);
+    rememberDialogText(v, Views.CAPTION, UiScale.BUTTON_MAX_FONT_SCALE);
+    return v;
   }
 
   /** Dialog button (same Views style) whose colors follow a live theme switch. */
@@ -1828,6 +1888,52 @@ public final class MainActivity extends Activity {
    */
   private void sizeDialogText(TextView v, int sp) {
     Views.cappedText(v, this, sp, UiScale.DIALOG_MAX_FONT_SCALE);
+    // v0.1.12: remember it so a live font-scale / density change re-fits the open dialog.
+    rememberDialogText(v, sp, UiScale.DIALOG_MAX_FONT_SCALE);
+  }
+
+  /** v0.1.12: records a capped dialog text view (view, sp, font-scale cap) for refitActiveDialogText(). */
+  private void rememberDialogText(TextView v, int sp, float maxScale) {
+    if (v != null && sp > 0) dialogTextSizes.add(new DialogTextSize(v, sp, maxScale));
+  }
+
+  /**
+   * v0.1.12: re-applies every capped text view of the open dialog after the system font size or
+   * display density changed mid-dialog (title / body / buttons stay capped at 1.25x, input
+   * fields and labels at 1.2x) and re-measures the dialog window.
+   */
+  private void refitActiveDialogText() {
+    Dialog d = activeDialog;
+    if (d == null) return;
+    for (DialogTextSize s : new ArrayList<>(dialogTextSizes)) {
+      try {
+        if (s.view != null) Views.cappedText(s.view, this, s.sp, s.maxScale);
+      } catch (RuntimeException ignored) {
+      }
+    }
+    resizeActiveDialog();
+  }
+
+  /** v0.1.12: re-fits the open dialog window width to the current screen (rotation / resize). */
+  private void resizeActiveDialog() {
+    Dialog d = activeDialog;
+    if (d == null) return;
+    try {
+      Window w = d.getWindow();
+      if (w != null) {
+        w.setLayout(dialogWidthPx(), WindowManager.LayoutParams.WRAP_CONTENT);
+        View decor = w.getDecorView();
+        if (decor != null) decor.requestLayout();
+      }
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /** v0.1.12: dialog window width in px — min(520dp, screen width − 32dp), at least 1px. */
+  private int dialogWidthPx() {
+    int screenW = getResources().getDisplayMetrics().widthPixels;
+    int width = Math.min(Views.dp(this, 520), screenW - Views.dp(this, 32));
+    return Math.max(1, width);
   }
 
   /**
@@ -4066,9 +4172,7 @@ public final class MainActivity extends Activity {
     Window w = f.dialog.getWindow();
     if (w != null) {
       w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-      int screenW = getResources().getDisplayMetrics().widthPixels;
-      int width = Math.min(Views.dp(this, 520), screenW - Views.dp(this, 32));
-      w.setLayout(Math.max(1, width), WindowManager.LayoutParams.WRAP_CONTENT);
+      w.setLayout(dialogWidthPx(), WindowManager.LayoutParams.WRAP_CONTENT);
       // v0.1.9: let the dialog window shrink above the keyboard; DialogColumn hands the freed
       // height to the scrolling body so 취소/저장/확인 stay visible.
       w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -4142,7 +4246,7 @@ public final class MainActivity extends Activity {
     LinearLayout box = tf.box;
     LinearLayout body = tf.body;
 
-    trackDialogText(fieldLabel(body, Lang.t("profile_save_title")), R.color.op_text_secondary);
+    trackDialogLabel(fieldLabel(body, Lang.t("profile_save_title")), R.color.op_text_secondary);
     final EditText nameF =
         trackDialogField(
             editField(
@@ -4152,7 +4256,7 @@ public final class MainActivity extends Activity {
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
                 false,
                 1));
-    trackDialogText(fieldLabel(body, "IP"), R.color.op_text_secondary);
+    trackDialogLabel(fieldLabel(body, "IP"), R.color.op_text_secondary);
     final EditText hostF =
         trackDialogField(
             editField(
@@ -4163,7 +4267,7 @@ public final class MainActivity extends Activity {
                 false,
                 1));
     hostF.setContentDescription(Lang.t("conn_host_hint"));
-    trackDialogText(fieldLabel(body, Lang.t("conn_port_hint")), R.color.op_text_secondary);
+    trackDialogLabel(fieldLabel(body, Lang.t("conn_port_hint")), R.color.op_text_secondary);
     final EditText portF =
         trackDialogField(
             editField(

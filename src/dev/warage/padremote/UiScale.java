@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.11 — 타이포그래피·버튼 높이·팝업 높이 예산(순수 Java, Android 의존 없음).
+// PadRemote v0.1.12 — 타이포그래피·버튼 높이·팝업 높이 예산(순수 Java, Android 의존 없음).
+// v0.1.12: verticalButtonWidthSpec(태블릿 세로 버튼 WRAP_CONTENT 알약) · scaleKey/densityKey(configSignature 글꼴·밀도 키).
 package dev.warage.padremote;
 
 /**
@@ -151,6 +152,34 @@ public final class UiScale {
   /** 업데이트 팝업 요약 글자 한도의 하한·상한. */
   public static final int POPUP_SUMMARY_MIN = 160;
   public static final int POPUP_SUMMARY_MAX = 480;
+
+  /** v0.1.12: ViewGroup.LayoutParams.WRAP_CONTENT(-2) — 태블릿의 세로 카드·팝업 버튼은 내용 폭 알약. */
+  public static final int WIDTH_WRAP_CONTENT = -2;
+  /** v0.1.12: ViewGroup.LayoutParams.MATCH_PARENT(-1) — 폰의 세로 버튼은 누르기 좋은 전체 폭. */
+  public static final int WIDTH_MATCH_PARENT = -1;
+  /**
+   * v0.1.12: 세로 카드·팝업에 놓는 기본 버튼({@code Views.styledButton})의 LayoutParams.width.
+   * 넓은 화면(≥{@link NarrowLayout#WIDE_MIN_DP}dp, 태블릿)은 컴팩트 알약(WRAP_CONTENT)으로 묶어
+   * 버튼 하나가 카드 폭(800dp+)을 가로지르지 않게 하고, 폰에서는 전체 폭을 유지한다.
+   */
+  public static int verticalButtonWidthSpec(boolean wide) {
+    return wide ? WIDTH_WRAP_CONTENT : WIDTH_MATCH_PARENT;
+  }
+
+  /**
+   * v0.1.12: configSignature에 넣는 글꼴 배율 키(1.0 → 100, 1.25 → 125). 글꼴 배율은 manifest의
+   * {@code configChanges}에 들어 있어 Activity가 재생성되지 않으므로, 이 키가 바뀜을 감지해
+   * 열려 있는 팝업 글자와 페이지를 새 배율로 다시 계산한다.
+   */
+  public static int scaleKey(float fontScale) {
+    return (int) Math.round(cappedScale(fontScale, 10f) * 100f);
+  }
+
+  /** v0.1.12: configSignature에 넣는 화면 밀도 키(2.0 → 200). */
+  public static int densityKey(float density) {
+    float d = (density <= 0f || Float.isNaN(density)) ? 1f : density;
+    return (int) Math.round(d * 100f);
+  }
 
   /** 팝업 안쪽 본문 폭이 양수인지 보장하는 최소치. */
   private static final int MIN_INNER_DP = 1;

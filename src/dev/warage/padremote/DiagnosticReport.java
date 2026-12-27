@@ -12,8 +12,9 @@ import java.util.regex.Pattern;
  * count — and masks everything that could identify the user's network or credentials:
  *
  * <ul>
- *   <li>Pairing tokens, {@code ?token=} / {@code &secret=} URL secrets, auth-header values and
- *       long token-like runs are replaced by {@code [REDACTED]}.
+ *   <li>PEM private key blocks (including a truncated block and PGP), pairing tokens,
+ *       {@code ?token=} / {@code &secret=} URL secrets, auth-header values and long token-like
+ *       runs are replaced by {@code [REDACTED]}.
  *   <li>The PC host's private IPv4 suffix is masked ({@code 192.168.•.•}) and IPv6 keeps only
  *       its first group ({@code fe80:••••}).
  *   <li>A saved MAC keeps its first three octets only ({@code AA:BB:CC:••:••:••}).
@@ -62,6 +63,16 @@ public final class DiagnosticReport {
           + "(\\s*[:=]\\s*)([^\\s,;]+)");
   private static final Pattern BEARER =
       Pattern.compile("(?i)\\b(bearer)\\s+([A-Za-z0-9._~+/=-]{6,})");
+  /**
+   * v0.1.12: PEM private key blocks — {@code -----BEGIN [RSA|EC|OPENSSH|ENCRYPTED|PGP … ]PRIVATE KEY-----}
+   * up to the matching {@code -----END …PRIVATE KEY-----}. A block whose END line is missing (a
+   * paste that was cut) is redacted to the end of the text instead of leaving the base64 key body
+   * visible. PGP uses the {@code … PRIVATE KEY BLOCK-----} form; case is ignored.
+   */
+  private static final Pattern PRIVATE_KEY_BLOCK =
+      Pattern.compile(
+          "(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\\s\\S]*?"
+              + "(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)");
   private static final Pattern MAC_TEXT = Pattern.compile(
       "(?i)(?<![0-9a-f])(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}(?![0-9a-f])");
   private static final Pattern IPV4_TEXT = Pattern.compile(
@@ -281,13 +292,18 @@ public final class DiagnosticReport {
   }
 
   /**
-   * Redacts secrets from free-form text: {@code ?token=…} / {@code &key=…} URL secrets,
+   * Redacts secrets from free-form text: PEM private key blocks ({@code -----BEGIN … PRIVATE KEY-----}
+   * including a truncated block and PGP), {@code ?token=…} / {@code &key=…} URL secrets,
    * {@code token: …} / {@code X-PadRemote-Token: …} header or key/value pairs, {@code Bearer …}
    * values, long hex / token-like runs; and masks every MAC and IPv4 that appears in the text.
+   * v0.1.12: unpaired surrogates are dropped first so the redacted text is always valid UTF-16.
    */
   public static String redactSecrets(String text) {
     if (text == null || text.isEmpty()) return "";
-    String s = text;
+    String s = TextLimits.stripLoneSurrogates(text);
+    // v0.1.12: PEM private key blocks first (a cut block runs to the end of the text) — before
+    // any other rule could nibble at the base64 body and leave part of the key behind.
+    s = PRIVATE_KEY_BLOCK.matcher(s).replaceAll("[REDACTED]");
     // Bearer tokens first (before the generic key: value rule would replace only the word "Bearer").
     s = BEARER.matcher(s).replaceAll("$1 [REDACTED]");
     s = URL_SECRET.matcher(s).replaceAll("$1[REDACTED]");

@@ -4,9 +4,10 @@
 
 **Wi‑Fi 하나로 PC를 트랙패드·리모컨·클립보드/링크 전송으로 다루는 세트** — Windows PC 동반 서버(Python 표준 라이브러리만), PC가 직접 서빙하는 iPhone 웹 앱(PWA), 그리고 PadFont·PadCTS와 같은 리퀴드 글래스 프레임의 Android 태블릿 앱.
 
-- 최신 버전: **v0.1.11** (`versionCode 21`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.11.apk`, `PadRemote-0.1.11.apk.sha256`, `PadRemote-pc-server.zip`
+- 최신 버전: **v0.1.12** (`versionCode 22`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.12.apk`, `PadRemote-0.1.12.apk.sha256`, `PadRemote-pc-server.zip`
 - 서명 지문 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
+- v0.1.12 변경점: 교차 감사·라이브 리핏 — 업데이터 JSON 파서가 문자열 안의 날것 제어 문자(U+0000–U+001F)를 RFC 8259대로 거부하고, 진단 보고서가 PEM 개인 키 블록(`-----BEGIN … PRIVATE KEY-----`, 잘린 블록·PGP 포함)을 `[REDACTED]`로 가리며 짝 없는 서로게이트를 먼저 버려요. 다운로드 진행률은 `done*100` Long 넘침 없이 99%로 계산하고(`AppUpdater.progressPercent`), APK 제공자 projection에서 NBSP·전각 공백·BOM·제로폭 같은 보이지 않는 열 이름을 버려요. 태블릿(≥600dp)의 세로 카드·팝업 버튼은 내용 폭 알약(WRAP_CONTENT)으로 바뀌고, 팝업이 열린 채 시스템 글꼴 크기·화면 밀도를 바꾸면 팝업 글자를 1.25/1.2배 상한으로 다시 계산해 창을 다시 재며(`refitActiveDialogText`·`resizeActiveDialog`) 회전·크기 변경 때도 팝업 폭이 새 화면을 따라가요. PWA도 진단 보고서의 PEM 가림·13자리 이상 hex MAC 완전 마스킹·넓은 화면 `.btn.full` 알약을 맞췄어요 — [CHANGELOG.md](CHANGELOG.md)
 - v0.1.11 변경점: 버튼·팝업 글자 크기 전수 감사 — 팝업 제목 20→17sp·본문 15→14sp·버튼 15sp/50dp→14sp/40dp·여백 28→20dp, 페이지 버튼 50→40dp·키 그리드 48→40dp(12sp)·선택 칸 46→40dp, 시스템 글꼴 배율은 팝업 1.25배·버튼/머리줄 1.2배까지만 반영해요(`UiScale`·`Views.cappedText`·`sizeDialogText`). 업데이트 팝업 요약은 화면에 보이는 만큼만(폰 ≈ 320자·태블릿 480자 상한, 고정 700자 제거), 태블릿 가로 액션 줄은 420dp로 묶고(`CappedRow`), 설정 8묶음 머리줄은 14sp 두 줄 줄바꿈+11sp 부제로 바꿨어요. PWA는 버튼 40px/14px·확인 창 85dvh 상한 스크롤·여백 20px·제목 17px/본문 14px. 감사 수정: `summarizeBody` 표 구분선·가로줄 정리, `DiagnosticReport.maskMac`의 13자리 이상 hex 부분 노출 차단, PWA DST 날짜 계산, 연결 테스트 후 배지 갱신, 다운로드 진행률 마지막 100% 누락 수정 — [CHANGELOG.md](CHANGELOG.md)
 - v0.1.10 변경점: 연동 코드(토큰)가 기본으로 `••••`로 가려지고 `보기`/`숨기기`·`토큰 복사` 버튼으로만 원문을 볼 수 있어요. 연결 카드에는 `마지막 연결 · 오늘 01:20` / `연결 기록 없음`을 표시하고, 연결에 실패하면 실패 원인에 맞는 **원터치 복구** 버튼(토큰 확인 · 같은 Wi‑Fi/방화벽 · PC 깨우기(WOL) · 다시 시도)을 띄워요. 백업 파일은 적용 전에 스키마·버전·타입·크기·중첩을 엄격히 검사해 문제 항목 이름과 이유를 보여 주고, 실패 시 아무것도 덮어쓰지 않아요. `진단 로그 내보내기`는 토큰·인증 헤더·페어링 URL 비밀값을 지우고 MAC과 IP 끝자리를 가린 보고서를 복사해요. Android 앱 업데이트는 `.part`로 받으며 진행률(`42% · 0.4 / 1.0 MB`)을 보여 주고, 크기·SHA-256 검증 전에는 기존 APK를 바꾸지 않으며 실패하면 `다시 시도` 버튼을 띄워요 설정 탭은 **접이식 그룹 8개**(PC 연결 · 트랙패드 · 테마 · 리퀴드 글래스 · 언어 · 아이콘 · 업데이트 · 앱 정보)로 정리해 기본은 모두 접힌 상태이고, 오른쪽에 현재 상태(`연결됨 · 12ms`, `감도 100/100%`, `하단 50% · 카드 20%`, `v0.1.10 · 권한 4개`)를 보여 주며 한 번에 한 그룹만 펼쳐져요(PWA도 같은 5개 그룹). 업데이트 권한 안내의 잘못된 "감시 권한 3개·총 5개·훅" 문구와 서명 불일치 안내의 KernelSU 언급, PWA 설정 소개의 Android 전용 항목을 실제 내용에 맞게 고쳤어요. — [CHANGELOG.md](CHANGELOG.md)
 - v0.1.9 변경점: Android의 모든 다이얼로그(이름·프로필 편집·확인)가 제목 + 스크롤 본문 + 하단 고정 버튼 틀로 바뀌어 화면 높이의 85%를 넘지 않아요(`ScreenFit`). 360dp 폰을 가로로 돌리거나 키보드가 올라온 상태에서도 취소/저장/확인 버튼이 항상 화면 안에 남고, 엣지 투 엔드 화면에 빠져 있던 키보드(IME) 인셋 패딩을 더해 입력 칸이 키보드 위로 올라오며, `PC로 보내기`·수정 키 잠금처럼 화면을 다시 그린 뒤에도 편집 중인 칸의 포커스와 키보드가 유지돼요. Windows `setup-windows.ps1`은 `python`만 설치된 PC에서 인자가 어긋나던 역순 범위(`1..0`) 버그와 방화벽 규칙 포트를 고쳤고, `start-windows.bat`은 `py` 우선 감지와 괄호 블록 문법 오류를 고쳤으며, LAN IP 없음 경고와 `/setup` 연결 확인 체크리스트를 더했어요. PWA는 가로 회전 노치 Safe Area와 테마 색 메타를 고쳤어요 — [CHANGELOG.md](CHANGELOG.md)
@@ -27,7 +28,7 @@
 |---|---|---|
 | Windows PC 서버 | `pc-server/` | Python 3.9+ 표준 라이브러리만 사용(서드파티 패키지 0). Win32 `ctypes`로 실제 마우스 이동/클릭/스크롤, 키보드, 볼륨·미디어 키, 클립보드 읽기/쓰기, URL 열기, 화면 잠금/끄기/절전/재시작/종료. 콘솔과 설정 페이지에 QR 코드·LAN IP 표시. `start-windows.bat` / `setup-windows.ps1` 원클릭 실행. |
 | iPhone 웹 앱 (PWA) | `pc-server/web/` | PC 서버가 그대로 서빙. `manifest.webmanifest`, 홈 화면 추가(iOS), 트랙패드·미디어·전송·설정 3탭, 순수 뉴트럴 라이트/다크. |
-| Android 태블릿 앱 | `src/` → `PadRemote-0.1.11.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
+| Android 태블릿 앱 | `src/` → `PadRemote-0.1.12.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
 
 ## 기능 (3개 탭, 섹션 분리)
 
@@ -65,6 +66,7 @@
 - **백업 스탬프 한 줄 (v0.1.5)**: PC 연결 카드의 백업 영역에 `마지막 JSON 백업: 12월 26일 16:05 (방금 전) · 저장된 PC 2대` 한 줄을 표시해요. 내보내기가 실제로 성공하면 시각을 기억하고(Android는 `SafePrefs`의 `long`, PWA는 `localStorage`), 아직 백업한 적 없으면 `아직 없음`으로 보여 줘요.
 - **백업 변경 감지 힌트 (v0.1.6)**: PC 연결 카드의 `마지막 JSON 백업` 줄이 마지막 내보내기 내용(PC 프로필·URL/단축키 칩·트랙패드 설정, 토큰 제외)의 지문과 지금을 비교해 같은 내용이면 `· 지금과 같음`, PC·칩·설정이 바뀌었으면 `· 이후 변경됨`을 덧붙여요(Android·PWA).
 - **버튼·팝업 글자 크기 감사 (v0.1.11)**: 40dp 버튼·17/14sp 팝업·20dp 여백·글꼴 배율 1.25/1.2배 상한(`UiScale`), 업데이트 팝업 요약 화면별 한도, 태블릿 가로 버튼 줄 420dp 상한, 설정 8묶음 머리줄 두 줄 줄바꿈, PWA 버튼 40px·85dvh 스크롤 확인 창, PC `/setup` 컴팩트 규칙.
+- **교차 감사·라이브 리핏 (v0.1.12)**: 업데이터 JSON 파서의 날것 제어 문자 거부(RFC 8259), PEM 개인 키 블록(`[REDACTED]`, 잘린 블록·PGP 포함) 가림과 짝 없는 서로게이트 제거, `AppUpdater.progressPercent`의 `done*100` Long 넘침 수정, `UpdateProvider` projection의 보이지 않는 열 이름(NBSP·U+3000·BOM·제로폭) 제거, 태블릿 세로 버튼 WRAP_CONTENT 알약(`UiScale.verticalButtonWidthSpec`), 열려 있는 팝업 글꼴 배율·밀도 실시간 재계산과 회전 시 팝업 폭 재조정(`refitActiveDialogText`·`resizeActiveDialog`·`dialogWidthPx`), `GlassDock` null-safe 접근성 조회, PWA PEM 가림·MAC 마스킹 Android 정합·넓은 화면 `.btn.full` 알약.
 - **토큰 마스킹 · 마지막 연결 · 원터치 복구 · 진단 보고서 · 업데이트 진행률 (v0.1.10)**: PC 연결 카드의 토큰 칸이 기본으로 가려지고 `보기`/`숨기기`와 `토큰 복사`(✓ 복사됨) 버튼이 함께 있어요. 페어링 URL을 붙여넣으면 토큰은 가려진 토큰 칸으로 옮겨지고 저장된 PC 프로필 요약의 토큰도 가려요(`ab••••yz`/`a••••`/`••••`). `마지막 연결 · 오늘 01:20` / `어제` / 날짜 / `연결 기록 없음`을 표시하고, 연결 실패 시 **원터치 복구**가 오래된 오류·재시도 간격을 지우고 `/api/ping`·`/api/status`를 확인해 `토큰 확인 필요`, `같은 Wi‑Fi · 방화벽 확인`, `PC 깨우기(WOL)`(MAC 저장 시), `다시 시도` 중 가장 맞는 다음 단계를 보여 줘요(Android·PWA). `진단 로그 내보내기`는 앱/서버 버전, RTT, 마지막 오류 코드, Wi‑Fi 상태, 저장된 PC·칩 수만 담고 토큰·인증 헤더·페어링 URL 비밀값은 `[REDACTED]`, MAC은 `AA:BB:CC:••:••:••`, IP는 `192.168.•.•`로 가려요. JSON 백업은 적용 전에 스키마·버전·타입·크기·중첩을 검증하고 문제 항목과 이유를 표시하며 실패 시 부분 적용이 없어요. Android 업데이트는 `.part` 파일에 스트리밍 저장하며 진행률을 표시하고, 크기·SHA-256·APK 구조 검증 전에는 기존 APK를 바꾸지 않고 실패 시 `다시 시도`를 제공해요. 설정 탭은 8개(Android)·5개(PWA)의 접이식 그룹으로 바뀌어 처음엔 모두 접혀 있고 헤더 오른쪽의 실시간 상태를 보며 탭 한 번으로 한 그룹씩 펼쳐요(기능 손실 없음, 회전해도 열린 그룹 유지). 수정 키 잠금 중 조합 대상이 없는 키를 누르면 조용히 풀리지 않고 안내해요.
 - **실사용 화면·키보드·Windows 실행 수정 (v0.1.9)**: 다이얼로그가 스크롤 본문과 고정 하단 버튼(최대 화면 85%)을 쓰고, 키보드가 열리면 엣지 투 엔드 화면이 IME 인셋만큼 줄어 입력 칸이 키보드 위로 올라와요. 화면 재구성 뒤에도 편집 중인 칸의 포커스·키보드가 유지돼요(Android). Windows PowerShell 실행 스크립트는 `python`만 있는 PC에서도 인자를 올바르게 넘기고, 방화벽 규칙 포트를 갱신하며, LAN IP가 없으면 경고하고, PC `/setup` 페이지에 연결 확인 체크리스트(같은 Wi‑Fi·방화벽·Android PAIRING URL 붙여넣기·iPhone 홈 화면 추가)를 보여 줘요. PWA는 가로 회전에서 노치 Safe Area를 지키고 수동 라이트/다크 테마가 `theme-color` 메타에 반영돼요.
 - **선택 상태 접근성 (v0.1.8)**: 저장된 PC 프로필·테마·언어 선택 칸과 하단 탭, 켜진 수정 키 잠금 버튼에 `setSelected`를 함께 실어 TalkBack이 `(선택됨)`을 상태로도 읽어요. PWA의 다크·라이트·자동 테마 버튼은 `aria-pressed`를 노출하고, URL·단축키 칩 줄은 이름 붙은 그룹(`role="group"`)이에요.
@@ -88,7 +90,7 @@
 Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 화면에 추가**.
 
 ### 3) Android (OPD2515 등)
-`PadRemote-0.1.11.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
+`PadRemote-0.1.12.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
 
 ## 보안
 

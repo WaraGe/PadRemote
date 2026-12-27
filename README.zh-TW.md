@@ -4,9 +4,10 @@
 
 **只靠一個 Wi‑Fi，把 PC 當作觸控板、遙控器與剪貼簿/連結傳送工具** — Windows PC 搭配伺服器（只用 Python 標準函式庫）、由 PC 直接提供的 iPhone 網頁應用程式（PWA），以及與 PadFont、PadCTS 同一套液態玻璃框架的 Android 平板應用程式。
 
-- 最新版本：**v0.1.11**（`versionCode 21`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.11.apk`、`PadRemote-0.1.11.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.1.12**（`versionCode 22`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.12.apk`、`PadRemote-0.1.12.apk.sha256`、`PadRemote-pc-server.zip`
 - 簽署憑證指紋（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，僅 v3）
+- v0.1.12 變更：交叉稽核與即時重排 — 更新器 JSON 解析器依 RFC 8259 拒絕字串內的原始控制字元（U+0000–U+001F），診斷報告會把 PEM 私鑰區塊（`-----BEGIN … PRIVATE KEY-----`，含截斷區塊與 PGP）遮罩為 `[REDACTED]`，並先移除未配對的代理項。下載進度不再因 `done*100` 溢位 Long（改以 `AppUpdater.progressPercent` 計算，顯示 99%），APK 提供者的 projection 會丟棄 NBSP、全形空白、BOM、零寬等不可見欄名。平板（≥600dp）上的直向卡片/對話框按鈕改為內容寬度膠囊（WRAP_CONTENT）；對話框開啟時更改系統字體大小或螢幕密度，會依 1.25/1.2 倍上限重新計算對話框文字並重新量測視窗（`refitActiveDialogText` · `resizeActiveDialog`），旋轉/縮放時對話框寬度跟隨新螢幕。PWA 同步了 PEM 遮罩、13 位以上 hex MAC 完整遮罩與寬螢幕 `.btn.full` 膠囊 — [CHANGELOG.md](CHANGELOG.md)
 - v0.1.11 變更：按鈕與對話框字級全面稽核 — 對話框標題 20→17sp、內文 15→14sp、按鈕 15sp/50dp→14sp/40dp、內距 28→20dp，頁面按鈕 50→40dp、按鍵格線 48→40dp（12sp）、選擇格 46→40dp；系統字體縮放僅在對話框按 1.25 倍、按鈕/標題按 1.2 倍生效（UiScale · Views.cappedText · sizeDialogText）。更新對話框摘要依目前螢幕截斷（手機約 320 字、平板上限 480 字，取消固定 700 字），平板橫向按鈕列限制為 420dp（CappedRow），8 個設定分組標題改為 14sp 兩行換行 + 11sp 狀態。PWA 按鈕 40px/14px、確認窗 85dvh 可捲動（內距 20px、標題 17px/內文 14px）。修正：summarizeBody 清理 Markdown 分隔線、DiagnosticReport.maskMac 不再洩露 13 位以上 hex 的前 6 位、PWA 日光節約日期計算、連線測試後刷新徽章、下載進度最後 100% 不再遺失 — [CHANGELOG.md](CHANGELOG.md)
 - v0.1.10 變更：配對權杖預設以 `••••` 遮蔽，只能透過 `보기`/`숨기기` 顯示原文，並提供 `토큰 복사` 按鈕。連線卡片顯示 `마지막 연결 · 오늘 01:20` / `연결 기록 없음`，連線失敗時提供**一鍵復原**按鈕並指出最明確的下一步（檢查權杖 · 同一 Wi‑Fi/防火牆 · 已儲存 MAC 時喚醒 PC(WOL) · 重試）。備份檔案在套用前嚴格檢查 schema、version、型別、大小與巢狀深度，顯示確切的錯誤欄位與原因，失敗時不寫入任何內容。`진단 로그 내보내기` 複製已移除權杖、認證標頭、配對 URL 機密並遮蔽 MAC 與 IP 末段的報告。Android 更新以 `.part` 檔案串流寫入並顯示進度（`42% · 0.4 / 1.0 MB`），在替換舊 APK 前驗證大小與 SHA-256，失敗時提供 `다시 시도` 設定分頁改為 8 個可折疊群組（連線 PC · 觸控板 · 主題 · Liquid Glass · 語言 · 圖示 · 更新 · 應用程式資訊），預設全部收起，右側顯示即時狀態（`연결됨 · 12ms`、`감도 100/100%`、`하단 50% · 카드 20%`、`v0.1.10 · 권한 4개`），一次只展開一個群組（PWA 同樣改為 5 個群組）。修正了更新權限說明中錯誤的「3 個監視權限 / 共 5 個 / 鉤子」、簽章不一致說明中的 KernelSU 以及 PWA 設定簡介中 Android 專屬項目的文案。 — [CHANGELOG.md](CHANGELOG.md)
 - v0.1.9 變更：Android 所有對話框（名稱、設定檔編輯、確認）改為標題 + 可捲動本文 + 固定底部按鈕的結構，並以螢幕高度的 85% 為上限（ScreenFit），在 360 dp 手機橫向或鍵盤彈出時取消/儲存/確認按鈕也始終可見。全面屏（edge-to-edge）頁面補上鍵盤（IME）內距，編輯中的輸入框會捲動到鍵盤上方；"傳送到 PC"、修飾鍵鎖定等重繪後仍保留焦點與鍵盤。Windows setup-windows.ps1 修正了只安裝 python 時引數被錯誤展開（反序範圍 1..0）的問題，start-windows.bat 改為逐一檢查啟動器版本並跳脫 echo 括號，-Firewall 會更換不同連接埠的規則，主控台與 /setup 在找不到 LAN IP 時顯示警告，/setup 增加了「無法連線時請檢查」清單。PWA 修正了橫向瀏海 Safe Area 與主題色 meta — [CHANGELOG.md](CHANGELOG.md)
@@ -27,7 +28,7 @@
 |---|---|---|
 | Windows PC 伺服器 | `pc-server/` | 僅使用 Python 3.9+ 標準函式庫（零第三方套件）。透過 Win32 `ctypes` 實際控制滑鼠移動/點擊/捲動、鍵盤、音量與媒體鍵、剪貼簿讀寫、開啟 URL、螢幕鎖定/關閉/睡眠/重新啟動/關機。在主控台與設定頁面顯示 QR 碼與區網 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一鍵啟動。 |
 | iPhone 網頁應用程式（PWA） | `pc-server/web/` | 直接由 PC 伺服器提供。含 `manifest.webmanifest`、iOS 加入主畫面、三個分頁（觸控板 · 媒體/傳送 · 連線/設定）、純中性淺色/深色。 |
-| Android 平板應用程式 | `src/` → `PadRemote-0.1.11.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
+| Android 平板應用程式 | `src/` → `PadRemote-0.1.12.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
 
 ## 功能（三個分頁，區塊分明）
 
@@ -64,6 +65,7 @@
 - **備份時間戳一行（v0.1.5）**：PC 連線卡片的備份區顯示一行 `上次 JSON 備份：… · 已儲存 PC N 台`。匯出真正成功後記住時間（Android `SafePrefs` 的 `long`，PWA `localStorage`）；從未備份顯示「尚未備份」。
 - **備份變更提示（v0.1.6）**：PC 連線卡片的「上次 JSON 備份」一行比較上次匯出內容的指紋（PC 設定、URL/快捷鍵晶片、觸控板設定，不含代碼）與目前設定，相同則顯示 ` · 與現在相同`，有變化則顯示 ` · 之後有變更`（Android · PWA）。
 - **按鈕與對話框字級稽核（v0.1.11）**：40dp 按鈕、17/14sp 對話框、20dp 內距、1.25/1.2 倍字體縮放上限（UiScale）、依螢幕截斷的更新摘要、420dp 平板按鈕列、兩行設定標題、PWA 40px 按鈕 / 85dvh 捲動確認窗、精簡 PC /setup。
+- **交叉稽核與即時重排（v0.1.12）**：更新器 JSON 解析器拒絕原始控制字元（RFC 8259），PEM 私鑰區塊遮罩（`[REDACTED]`，含截斷區塊與 PGP）並先移除未配對代理項，修正 `AppUpdater.progressPercent` 的 `done*100` Long 溢位，丟棄不可見 projection 欄名（NBSP · U+3000 · BOM · 零寬），平板直向按鈕改為 WRAP_CONTENT 膠囊（`UiScale.verticalButtonWidthSpec`），開啟中的對話框即時重算字體縮放/密度並在旋轉時重設寬度（`refitActiveDialogText` · `resizeActiveDialog` · `dialogWidthPx`），`GlassDock` 無障礙查詢空值安全，PWA 同步 PEM 遮罩、與 Android 一致的 MAC 遮罩以及寬螢幕 `.btn.full` 膠囊。
 - **權杖遮蔽 · 最近連線 · 一鍵復原 · 診斷報告 · 更新進度（v0.1.10）**：連線卡片的權杖輸入框預設遮蔽，附 `보기`/`숨기기` 與 `토큰 복사`（✓ 복사됨）按鈕；貼上配對 URL 時權杖移至遮蔽輸入框，已儲存 PC 設定摘要的權杖也會遮蔽（`ab••••yz`/`a••••`/`••••`）。顯示 `마지막 연결 · 오늘 01:20` / 昨天 / 日期 / `연결 기록 없음`；失敗時**一鍵復原**清除舊錯誤與退避、檢查 `/api/ping` 與 `/api/status`，給出 `토큰 확인 필요`、`같은 Wi‑Fi · 방화벽 확인`、`PC 깨우기(WOL)`（已儲存 MAC 時）或重試（Android·PWA）。`진단 로그 내보내기` 只保留應用/伺服器版本、RTT、最後錯誤代碼、Wi‑Fi 狀態、已儲存 PC/晶片數，權杖·認證標頭·配對 URL 機密為 `[REDACTED]`，MAC 為 `AA:BB:CC:••:••:••`，IP 為 `192.168.•.•`。JSON 備份在套用前檢查 schema、版本、型別、大小、巢狀，顯示問題欄位與原因且失敗時不做部分套用。Android 更新以 `.part` 串流寫入並顯示進度，驗證大小、SHA-256 與 APK 結構後才替換舊 APK，失敗時提供 `다시 시도`。 設定分頁改為 Android 8 個、PWA 5 個可折疊群組：預設全部收起，標題右側顯示即時狀態，一次只展開一個（功能不減，旋轉後保留已展開群組）。鎖定修飾鍵時按下不支援組合的鍵會提示已解除鎖定，不再悄悄解除。
 - **實際使用畫面·鍵盤·Windows 啟動修正（v0.1.9）**：對話框本文可捲動、底部按鈕固定（最高為螢幕 85%），全面屏頁面依 IME 內距收縮使輸入框升到鍵盤上方，介面重繪後仍保留正在編輯的輸入框焦點與鍵盤（Android）。Windows PowerShell 啟動腳本在只裝了 python 的電腦上也能正確傳遞引數、更新防火牆規則連接埠、找不到 LAN IP 時顯示警告，PC /setup 頁增加了無法連線時的檢查清單（同一 Wi‑Fi、防火牆、Android 貼上配對 URL、iPhone 加入主畫面）。PWA 在橫向時遵守瀏海 Safe Area，手動淺色/深色主題會同步到 theme-color meta。
 - **選取狀態無障礙（v0.1.8）**：已儲存 PC 設定檔、主題/語言選項、底部分頁與已開啟的修飾鍵鎖定按鈕同時帶上 `setSelected`，TalkBack 除了「已選擇」文字也會讀取選取狀態；PWA 的深色/淺色/自動主題按鈕公開 `aria-pressed`，URL/快捷鍵晶片列是具名稱的 `role="group"` 容器。
@@ -87,7 +89,7 @@
 在 Safari 開啟 QR/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 加入主畫面**。
 
 ### 3) Android（OPD2515 等）
-安裝 `PadRemote-0.1.11.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
+安裝 `PadRemote-0.1.12.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
 
 ## 安全性
 

@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.11";
+  public static final String USER_AGENT = "PadRemote/0.1.12";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -799,6 +799,10 @@ public final class AppUpdater {
         char c = s.charAt(i++);
         if (c == '"') return sb.toString();
         if (c != '\\') {
+          // v0.1.12: RFC 8259 §7 — a raw control character (U+0000..U+001F) inside a JSON string is
+          // invalid JSON. The parser used to store an unescaped newline / tab / NUL verbatim, so a
+          // broken or hostile release body could carry raw control bytes into the update popup.
+          if (c < 0x20) throw new IllegalArgumentException("control char in string");
           sb.append(c);
           continue;
         }
@@ -3032,11 +3036,29 @@ public final class AppUpdater {
     String[] out = new String[projection.length];
     int n = 0;
     for (String col : projection) {
-      if (col == null || col.trim().isEmpty()) continue;
+      if (isBlankColumn(col)) continue;
       out[n++] = col;
     }
     if (n == 0) return defaults;
     return n == out.length ? out : java.util.Arrays.copyOf(out, n);
+  }
+
+  /**
+   * v0.1.12: true for a column name MatrixCursor must not be built with — null or empty, and
+   * also a name made only of whitespace that {@code String.trim()} leaves behind: NBSP (U+00A0),
+   * full-width space (U+3000), the BOM (U+FEFF) and zero-width characters (U+200B..U+200D,
+   * U+2060). Those invisible names used to pass the old {@code trim().isEmpty()} test and ended
+   * up as cursor columns that callers cannot match or print.
+   */
+  static boolean isBlankColumn(String col) {
+    if (col == null) return true;
+    for (int i = 0; i < col.length(); i++) {
+      char c = col.charAt(i);
+      if (c == '\uFEFF' || c == '\u200B' || c == '\u200C' || c == '\u200D' || c == '\u2060') continue;
+      if (Character.isWhitespace(c) || Character.isSpaceChar(c)) continue;
+      return false;
+    }
+    return true;
   }
 
   // ---------------------------------------------------------------- release notes summary
@@ -3066,7 +3088,9 @@ public final class AppUpdater {
       sb.append(line);
       if (maxChars > 0 && sb.length() >= maxChars) break;
     }
-    String out = sb.toString();
+    // v0.1.12: drop unpaired surrogates first (a broken \\uD83D escape in the release body) so the
+    // update popup never shows a corrupt replacement glyph.
+    String out = TextLimits.stripLoneSurrogates(sb.toString());
     if (maxChars > 0 && out.length() > maxChars) {
       // v0.1.5: cut at a surrogate boundary so an emoji at the edge is dropped whole, never
       // left as a lone high surrogate before the ellipsis.
@@ -3299,10 +3323,27 @@ public final class AppUpdater {
     if (total > 0L) {
       long t = Math.max(1L, total);
       long clamped = Math.min(d, t);
-      int pct = (int) ((clamped * 100L) / t);
+      int pct = progressPercent(clamped, t);
       return pct + "% · " + megabytes(clamped) + " / " + megabytes(t) + " MB";
     }
     return megabytes(d) + " MB";
+  }
+
+  /**
+   * v0.1.12: download progress percentage 0..100 for a known total, or -1 when the total is
+   * unknown (Content-Length missing). The old inline {@code done * 100 / total} overflowed for a
+   * huge {@code done} (anything above {@code Long.MAX_VALUE / 100} wrapped negative and showed
+   * 0%): the multiplication is only done when it cannot overflow, otherwise the ratio is taken
+   * in double precision. A known total never reports more than 100.
+   */
+  public static int progressPercent(long done, long total) {
+    if (total <= 0L) return -1;
+    long d = Math.max(0L, done);
+    if (d >= total) return 100;
+    long p = d <= Long.MAX_VALUE / 100L
+        ? (d * 100L) / total
+        : (long) ((double) d * 100.0 / (double) total);
+    return (int) Math.max(0L, Math.min(99L, p));
   }
 
   private static String megabytes(long bytes) {

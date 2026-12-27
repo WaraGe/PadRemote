@@ -62,6 +62,23 @@ final class GlassDock {
   }
 
   /**
+   * v0.1.12: whether TalkBack touch exploration is on. {@code getSystemService} can return null
+   * (or the lookup can throw on a stripped-down system); the old code called
+   * {@code isTouchExplorationEnabled()} directly on that result, so every scroll on such a
+   * device threw NullPointerException inside the dock listener.
+   */
+  static boolean touchExplorationEnabled(android.content.Context c) {
+    if (c == null) return false;
+    try {
+      android.view.accessibility.AccessibilityManager am =
+          c.getSystemService(android.view.accessibility.AccessibilityManager.class);
+      return am != null && am.isTouchExplorationEnabled();
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  /**
    * Scroll listener for the floating dock: runs the auto-hide travel logic and forwards the page
    * content redraw signal to the backdrop as a dirty flag (no unconditional invalidate anymore).
    */
@@ -88,8 +105,7 @@ final class GlassDock {
       int delta = y - oldY;
       if (Integer.signum(delta) != Integer.signum(travel)) travel = 0;
       travel += delta;
-      boolean accessible = v.getContext().getSystemService(
-          android.view.accessibility.AccessibilityManager.class).isTouchExplorationEnabled();
+      boolean accessible = touchExplorationEnabled(v.getContext());
       boolean hide = !accessible && y > 24*d && v.canScrollVertically(1)
           && (hidden ? travel > -6*d : travel > 14*d);
       if (hide == hidden || dock.getHeight() == 0) return;

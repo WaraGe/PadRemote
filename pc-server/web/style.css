@@ -628,6 +628,10 @@ html[data-theme="light"] .dock-indicator {
      (at most 480px wide) instead of stretching across the whole 960px card. */
   .action-bar, .grid2, .grid3, .keygrid, .mod-row { max-width: 480px; }
   .modal-actions { max-width: 360px; }
+  /* v0.1.12: a single stacked full-width card button (.btn.full) becomes a compact content-width
+     pill on wide screens too (parity with Android UiScale.verticalButtonWidthSpec) — one button
+     no longer runs across a 800px+ card. Phones keep the full-width tap target. */
+  .btn.full { display: flex; width: fit-content; min-width: 120px; max-width: 480px; }
 }
 @media (max-height: 420px) {
   /* v0.1.11: short landscape phone — trim vertical chrome so the update/confirm dialog body
@@ -641,7 +645,7 @@ html[data-theme="light"] .dock-indicator {
   .status-card { min-height: 44px; padding: 8px 14px; }
 }
 @media (min-width: 640px) {
-  /* v0.1.11 (kept from v0.1.9): on an iPhone in landscape the notch / home indicator takes ~44 px on each side —
+  /* v0.1.12 (kept from v0.1.9): on an iPhone in landscape the notch / home indicator takes ~44 px on each side —
      the old fixed 28 px padding overrode the safe-area inset and put cards under the notch. */
   .pages { padding-left: max(28px, env(safe-area-inset-left, 0px)); padding-right: max(28px, env(safe-area-inset-right, 0px)); }
 }

@@ -2,6 +2,29 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.12) — 교차 감사·라이브 리핏·보안 마감 (22번째 릴리스)
+
+**NextStop v0.1.13이 잡은 실제 결함을 PadRemote(Android·PWA·PC 서버)에 교차 적용한 보안·파서 마감 릴리스입니다.** 업데이터 JSON 파서가 문자열 안의 날것 제어 문자(U+0000..U+001F)를 RFC 8259대로 거부하고, 진단 보고서가 PEM 개인 키 블록(`-----BEGIN … PRIVATE KEY-----`, 잘린 블록·PGP 포함)을 `[REDACTED]`로 가리며 짝 없는 서로게이트를 먼저 버립니다. 다운로드 진행률은 `done*100` Long 넘침 없이 99%로 계산하고(`AppUpdater.progressPercent`), APK 제공자 projection에서 NBSP·전각 공백·BOM·제로폭 같은 보이지 않는 열 이름을 버립니다. 태블릿(≥600dp)의 세로 카드·팝업 버튼은 내용 폭 알약(`WRAP_CONTENT`)으로 바뀌고, 팝업이 열린 채 시스템 글꼴 크기·화면 밀도를 바꾸면 팝업 글자를 1.25/1.2배 상한으로 다시 계산해 창을 다시 잽니다(`refitActiveDialogText`·`resizeActiveDialog`). 회전·멀티윈도우 크기 변경 때도 팝업 폭이 새 화면을 따라가고, `GlassDock`의 접근성 조회를 null-safe로 바꿨습니다. PWA는 진단 보고서의 PEM 가림·13자리 이상 hex MAC 완전 마스킹·넓은 화면 `.btn.full` 알약을 Android와 맞췄습니다.
+
+### 1) 파서·진단·진행률·제공자 보안 마감
+- **`AppUpdater` JSON 파서**: 문자열 안의 escapes 없는 LF/CR/TAB/NUL/U+001F를 그대로 받아들이던 것 → `c < 0x20`이면 `IllegalArgumentException("control char in string")`으로 거절(RFC 8259 §7). 정상 escapes(`\n` `\t` `\u0041`)와 DEL(U+007F)·토큰 사이 공백/개행은 그대로 허용.
+- **`DiagnosticReport.redactSecrets`**: PEM 개인 키 블록(헤더만 있는 조각, `END`가 없는 잘린 블록은 문자열 끝까지, PGP `PRIVATE KEY BLOCK`, 소문자·`RSA`/`EC`/`OPENSSH`/`ENCRYPTED`/`PRIVATE KEY`)을 **가장 먼저** `[REDACTED]`로 가림(`PRIVATE_KEY_BLOCK`). 같은 함수에서 짝 없는 서로게이트를 먼저 제거(새 `TextLimits.stripLoneSurrogates`).
+- **`AppUpdater.summarizeBody`**: 짝 없는 서로게이트(잘린 `\uD83D` 이스케이프 등)를 먼저 버려 업데이트 팝업에 깨진 글자가 남지 않음. 인라인 `**`·백틱 정리와 표·구분선 정리(v0.1.11)는 유지.
+- **`AppUpdater.progressPercent(done, total)`**: `done > Long.MAX_VALUE / 100`에서 `done * 100`이 음수로 넘쳐 0%를 돌려주던 것(`progressPercent(Long.MAX_VALUE-1, Long.MAX_VALUE)` = 0) → 넘칠 수 있으면 실수 비율로 계산해 **99**, 알 수 없는 total은 -1, 100 초과 없음. `progressText`와 `UpdateCenter` 스로틀 리스너가 모두 이 함수를 씀.
+- **`AppUpdater.sanitizeProjection` / `isBlankColumn`** (`UpdateProvider.query`): `trim()`이 지우지 못하는 NBSP(U+00A0)·전각 공백(U+3000)·BOM(U+FEFF)·너비 0 문자(U+200B–U+200D·U+2060)만으로 된 열 이름이 통과하던 것 → 빈 이름으로 보고 버림(전부 비면 `[_display_name, _size]`). 안쪽에 공백이 있는 진짜 이름(`my col`)은 유지.
+
+### 2) 화면·팝업 실시간 리핏 (Android · PWA)
+- **태블릿 세로 버튼 알약**: `Views.styledButton`의 세로 분기가 항상 `MATCH_PARENT`로 카드 폭(800dp+) 전체를 가로지르던 것 → `UiScale.verticalButtonWidthSpec(wide)`: **≥600dp `WRAP_CONTENT` 알약**, 폰(`<600dp`)은 누르기 쉬운 전체 폭 유지. 가로 줄의 `weight 1`·8dp 간격은 그대로.
+- **열려 있는 팝업 글꼴·밀도 실시간 재계산**: manifest `configChanges`에 `fontScale|density`가 있어 재생성 없이 `onConfigurationChanged`만 오는데, 팝업 글자는 만들 때 px(`COMPLEX_UNIT_PX`) 그대로였음 → `dialogTextSizes`(제목·본문·버튼·입력칸·라벨의 view·sp·상한) + `refitActiveDialogText()`가 새 배율로 다시 칠하고(팝업 1.25배·입력칸/라벨 1.2배 상한 유지) `resizeActiveDialog()`로 창을 다시 잼. `configSignature`에 `UiScale.scaleKey`/`densityKey`를 넣어 페이지도 글꼴·밀도 변경 때 한 번 다시 그림(포커스·키보드 복원 유지). 다이얼로그 종료·재오픈 때 목록을 비움.
+- **회전·크기 변경 때 팝업 폭 재조정**: `showDialogFrame`이 만든 `min(520dp, 화면−32dp)` 폭을 `dialogWidthPx()` 하나로 모으고 `resizeActiveDialog()`가 `onConfigurationChanged`마다 창 폭을 새 화면에 맞춰 다시 설정·requestLayout.
+- **`GlassDock` null-safe 접근성**: `getSystemService(AccessibilityManager.class).isTouchExplorationEnabled()`를 바로 쓰던 것 → `GlassDock.touchExplorationEnabled(context)`(null 확인 + `RuntimeException` → false). 서비스가 없는 기기에서 스크롤마다 NPE가 나던 경로 제거.
+- **PWA**: ① 진단 보고서 `reportRedactSecrets`가 짝 없는 서로게이트를 먼저 버리고 PEM 개인 키 블록(잘린 블록 포함)을 `[REDACTED]`로 가림(`REPORT_PEM_KEY`) ② `reportMaskMac`이 12자리에서 멈춰 13자리 이상 hex의 앞 6자리가 노출되던 것을 Android v0.1.11과 같게 모든 문자가 hex/구분자이고 정확히 12자리일 때만 마스킹, 아니면 `••••` ③ `@media (min-width: 700px)`에서 `.btn.full`(카드 단독 전체폭 버튼)을 내용 폭 알약(`width: fit-content; min-width: 120px; max-width: 480px`)으로.
+- **PC 서버 코어**: `POST /api/clipboard` `op:get`이 PC 클립보드 텍스트의 짝 없는 서로게이트 코드포인트를 JSON 인코딩 전에 버림(`_drop_lone_surrogates`).
+
+### 3) 버전·문서
+- `RemoteProtocol.VERSION 0.1.12`, `AppUpdater.USER_AGENT PadRemote/0.1.12`, manifest `versionCode 22`/`versionName 0.1.12`, `padremote_core.py VERSION 0.1.12`, `sw.js` 캐시 `padremote-v0.1.12`, `APP_VERSION 0.1.12`. 권한 정확히 4개(INTERNET·ACCESS_NETWORK_STATE·VIBRATE·REQUEST_INSTALL_PACKAGES) 유지, 기존 서명키(`f6f996…19d2`) v3-only 유지, 순수 단색 배경·불투명 다이얼로그·앱 아이콘 5종 유지.
+- 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.1.12.md` 갱신.
+
 ## 변경점 (v0.1.11) — 버튼·팝업 글자 크기 전수 감사·보안 감사 (21번째 릴리스)
 
 **"버튼이 너무 크거나 업데이트 팝업 내 글자가 너무 커서 글씨가 안 보인다"는 신고로 Android 앱·PWA·PC `/setup`의 모든 버튼·다이얼로그·입력칸 크기를 계산으로 전수 점검하고 컴팩트하게 정리했습니다.** 팝업 제목 20→17sp·본문 15→14sp·버튼 15sp/50dp→14sp/40dp·여백 28→20dp, 페이지 버튼 50→40dp, 키 그리드 버튼 48→40dp(12sp), 선택 칸 46→40dp, 시스템 글꼴 배율은 팝업 1.25배·버튼/머리줄 1.2배 상한(`UiScale`·`Views.cappedText`·`sizeDialogText`). 업데이트 팝업 요약은 화면에 보이는 만큼만(폰 ≈ 320자 · 1.25배 192자 · 태블릿 480자 상한, 고정 700자 제거) 자르고, 태블릿 가로 액션 줄은 420dp로 묶습니다(`CappedRow`). 설정 8묶음 머리줄은 360dp에서 제목 14sp 두 줄 줄바꿈 + 상태 11sp 아래 줄로 바꿔 긴 러시아어·태국어 제목이 잘리지 않게 했고, PWA 확인 창은 화면 85% 상한·스크롤 본문·20px 여백·17/14px 글자로 바꿨습니다. 감사에서 `summarizeBody`의 마크다운 표 구분선(\`|---|---|\`)·가로줄 정리, `DiagnosticReport.maskMac`의 13자리 이상 hex 부분 노출 차단, PWA 마지막 연결의 DST 날짜 계산, 연결 테스트 성공 시 배지 미갱신, 업데이트 진행률 마지막 100% 누락까지 고쳤습니다.

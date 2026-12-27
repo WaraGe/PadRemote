@@ -506,10 +506,9 @@ final class UpdateCenter {
                               @Override
                               public void onProgress(final long done, final long total) {
                                 long now = System.currentTimeMillis();
-                                int pct =
-                                    total > 0L
-                                        ? (int) Math.min(100L, (done * 100L) / Math.max(1L, total))
-                                        : -1;
+                                // v0.1.12: AppUpdater.progressPercent — done * 100 no longer overflows
+                                // for a huge done (Long.MAX_VALUE / 100) and the result stays 0..100.
+                                int pct = AppUpdater.progressPercent(done, total);
                                 // v0.1.11: the final byte (done == total) is always delivered —
                                 // the 150 ms throttle used to drop the last 100% update when the
                                 // previous post happened just before the stream ended.
