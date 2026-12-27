@@ -69,7 +69,15 @@ final class TrackpadView extends View {
     doubleSlopPx = TrackpadMath.DOUBLE_TAP_SLOP_DP * density;
     hintPaint.setColor(0xFF8A94A3);
     hintPaint.setTextAlign(Paint.Align.CENTER);
-    hintPaint.setTextSize(13f * c.getResources().getDisplayMetrics().scaledDensity);
+    // v0.1.11: the centred hint is a single drawText line — cap the system font scale at 1.2x so
+    // the largest font setting cannot push it past the touch surface edges.
+    float fontScale = c.getResources().getConfiguration().fontScale;
+    hintPaint.setTextSize(
+        UiScale.cappedPx(
+            UiScale.TRACKPAD_HINT_SP,
+            c.getResources().getDisplayMetrics().density,
+            fontScale,
+            UiScale.BUTTON_MAX_FONT_SCALE));
     hintPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
     dotPaint.setColor(0x228A94A3);
     setClickable(true);

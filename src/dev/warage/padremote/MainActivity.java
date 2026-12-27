@@ -60,7 +60,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.10 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.11 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -1815,8 +1815,19 @@ public final class MainActivity extends Activity {
     final int text = primary ? R.color.op_on_primary : R.color.op_on_primary_container;
     Button b =
         primary ? Views.primaryButton(row, label, action) : Views.button(row, label, action);
+    // v0.1.11: dialog button text is 14sp capped at 1.25x font scale (Views.styledButton is 40dp).
+    sizeDialogText(b, UiScale.DIALOG_BUTTON_SP);
     dialogPaletteHooks.add(() -> Views.applyButtonPalette(b, this, fill, text));
     return b;
+  }
+
+  /**
+   * v0.1.11: dialog text sizes — the system font scale is honoured only up to
+   * {@link UiScale#DIALOG_MAX_FONT_SCALE} (1.25x) so a phone/tablet set to the largest font never
+   * pushes the popup title, body text or buttons past the dialog width or height.
+   */
+  private void sizeDialogText(TextView v, int sp) {
+    Views.cappedText(v, this, sp, UiScale.DIALOG_MAX_FONT_SCALE);
   }
 
   /**
@@ -2036,7 +2047,7 @@ public final class MainActivity extends Activity {
       cell.addView(icon, new LinearLayout.LayoutParams(Views.dp(this, 22), Views.dp(this, 22)));
       TextView text = new TextView(this);
       text.setText(label);
-      text.setTextSize(11);
+      Views.cappedText(text, this, UiScale.TAB_LABEL_SP, UiScale.BUTTON_MAX_FONT_SCALE);
       text.setTypeface(Views.medium());
       text.setSingleLine(true);
       text.setEllipsize(TextUtils.TruncateAt.END);
@@ -2089,20 +2100,22 @@ public final class MainActivity extends Activity {
   // ---------------------------------------------------------------- shared small views
 
   private LinearLayout hrow(LinearLayout parent, int topDp) {
-    LinearLayout row = new LinearLayout(this);
-    row.setOrientation(LinearLayout.HORIZONTAL);
+    LinearLayout row = Views.cappedRow(this, UiScale.ACTION_ROW_MAX_DP);
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
     p.setMargins(0, Views.dp(this, topDp), 0, 0);
     parent.addView(row, p);
     return row;
   }
 
-  /** A slim, 48 dp-tall grid button that fits four across even at 360 dp (shortcut keys). */
+  /**
+   * A slim, 40 dp-tall grid button that fits four across even at 360 dp (shortcut keys).
+   * v0.1.11: 12sp text capped at 1.2x font scale (was 12.5sp / 48dp).
+   */
   private Button gridButton(LinearLayout row, String label, boolean danger, Runnable action) {
     Button b = new Button(this);
     b.setText(label);
     b.setAllCaps(false);
-    b.setTextSize(12.5f);
+    Views.cappedText(b, this, UiScale.KEY_BUTTON_SP, UiScale.BUTTON_MAX_FONT_SCALE);
     b.setTypeface(Views.medium());
     b.setTextColor(ink(danger ? R.color.op_danger : R.color.op_on_primary_container));
     b.setStateListAnimator(null);
@@ -2113,12 +2126,12 @@ public final class MainActivity extends Activity {
             Views.rounded(
                 this,
                 ink(danger ? R.color.op_danger_container : R.color.op_primary_container),
-                14),
+                12),
             null));
-    b.setMinHeight(Views.dp(this, 48));
-    b.setMinimumHeight(Views.dp(this, 48));
+    b.setMinHeight(Views.dp(this, UiScale.KEY_BUTTON_HEIGHT_DP));
+    b.setMinimumHeight(Views.dp(this, UiScale.KEY_BUTTON_HEIGHT_DP));
     b.setMinimumWidth(0);
-    b.setPadding(Views.dp(this, 4), Views.dp(this, 8), Views.dp(this, 4), Views.dp(this, 8));
+    b.setPadding(Views.dp(this, 4), Views.dp(this, 6), Views.dp(this, 4), Views.dp(this, 6));
     b.setSingleLine(true);
     b.setEllipsize(TextUtils.TruncateAt.END);
     b.setOnClickListener(v -> action.run());
@@ -2154,13 +2167,16 @@ public final class MainActivity extends Activity {
     e.setHintTextColor(ink(R.color.op_text_muted));
     e.setTextColor(ink(R.color.op_text));
     e.setTextSize(Views.BODY);
+    // v0.1.11: 14sp capped at 1.2x font scale (was 15sp), 44dp min height, 12x10dp padding.
+    Views.cappedText(e, this, UiScale.INPUT_SP, UiScale.BUTTON_MAX_FONT_SCALE);
     // v0.0.5: visible 1dp border (choice-stroke ≥3:1 in both themes) so a text field is
     // recognisable without relying on the faint surface-high fill alone.
     android.graphics.drawable.GradientDrawable fieldBg =
         Views.rounded(this, ink(R.color.op_surface_high), 12);
     fieldBg.setStroke(Math.max(1, Views.dp(this, 1)), ink(R.color.op_choice_stroke));
     e.setBackground(fieldBg);
-    e.setPadding(Views.dp(this, 14), Views.dp(this, 12), Views.dp(this, 14), Views.dp(this, 12));
+    e.setPadding(Views.dp(this, 12), Views.dp(this, 10), Views.dp(this, 12), Views.dp(this, 10));
+    e.setMinHeight(Views.dp(this, UiScale.FIELD_MIN_HEIGHT_DP));
     e.setInputType(inputType);
     if (multiLine) {
       e.setSingleLine(false);
@@ -2181,6 +2197,7 @@ public final class MainActivity extends Activity {
     TextView t = new TextView(this);
     t.setText(text);
     t.setTextSize(Views.CAPTION);
+    Views.cappedText(t, this, Views.CAPTION, UiScale.BUTTON_MAX_FONT_SCALE);
     t.setTypeface(Views.medium());
     t.setTextColor(ink(R.color.op_text_secondary));
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
@@ -2608,7 +2625,7 @@ public final class MainActivity extends Activity {
         t.setTextColor(ink(R.color.op_text));
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
-        t.setMinHeight(Views.dp(this, 48));
+        t.setMinHeight(Views.dp(this, UiScale.HISTORY_ROW_MIN_DP));
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setPadding(Views.dp(this, 10), 0, Views.dp(this, 10), 0);
         t.setBackground(
@@ -3091,15 +3108,22 @@ public final class MainActivity extends Activity {
    * right and an open/closed cue. The group's controls are built only when it is the open group,
    * so the whole 설정 screen fits without endless scrolling (zero feature loss: every card body
    * is unchanged once expanded).
+   *
+   * <p>v0.1.11: compact typography — title 14sp (1.2x font-scale cap, up to two wrapped lines),
+   * status 11sp (1.2x cap), 52dp minimum row. Below 600dp the status sits on its own line under
+   * the title so long titles ("Прозрачность Liquid Glass", "ความโปร่งใสของ Liquid Glass") are
+   * never ellipsized at 360dp; on a tablet the status stays right-aligned on the same row.
    */
   private LinearLayout settingsGroupCard(
       LinearLayout page, final String id, String title, String subtitle) {
     final boolean open = id.equals(settingsGroup);
+    final int screenWidthDp = getResources().getConfiguration().screenWidthDp;
+    final boolean stacked = screenWidthDp < NarrowLayout.WIDE_MIN_DP;
     LinearLayout card = Views.card(page);
     LinearLayout row = new LinearLayout(this);
     row.setOrientation(LinearLayout.HORIZONTAL);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(Views.dp(this, 48));
+    row.setMinimumHeight(Views.dp(this, UiScale.ACCORDION_ROW_MIN_DP));
     row.setClickable(true);
     row.setFocusable(true);
     row.setBackground(
@@ -3107,30 +3131,52 @@ public final class MainActivity extends Activity {
             ColorStateList.valueOf(ink(R.color.op_outline)), null, null));
     TextView name = new TextView(this);
     name.setText(title);
-    name.setTextSize(Views.BODY + 1);
+    Views.cappedText(name, this, UiScale.ACCORDION_TITLE_SP, UiScale.BUTTON_MAX_FONT_SCALE);
     name.setTypeface(Views.medium());
     name.setTextColor(ink(R.color.op_text));
-    name.setSingleLine(true);
+    name.setSingleLine(false);
+    name.setMaxLines(2);
     name.setEllipsize(TextUtils.TruncateAt.END);
-    row.addView(name, new LinearLayout.LayoutParams(-2, -2));
     final String subText = subtitle == null ? "" : subtitle;
     TextView sub = new TextView(this);
     sub.setText(subText);
-    sub.setTextSize(Views.CAPTION + 1);
+    Views.cappedText(sub, this, UiScale.ACCORDION_SUBTITLE_SP, UiScale.BUTTON_MAX_FONT_SCALE);
     sub.setTextColor(ink(open ? R.color.op_primary : R.color.op_text_secondary));
     if (open) sub.setTypeface(Views.medium());
     sub.setSingleLine(true);
     sub.setEllipsize(TextUtils.TruncateAt.END);
     sub.setGravity(Gravity.END);
-    LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, -2, 1f);
-    sp.setMargins(Views.dp(this, 10), 0, Views.dp(this, 10), 0);
-    row.addView(sub, sp);
     TextView cue = new TextView(this);
     cue.setText(open ? "▾" : "▸");
-    cue.setTextSize(Views.BODY + 2);
+    Views.cappedText(cue, this, UiScale.ACCORDION_CUE_SP, UiScale.BUTTON_MAX_FONT_SCALE);
     cue.setTextColor(ink(open ? R.color.op_primary : R.color.op_text_secondary));
     cue.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    row.addView(cue, new LinearLayout.LayoutParams(-2, -2));
+    if (stacked) {
+      // Narrow window: title (2 lines) + status under it; the cue stays at the right of both.
+      LinearLayout words = new LinearLayout(this);
+      words.setOrientation(LinearLayout.VERTICAL);
+      words.addView(name, new LinearLayout.LayoutParams(-1, -2));
+      sub.setGravity(Gravity.START);
+      sub.setSingleLine(false);
+      sub.setMaxLines(2);
+      LinearLayout.LayoutParams spp = new LinearLayout.LayoutParams(-1, -2);
+      spp.setMargins(0, Views.dp(this, 2), 0, 0);
+      words.addView(sub, spp);
+      LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(0, -2, 1f);
+      wp.setMargins(0, 0, Views.dp(this, UiScale.ACCORDION_GAP_DP), 0);
+      row.addView(words, wp);
+      row.addView(cue, new LinearLayout.LayoutParams(-2, -2));
+    } else {
+      row.addView(name, new LinearLayout.LayoutParams(-2, -2));
+      LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, -2, 1f);
+      sp.setMargins(
+          Views.dp(this, UiScale.ACCORDION_GAP_DP + 2), 0,
+          Views.dp(this, UiScale.ACCORDION_GAP_DP + 2), 0);
+      row.addView(sub, sp);
+      LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+      cp.setMargins(Views.dp(this, UiScale.ACCORDION_CUE_GAP_DP), 0, 0, 0);
+      row.addView(cue, cp);
+    }
     row.setContentDescription(Lang.f(open ? "grp_a11y_open" : "grp_a11y_closed", title, subText));
     row.setOnClickListener(v -> toggleSettingsGroup(id));
     card.addView(row, new LinearLayout.LayoutParams(-1, -2));
@@ -3417,7 +3463,7 @@ public final class MainActivity extends Activity {
     LinearLayout statusRow = new LinearLayout(this);
     statusRow.setOrientation(LinearLayout.HORIZONTAL);
     statusRow.setGravity(Gravity.CENTER_VERTICAL);
-    statusRow.setMinimumHeight(Views.dp(this, 44));
+    statusRow.setMinimumHeight(Views.dp(this, UiScale.STATUS_ROW_MIN_DP));
     TextView statusName = new TextView(this);
     statusName.setText(Lang.t("conn_status_label"));
     statusName.setTextSize(Views.BODY);
@@ -3977,21 +4023,24 @@ public final class MainActivity extends Activity {
     }
   }
 
-  /** Builds a dialog frame: opaque box, title, scrollable body, capped measure (v0.1.9). */
-  private DialogFrame startDialogFrame(String titleText, int padDp) {
+  /**
+   * Builds a dialog frame: opaque box, title, scrollable body, capped measure (v0.1.9).
+   * v0.1.11: 20dp padding (UiScale.DIALOG_PAD_DP, was 26/28dp) and a 17sp capped title.
+   */
+  private DialogFrame startDialogFrame(String titleText) {
     DialogFrame f = new DialogFrame();
     f.dialog = new Dialog(this);
     f.dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
     DialogColumn box = new DialogColumn(this);
     resetDialogPaletteHooks();
     trackDialogBackground(box);
-    int pad = Views.dp(this, padDp);
+    int pad = Views.dp(this, UiScale.DIALOG_PAD_DP);
     box.setPadding(pad, pad, pad, pad);
     f.box = box;
 
     TextView title = new TextView(this);
     title.setText(titleText);
-    title.setTextSize(Views.TITLE);
+    sizeDialogText(title, UiScale.DIALOG_TITLE_SP);
     title.setTypeface(Views.medium());
     trackDialogText(title, R.color.op_text);
     // v0.1.9: TalkBack announces the dialog's title when its window opens.
@@ -4046,7 +4095,7 @@ public final class MainActivity extends Activity {
       final NameDone done) {
     if (!alive()) return;
     // v0.1.9: scrollable body + fixed 취소/저장 row, window capped (85 % of screen / above keyboard).
-    final DialogFrame tf = startDialogFrame(dialogTitle, 26);
+    final DialogFrame tf = startDialogFrame(dialogTitle);
     final Dialog dialog = tf.dialog;
     LinearLayout box = tf.box;
 
@@ -4088,7 +4137,7 @@ public final class MainActivity extends Activity {
     if (source == null || !alive()) return;
     // v0.1.9: 3 fields + 취소/저장 — the scrollable body keeps the buttons on screen on a phone
     // in landscape and while the keyboard is open.
-    final DialogFrame tf = startDialogFrame(Lang.t("profile_edit_title"), 26);
+    final DialogFrame tf = startDialogFrame(Lang.t("profile_edit_title"));
     final Dialog dialog = tf.dialog;
     LinearLayout box = tf.box;
     LinearLayout body = tf.body;
@@ -4388,7 +4437,7 @@ public final class MainActivity extends Activity {
 
     final TextView value = new TextView(this);
     value.setText(GlassOpacity.label(saved));
-    value.setTextSize(Views.BODY + 1);
+    value.setTextSize(Views.BODY);
     value.setTypeface(Views.medium());
     value.setTextColor(ink(R.color.op_primary));
     value.setBackground(Views.rounded(this, ink(R.color.op_primary_container), 999));
@@ -4771,7 +4820,12 @@ public final class MainActivity extends Activity {
     String cur = "v" + UpdateCenter.currentVersion(this);
     String newer = "v" + release.version;
     String msg = Lang.f("update_dialog_current", cur, newer);
-    String summary = AppUpdater.summarizeBody(release.body, 700);
+    // v0.1.11: cut the release-note summary to what the current screen's scroll area shows
+    // (360dp phone ≈ 320 chars, 1.25x font scale ≈ 192, landscape tablet capped at 480) — the
+    // fixed 700-char summary made the popup scroll forever once the text was enlarged.
+    Configuration cfg = getResources().getConfiguration();
+    int limit = UiScale.popupSummaryLimit(cfg.screenWidthDp, cfg.screenHeightDp, cfg.fontScale);
+    String summary = AppUpdater.summarizeBody(release.body, limit);
     if (!summary.isEmpty()) msg = msg + "\n\n" + summary;
     showGlassDialog(
         Lang.f("update_dialog_title", newer),
@@ -4804,17 +4858,18 @@ public final class MainActivity extends Activity {
     if (!alive()) return;
     // v0.1.9: title + scrollable message body + fixed button row; long update notes scroll
     // instead of pushing 취소/확인 off a landscape or small screen.
-    final DialogFrame tf = startDialogFrame(title, 28);
+    // v0.1.11: 20dp padding (UiScale.DIALOG_PAD_DP), body 14sp capped at 1.25x font scale.
+    final DialogFrame tf = startDialogFrame(title);
     final Dialog dialog = tf.dialog;
     LinearLayout box = tf.box;
 
     TextView m = new TextView(this);
     m.setText(message);
-    m.setTextSize(Views.BODY);
+    sizeDialogText(m, UiScale.DIALOG_BODY_SP);
     trackDialogText(m, R.color.op_text_secondary);
     m.setLineSpacing(0f, 1.18f);
     LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
-    mp.setMargins(0, Views.dp(this, 10), 0, 0);
+    mp.setMargins(0, Views.dp(this, UiScale.DIALOG_BODY_PAD_DP), 0, 0);
     tf.body.addView(m, mp);
 
     LinearLayout row = alwaysColumn ? Views.buttonColumn(box) : Views.actions(box);
@@ -5014,7 +5069,9 @@ public final class MainActivity extends Activity {
     busyRow.addView(pb, new LinearLayout.LayoutParams(Views.dp(this, 24), Views.dp(this, 24)));
     TextView bt = new TextView(this);
     bt.setText(text);
-    bt.setTextSize(Views.BODY);
+    // v0.1.11: the busy/progress line is 14sp capped at 1.2x font scale and wraps freely —
+    // "다운로드 중 100% · 20.0 / 20.0 MB" fits one line at 360dp, longer text wraps to two lines.
+    Views.cappedText(bt, this, Views.BODY, UiScale.BUTTON_MAX_FONT_SCALE);
     bt.setTypeface(Views.medium());
     bt.setTextColor(ink(R.color.op_primary));
     LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);

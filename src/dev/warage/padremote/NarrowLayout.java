@@ -103,9 +103,17 @@ public final class NarrowLayout {
     return cardContentWidthDp(screenWidthDp) - 16f - 6f - 22f;
   }
 
-  /** Text width inside a full-width card button (button 20 dp side padding on both sides). */
+  /** Text width inside a full-width card button (button 16 dp side padding on both sides, v0.1.11). */
   public static float cardButtonTextWidthDp(int screenWidthDp) {
-    return cardContentWidthDp(screenWidthDp) - 40f;
+    return cardContentWidthDp(screenWidthDp) - 2f * UiScale.BUTTON_SIDE_PAD_DP;
+  }
+
+  /**
+   * v0.1.11: below the full-width tablet threshold the 설정 group header puts its live status on
+   * its own line under the title (title gets the full card width and may wrap to 2 lines).
+   */
+  public static boolean stackSettingsStatus(int screenWidthDp) {
+    return screenWidthDp < WIDE_MIN_DP;
   }
 
   /** Gap left between the footer text and the top of the floating dock at the end of the scroll. */
@@ -169,19 +177,20 @@ public final class NarrowLayout {
 
   /**
    * Width inside the Liquid Glass dialog (showGlassDialog): window = min(520, screen − 32),
-   * content = window − 2 × 28 dp padding.
+   * content = window − 2 × padding (v0.1.11: {@link UiScale#DIALOG_PAD_DP} = 20dp, was 28dp →
+   * 288dp at 360dp instead of 272dp; the thinner frame is part of the compact popup budget).
    */
   public static float dialogInnerWidthDp(int screenWidthDp) {
     float window = Math.min(520f, screenWidthDp - 32f);
-    return Math.max(0f, window - 56f);
+    return Math.max(0f, window - 2f * UiScale.DIALOG_PAD_DP);
   }
 
-  /** Text width left for one button in a horizontal k-up dialog button row (18 dp side padding). */
+  /** Text width left for one button in a horizontal k-up dialog button row (16 dp side padding). */
   public static float dialogButtonTextBudgetDp(int screenWidthDp, int columns) {
     if (columns <= 0) return 0f;
     float inner = dialogInnerWidthDp(screenWidthDp);
     float button = (inner - 8f * columns) / columns;
-    return button - 36f;
+    return button - 2f * UiScale.BUTTON_SIDE_PAD_DP;
   }
 
   /** True when a Liquid Glass dialog should stack its two buttons full width (narrow window). */

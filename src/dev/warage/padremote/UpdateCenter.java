@@ -510,7 +510,11 @@ final class UpdateCenter {
                                     total > 0L
                                         ? (int) Math.min(100L, (done * 100L) / Math.max(1L, total))
                                         : -1;
-                                if (pct == lastPct[0] && now - lastTime[0] < 150L) return;
+                                // v0.1.11: the final byte (done == total) is always delivered —
+                                // the 150 ms throttle used to drop the last 100% update when the
+                                // previous post happened just before the stream ended.
+                                boolean isLast = total > 0L && done >= total;
+                                if (!isLast && pct == lastPct[0] && now - lastTime[0] < 150L) return;
                                 lastPct[0] = pct;
                                 lastTime[0] = now;
                                 MAIN.post(

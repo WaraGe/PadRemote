@@ -17,6 +17,7 @@ mkdir -p build/test-classes
   src/dev/warage/padremote/IconChoice.java \
   src/dev/warage/padremote/GlassOpacity.java \
   src/dev/warage/padremote/GlassSliderTrack.java \
+  src/dev/warage/padremote/UiScale.java \
   src/dev/warage/padremote/NarrowLayout.java \
   src/dev/warage/padremote/SingleFlight.java \
   src/dev/warage/padremote/UpdatePopup.java \

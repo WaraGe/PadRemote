@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only
    PadRemote PWA — pure neutral white (#F5F6F8) / dark (#0E1014) solid background only.
-   Liquid Glass surfaces via translucent fills + backdrop blur; dialogs are always opaque. */
+   Liquid Glass surfaces via translucent fills + backdrop blur; dialogs are always opaque.
+   v0.1.11: compact sizing audit — buttons 40px / 14px text (was 50px / 15px), key buttons 40px /
+   12px (was 48px / 12.5px), modal title 17px · body 14px · padding 20px · max-height 85dvh with a
+   scrolling body, controls 36~44px, page title 22px, body 14px. */
 
 :root {
   --bg: #F5F6F8;
@@ -78,7 +81,7 @@ html, body {
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", Roboto, sans-serif;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.42;
   -webkit-text-size-adjust: 100%;
   overscroll-behavior-y: none;
@@ -105,14 +108,14 @@ button { cursor: pointer; }
   background: var(--bg);
 }
 .logo { border-radius: 8px; display: block; }
-.brand { font-size: 20px; font-weight: 600; flex: 1; letter-spacing: -0.01em; }
+.brand { font-size: 18px; font-weight: 600; flex: 1; letter-spacing: -0.01em; }
 .icon-btn {
   width: 48px; height: 48px;
   border: 0; border-radius: 24px;
   background: transparent;
   display: grid; place-items: center;
   color: var(--text-2);
-  font-size: 20px;
+  font-size: 18px;
 }
 .icon-btn:active { background: var(--outline); }
 
@@ -125,8 +128,8 @@ button { cursor: pointer; }
 .page { display: flex; flex-direction: column; }
 .page[hidden] { display: none; }
 .page-head { padding: 2px 0 16px; }
-.page-head h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
-.page-head p { margin: 6px 0 0; color: var(--text-2); font-size: 15px; }
+.page-head h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.page-head p { margin: 6px 0 0; color: var(--text-2); font-size: 14px; }
 
 /* ---------- liquid glass card ---------- */
 .card {
@@ -150,15 +153,15 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
 
 .overline {
   margin: 0 0 4px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--primary);
   text-transform: uppercase;
 }
-.card h2 { margin: 0 0 4px; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
-.summary { margin: 0 0 8px; color: var(--text-2); font-size: 15px; }
-.caption { margin: 8px 0 2px; color: var(--muted); font-size: 13px; }
+.card h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.summary { margin: 0 0 8px; color: var(--text-2); font-size: 14px; }
+.caption { margin: 8px 0 2px; color: var(--muted); font-size: 12px; }
 /* v0.0.6: PC server compatibility notice + backup restore result note (text 4.5:1 on their fills). */
 .compat-note {
   margin: 8px 0 2px;
@@ -167,7 +170,7 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
   background: var(--warning-container);
   color: var(--warning);
   border: 1px solid var(--warning);
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.38;
 }
 .backup-result {
@@ -177,7 +180,7 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
   background: var(--surface-high);
   color: var(--text-2);
   border: 1px solid var(--choice-stroke);
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.38;
   white-space: pre-line;
 }
@@ -190,26 +193,28 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
   background: var(--warning-container);
   color: var(--warning);
   border: 1px solid var(--warning);
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.38;
 }
 .recovery-box[hidden] { display: none; }
 .recovery-title { margin: 0 0 4px; font-weight: 600; color: var(--warning); }
 .recovery-body { margin: 0; color: var(--text); overflow-wrap: anywhere; }
-/* v0.1.10: compact 설정 — collapsible setting groups (header row + live status, one open at a time). */
+/* v0.1.10: compact 설정 — collapsible setting groups (header row + live status, one open at a time).
+   v0.1.11: title 14px that may wrap to 2 lines (no more ellipsized long Russian/Thai titles at 360px),
+   status 11px, 52px minimum header height. */
 .card.group { padding-top: 12px; padding-bottom: 12px; }
-.group-head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 2px 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.group-titles { display: flex; flex-direction: column; min-width: 0; flex: 0 1 auto; }
-.group-titles .overline { margin: 0 0 1px; font-size: 10.5px; }
-.group-title { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
-.group-sub { flex: 1 1 auto; min-width: 0; text-align: right; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.group-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 52px; padding: 4px 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.group-titles { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.group-titles .overline { margin: 0 0 1px; font-size: 10px; }
+.group-title { font-size: 14px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; color: var(--text); overflow-wrap: anywhere; }
+.group-sub { flex: 0 1 auto; min-width: 0; max-width: 50%; text-align: right; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .group.is-open .group-sub { color: var(--primary); font-weight: 600; }
-.group-cue { flex: 0 0 auto; width: 18px; text-align: center; font-size: 15px; color: var(--muted); }
+.group-cue { flex: 0 0 auto; width: 16px; text-align: center; font-size: 14px; color: var(--muted); }
 .group.is-open .group-cue { color: var(--primary); }
 .group-body { display: none; padding-top: 8px; }
 .group.is-open { padding-bottom: 18px; }
 .group.is-open .group-body { display: block; }
-.footer { text-align: center; color: var(--muted); font-size: 13px; margin: 14px 0 26px; }
+.footer { text-align: center; color: var(--muted); font-size: 12px; margin: 14px 0 26px; }
 .summary, .caption, .toggle-sub, .chip-empty, .pad-hint, .modal p, .toast { overflow-wrap: anywhere; }
 
 .divider { height: 1px; background: var(--outline); margin: 16px 0 12px; border: 0; }
@@ -219,16 +224,16 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 14px 18px;
+  padding: 10px 16px;
   margin-bottom: 14px;
-  min-height: 56px;
+  min-height: 48px;
 }
 .status-card:active { transform: scale(0.995); }
 .status-sub {
   flex: 1;
   min-width: 0;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -238,9 +243,9 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 12px 4px 10px;
+  padding: 3px 10px 3px 8px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.03em;
   white-space: nowrap;
@@ -275,7 +280,7 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
 }
 .pad-hint {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   pointer-events: none;
   text-align: center;
@@ -288,20 +293,20 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
   gap: 8px;
   margin-bottom: 18px;
 }
-.action-bar .btn { min-height: 54px; }
+.action-bar .btn { min-height: 40px; }
 
 /* ---------- buttons ---------- */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 50px;
-  padding: 12px 16px;
+  min-height: 40px;
+  padding: 8px 14px;
   border: 0;
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--choice-fill);
   color: var(--text);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   line-height: 1.2;
   text-align: center;
@@ -313,7 +318,7 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
 .btn.primary { background: var(--primary); color: var(--on-primary); }
 .btn.danger { background: var(--danger-container); color: var(--danger); }
 .btn.full { width: 100%; margin-top: 6px; }
-.btn.key { min-height: 48px; padding: 8px 4px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.btn.key { min-height: 40px; padding: 6px 4px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .btn.is-active { outline: 2px solid var(--primary); color: var(--primary); }
 .btn:disabled { opacity: 0.45; }
 
@@ -325,7 +330,7 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
 .field, textarea.field, #clipInput {
   width: 100%;
   margin: 6px 0 4px;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border-radius: 12px;
   /* v0.0.5: a visible 1px border (choice-stroke ≥3:1 on both themes) so an input field is
      recognisable without relying on the faint surface-high fill alone. */
@@ -338,8 +343,8 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
 }
 .field::placeholder, #clipInput::placeholder { color: var(--muted); }
 .field:focus, #clipInput:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
-.field-label { display: block; margin: 10px 0 0; font-size: 12px; font-weight: 600; color: var(--text-2); letter-spacing: 0.02em; }
-.status-row { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-top: 6px; }
+.field-label { display: block; margin: 10px 0 0; font-size: 11px; font-weight: 600; color: var(--text-2); letter-spacing: 0.02em; }
+.status-row { display: flex; align-items: center; justify-content: space-between; min-height: 36px; margin-top: 6px; }
 
 /* ---------- modifier lock + quick chips (v0.0.4) ---------- */
 .mod-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
@@ -354,18 +359,18 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
   color: var(--on-primary-container);
   overflow: hidden;
 }
-.chip button { border: 0; background: transparent; color: inherit; font-weight: 600; font-size: 13px; }
-.chip-main { min-height: 40px; padding: 0 12px; max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip button { border: 0; background: transparent; color: inherit; font-weight: 600; font-size: 12px; }
+.chip-main { min-height: 36px; padding: 0 10px; max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip-x { min-width: 34px; border-left: 1px solid var(--choice-stroke) !important; color: var(--text-2) !important; }
 .chip-main:active, .chip-x:active { filter: brightness(0.94); }
-.chip-empty { color: var(--muted); font-size: 13px; }
+.chip-empty { color: var(--muted); font-size: 12px; }
 .chip-add { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .chip-add .field { flex: 1; margin: 0; min-width: 0; }
-.chip-add .btn { flex: none; min-height: 46px; }
+.chip-add .btn { flex: none; min-height: 40px; }
 
 /* ---------- sliders ---------- */
-.slider-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; font-weight: 600; font-size: 15px; }
-.badge { padding: 3px 10px; border-radius: 999px; background: var(--primary-container); color: var(--primary); font-size: 15px; font-weight: 600; white-space: nowrap; }
+.slider-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; font-weight: 600; font-size: 14px; }
+.badge { padding: 2px 8px; border-radius: 999px; background: var(--primary-container); color: var(--primary); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .range {
   -webkit-appearance: none;
   appearance: none;
@@ -401,13 +406,13 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
   background: var(--primary);
   border: 3px solid var(--thumb-ring);
 }
-.ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; }
+.ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
 
 /* ---------- toggles ---------- */
-.toggle-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 0; }
+.toggle-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 0; }
 .toggle-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.toggle-title { font-weight: 600; font-size: 15px; }
-.toggle-sub { color: var(--text-2); font-size: 13px; margin-top: 2px; line-height: 1.32; }
+.toggle-title { font-weight: 600; font-size: 14px; }
+.toggle-sub { color: var(--text-2); font-size: 12px; margin-top: 2px; line-height: 1.32; }
 .switch { position: relative; display: inline-block; width: 50px; height: 30px; flex: none; }
 .switch input { opacity: 0; width: 0; height: 0; }
 .switch .slider {
@@ -434,13 +439,13 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
 /* ---------- choice cells (theme) ---------- */
 .choice-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
 .choice {
-  min-height: 48px;
-  padding: 10px 8px;
+  min-height: 40px;
+  padding: 8px 8px;
   border-radius: 14px;
   border: 1px solid var(--choice-stroke);
   background: var(--choice-fill);
   color: var(--text);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
 }
 .choice.wide { width: 100%; margin-top: 8px; }
@@ -450,7 +455,7 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
 /* ---------- disclosure ---------- */
 .disclosure summary {
   list-style: none;
-  min-height: 44px;
+  min-height: 40px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -459,7 +464,7 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
   cursor: pointer;
 }
 .disclosure summary::-webkit-details-marker { display: none; }
-.disclosure summary::after { content: "⌄"; font-size: 18px; transition: transform 0.15s ease; }
+.disclosure summary::after { content: "⌄"; font-size: 16px; transition: transform 0.15s ease; }
 .disclosure[open] summary::after { transform: rotate(180deg); }
 .disclosure-body { padding-top: 4px; }
 .disclosure:not([open]) { padding-bottom: 12px; }
@@ -469,7 +474,7 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
 .history li {
   margin-top: 6px;
   padding: 0 12px;
-  min-height: 48px;
+  min-height: 44px;
   display: flex;
   align-items: center;
   border-radius: 12px;
@@ -481,7 +486,7 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
   cursor: pointer;
 }
 .history li:active { filter: brightness(0.95); }
-.history-empty { color: var(--muted); font-size: 13px; margin-top: 6px; }
+.history-empty { color: var(--muted); font-size: 12px; margin-top: 6px; }
 
 /* ---------- floating liquid glass dock ---------- */
 .dock {
@@ -552,19 +557,27 @@ html[data-theme="light"] .dock-indicator {
   padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
 }
 .modal-backdrop[hidden] { display: none; }
+/* v0.1.11: compact opaque dialog — title 17px, body 14px, padding 20px, at most 85% of the
+   viewport height with the body text scrolling instead of pushing the buttons off a landscape
+   phone screen. */
 .modal {
   width: min(440px, 100%);
-  padding: 26px 26px 22px;
-  border-radius: 30px;
+  max-height: 85vh;
+  max-height: 85dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 20px;
+  border-radius: 24px;
   background: var(--dialog-bg);
   border: 1px solid var(--dialog-border);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
   opacity: 1;
   overscroll-behavior: contain;
 }
-.modal h3 { margin: 0; font-size: 20px; font-weight: 600; }
-.modal p { margin: 10px 0 0; color: var(--text-2); font-size: 15px; line-height: 1.45; }
-.modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 18px; }
+.modal h3 { margin: 0; font-size: 17px; font-weight: 600; flex: none; }
+.modal p { margin: 8px 0 0; color: var(--text-2); font-size: 14px; line-height: 1.45; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; flex: none; }
 
 /* ---------- toast ---------- */
 .toast {
@@ -574,13 +587,13 @@ html[data-theme="light"] .dock-indicator {
   transform: translateX(-50%);
   z-index: 60;
   max-width: calc(100vw - 40px);
-  padding: 10px 16px;
+  padding: 8px 14px;
   border-radius: 14px;
   background: var(--dialog-bg);
   color: var(--text);
   border: 1px solid var(--dialog-border);
   box-shadow: var(--shadow);
-  font-size: 14px;
+  font-size: 13px;
   opacity: 1;
 }
 .toast[hidden] { display: none; }
@@ -588,28 +601,47 @@ html[data-theme="light"] .dock-indicator {
 @media (max-width: 360px) {
   .pages { padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
   .card { padding: 14px 14px 16px; border-radius: 20px; }
-  .page-head h1 { font-size: 23px; }
-  .btn { font-size: 14px; padding: 10px 10px; }
-  .btn.key { font-size: 12px; padding: 8px 2px; }
+  .page-head h1 { font-size: 20px; }
+  .btn { font-size: 13px; padding: 8px 8px; }
+  .btn.key { font-size: 11.5px; padding: 6px 2px; }
   .keygrid { gap: 4px; }
   .mod-row { gap: 4px; }
-  .badge { font-size: 14px; }
-  .chip-main { max-width: 150px; padding: 0 10px; }
-  .chip-add .btn { padding: 10px 8px; }
+  .badge { font-size: 12px; }
+  .chip-main { max-width: 140px; padding: 0 9px; }
+  .chip-add .btn { padding: 8px 6px; }
   .dock { width: calc(100vw - 24px); }
   .dock-tab { font-size: 10px; }
   .trackpad { min-height: 240px; }
   /* v0.0.6: 360px — let the new notice cards, slider headers and chip-add rows wrap instead of
      pushing the card wider than the viewport. */
-  .compat-note, .backup-result { padding: 7px 8px; font-size: 12.5px; }
+  .compat-note, .backup-result { padding: 7px 8px; font-size: 11.5px; }
   .slider-head { flex-wrap: wrap; }
   .chip-add { flex-wrap: wrap; }
   .chip-add .btn { flex: 1 1 auto; }
-  .toast { max-width: calc(100vw - 24px); font-size: 13px; }
+  .toast { max-width: calc(100vw - 24px); font-size: 12.5px; }
   .status-row { flex-wrap: wrap; gap: 6px; }
+  .modal { padding: 16px; }
+  .group-sub { max-width: 46%; }
+}
+@media (min-width: 700px) {
+  /* v0.1.11: on a wide tablet/phone landscape, 2–4 column button grids stay compact pills
+     (at most 480px wide) instead of stretching across the whole 960px card. */
+  .action-bar, .grid2, .grid3, .keygrid, .mod-row { max-width: 480px; }
+  .modal-actions { max-width: 360px; }
+}
+@media (max-height: 420px) {
+  /* v0.1.11: short landscape phone — trim vertical chrome so the update/confirm dialog body
+     keeps room to scroll and the buttons stay on screen. */
+  .topbar { padding-top: calc(env(safe-area-inset-top, 0px) + 4px); padding-bottom: 4px; }
+  .page-head { padding: 0 0 10px; }
+  .page-head h1 { font-size: 20px; }
+  .modal { padding: 14px 16px; max-height: 90vh; max-height: 90dvh; }
+  .modal p { margin-top: 6px; }
+  .modal-actions { margin-top: 8px; }
+  .status-card { min-height: 44px; padding: 8px 14px; }
 }
 @media (min-width: 640px) {
-  /* v0.1.10 (kept from v0.1.9): on an iPhone in landscape the notch / home indicator takes ~44 px on each side —
+  /* v0.1.11 (kept from v0.1.9): on an iPhone in landscape the notch / home indicator takes ~44 px on each side —
      the old fixed 28 px padding overrode the safe-area inset and put cards under the notch. */
   .pages { padding-left: max(28px, env(safe-area-inset-left, 0px)); padding-right: max(28px, env(safe-area-inset-right, 0px)); }
 }

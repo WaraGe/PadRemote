@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.10.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.11.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,14 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.11 additions
+
+- **Compact PWA sizing audit (`web/style.css`, `web/setup.css`)**: buttons `.btn` 50 → **40px** / 15 → **14px** / radius 16 → **12px** (`.action-bar .btn` 54 → 40px), key buttons `.btn.key` 48 → **40px** / 12.5 → **12px**, choices 48 → **40px**, toggles 52 → **48px**, history 48 → **44px**, disclosure 44 → **40px**, chips 40 → **36px**, status rows 44 → **36px**, badges 15 → **13px**, page title 26 → **22px**, body/summary 15 → **14px**, caption 13 → **12px**, settings group headers 48 → **52px** with 14px titles that wrap to 2 lines and an 11px status capped at 50% (long Russian/Thai titles no longer ellipsize at 360px). Input fields stay at 16px so iOS Safari does not zoom on focus.
+- **Opaque confirm modal is now 85% capped and scrollable**: `.modal` is a column flex box with `max-height: 85vh` / `85dvh`, **20px** padding, 24px radius, title **17px**, body **14px** with `overflow-y: auto`, and a fixed 12px-gap action row (`flex: none`) — on a short landscape phone the buttons stay on screen and the body scrolls. `@media (max-height: 420px)` trims the top bar / dialog padding, and `@media (min-width: 700px)` caps `.action-bar` / `.grid2` / `.grid3` / `.keygrid` / `.mod-row` at 480px so tablet buttons do not stretch across the card.
+- **PC `/setup` page**: compact 24px heading / 14px body / 220px QR with `@media (max-width: 560px)` and `@media (max-height: 500px)` rules for narrow windows.
+- **PWA fixes**: `lastConnectedText` compares local calendar days via UTC date parts (a 23h/25h DST changeover day no longer shows "오늘" for yesterday); `testConnection` calls `renderConnUI()` on success so the status badge refreshes immediately (it pre-set `conn.connected` to let the status call through, which used to skip the redraw).
+- **PWA v0.1.11** (`web/`): service worker cache `padremote-v0.1.11`; `APP_VERSION = "0.1.11"`. Server version `0.1.11` (`GET /api/status` → `version: "0.1.11"`, `GET /api/ping` → `serverVersion: "0.1.11"`). No `/api/*` route or token boundary changed.
 
 ## v0.1.10 additions
 

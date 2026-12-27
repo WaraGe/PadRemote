@@ -22,8 +22,9 @@
  * v0.1.8: cache bumped for the server 0.1.8 build (HTML5 tag opening / full tag-name range / ASCII-only rel folding in the updater scanner, Host/Origin OWS + port + ASCII host guards, AuthThrottle non-finite clock guard, selected-state accessibility).
  * v0.1.9: cache bumped for the server 0.1.9 build (scrollable 85%-capped dialogs, edge-to-edge IME padding + focus kept across rebuilds, PWA landscape safe-area + theme-color, Windows PowerShell/batch launcher fixes).
  * v0.1.10: cache bumped for the server 0.1.10 build (token masking, last-connection stamp, one-tap recovery, redacted diagnostic log export, strict backup validation).
+ * v0.1.11: cache bumped for the server 0.1.11 build (compact button/popup sizing audit, 85% capped scrolling modal, DST-safe last-connection stamp, connection-test badge refresh).
  * The cache name is bumped every release and the old one is deleted on activate. */
-const CACHE = "padremote-v0.1.10";
+const CACHE = "padremote-v0.1.11";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

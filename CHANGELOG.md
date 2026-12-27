@@ -2,6 +2,39 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.11) — 버튼·팝업 글자 크기 전수 감사·보안 감사 (21번째 릴리스)
+
+**"버튼이 너무 크거나 업데이트 팝업 내 글자가 너무 커서 글씨가 안 보인다"는 신고로 Android 앱·PWA·PC `/setup`의 모든 버튼·다이얼로그·입력칸 크기를 계산으로 전수 점검하고 컴팩트하게 정리했습니다.** 팝업 제목 20→17sp·본문 15→14sp·버튼 15sp/50dp→14sp/40dp·여백 28→20dp, 페이지 버튼 50→40dp, 키 그리드 버튼 48→40dp(12sp), 선택 칸 46→40dp, 시스템 글꼴 배율은 팝업 1.25배·버튼/머리줄 1.2배 상한(`UiScale`·`Views.cappedText`·`sizeDialogText`). 업데이트 팝업 요약은 화면에 보이는 만큼만(폰 ≈ 320자 · 1.25배 192자 · 태블릿 480자 상한, 고정 700자 제거) 자르고, 태블릿 가로 액션 줄은 420dp로 묶습니다(`CappedRow`). 설정 8묶음 머리줄은 360dp에서 제목 14sp 두 줄 줄바꿈 + 상태 11sp 아래 줄로 바꿔 긴 러시아어·태국어 제목이 잘리지 않게 했고, PWA 확인 창은 화면 85% 상한·스크롤 본문·20px 여백·17/14px 글자로 바꿨습니다. 감사에서 `summarizeBody`의 마크다운 표 구분선(\`|---|---|\`)·가로줄 정리, `DiagnosticReport.maskMac`의 13자리 이상 hex 부분 노출 차단, PWA 마지막 연결의 DST 날짜 계산, 연결 테스트 성공 시 배지 미갱신, 업데이트 진행률 마지막 100% 누락까지 고쳤습니다.
+
+### 1) 화면 크기 모델 `UiScale`(순수 Java) + Android 전수 감사
+- **타입 스케일**: 페이지 22/18/16/14/12/11sp(예전 26/20/17/15/13/12) · 팝업 제목 **17** · 본문 **14** · 버튼 **14** · 오류 13 · 캡션 12sp · 키 그리드 버튼 **12sp** · 입력칸 **14sp** · 트랙패드 안내 13sp. 14sp를 넘는 버튼 글자는 없습니다.
+- **높이·간격**: 기본 버튼 **40dp**(예전 50) · 키 그리드 **40dp**(예전 48) · 팝업 버튼 40dp · 선택 칸 **40dp**(예전 46) · 아이콘 칸 84dp(예전 88) · 입력칸 44dp · 토글 48dp · 상태 줄 36dp · 히스토리 44dp · 간격 8dp · 좌우 패딩 16dp · 모서리 12dp.
+- **글꼴 배율 상한**: `Views.cappedText`가 `TypedValue.COMPLEX_UNIT_PX`로 `UiScale.cappedPx`를 적용해 팝업은 1.25배, 버튼·입력칸·설정 머리줄·트랙패드 안내는 1.2배까지만 시스템 글꼴 배율을 따릅니다(예전에는 2.0배 글꼴에서 팝업 제목이 40sp가 되어 상자를 넘쳤습니다).
+- **다이얼로그 3종**: `startDialogFrame(title)` 하나로 통일해 안쪽 여백 26/28 → **20dp**(`UiScale.DIALOG_PAD_DP`, 360dp 안쪽 폭 272→**288dp**), 제목 17sp·본문 14sp·버튼 14sp/40dp 전부 `sizeDialogText`(1.25배 상한).
+- **늘어난 버튼 방지**: `Views.actions`와 `MainActivity.hrow`(미디어·볼륨·전원·키 그리드·칩 줄)가 `CappedRow`로 최대 **420dp**로 묶여 태블릿 카드에서 버튼이 카드 폭 전체(200~280dp씩)로 늘어나지 않습니다.
+- **업데이트 팝업 요약**: `UiScale.popupSummaryLimit(폭, 높이, 글꼴 배율)`만큼만 `AppUpdater.summarizeBody`로 자릅니다 — 360×640dp@1.0 **320자**, 1.25배 글꼴 **192자**, 960×540dp@1.0 **480자 상한**, 800×480dp@1.0 **408자**. 진행/대기 줄도 1.2배 상한.
+- **예산 매트릭스**: 6화면(360×640 · 960×540 · 800×480 · 600×480 · 360×360 · 480×320) × 글꼴 배율 1.0/1.3/1.5/2.0 × 밀도 1.0/2.0/2.5/3.0에서 고정 영역(패딩 40 + 제목 23~31 + 여백 16 + 버튼 줄 48/96~120) < 85% 예산, 스크롤 > 0을 검증. 실측: 360×640dp@1.0 고정 177dp·예산 544dp·스크롤 **367dp**; 960×540dp@1.0 고정 129dp·스크롤 **330dp**; 800×480dp@1.0 스크롤 **279dp**; 360×640dp@2.0배 글꼴 → 1.25배 상한·스크롤 **361dp**·요약 192자.
+- **설정 8묶음 머리줄**: 제목 14sp(1.2배 상한) · 최대 두 줄 줄바꿈 · 부제 11sp · 최소 높이 **52dp**. 좁은 화면(<600dp)에서는 제목 아래 줄에 상태를 놓아서 360dp에서도 "Прозрачность Liquid Glass"·"ความโปร่งใสของ Liquid Glass" 같은 긴 제목이 말줄임 없이 두 줄로 끝까지 보입니다(태블릿에서는 한 줄).
+- **트랙패드 안내 문구**: `TrackpadView`의 단일 `drawText` 안내가 시스템 글꼴 배율을 1.2배까지만 따라 캔버스 밖으로 밀리지 않습니다.
+
+### 2) PWA · PC `/setup` 컴팩트 감사 + 85% 스크롤 확인 창
+- **PWA 버튼·칸**: `.btn` 50→**40px**/15→**14px**/radius 16→12, `.action-bar .btn` 54→40px, `.btn.key` 48→**40px**/12.5→12px, `.choice` 48→40px, `.toggle-row` 52→48px, `.history li` 48→44px, `.disclosure summary` 44→40px, `.chip-main` 40→36px, `.status-row` 44→36px, `.status-card` 56→48px, `.badge` 15→13px, 페이지 제목 26→22px, 본문 15→14px, 캡션 13→12px. 입력칸은 iOS 확대 방지를 위해 16px 유지.
+- **PWA 확인 다이얼로그**: `.modal`을 column flex + `max-height: 85vh/85dvh` + `overflow: hidden`으로 바꾸고 여백 20px·모서리 24px·제목 17px·본문 14px(`overflow-y: auto`)·버튼 줄 12px 간격 `flex: none` — 짧은 가로 화면에서도 버튼이 화면 안에 남고 본문이 스크롤됩니다. `@media (max-height: 420px)`로 상단·다이얼로그 여백을 더 줄이고, `@media (min-width: 700px)`에서 버튼 그리드를 480px로 묶습니다.
+- **PWA 설정 그룹 머리줄**: 52px, 제목 14px 두 줄 줄바꿈, 상태 11px(최대 50%), 화살표 14px.
+- **PC `/setup`**: 제목 24px·본문 14px·QR 220px, 560px 이하·500px 이하 화면 규칙 추가.
+
+### 3) 로직·보안 감사에서 고친 것
+- `AppUpdater.summarizeBody`: 릴리스 노트의 마크다운 표 구분선(`|---|---|`)·가로줄(`---`, `***`)이 업데이트 팝업에 그대로 보이던 것 → `isMarkdownRule`로 건너뛰고 `| a | b |` → `a · b`(`tableRow`).
+- `DiagnosticReport.maskMac`: 12자리에서 읽기를 멈춰 **13자리 이상 hex 문자열(예: MAC 칸에 붙여넣은 토큰)의 앞 6자리가 그대로 노출**되던 것 → 모든 문자가 hex/구분자(: - . 공백)이고 hex가 정확히 12자리일 때만 마스킹, 아니면 `••••`. 점 표기 MAC(`AABB.CCDD.EEFF`)은 계속 지원.
+- PWA `lastConnectedText`: 지역 자정끼리 빼고 24시간으로 나눠 DST 23/25시간 날에 하루가 어긋나던 것을 UTC 날짜 부품 비교로 수정.
+- PWA `testConnection`: `conn.connected`를 미리 true로 둔 탓에 성공 시 `setConnState`가 변경 없음으로 보고 배지·필을 다시 그리지 않을 수 있던 것 → 성공 시 `renderConnUI()` 명시 호출.
+- `UpdateCenter` 다운로드 진행률: 150ms 스로틀 때문에 스트림 끝의 마지막 100% 갱신이 누락될 수 있던 것 → `done >= total`인 마지막 콜백은 항상 전달.
+- 재확인(결함 없음): `SecretMask`, `ConnectionRecovery` 상태 기계, `RemoteBackup.validate`(스키마·버전·타입·크기·깊이 거부, 부분 적용 없음), `RemoteProtocol`, `padremote_core.py`(상수 시간 토큰·AuthThrottle·URL 검증·파싱 경계), `padremote_server.py`(Origin/Host/CSRF·요청 밀수·기한), `sw.js`(네트워크 우선·`/api` 비캐시).
+
+### 4) 버전·문서
+- `RemoteProtocol.VERSION 0.1.11`, `AppUpdater.USER_AGENT PadRemote/0.1.11`, manifest `versionCode 21`/`versionName 0.1.11`, `padremote_core.py VERSION 0.1.11`, `sw.js` 캐시 `padremote-v0.1.11`, `APP_VERSION 0.1.11`. 권한 4개(INTERNET·ACCESS_NETWORK_STATE·VIBRATE·REQUEST_INSTALL_PACKAGES) 유지, 서명키 동일(v3-only).
+- 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.1.11.md` 갱신, 새 파일 `src/dev/warage/padremote/UiScale.java`.
+
 ## 변경점 (v0.1.10) — 토큰 마스킹·원터치 복구·진단 보고서·업데이트 개선 (20번째 릴리스)
 
 **연동 코드(토큰)가 기본으로 가려지고, 연결이 실패하면 원터치 복구가 가장 분명한 다음 단계를 알려 주며, 진단 로그는 토큰·인증 헤더·MAC·IP를 가린 채 내보내고, 백업은 적용 전에 스키마·버전·타입·크기·중첩을 엄격히 검증합니다.** Android 앱 업데이트는 `.part` 파일로 스트리밍하며 진행률을 보여 주고, 크기·SHA‑256 검증 전에는 기존 APK를 바꾸지 않으며 실패하면 `다시 시도`를 제공합니다.

@@ -249,12 +249,21 @@ public final class DiagnosticReport {
     if (mac == null) return "";
     String raw = mac.trim();
     if (raw.isEmpty()) return "";
+    // v0.1.11: every character must be a hex digit or a MAC separator (: - . or space) and the
+    // total hex digits must be exactly 12. The old loop stopped at 12 digits, so a 13+ hex
+    // string (e.g. a token pasted into the MAC field) was truncated and its first 6 digits were
+    // shown instead of being masked completely.
     StringBuilder hex = new StringBuilder();
-    for (int i = 0; i < raw.length() && hex.length() < 12; i++) {
+    for (int i = 0; i < raw.length(); i++) {
       char c = raw.charAt(i);
       int d = hexDigit(c);
-      if (d < 0) continue;
-      hex.append("0123456789abcdef".charAt(d));
+      if (d >= 0) {
+        if (hex.length() < 13) hex.append("0123456789abcdef".charAt(d));
+      } else if (c == ':' || c == '-' || c == '.' || c == ' ') {
+        continue;
+      } else {
+        return "••••";
+      }
     }
     if (hex.length() != 12) {
       // Not a MAC (e.g. the field holds something strange): mask the whole value.

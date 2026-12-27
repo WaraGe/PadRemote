@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.10";
+  public static final String USER_AGENT = "PadRemote/0.1.11";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -3052,8 +3052,14 @@ public final class AppUpdater {
     for (String raw : lines) {
       String line = raw.trim();
       if (line.isEmpty()) continue;
+      // v0.1.11: skip markdown table dividers (|:--|--:|) and horizontal rules (---, ***) so they
+      // no longer show up as garbage lines inside the update popup.
+      if (isMarkdownRule(line)) continue;
       while (line.startsWith("#")) line = line.substring(1).trim();
       if (line.startsWith("- ") || line.startsWith("* ")) line = "• " + line.substring(2).trim();
+      // v0.1.11: fold a table row `| a | b |` into `a · b` (pipes and separator columns broke
+      // lines in the enlarged popup).
+      if (line.length() >= 3 && line.startsWith("|") && line.endsWith("|")) line = tableRow(line);
       line = line.replace("**", "").replace("`", "").replace("__", "");
       if (line.isEmpty()) continue;
       if (sb.length() > 0) sb.append('\n');
@@ -3067,6 +3073,38 @@ public final class AppUpdater {
       out = TextLimits.cut(out, Math.max(0, maxChars - 1)).trim() + "…";
     }
     return out;
+  }
+
+  /** v0.1.11: true for a line made only of a markdown horizontal rule / table divider ('---', '***', '|---|---|'). */
+  static boolean isMarkdownRule(String line) {
+    if (line == null) return false;
+    String s = line.trim();
+    if (s.length() < 3) return false;
+    int ruleChars = 0;
+    boolean pipe = false;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c == '-' || c == '*' || c == '_') ruleChars++;
+      else if (c == '|' || c == ':') pipe = true;
+      else if (c == ' ') continue;
+      else return false;
+    }
+    return ruleChars >= 3 || (pipe && ruleChars >= 1);
+  }
+
+  /** v0.1.11: a table row `| a | b |` → `a · b` (empty cells skipped). */
+  static String tableRow(String line) {
+    if (line == null || line.length() < 3) return line == null ? "" : line;
+    String inner = line.substring(1, line.length() - 1);
+    String[] cells = inner.split("\\|", -1);
+    StringBuilder out = new StringBuilder();
+    for (String cell : cells) {
+      String v = cell.trim();
+      if (v.isEmpty()) continue;
+      if (out.length() > 0) out.append(" · ");
+      out.append(v);
+    }
+    return out.toString();
   }
 
   // ---------------------------------------------------------------- network

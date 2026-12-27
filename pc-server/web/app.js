@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.10";
+  var APP_VERSION = "0.1.11";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -442,9 +442,11 @@
     if (!isFinite(then.getTime()) || !isFinite(now.getTime())) return "연결 기록 없음";
     function p2(n) { return (n < 10 ? "0" : "") + n; }
     function hm(d) { return p2(d.getHours()) + ":" + p2(d.getMinutes()); }
-    var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    var day = new Date(then.getFullYear(), then.getMonth(), then.getDate());
-    var diff = Math.round((today.getTime() - day.getTime()) / 86400000);
+    // v0.1.11: compare calendar days in UTC built from the local Y/M/D — subtracting local
+    // midnights and dividing by 24h was off by one on a 23h/25h DST changeover day.
+    var today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    var day = Date.UTC(then.getFullYear(), then.getMonth(), then.getDate());
+    var diff = Math.round((today - day) / 86400000);
     if (diff === 0) return "마지막 연결 · 오늘 " + hm(then);
     if (diff === 1) return "마지막 연결 · 어제 " + hm(then);
     return "마지막 연결 · " + (then.getMonth() + 1) + "월 " + then.getDate() + "일 " + hm(then);
@@ -1725,6 +1727,9 @@
       if (r.ok) {
         noteServerVersion(r.data);
         probeServerCompat();
+        // v0.1.11: refresh the badge/pill right away — conn.connected was pre-set above to let
+        // the status call through, so setConnState() alone may not mark the UI as changed.
+        renderConnUI();
         if (manual) toast("연결 테스트 성공: " + (conn.pcName || conn.host) + " (v" + ((r.data && (r.data.serverVersion || r.data.version)) || "?") + ")");
         return true;
       }

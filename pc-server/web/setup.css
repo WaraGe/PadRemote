@@ -2,29 +2,44 @@
 :root { --bg:#F5F6F8; --card:#FFFFFF; --text:#14202C; --text2:#475565; --muted:#66727F; --primary:#1B5FA8; --border:#DAE0E7; --warn:#8A5A00; --warn-bg:#FDF0D5; color-scheme: light; }
 @media (prefers-color-scheme: dark) { :root { --bg:#0E1014; --card:#171A20; --text:#E7EBF0; --text2:#B0BAC6; --muted:#8590A0; --primary:#8AB4F8; --border:#2A3038; --warn:#F3C04F; --warn-bg:#3A2F12; color-scheme: dark; } }
 * { box-sizing: border-box; }
-body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Apple SD Gothic Neo","Noto Sans KR",sans-serif; font-size:15px; line-height:1.45; }
-.setup { max-width: 860px; margin: 0 auto; padding: 34px 22px 40px; }
-.setup-overline { margin:0 0 6px; color:var(--primary); font-size:12px; font-weight:700; letter-spacing:.08em; }
-.setup h1 { margin:0; font-size:28px; }
-.setup-sub { margin:6px 0 20px; color:var(--text2); }
-.setup-card { display:flex; gap:24px; align-items:flex-start; background:var(--card); border:1px solid var(--border); border-radius:22px; padding:22px; box-shadow:0 10px 28px rgba(11,37,64,.10); flex-wrap:wrap; }
-.setup-qr { flex:0 0 auto; width:240px; height:240px; background:#FFFFFF; border-radius:16px; padding:8px; }
+body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Apple SD Gothic Neo","Noto Sans KR",sans-serif; font-size:14px; line-height:1.45; }
+.setup { max-width: 860px; margin: 0 auto; padding: 28px 20px 36px; }
+.setup-overline { margin:0 0 6px; color:var(--primary); font-size:11px; font-weight:700; letter-spacing:.08em; }
+.setup h1 { margin:0; font-size:24px; }
+.setup-sub { margin:6px 0 18px; color:var(--text2); }
+.setup-card { display:flex; gap:20px; align-items:flex-start; background:var(--card); border:1px solid var(--border); border-radius:22px; padding:18px; box-shadow:0 10px 28px rgba(11,37,64,.10); flex-wrap:wrap; }
+.setup-qr { flex:0 0 auto; width:220px; height:220px; background:#FFFFFF; border-radius:16px; padding:8px; }
 .setup-qr svg { width:100%; height:100%; display:block; }
 .setup-info { flex:1 1 320px; min-width:260px; }
-.setup-label { margin:12px 0 2px; font-size:12px; font-weight:700; color:var(--muted); letter-spacing:.06em; }
+.setup-label { margin:12px 0 2px; font-size:11px; font-weight:700; color:var(--muted); letter-spacing:.06em; }
 .setup-label:first-child { margin-top:0; }
 .setup-value { margin:0; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:14px; word-break:break-all; user-select:all; }
-.setup-note { margin:14px 0 8px; color:var(--text2); font-size:14px; }
+.setup-note { margin:14px 0 8px; color:var(--text2); font-size:13px; }
 .setup-link { color:var(--primary); font-weight:600; }
-.setup-warn { margin-top:18px; padding:12px 14px; border-radius:14px; background:var(--warn-bg); color:var(--warn); font-size:13px; }
+.setup-warn { margin-top:18px; padding:12px 14px; border-radius:14px; background:var(--warn-bg); color:var(--warn); font-size:12px; }
 /* v0.1.9: first-run "can't connect?" checklist on the PC setup page. */
 .setup-help { margin-top:18px; padding:16px 20px 18px; border-radius:18px; background:var(--card); border:1px solid var(--border); }
 .setup-help h2 { margin:0 0 8px; font-size:16px; }
 .setup-help ol { margin:0; padding-left:20px; }
-.setup-help li { margin:6px 0; color:var(--text2); font-size:14px; }
+.setup-help li { margin:6px 0; color:var(--text2); font-size:13px; }
 .setup-help code { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:12.5px; word-break:break-all; color:var(--text); }
 /* v0.1.4: pairing URL / token copy buttons with "✓ 복사됨" feedback (opaque, neutral palette). */
 .setup-copy { margin:8px 0 0; padding:8px 14px; min-height:36px; border:1px solid var(--border); border-radius:10px; background:var(--card); color:var(--primary); font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
 .setup-copy:hover { border-color:var(--primary); }
 .setup-copy:active { transform:translateY(1px); }
 .setup-copy:disabled { opacity:.85; cursor:default; color:var(--text2); }
+/* v0.1.11: narrow window — compact heading and QR so the pairing card still fits side by side
+   at 360~520px (a phone browser opened on the PC page). */
+@media (max-width: 560px) {
+  .setup { padding: 20px 14px 28px; }
+  .setup h1 { font-size: 20px; }
+  .setup-card { padding: 14px; gap: 14px; }
+  .setup-qr { width: 180px; height: 180px; }
+  .setup-help { padding: 12px 14px 14px; }
+}
+@media (max-height: 500px) {
+  .setup { padding-top: 14px; padding-bottom: 20px; }
+  .setup h1 { font-size: 20px; }
+  .setup-card { padding: 12px 14px; }
+  .setup-qr { width: 160px; height: 160px; }
+}

@@ -16,6 +16,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
+import android.util.DisplayMetrics;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -38,8 +40,29 @@ import android.widget.TextView;
 final class Views {
   private Views() {}
 
-  /** Type scale, in sp. */
-  static final int DISPLAY = 26, TITLE = 20, HEADING = 17, BODY = 15, CAPTION = 13, LABEL = 12;
+  /**
+   * Type scale, in sp (v0.1.11: compact scale from {@link UiScale} — 26/20/17/15/13/12 used to
+   * make page titles, cards and dialog text oversized on a 360dp phone and a short landscape
+   * tablet; buttons and dialogs use their own {@code UiScale.DIALOG_*} / {@code BUTTON_SP} sizes).
+   */
+  static final int DISPLAY = UiScale.PAGE_TITLE_SP,
+      TITLE = UiScale.CARD_TITLE_SP,
+      HEADING = UiScale.SECTION_TITLE_SP,
+      BODY = UiScale.BODY_SP,
+      CAPTION = UiScale.CAPTION_SP,
+      LABEL = UiScale.LABEL_SP;
+
+  /**
+   * v0.1.11: sets a text size in px so the system font scale only counts up to {@code maxScale}.
+   * A phone/tablet with the largest font setting no longer pushes dialog titles, body text or
+   * buttons past the dialog width or height (the popup text was reported as too big to read).
+   */
+  static void cappedText(TextView t, Context c, int sp, float maxScale) {
+    if (t == null || c == null) return;
+    DisplayMetrics dm = c.getResources().getDisplayMetrics();
+    float fontScale = c.getResources().getConfiguration().fontScale;
+    t.setTextSize(TypedValue.COMPLEX_UNIT_PX, UiScale.cappedPx(sp, dm.density, fontScale, maxScale));
+  }
 
   private static final int READABLE_WIDTH = 960;
 
@@ -128,15 +151,35 @@ final class Views {
     }
   }
 
-  /** Buttons side by side on wide screens, stacked on phones. */
+  /**
+   * Buttons side by side on wide screens, stacked on phones.
+   *
+   * <p>v0.1.11: on wide screens the row is capped at {@link UiScale#ACTION_ROW_MAX_DP} (420dp) and
+   * right-aligned, so two or three buttons no longer stretch across the whole card on a tablet
+   * (each button is at most 210dp wide instead of 400dp+). Phones keep the full-width stack with
+   * the same 8dp gap between buttons.
+   */
   static LinearLayout actions(LinearLayout parent) {
     Context c = parent.getContext();
-    LinearLayout row = new LinearLayout(c);
-    row.setOrientation(wide(c) ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+    boolean rowWise = wide(c);
+    LinearLayout row = rowWise ? new CappedRow(c, dp(c, UiScale.ACTION_ROW_MAX_DP)) : new LinearLayout(c);
+    row.setOrientation(rowWise ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-    p.setMargins(0, dp(c, 8), 0, 0);
+    p.setMargins(0, dp(c, UiScale.DIALOG_BUTTON_GAP_DP), 0, 0);
+    if (rowWise) p.gravity = Gravity.END;
     parent.addView(row, p);
     return row;
+  }
+
+  /**
+   * v0.1.11: a plain horizontal row (media/volume/power buttons, key grids, chip rows) capped at
+   * {@link UiScale#ACTION_ROW_MAX_DP} on every width so its weighted buttons stay compact on a
+   * tablet card instead of stretching to 200–280dp each.
+   */
+  static LinearLayout cappedRow(Context c, int maxDp) {
+    LinearLayout r = new CappedRow(c, dp(c, Math.max(1, maxDp)));
+    r.setOrientation(LinearLayout.HORIZONTAL);
+    return r;
   }
 
   /**
@@ -149,7 +192,7 @@ final class Views {
     LinearLayout column = new LinearLayout(c);
     column.setOrientation(LinearLayout.VERTICAL);
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-    p.setMargins(0, dp(c, 8), 0, 0);
+    p.setMargins(0, dp(c, UiScale.DIALOG_BUTTON_GAP_DP), 0, 0);
     parent.addView(column, p);
     return column;
   }
@@ -331,17 +374,21 @@ final class Views {
     b.setBackground(
         new RippleDrawable(
             ColorStateList.valueOf((textColor & 0x00ffffff) | 0x33000000),
-            rounded(c, fill, 16),
+            rounded(c, fill, 12),
             null));
   }
 
+  /**
+   * v0.1.11: compact button — 40dp tall (was 50), 14sp text capped at 1.2x font scale, 16dp side
+   * padding, 12dp corners, 8dp gap between stacked buttons (4dp top + 4dp bottom margin).
+   */
   private static Button styledButton(
       LinearLayout l, String title, Runnable action, int fill, int textColor) {
     Context c = l.getContext();
     Button b = new Button(c);
     b.setText(title);
     b.setAllCaps(false);
-    b.setTextSize(BODY);
+    cappedText(b, c, UiScale.BUTTON_SP, UiScale.BUTTON_MAX_FONT_SCALE);
     b.setTypeface(medium());
     b.setStateListAnimator(null);
     b.setBackgroundTintList(null);
@@ -349,19 +396,22 @@ final class Views {
     b.setBackground(
         new RippleDrawable(
             ColorStateList.valueOf((textColor & 0x00ffffff) | 0x33000000),
-            rounded(c, fill, 16),
+            rounded(c, fill, 12),
             null));
-    b.setMinHeight(dp(c, 50));
-    b.setMinimumHeight(dp(c, 50));
-    b.setPadding(dp(c, 20), dp(c, 12), dp(c, 20), dp(c, 12));
+    b.setMinHeight(dp(c, UiScale.BUTTON_HEIGHT_DP));
+    b.setMinimumHeight(dp(c, UiScale.BUTTON_HEIGHT_DP));
+    b.setMinWidth(dp(c, UiScale.BUTTON_MIN_WIDTH_DP));
+    b.setPadding(
+        dp(c, UiScale.BUTTON_SIDE_PAD_DP), dp(c, 8),
+        dp(c, UiScale.BUTTON_SIDE_PAD_DP), dp(c, 8));
     b.setOnClickListener(v -> action.run());
     LinearLayout.LayoutParams p;
     if (l.getOrientation() == LinearLayout.HORIZONTAL) {
       p = new LinearLayout.LayoutParams(0, -2, 1);
-      p.setMargins(0, dp(c, 5), dp(c, 8), dp(c, 5));
+      p.setMargins(0, dp(c, 4), dp(c, 8), dp(c, 4));
     } else {
       p = new LinearLayout.LayoutParams(-1, -2);
-      p.setMargins(0, dp(c, 5), 0, dp(c, 5));
+      p.setMargins(0, dp(c, 4), 0, dp(c, 4));
     }
     l.addView(b, p);
     return b;
@@ -403,7 +453,7 @@ final class Views {
     LinearLayout row = new LinearLayout(c);
     row.setOrientation(LinearLayout.HORIZONTAL);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(dp(c, 52));
+    row.setMinimumHeight(dp(c, UiScale.TOGGLE_ROW_MIN_DP));
     LinearLayout words = new LinearLayout(c);
     words.setOrientation(LinearLayout.VERTICAL);
     TextView name = new TextView(c);
@@ -481,7 +531,7 @@ final class Views {
     Context c = parent.getContext();
     LinearLayout row = new LinearLayout(c);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(dp(c, 40));
+    row.setMinimumHeight(dp(c, UiScale.STATUS_ROW_MIN_DP));
     TextView name = new TextView(c);
     name.setText(label);
     name.setTextSize(BODY);
@@ -510,7 +560,7 @@ final class Views {
         NarrowLayout.stackCheckPill(c.getResources().getConfiguration().screenWidthDp);
     LinearLayout row = new LinearLayout(c);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(dp(c, 46));
+    row.setMinimumHeight(dp(c, 44));
     row.setPadding(dp(c, 6), dp(c, stacked ? 6 : 0), dp(c, 4), dp(c, stacked ? 6 : 0));
     row.setBackground(
         new RippleDrawable(
@@ -590,7 +640,7 @@ final class Views {
     LinearLayout cell = new LinearLayout(c);
     cell.setOrientation(LinearLayout.VERTICAL);
     cell.setGravity(Gravity.CENTER_HORIZONTAL);
-    cell.setMinimumHeight(dp(c, 88));
+    cell.setMinimumHeight(dp(c, UiScale.ICON_CELL_MIN_HEIGHT_DP));
     cell.setPadding(dp(c, 2), dp(c, 8), dp(c, 2), dp(c, 8));
     // v1.2.1: an unselected choice is still clearly a button — visible soft fill + 1dp outline in
     // both themes (light mode used to leave it as invisible floating text).
@@ -670,8 +720,8 @@ final class Views {
     LinearLayout cell = new LinearLayout(c);
     cell.setOrientation(LinearLayout.HORIZONTAL);
     cell.setGravity(Gravity.CENTER);
-    cell.setMinimumHeight(dp(c, 46));
-    cell.setPadding(dp(c, 8), dp(c, 8), dp(c, 8), dp(c, 8));
+    cell.setMinimumHeight(dp(c, UiScale.CHOICE_CELL_MIN_HEIGHT_DP));
+    cell.setPadding(dp(c, 8), dp(c, 6), dp(c, 8), dp(c, 6));
     // v1.2.1: every choice cell (theme dark/light/auto, language, auto) keeps a visible fill and
     // border when unselected, so light mode's second THEME button ("라이트") never looks gone.
     GradientDrawable bg = new GradientDrawable();
@@ -1030,8 +1080,8 @@ final class Views {
     if (actionLabel != null && action != null && box.getChildCount() > 1) {
       LinearLayout words = (LinearLayout) box.getChildAt(1);
       Button b = button(words, actionLabel, action);
-      b.setMinHeight(dp(parent.getContext(), 40));
-      b.setMinimumHeight(dp(parent.getContext(), 40));
+      b.setMinHeight(dp(parent.getContext(), UiScale.BUTTON_HEIGHT_DP));
+      b.setMinimumHeight(dp(parent.getContext(), UiScale.BUTTON_HEIGHT_DP));
     }
     return box;
   }
@@ -1045,7 +1095,7 @@ final class Views {
     String pref = "open." + key;
     LinearLayout row = new LinearLayout(c);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(dp(c, 44));
+    row.setMinimumHeight(dp(c, 40));
     row.setBackground(
         new RippleDrawable(
             ColorStateList.valueOf(color(c, R.color.op_outline)),
@@ -1057,7 +1107,7 @@ final class Views {
     label.setTypeface(medium());
     label.setTextColor(color(c, R.color.op_primary));
     row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-    ImageView chevron = icon(c, R.drawable.op_ic_expand_more, color(c, R.color.op_primary), 24);
+    ImageView chevron = icon(c, R.drawable.op_ic_expand_more, color(c, R.color.op_primary), 20);
     row.addView(chevron);
     LinearLayout content = new LinearLayout(c);
     content.setOrientation(LinearLayout.VERTICAL);
@@ -1086,6 +1136,29 @@ final class Views {
     parent.addView(row, rp);
     parent.addView(content, new LinearLayout.LayoutParams(-1, -2));
     return content;
+  }
+
+  /**
+   * v0.1.11: horizontal action row capped at a maximum width (420dp) so its weighted buttons
+   * stay compact pills on a tablet instead of stretching across the full card.
+   */
+  private static final class CappedRow extends LinearLayout {
+    private final int max;
+
+    CappedRow(Context c, int max) {
+      super(c);
+      this.max = max;
+    }
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+      int mode = MeasureSpec.getMode(widthSpec);
+      int size = MeasureSpec.getSize(widthSpec);
+      if (mode != MeasureSpec.UNSPECIFIED && size > max) {
+        widthSpec = MeasureSpec.makeMeasureSpec(max, MeasureSpec.EXACTLY);
+      }
+      super.onMeasure(widthSpec, heightSpec);
+    }
   }
 
   /** LinearLayout capped at a maximum width, centered by its parent. */
