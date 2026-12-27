@@ -39,6 +39,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -60,7 +61,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.12 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.13 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -1888,7 +1889,7 @@ public final class MainActivity extends Activity {
    */
   private void sizeDialogText(TextView v, int sp) {
     Views.cappedText(v, this, sp, UiScale.DIALOG_MAX_FONT_SCALE);
-    // v0.1.12: remember it so a live font-scale / density change re-fits the open dialog.
+    // v0.1.13: remember it so a live font-scale / density change re-fits the open dialog.
     rememberDialogText(v, sp, UiScale.DIALOG_MAX_FONT_SCALE);
   }
 
@@ -2259,6 +2260,85 @@ public final class MainActivity extends Activity {
           });
     }
     return b;
+  }
+
+  /**
+   * v0.1.13: a one-line shortcut-preset strip. The strip is a horizontal ScrollView, so on a
+   * 360dp phone the preset pills keep their full label and scroll sideways instead of wrapping
+   * or being clipped; on a tablet in landscape every pill fits in one row.
+   */
+  private LinearLayout presetStrip(LinearLayout parent) {
+    HorizontalScrollView scroll = new HorizontalScrollView(this);
+    scroll.setHorizontalScrollBarEnabled(false);
+    scroll.setFillViewport(true);
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    scroll.addView(row, new android.view.ViewGroup.LayoutParams(-2, -2));
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+    lp.setMargins(0, Views.dp(this, 4), 0, 0);
+    parent.addView(scroll, lp);
+    return row;
+  }
+
+  /** A compact, single-line preset pill (36dp, 12sp capped 1.2x, WRAP_CONTENT so text is never cut). */
+  private void addPresetButton(LinearLayout row, final ShortcutPresets.Preset preset) {
+    Button b = new Button(this);
+    b.setText(preset.label());
+    b.setAllCaps(false);
+    Views.cappedText(b, this, UiScale.KEY_BUTTON_SP, UiScale.BUTTON_MAX_FONT_SCALE);
+    b.setTypeface(Views.medium());
+    b.setTextColor(ink(R.color.op_on_primary_container));
+    b.setStateListAnimator(null);
+    b.setBackgroundTintList(null);
+    b.setBackground(
+        new android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(0x33000000),
+            Views.rounded(this, ink(R.color.op_primary_container), 18),
+            null));
+    b.setMinHeight(Views.dp(this, UiScale.PRESET_HEIGHT_DP));
+    b.setMinimumHeight(Views.dp(this, UiScale.PRESET_HEIGHT_DP));
+    b.setMinWidth(0);
+    b.setMinimumWidth(0);
+    b.setPadding(Views.dp(this, 12), Views.dp(this, 4), Views.dp(this, 12), Views.dp(this, 4));
+    b.setSingleLine(true);
+    b.setEllipsize(null);
+    b.setOnClickListener(v -> presetTap(preset));
+    if (ShortcutPresets.pinnable(preset)) {
+      // Unified Remote "Quick Actions" benchmark: long-press a favourite preset to pin it in
+      // "내 단축키 칩" so it stays one tap away with the user's own shortcuts.
+      b.setOnLongClickListener(
+          v -> {
+            pinKeyChip(preset.action, preset.label());
+            return true;
+          });
+    }
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+    p.setMargins(0, 0, Views.dp(this, 6), 0);
+    row.addView(b, p);
+  }
+
+  /**
+   * v0.1.13: sends one preset through the same whitelist as the key grid. A preset is already a
+   * complete combo (or a media key), so an armed modifier lock cannot join it — it is cleared
+   * with the same notice a non-combo key shows.
+   */
+  private void presetTap(ShortcutPresets.Preset preset) {
+    haptic(8);
+    RemoteProtocol.Request req = ShortcutPresets.request(preset);
+    if (req == null) return;
+    boolean locked = !KeyLock.isEmpty(modifierLock);
+    if (locked && !preset.media) {
+      modifierLock = "";
+      toast(Lang.t("keylock_combo_unsupported"));
+    }
+    if (!connected) {
+      toast(Lang.t("pad_not_connected_toast"));
+      if (locked) render();
+      return;
+    }
+    send(req, true, null);
+    if (locked) render();
   }
 
   private void addSpacer(LinearLayout row) {
@@ -2826,6 +2906,15 @@ public final class MainActivity extends Activity {
   private void buildKeyboardCard(LinearLayout page) {
     LinearLayout card = Views.card(page);
     Views.cardHeader(card, "KEYBOARD", Lang.t("key_sec_title"), Lang.t("key_sec_summary"));
+    // ---- v0.1.13 one-line shortcut presets + multi-monitor presets ----
+    Views.caption(card, Lang.t("preset_sec"));
+    LinearLayout quickPresetRow = presetStrip(card);
+    for (ShortcutPresets.Preset p : ShortcutPresets.quick()) addPresetButton(quickPresetRow, p);
+    Views.caption(card, Lang.t("preset_monitor_sec"));
+    LinearLayout monitorPresetRow = presetStrip(card);
+    for (ShortcutPresets.Preset p : ShortcutPresets.monitor()) addPresetButton(monitorPresetRow, p);
+    Views.caption(card, Lang.t("preset_monitor_hint"));
+    Views.divider(card);
     final EditText input =
         editField(
             card,

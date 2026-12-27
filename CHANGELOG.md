@@ -2,6 +2,28 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.13) — 단축키 프리셋·멀티 모니터 전환 + 교차 보안·파서 감사 (23번째 릴리스)
+
+**키보드 카드 맨 위에 한 줄 컴팩트 단축키 프리셋과 멀티 모니터 프리셋을 더한 실용 릴리스입니다.** `Alt+Tab` 창 전환, `Win+Shift+S` 캡처, `Ctrl+C`/`Ctrl+V`, `Win+D` 바탕 화면, 미디어 이전/재생/다음과 함께 `Win+Shift+←/→` 현재 창 이동 · `Win+P` 화면 모드를 한 번에 눌러요. 모든 조합은 PC 서버가 이미 허용하는 키 표(`padremote_core.parse_combo_action`) 안에서만 보내고, 360dp 폰에서는 가로로 스크롤되고 태블릿 가로모드에서는 한 줄에 다 들어가요. 프리셋을 길게 누르면 `내 단축키 칩`으로 고정돼요(Unified Remote Quick Actions 벤치마크). 교차 감사로 `AppUpdater`·`RemoteBackup`·`RemoteProtocol` JSON 파서가 RFC 8259 숫자 문법(`01`·`-01`·`1.`·`.5`·`+1` 거부)과 잘못된 escape·날것 제어 문자·뒤따라오는 쓰레기를 거부하고, 진단 보고서(Android·PWA)가 따옴표로 닫힌 비밀 키-값(`"password":"…"`, `"token": "…"`, `"cookie":"…"`, `session_id`)과 `Cookie:`/`Set-Cookie:` 헤더를 가려요. 버전 비교는 아랍어·전각 숫자를 차단하고 아주 긴 숫자도 넘침 없이 비교하며(`compareNumeric`), `beta.2 < beta.10` 프리릴리스 순서를 고쳤습니다.
+
+### 1) 자주 쓰는 단축키 프리셋 · 멀티 모니터 전환 (Android · PWA · PC 서버 확인)
+- **새 `ShortcutPresets`(순수 Java)**: 한 줄 빠른 프리셋 8개(`Alt+Tab` → `alt_tab`, `Win+Shift+S 캡처` → `combo:shift+win+s`, `Ctrl+C`, `Ctrl+V`, `바탕 화면` → `show_desktop`, 미디어 `prev`/`play_pause`/`next`)와 멀티 모니터 프리셋 3개(`Win+Shift+←` → `combo:shift+win+left`, `Win+Shift+→` → `combo:shift+win+right`, `Win+P 화면 모드` → `combo:win+p`). 키 프리셋은 `RemoteProtocol.key()`(`KEY_ACTIONS` 검증), 미디어는 `RemoteProtocol.media()`(`MEDIA_ACTIONS` 검증)로만 요청을 만들고, 네 조합은 `RemoteProtocol.KEY_ACTIONS`에 정식 등록돼 칩·백업에서도 검증돼요.
+- **Android `MainActivity`**: 키보드 카드 맨 위에 `presetStrip()`(가로 `HorizontalScrollView`, 줄바꿈·잘림 없음) 2줄을 놓고 각 프리셋은 36dp(`UiScale.PRESET_HEIGHT_DP`)·12sp(1.2배 상한)·`WRAP_CONTENT` 알약 버튼(`addPresetButton`)으로 그려요. 360dp 폰에서는 옆으로 스크롤, 태블릿 가로모드에서는 한 줄에 다 보여요. 누르면 `presetTap()`이 수정 키 잠금을 같은 안내와 함께 풀고 바로 보내며, 키 프리셋을 길게 누르면 `pinKeyChip()`으로 내 단축키 칩에 고정해요(Unified Remote "Quick Actions" 벤치마크).
+- **PWA (`padremote-v0.1.13`)**: `index.html` 키보드 카드에 같은 두 줄(`#quickPresets`, `#monitorPresets`, `.preset-strip`)을 두고 `.btn.preset`은 36px 알약·`white-space: nowrap`·`flex: 0 0 auto`로 360px에서도 줄바꿈·오버플로 없이 가로 스크롤돼요. `app.js`의 `SHORTCUT_PRESETS`·`sendPreset()`·`wireShortcutPresets()`가 짧게 누르면 전송, 키 프리셋을 550ms 길게 누르면 `pinPresetChip()`으로 칩에 고정하고, `KEY_ACTIONS`·`KEY_LABELS`에도 네 조합을 등록했어요.
+- **PC 서버 확인**: 네 조합은 모두 `padremote_core.parse_combo_action`(수정 키 ctrl/shift/alt/win + 기본 키 a-z·left/right 등)을 통과하고 `/api/key`가 그대로 `backend.key("combo:…")`로 전달해요. 서버 라우트·허용 표·토큰 경계는 바뀌지 않았어요.
+
+### 2) 교차 보안·파서 정밀 감사
+- **`AppUpdater`·`RemoteBackup` JSON 숫자 문법 (RFC 8259 §6)**: 문자 종류만 훑고 `Long.parseLong`/`Double.parseDouble`에 넘기던 것 → `["-"] ("0" | [1-9][0-9]*) ("." [0-9]+)? ([eE] [+-]? [0-9]+)?`만 허용해 `01`·`-01`·`1.`·`.5`·`+1`을 거부해요. 64비트를 넘는 정수는 double로 보관하고, `AppUpdater.parseReleaseJson`은 루트 값 뒤의 쓰레기(`{…} x`)도 거부해요(`parseDocument()`).
+- **`RemoteProtocol` 서버 응답 파서(추가 발굴)**: 같은 비표준 숫자(`01`·`.5`·`+1`), `\u+123`·`\u１２３４` 같은 이스케이프, `\q` 같은 없는 escape, 문자열 안 날것 제어 문자, 값 뒤 쓰레기를 모두 거부해요.
+- **`RemoteBackup` 잘못된 escape(추가 발굴)**: `\q`·`\x`를 글자 그대로 받아주던 기본 분기를 RFC 8259의 8개 escape만 허용하도록 고쳤어요.
+- **`DiagnosticReport.redactSecrets` / PWA `reportRedactSecrets`**: 키 뒤 닫는 따옴표 때문에 `{"password":"hunter2"}`가 통째로 남던 것 → `KEY_VALUE_SECRET`이 따옴표로 닫힌 키·값(`"password":"…"`, `"token": "…"`, `"cookie":"…"`, `session_id`, `private_key`, `access_token`, `refresh_token`)을 가리고 값의 따옴표를 유지해요(`"password":"[REDACTED]"`). `Cookie:`/`Set-Cookie:` 헤더는 줄 끝까지 `[REDACTED]`(`COOKIE_HEADER`). OpenPGP 개인 키 블록(`-----BEGIN PGP PRIVATE KEY BLOCK-----`)은 v0.1.12의 `PRIVATE_KEY_BLOCK`/`REPORT_PEM_KEY`가 이미 가리며 회귀 테스트로 고정했어요.
+- **`AppUpdater` 버전 비교**: `Character.isDigit`+`Integer.parseInt`가 아랍어 숫자(`١.٢.٠`)·전각 숫자(`１.２.０`)를 1.2.0으로 읽고 `Integer.MAX_VALUE`를 넘는 조각을 0으로 돌리던 것 → ASCII 숫자만(`asciiDigit`), `compareNumeric()`이 앞자리 0을 지우고 길이→사전순으로 임의 길이 숫자를 넘침 없이 비교해요. 프리릴리스 식별자도 SemVer 2.0대로 숫자로 비교해 `beta.2 < beta.10`이에요.
+- **`SettingsGroups.updateSubtitle`(Android 설정 부제) 확인**: PadRemote에는 별도 클래스가 없고 `MainActivity.settingsGroupSubtitle("update")`가 `UpdateCenter.available(this)`(내부에서 `AppUpdater.isNewer(current, latest)`로 확인하고 오래된 저장 버전이면 플래그를 지움)를 거친 뒤에만 `grp_update_new`를 보여 줘요. 현재보다 오래된 저장 버전에 "새 버전"이 뜨지 않음을 회귀 테스트로 고정했어요.
+
+### 3) 버전·문서
+- `RemoteProtocol.VERSION 0.1.13`, `AppUpdater.USER_AGENT PadRemote/0.1.13`, manifest `versionCode 23`/`versionName 0.1.13`, `padremote_core.py VERSION 0.1.13`, `sw.js` 캐시 `padremote-v0.1.13`, `APP_VERSION 0.1.13`. 권한 정확히 4개(INTERNET·ACCESS_NETWORK_STATE·VIBRATE·REQUEST_INSTALL_PACKAGES) 유지, 기존 서명키(`f6f996…19d2`) v3-only 유지, 순수 단색 배경·불투명 다이얼로그·앱 아이콘 5종 유지.
+- 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.1.13.md` 갱신, 새 파일 `src/dev/warage/padremote/ShortcutPresets.java`.
+
 ## 변경점 (v0.1.12) — 교차 감사·라이브 리핏·보안 마감 (22번째 릴리스)
 
 **NextStop v0.1.13이 잡은 실제 결함을 PadRemote(Android·PWA·PC 서버)에 교차 적용한 보안·파서 마감 릴리스입니다.** 업데이터 JSON 파서가 문자열 안의 날것 제어 문자(U+0000..U+001F)를 RFC 8259대로 거부하고, 진단 보고서가 PEM 개인 키 블록(`-----BEGIN … PRIVATE KEY-----`, 잘린 블록·PGP 포함)을 `[REDACTED]`로 가리며 짝 없는 서로게이트를 먼저 버립니다. 다운로드 진행률은 `done*100` Long 넘침 없이 99%로 계산하고(`AppUpdater.progressPercent`), APK 제공자 projection에서 NBSP·전각 공백·BOM·제로폭 같은 보이지 않는 열 이름을 버립니다. 태블릿(≥600dp)의 세로 카드·팝업 버튼은 내용 폭 알약(`WRAP_CONTENT`)으로 바뀌고, 팝업이 열린 채 시스템 글꼴 크기·화면 밀도를 바꾸면 팝업 글자를 1.25/1.2배 상한으로 다시 계산해 창을 다시 잽니다(`refitActiveDialogText`·`resizeActiveDialog`). 회전·멀티윈도우 크기 변경 때도 팝업 폭이 새 화면을 따라가고, `GlassDock`의 접근성 조회를 null-safe로 바꿨습니다. PWA는 진단 보고서의 PEM 가림·13자리 이상 hex MAC 완전 마스킹·넓은 화면 `.btn.full` 알약을 Android와 맞췄습니다.

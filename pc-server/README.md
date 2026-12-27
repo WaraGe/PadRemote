@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.12.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.13.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,13 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.13 additions
+
+- **One-line shortcut presets (PWA)**: the `index.html` keyboard card opens with two single-row horizontal strips (`.preset-strip`, `flex-wrap: nowrap; overflow-x: auto`) — quick presets (`Alt+Tab`, `Win+Shift+S 캡처`, `Ctrl+C`/`V`, 바탕 화면, 이전 / 재생 · 일시정지 / 다음) and multi-monitor presets (`Win+Shift+←/→` 창 이동, `Win+P` 화면 모드). Every preset is an existing server-whitelisted action: the four new combos (`combo:shift+win+s`, `combo:shift+win+left`, `combo:shift+win+right`, `combo:win+p`) pass `padremote_core.parse_combo_action` (modifiers ctrl/shift/alt/win + base key), so no server route or key table changed. Tapping sends the action (`sendPreset`); long-pressing a key preset (550 ms, `wireShortcutPresets`) pins it into 내 단축키 칩 (`pinPresetChip`, the Unified Remote Quick Actions benchmark). Pinned combo chips are accepted by `KEY_ACTIONS` (chips, key-chip select, backup import/export).
+- **Quoted secret redaction (PWA)**: `reportRedactSecrets` uses `REPORT_KV_SECRET` — quoted or bare key/value pairs (`"password":"…"`, `"token": "…"`, `"cookie":"…"`, `session_id`, `private_key`, `access_token` …) keep their quotes around `[REDACTED]`, and `REPORT_COOKIE_HEADER` redacts a whole `Cookie:` / `Set-Cookie:` header line — parity with Android `DiagnosticReport` v0.1.13. `REPORT_PEM_KEY` (including `-----BEGIN PGP PRIVATE KEY BLOCK-----`) is unchanged and re-pinned by tests.
+- **PWA v0.1.13** (`web/`): service worker cache `padremote-v0.1.13`; `APP_VERSION = "0.1.13"`. Server version `0.1.13` (`GET /api/status` → `version: "0.1.13"`, `GET /api/ping` → `serverVersion: "0.1.13"`). No `/api/*` route or token boundary changed.
+- **Strict JSON numbers kept server-side**: Python `json.loads` already enforces RFC 8259 numbers; the Android `RemoteProtocol` reply parser now matches it too (rejecting `01`, `1.`, `.5`, `+1`, unknown escapes, raw control characters and trailing data).
 
 ## v0.1.12 additions
 

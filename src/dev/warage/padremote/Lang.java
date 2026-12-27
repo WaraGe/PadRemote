@@ -662,6 +662,14 @@ public final class Lang {
     row("key_ctrl_shift_t", "Ctrl+Shift+T", "Ctrl+Shift+T", "Ctrl+Shift+T", "Ctrl+Shift+T", "Ctrl+Shift+T", "Ctrl+Shift+T");
     row("key_alt_f4", "Alt+F4", "Alt+F4", "Alt+F4", "Alt+F4", "Alt+F4", "Alt+F4");
     row("key_sent_toast", "PC로 보냈어요: {1}", "Sent to the PC: {1}", "已发送到 PC：{1}", "PC に送りました: {1}", "Отправлено на ПК: {1}", "ส่งไปยัง PC แล้ว: {1}");
+    // ---- v0.1.13 shortcut presets (one-line preset bar + multi-monitor) ----
+    row("preset_sec", "빠른 프리셋 — 누르면 바로 보내요. 길게 누르면 내 단축키 칩으로 고정", "Quick presets — tap to send; long-press to pin as a shortcut chip", "快速预设——点按立即发送，长按可设为快捷键芯片", "クイックプリセット — タップで送信、長押しでショートカットチップに固定", "Быстрые пресеты — нажмите, чтобы отправить; удерживайте, чтобы закрепить чипом", "พรีเซ็ตด่วน — แตะเพื่อส่ง กดค้างเพื่อปักเป็นชิปคีย์ลัด");
+    row("preset_capture", "Win+Shift+S 캡처", "Win+Shift+S capture", "Win+Shift+S 截图", "Win+Shift+S キャプチャ", "Win+Shift+S снимок", "Win+Shift+S จับภาพ");
+    row("preset_move_left", "Win+Shift+← 창 이동", "Win+Shift+← move window", "Win+Shift+← 移动窗口", "Win+Shift+← ウィンドウ移動", "Win+Shift+← перенести окно", "Win+Shift+← ย้ายหน้าต่าง");
+    row("preset_move_right", "Win+Shift+→ 창 이동", "Win+Shift+→ move window", "Win+Shift+→ 移动窗口", "Win+Shift+→ ウィンドウ移動", "Win+Shift+→ перенести окно", "Win+Shift+→ ย้ายหน้าต่าง");
+    row("preset_screen_mode", "Win+P 화면 모드", "Win+P display mode", "Win+P 显示模式", "Win+P 表示モード", "Win+P режим экрана", "Win+P โหมดหน้าจอ");
+    row("preset_monitor_sec", "멀티 모니터 — 현재 창을 다른 모니터로 보내거나 화면 모드를 바꿔요", "Multi-monitor — send the active window to another monitor or change the display mode", "多显示器——把当前窗口移到其他显示器或切换显示模式", "マルチモニター — 現在のウィンドウを別のモニターへ送る、表示モードを切り替える", "Несколько мониторов — отправьте активное окно на другой монитор или смените режим экрана", "หลายจอ — ส่งหน้าต่างปัจจุบันไปจออื่นหรือเปลี่ยนโหมดหน้าจอ");
+    row("preset_monitor_hint", "Win+Shift+←/→: 현재 창을 왼쪽/오른쪽 모니터로 이동 · Win+P: 복제 / 확장 / 두 번째 화면 전환", "Win+Shift+←/→: move the active window to the left/right monitor · Win+P: duplicate / extend / second screen", "Win+Shift+←/→：把当前窗口移到左/右显示器 · Win+P：复制 / 扩展 / 第二屏幕", "Win+Shift+←/→: 現在のウィンドウを左/右のモニターへ · Win+P: 複製 / 拡張 / セカンドスクリーン", "Win+Shift+←/→: перенести окно на левый/правый монитор · Win+P: дублирование / расширение / второй экран", "Win+Shift+←/→: ย้ายหน้าต่างไปจอซ้าย/ขวา · Win+P: ทำซ้ำ / ขยาย / จอที่สอง");
     row("power_sec_title", "PC 전원", "PC power", "PC 电源", "PC 電源", "Питание ПК", "พลังงาน PC");
     row("power_sec_summary", "화면만 끄거나 잠그고, 재시작·종료는 확인 창을 거쳐요.", "Lock or turn off the screen; restart and shutdown ask for confirmation.", "可锁定或关闭屏幕；重启和关机需要确认。", "画面のロックやオフ、再起動・シャットダウンは確認画面を経ます。", "Блокировка или выключение экрана; перезагрузка и выключение — с подтверждением.", "ล็อกหรือปิดหน้าจอ ส่วนรีสตาร์ทและปิดเครื่องจะถามยืนยัน");
     row("power_lock", "화면 잠금", "Lock", "锁定屏幕", "画面ロック", "Блокировка", "ล็อกหน้าจอ");

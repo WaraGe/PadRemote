@@ -129,6 +129,25 @@
         <p class="overline">KEYBOARD</p>
         <h2>키보드 · 단축키</h2>
         <p class="summary">텍스트를 입력하거나 자주 쓰는 키와 단축키를 보내요.</p>
+        <p class="caption">빠른 프리셋 — 누르면 바로 보내요. 길게 누르면 내 단축키 칩으로 고정</p>
+        <div class="preset-strip" id="quickPresets" role="group" aria-label="빠른 프리셋">
+          <button class="btn preset" data-preset="alt_tab" data-preset-kind="key" type="button">Alt+Tab</button>
+          <button class="btn preset" data-preset="combo:shift+win+s" data-preset-kind="key" type="button">Win+Shift+S 캡처</button>
+          <button class="btn preset" data-preset="ctrl_c" data-preset-kind="key" type="button">Ctrl+C</button>
+          <button class="btn preset" data-preset="ctrl_v" data-preset-kind="key" type="button">Ctrl+V</button>
+          <button class="btn preset" data-preset="show_desktop" data-preset-kind="key" type="button">바탕 화면</button>
+          <button class="btn preset" data-preset="prev" data-preset-kind="media" type="button">이전</button>
+          <button class="btn preset" data-preset="play_pause" data-preset-kind="media" type="button">재생 · 일시정지</button>
+          <button class="btn preset" data-preset="next" data-preset-kind="media" type="button">다음</button>
+        </div>
+        <p class="caption">멀티 모니터 — 현재 창을 다른 모니터로 보내거나 화면 모드를 바꿔요</p>
+        <div class="preset-strip" id="monitorPresets" role="group" aria-label="멀티 모니터 프리셋">
+          <button class="btn preset" data-preset="combo:shift+win+left" data-preset-kind="key" type="button">Win+Shift+← 창 이동</button>
+          <button class="btn preset" data-preset="combo:shift+win+right" data-preset-kind="key" type="button">Win+Shift+→ 창 이동</button>
+          <button class="btn preset" data-preset="combo:win+p" data-preset-kind="key" type="button">Win+P 화면 모드</button>
+        </div>
+        <p class="caption">Win+Shift+←/→: 현재 창을 왼쪽/오른쪽 모니터로 이동 · Win+P: 복제 / 확장 / 두 번째 화면 전환</p>
+        <div class="divider"></div>
         <input class="field" id="keyInput" type="text" placeholder="PC에 입력할 텍스트" autocomplete="off" autocapitalize="off" spellcheck="false">
         <button class="btn primary full" id="keySend" type="button">텍스트 전송</button>
         <p class="caption">수정 키 잠금 — Ctrl·Shift·Alt·Win을 켠 뒤 키를 누르면 조합 단축키로 보내요 (한 번 보내면 자동 해제)</p>

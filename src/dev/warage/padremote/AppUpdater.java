@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.12";
+  public static final String USER_AGENT = "PadRemote/0.1.13";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -205,18 +205,20 @@ public final class AppUpdater {
     String vb = normalizeVersion(b);
     String coreA = core(va);
     String coreB = core(vb);
-    String[] pa = coreA.isEmpty() ? new String[0] : coreA.split("\\.");
-    String[] pb = coreB.isEmpty() ? new String[0] : coreB.split("\\.");
+    String[] pa = coreA.isEmpty() ? new String[0] : coreA.split("\\.", -1);
+    String[] pb = coreB.isEmpty() ? new String[0] : coreB.split("\\.", -1);
     int n = Math.max(pa.length, pb.length);
     for (int i = 0; i < n; i++) {
-      int na = i < pa.length ? leadingInt(pa[i]) : 0;
-      int nb = i < pb.length ? leadingInt(pb[i]) : 0;
-      if (na != nb) return na < nb ? -1 : 1;
+      // v0.1.13: ASCII digits only and no int overflow. Character.isDigit + Integer.parseInt
+      // treated Arabic-Indic / full-width digits ("١.٢.٠", "１.２.０") as 1.2.0 and returned 0
+      // for a segment longer than Integer.MAX_VALUE, so a huge tag looked "not newer".
+      int c = compareNumeric(i < pa.length ? pa[i] : "", i < pb.length ? pb[i] : "");
+      if (c != 0) return c < 0 ? -1 : 1;
     }
     boolean preA = hasPrerelease(va);
     boolean preB = hasPrerelease(vb);
     if (preA != preB) return preA ? -1 : 1;
-    if (preA) return preSuffix(va).compareTo(preSuffix(vb));
+    if (preA) return comparePrerelease(preSuffix(va), preSuffix(vb));
     return 0;
   }
 
@@ -247,15 +249,70 @@ public final class AppUpdater {
     return dash >= 0 ? noBuild.substring(dash + 1) : "";
   }
 
-  private static int leadingInt(String part) {
+  /** v0.1.13: ASCII decimal digit only (Unicode digits such as ١ / １ are not version digits). */
+  static boolean asciiDigit(char c) {
+    return c >= '0' && c <= '9';
+  }
+
+  /** Leading ASCII-digit run of a dotted-version segment ("12abc" → "12", "١٢" → ""). */
+  private static String digitRun(String part) {
+    if (part == null) return "";
     int i = 0;
-    while (i < part.length() && Character.isDigit(part.charAt(i))) i++;
-    if (i == 0) return 0;
-    try {
-      return Integer.parseInt(part.substring(0, i));
-    } catch (NumberFormatException e) {
-      return 0;
+    while (i < part.length() && asciiDigit(part.charAt(i))) i++;
+    return part.substring(0, i);
+  }
+
+  /** Drops leading zeros so "007" and "7" are the same magnitude (all zeros → ""). */
+  private static String stripLeadingZeros(String digits) {
+    int i = 0;
+    while (i < digits.length() && digits.charAt(i) == '0') i++;
+    return digits.substring(i);
+  }
+
+  /**
+   * v0.1.13: compares the numeric part of two version segments without any int parsing —
+   * digit runs of any length compare by magnitude (strip leading zeros, then length, then
+   * lexicographic), so "99999999999" is correctly greater than "0" instead of overflowing to 0.
+   * Missing digits, empty text and non-ASCII digits count as 0.
+   */
+  public static int compareNumeric(String a, String b) {
+    String na = stripLeadingZeros(digitRun(a));
+    String nb = stripLeadingZeros(digitRun(b));
+    if (na.length() != nb.length()) return na.length() < nb.length() ? -1 : 1;
+    int c = na.compareTo(nb);
+    return c < 0 ? -1 : (c > 0 ? 1 : 0);
+  }
+
+  /**
+   * v0.1.13: SemVer 2.0 pre-release precedence — dot-separated identifiers compare left to right;
+   * numeric identifiers compare as numbers ("beta.2" < "beta.10", previously lexical so
+   * "beta.2" looked newer than "beta.10"), numeric sorts before alphanumeric, and a shorter set
+   * of identifiers sorts before a longer one when all preceding identifiers are equal.
+   */
+  static int comparePrerelease(String a, String b) {
+    if (a.equals(b)) return 0;
+    String[] pa = a.split("\\.", -1);
+    String[] pb = b.split("\\.", -1);
+    int n = Math.max(pa.length, pb.length);
+    for (int i = 0; i < n; i++) {
+      if (i >= pa.length) return -1;
+      if (i >= pb.length) return 1;
+      String x = pa[i];
+      String y = pb[i];
+      boolean nx = !x.isEmpty() && allAsciiDigits(x);
+      boolean ny = !y.isEmpty() && allAsciiDigits(y);
+      int c;
+      if (nx && ny) {
+        c = compareNumeric(x, y);
+      } else if (nx != ny) {
+        c = nx ? -1 : 1;
+      } else {
+        c = x.compareTo(y);
+        c = c < 0 ? -1 : (c > 0 ? 1 : 0);
+      }
+      if (c != 0) return c;
     }
+    return 0;
   }
 
   /** True when the automatic daily check should run now. */
@@ -614,7 +671,8 @@ public final class AppUpdater {
     if (json == null) return null;
     Object root;
     try {
-      root = new JsonParser(json).parseValue();
+      // v0.1.13: the whole payload must be one JSON value — trailing garbage is rejected.
+      root = new JsonParser(json).parseDocument();
     } catch (RuntimeException e) {
       return null;
     } catch (StackOverflowError e) {
@@ -723,6 +781,14 @@ public final class AppUpdater {
         default:
           return number();
       }
+    }
+
+    /** v0.1.13: one root value with only whitespace after it (RFC 8259 §2). */
+    Object parseDocument() {
+      Object v = parseValue();
+      ws();
+      if (i != s.length()) throw new IllegalArgumentException("trailing data at " + i);
+      return v;
     }
 
     private void ws() {
@@ -856,18 +922,49 @@ public final class AppUpdater {
     }
 
     private Object number() {
+      // v0.1.13: RFC 8259 §6 number grammar — ["-"] ("0" | [1-9][0-9]*) ("." [0-9]+)?
+      // ([eE] [+-]? [0-9]+)?. The old scanner took any run of [0-9+-.eE] and handed it to
+      // Long.parseLong / Double.parseDouble, which accepted 01, -01, 1., .5 and +1 as valid
+      // numbers even though RFC 8259 JSON forbids them.
       int start = i;
-      while (i < s.length()) {
-        char c = s.charAt(i);
-        if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E') i++;
-        else break;
+      if (i < s.length() && s.charAt(i) == '-') i++;
+      if (i >= s.length()) throw new IllegalArgumentException("bad number at " + start);
+      char first = s.charAt(i);
+      if (first == '0') {
+        i++;
+      } else if (first >= '1' && first <= '9') {
+        i++;
+        while (i < s.length() && asciiDigit(s.charAt(i))) i++;
+      } else {
+        throw new IllegalArgumentException("bad number at " + start);
       }
-      if (start == i) throw new IllegalArgumentException("unexpected char at " + i);
+      boolean decimal = false;
+      if (i < s.length() && s.charAt(i) == '.') {
+        decimal = true;
+        i++;
+        int frac = i;
+        while (i < s.length() && asciiDigit(s.charAt(i))) i++;
+        if (i == frac) throw new IllegalArgumentException("bad number at " + start);
+      }
+      if (i < s.length() && (s.charAt(i) == 'e' || s.charAt(i) == 'E')) {
+        decimal = true;
+        i++;
+        if (i < s.length() && (s.charAt(i) == '+' || s.charAt(i) == '-')) i++;
+        int exp = i;
+        while (i < s.length() && asciiDigit(s.charAt(i))) i++;
+        if (i == exp) throw new IllegalArgumentException("bad number at " + start);
+      }
       String n = s.substring(start, i);
-      try {
-        if (n.indexOf('.') < 0 && n.indexOf('e') < 0 && n.indexOf('E') < 0) {
+      if (!decimal) {
+        try {
           return Long.valueOf(Long.parseLong(n));
+        } catch (NumberFormatException overflow) {
+          // Valid JSON integer wider than 64 bits: keep it as a double rather than refusing a
+          // legal document (callers cap sizes / compare numerically anyway).
+          return Double.valueOf(Double.parseDouble(n));
         }
+      }
+      try {
         return Double.valueOf(Double.parseDouble(n));
       } catch (NumberFormatException e) {
         throw new IllegalArgumentException("bad number " + n);

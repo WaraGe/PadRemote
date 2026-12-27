@@ -1136,6 +1136,15 @@ public final class RemoteBackup {
         if (i >= s.length()) throw new IllegalArgumentException("escape");
         char e = s.charAt(i++);
         switch (e) {
+          case '"':
+            out.append('"');
+            break;
+          case '\\':
+            out.append('\\');
+            break;
+          case '/':
+            out.append('/');
+            break;
           case 'n':
             out.append('\n');
             break;
@@ -1165,25 +1174,55 @@ public final class RemoteBackup {
             i += 4;
             break;
           default:
-            out.append(e);
+            // v0.1.13: RFC 8259 §7 — only the escapes above exist. The old default silently
+            // turned an unknown escape (\q, \x) into its bare letter instead of rejecting it.
+            throw new IllegalArgumentException("bad escape");
         }
       }
       throw new IllegalArgumentException("unterminated");
     }
 
     private Number number() {
+      // v0.1.13: RFC 8259 §6 number grammar — ["-"] ("0" | [1-9][0-9]*) ("." [0-9]+)?
+      // ([eE] [+-]? [0-9]+)?. The old scanner accepted 01, -01, 1., .5 and +1 because
+      // Long.parseLong / Double.parseDouble tolerate them; none of them is valid JSON.
       int start = i;
-      while (i < s.length()) {
-        char c = s.charAt(i);
-        if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E') i++;
-        else break;
+      if (i < s.length() && s.charAt(i) == '-') i++;
+      if (i >= s.length()) throw new IllegalArgumentException("number");
+      char first = s.charAt(i);
+      if (first == '0') {
+        i++;
+      } else if (first >= '1' && first <= '9') {
+        i++;
+        while (i < s.length() && AppUpdater.asciiDigit(s.charAt(i))) i++;
+      } else {
+        throw new IllegalArgumentException("number");
       }
-      if (start == i) throw new IllegalArgumentException("number");
+      boolean decimal = false;
+      if (i < s.length() && s.charAt(i) == '.') {
+        decimal = true;
+        i++;
+        int frac = i;
+        while (i < s.length() && AppUpdater.asciiDigit(s.charAt(i))) i++;
+        if (i == frac) throw new IllegalArgumentException("bad number");
+      }
+      if (i < s.length() && (s.charAt(i) == 'e' || s.charAt(i) == 'E')) {
+        decimal = true;
+        i++;
+        if (i < s.length() && (s.charAt(i) == '+' || s.charAt(i) == '-')) i++;
+        int exp = i;
+        while (i < s.length() && AppUpdater.asciiDigit(s.charAt(i))) i++;
+        if (i == exp) throw new IllegalArgumentException("bad number");
+      }
       String n = s.substring(start, i);
-      try {
-        if (n.indexOf('.') < 0 && n.indexOf('e') < 0 && n.indexOf('E') < 0) {
+      if (!decimal) {
+        try {
           return Long.valueOf(Long.parseLong(n));
+        } catch (NumberFormatException overflow) {
+          return Double.valueOf(Double.parseDouble(n));
         }
+      }
+      try {
         return Double.valueOf(Double.parseDouble(n));
       } catch (NumberFormatException e) {
         throw new IllegalArgumentException("bad number");

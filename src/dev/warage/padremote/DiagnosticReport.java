@@ -58,9 +58,26 @@ public final class DiagnosticReport {
 
   private static final Pattern URL_SECRET =
       Pattern.compile("(?i)([?&](?:token|key|secret|auth|password|passwd|pwd)=)([^&#\\s]+)");
+  /**
+   * v0.1.13: quoted secret key/value pairs. The old rule required the separator right after the
+   * key, so a JSON line like {@code {"password":"hunter2"}} — with a closing quote between the
+   * key and the colon — was not redacted at all, and {@code cookie} / {@code session_id} were
+   * missing from the keyword list. The value may be a double/single-quoted string (escapes kept
+   * inside it) or a bare token; a quoted value keeps its quotes around {@code [REDACTED]}.
+   */
   private static final Pattern KEY_VALUE_SECRET = Pattern.compile(
-      "(?i)\\b(token|secret|password|passwd|pwd|auth|authorization|x-padremote-token|api[_-]?key)"
-          + "(\\s*[:=]\\s*)([^\\s,;]+)");
+      "(?i)\\b(token|secret|password|passwd|pwd|auth|authorization|x-padremote-token|api[_-]?key"
+          + "|cookie|set-cookie|session[_-]?id|sessionid|private[_-]?key|access[_-]?token"
+          + "|refresh[_-]?token)"
+          + "(\"?\\s*[:=]\\s*)"
+          + "(\"(?:[^\"\\\\\\r\\n]|\\\\.)*\"|'(?:[^'\\\\\\r\\n]|\\\\.)*'|[^\\s,;&\"']+)");
+  /**
+   * v0.1.13: an HTTP {@code Cookie:} / {@code Set-Cookie:} header carries several name=value
+   * pairs on one line ({@code SID=abc; csrftoken=zzz}); masking only the first token left the
+   * rest of the line visible, so the whole header value up to the line break is replaced.
+   */
+  private static final Pattern COOKIE_HEADER =
+      Pattern.compile("(?i)\\b((?:set-)?cookie\\s*:\\s*)([^\\r\\n]+)");
   private static final Pattern BEARER =
       Pattern.compile("(?i)\\b(bearer)\\s+([A-Za-z0-9._~+/=-]{6,})");
   /**
@@ -307,7 +324,24 @@ public final class DiagnosticReport {
     // Bearer tokens first (before the generic key: value rule would replace only the word "Bearer").
     s = BEARER.matcher(s).replaceAll("$1 [REDACTED]");
     s = URL_SECRET.matcher(s).replaceAll("$1[REDACTED]");
-    s = KEY_VALUE_SECRET.matcher(s).replaceAll("$1$2[REDACTED]");
+    Matcher cm = COOKIE_HEADER.matcher(s);
+    StringBuffer cb = new StringBuffer(s.length() + 16);
+    while (cm.find()) {
+      cm.appendReplacement(cb, Matcher.quoteReplacement(cm.group(1) + "[REDACTED]"));
+    }
+    cm.appendTail(cb);
+    s = cb.toString();
+    Matcher km = KEY_VALUE_SECRET.matcher(s);
+    StringBuffer kb = new StringBuffer(s.length() + 16);
+    while (km.find()) {
+      String val = km.group(3);
+      char q = val.length() >= 2 ? val.charAt(0) : 0;
+      boolean quoted = (q == '"' || q == '\'') && val.charAt(val.length() - 1) == q;
+      String replaced = km.group(1) + km.group(2) + (quoted ? q + "[REDACTED]" + q : "[REDACTED]");
+      km.appendReplacement(kb, Matcher.quoteReplacement(replaced));
+    }
+    km.appendTail(kb);
+    s = kb.toString();
     s = JWT_LIKE.matcher(s).replaceAll("[REDACTED]");
     s = HEX_RUN.matcher(s).replaceAll("[REDACTED]");
     // Bearer/header names and separator words are safe; redact other long alphanumeric runs only

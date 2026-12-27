@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.12 — 타이포그래피·버튼 높이·팝업 높이 예산(순수 Java, Android 의존 없음).
+// PadRemote v0.1.13 — 타이포그래피·버튼 높이·팝업 높이 예산(순수 Java, Android 의존 없음).
 // v0.1.12: verticalButtonWidthSpec(태블릿 세로 버튼 WRAP_CONTENT 알약) · scaleKey/densityKey(configSignature 글꼴·밀도 키).
+// v0.1.13: PRESET_HEIGHT_DP(한 줄 단축키 프리셋 알약 36dp).
 package dev.warage.padremote;
 
 /**
@@ -96,6 +97,8 @@ public final class UiScale {
   public static final int BUTTON_HEIGHT_DP = 40;
   /** 키 그리드 버튼 높이(예전 48dp). */
   public static final int KEY_BUTTON_HEIGHT_DP = 40;
+  /** v0.1.13: 한 줄 단축키 프리셋 알약 높이 — 키 그리드(40dp)보다 4dp 낮은 컴팩트 칩(터치 36dp). */
+  public static final int PRESET_HEIGHT_DP = 36;
   /** 팝업 버튼 높이. */
   public static final int DIALOG_BUTTON_HEIGHT_DP = 40;
   /** 선택 칸(langChoiceCell: 테마·언어·저장 PC) 최소 높이(예전 46dp). */

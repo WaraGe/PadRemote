@@ -4,9 +4,10 @@
 
 **仅用一个 Wi‑Fi，把 PC 当作触控板、遥控器和剪贴板/链接传输工具** — Windows PC 配套服务器（仅用 Python 标准库）、由 PC 直接托管的 iPhone 网页应用（PWA），以及与 PadFont、PadCTS 同一套液态玻璃框架的 Android 平板应用。
 
-- 最新版本：**v0.1.12**（`versionCode 22`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.12.apk`、`PadRemote-0.1.12.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.1.13**（`versionCode 23`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.13.apk`、`PadRemote-0.1.13.apk.sha256`、`PadRemote-pc-server.zip`
 - 签名证书指纹（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，仅 v3）
+- v0.1.13 变更：快捷键预设 — 键盘卡片顶部新增一行紧凑预设条（`Alt+Tab`、`Win+Shift+S` 截图、`Ctrl+C`/`V`、显示桌面、媒体上一首/播放/下一首）和多显示器预设（`Win+Shift+←/→` 移动当前窗口、`Win+P` 显示模式）。360dp 手机上横向滚动，平板横屏一行放满，所有组合只使用 PC 服务器已允许的按键表（`parse_combo_action`）。长按预设可将其固定为“我的快捷键芯片”（Unified Remote Quick Actions 基准，Android + PWA）。交叉安全审计：`AppUpdater`/`RemoteBackup` 的 JSON 解析器按 RFC 8259 拒绝 `01`、`1.`、`.5`、`+1` 等非标准数字，`RemoteProtocol` 服务器回复解析器采用同样的严格数字与转义规则；诊断报告会遮蔽 `"password":"…"` 这类带引号的键值以及 `cookie`、`session_id`、`Cookie:` 响应头。版本比较忽略阿拉伯文/全角数字、超长数字不溢出（`compareNumeric`），并修正了预发布顺序（`beta.2 < beta.10`） — [CHANGELOG.md](CHANGELOG.md)
 - v0.1.12 变更：交叉审计与实时重排 — 更新器 JSON 解析器按 RFC 8259 拒绝字符串内的原始控制字符（U+0000–U+001F），诊断报告会把 PEM 私钥块（`-----BEGIN … PRIVATE KEY-----`，含截断块与 PGP）遮蔽为 `[REDACTED]`，并先剔除未配对的代理项。下载进度不再因 `done*100` 溢出 Long（改用 `AppUpdater.progressPercent`，显示 99%），APK 提供者的 projection 会丢弃 NBSP、全角空格、BOM、零宽等不可见列名。平板（≥600dp）上的纵向卡片/弹窗按钮改为内容宽度胶囊（WRAP_CONTENT）；弹窗打开时更改系统字体大小或屏幕密度，会按 1.25/1.2 倍上限重新计算弹窗文字并重新测量窗口（`refitActiveDialogText` · `resizeActiveDialog`），旋转/缩放时弹窗宽度跟随新屏幕。PWA 同步了 PEM 遮蔽、13 位以上 hex MAC 完全遮蔽与宽屏 `.btn.full` 胶囊 — [CHANGELOG.md](CHANGELOG.md)
 - v0.1.11 变更：按钮与弹窗字号全面审计 — 弹窗标题 20→17sp、正文 15→14sp、按钮 15sp/50dp→14sp/40dp、内边距 28→20dp，页面按钮 50→40dp、按键网格 48→40dp（12sp）、选择格 46→40dp；系统字体缩放仅在弹窗中按 1.25 倍、按钮/标题按 1.2 倍生效（UiScale · Views.cappedText · sizeDialogText）。更新弹窗摘要按当前屏幕截断（手机约 320 字、平板上限 480 字，取消固定 700 字），平板横向按钮行限制为 420dp（CappedRow），8 个设置分组标题改为 14sp 两行换行 + 11sp 状态。PWA 按钮 40px/14px、确认窗 85dvh 可滚动（内边距 20px、标题 17px/正文 14px）。修复：summarizeBody 清理 Markdown 分隔线、DiagnosticReport.maskMac 不再泄露 13 位以上 hex 的前 6 位、PWA 夏令时日期计算、连接测试后刷新徽章、下载进度最后 100% 不再丢失 — [CHANGELOG.md](CHANGELOG.md)
 - v0.1.10 变更：配对令牌默认以 `••••` 遮蔽，只能通过 `보기`/`숨기기` 查看原文，并提供 `토큰 복사` 按钮。连接卡片显示 `마지막 연결 · 오늘 01:20` / `연결 기록 없음`，连接失败时提供**一键恢复**按钮并给出最明确的下一步（检查令牌 · 同一 Wi‑Fi/防火墙 · 已保存 MAC 时唤醒 PC(WOL) · 重试）。备份文件在应用前严格校验 schema、version、类型、大小与嵌套深度，指出具体错误字段与原因，失败时不写入任何内容。`진단 로그 내보내기` 复制已去除令牌、认证头、配对 URL 机密并遮蔽 MAC 与 IP 末段的报告。Android 更新流式写入 `.part` 文件并显示进度（`42% · 0.4 / 1.0 MB`），在替换旧 APK 前校验大小与 SHA-256，失败时提供 `다시 시도` 设置标签页改为 8 个可折叠分组（连接 PC · 触控板 · 主题 · Liquid Glass · 语言 · 图标 · 更新 · 应用信息），默认全部收起，右侧显示实时状态（`연결됨 · 12ms`、`감도 100/100%`、`하단 50% · 카드 20%`、`v0.1.10 · 권한 4개`），一次只展开一个分组（PWA 同样改为 5 个分组）。修正了更新权限说明中错误的“3 个监视权限 / 共 5 个 / 钩子”、签名不一致说明中的 KernelSU 以及 PWA 设置简介中 Android 专属项目的文案。 — [CHANGELOG.md](CHANGELOG.md)
@@ -28,7 +29,7 @@
 |---|---|---|
 | Windows PC 服务器 | `pc-server/` | 仅 Python 3.9+ 标准库（零第三方依赖）。通过 Win32 `ctypes` 实现真实的鼠标移动/点击/滚动、键盘、音量与媒体键、剪贴板读写、打开 URL、屏幕锁定/关闭/睡眠/重启/关机。在控制台与设置页面显示二维码和局域网 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一键启动。 |
 | iPhone 网页应用（PWA） | `pc-server/web/` | 直接由 PC 服务器托管。包含 `manifest.webmanifest`、iOS 添加到主屏幕、三个标签页（触控板 · 媒体/传输 · 连接/设置）、纯中性浅色/深色。 |
-| Android 平板应用 | `src/` → `PadRemote-0.1.12.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
+| Android 平板应用 | `src/` → `PadRemote-0.1.13.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
 
 ## 功能（三个标签页，分区清晰）
 
@@ -65,6 +66,7 @@
 - **备份时间戳一行（v0.1.5）**：PC 连接卡片的备份区显示一行 `上次 JSON 备份：… · 已保存 PC N 台`。导出真正成功后记住时间（Android `SafePrefs` 的 `long`，PWA `localStorage`）；从未备份显示“尚未备份”。
 - **备份变更提示（v0.1.6）**：PC 连接卡片的“上次 JSON 备份”一行比较上次导出内容的指纹（PC 配置、URL/快捷键芯片、触控板设置，不含令牌）与当前设置，相同则显示 ` · 与现在相同`，有变化则显示 ` · 之后有变更`（Android · PWA）。
 - **按钮与弹窗字号审计（v0.1.11）**：40dp 按钮、17/14sp 弹窗、20dp 内边距、1.25/1.2 倍字体缩放上限（UiScale）、按屏幕截断的更新摘要、420dp 平板按钮行、两行设置标题、PWA 40px 按钮 / 85dvh 滚动确认窗、紧凑 PC /setup。
+- **快捷键预设 · 多显示器（v0.1.13）**：键盘卡片顶部的一行紧凑预设（`Alt+Tab` · `Win+Shift+S` 截图 · `Ctrl+C`/`V` · 显示桌面 · 上一首/播放/下一首）与多显示器预设（`Win+Shift+←/→` 移动窗口 · `Win+P` 显示模式）。预设条横向滚动，360dp 下不换行、不截断，长按可固定为我的快捷键芯片（Android + PWA）。
 - **交叉审计与实时重排（v0.1.12）**：更新器 JSON 解析器拒绝原始控制字符（RFC 8259），PEM 私钥块遮蔽（`[REDACTED]`，含截断块与 PGP）并先剔除未配对代理项，修复 `AppUpdater.progressPercent` 的 `done*100` Long 溢出，丢弃不可见 projection 列名（NBSP · U+3000 · BOM · 零宽），平板纵向按钮改为 WRAP_CONTENT 胶囊（`UiScale.verticalButtonWidthSpec`），打开中的弹窗实时重算字体缩放/密度并在旋转时重设宽度（`refitActiveDialogText` · `resizeActiveDialog` · `dialogWidthPx`），`GlassDock` 无障碍查询空值安全，PWA 同步 PEM 遮蔽、与 Android 一致的 MAC 遮蔽以及宽屏 `.btn.full` 胶囊。
 - **令牌遮蔽 · 最近连接 · 一键恢复 · 诊断报告 · 更新进度（v0.1.10）**：连接卡片的令牌输入框默认遮蔽，带 `보기`/`숨기기` 与 `토큰 복사`（✓ 복사됨）按钮；粘贴配对 URL 时令牌转入遮蔽输入框，已保存 PC 配置摘要中的令牌也会遮蔽（`ab••••yz`/`a••••`/`••••`）。显示 `마지막 연결 · 오늘 01:20` / 昨天 / 日期 / `연결 기록 없음`；失败时**一键恢复**清除旧错误与退避、检查 `/api/ping` 与 `/api/status`，给出 `토큰 확인 필요`、`같은 Wi‑Fi · 방화벽 확인`、`PC 깨우기(WOL)`（保存 MAC 时）或重试（Android·PWA）。`진단 로그 내보내기` 只保留应用/服务器版本、RTT、最后错误代码、Wi‑Fi 状态、已保存 PC/芯片数，令牌·认证头·配对 URL 机密为 `[REDACTED]`，MAC 为 `AA:BB:CC:••:••:••`，IP 为 `192.168.•.•`。JSON 备份在应用前校验 schema、版本、类型、大小、嵌套，显示问题字段与原因且失败时不做部分应用。Android 更新流式写入 `.part` 文件并显示进度，校验大小、SHA-256 与 APK 结构后才替换旧 APK，失败时提供 `다시 시도`。 设置标签页改为 Android 8 个、PWA 5 个可折叠分组：默认全部收起，标题右侧显示实时状态，一次只展开一个（功能不减，旋转后保留已展开分组）。锁定修饰键时按下不支持组合的键会提示已解除锁定，而不再悄悄解除。
 - **实际使用画面·键盘·Windows 启动修复（v0.1.9）**：对话框正文可滚动、底部按钮固定（最高为屏幕 85%），全面屏页面按 IME 内边距收缩，使输入框升到键盘上方，界面重绘后仍保留正在编辑的输入框焦点与键盘（Android）。Windows PowerShell 启动脚本在只装了 python 的电脑上也能正确传参、更新防火墙规则端口、找不到 LAN IP 时给出警告，PC /setup 页增加了无法连接时的检查清单（同一 Wi‑Fi、防火墙、Android 粘贴配对 URL、iPhone 添加到主屏幕）。PWA 在横屏时遵守刘海 Safe Area，手动浅色/深色主题会同步到 theme-color meta。
@@ -89,7 +91,7 @@
 在 Safari 打开二维码/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 添加到主屏幕**。
 
 ### 3) Android（OPD2515 等）
-安装 `PadRemote-0.1.12.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
+安装 `PadRemote-0.1.13.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
 
 ## 安全
 

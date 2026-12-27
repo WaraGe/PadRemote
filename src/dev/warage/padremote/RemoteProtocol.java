@@ -27,7 +27,7 @@ public final class RemoteProtocol {
   /** Default PC server port. */
   public static final int DEFAULT_PORT = 8765;
   /** Current server/app protocol version. */
-  public static final String VERSION = "0.1.12";
+  public static final String VERSION = "0.1.13";
   /** v0.0.7: maximum JSON nesting depth accepted when parsing a server reply (objects + arrays). */
   public static final int MAX_JSON_DEPTH = 64;
   /** v0.0.6: oldest PC server release that answers GET /api/ping with serverVersion/capabilities. */
@@ -57,7 +57,15 @@ public final class RemoteProtocol {
                   // arrow keys were already whitelisted from v0.0.1)
                   "m",
                   // v0.0.4: release Ctrl/Shift/Alt/Win on the PC (stuck-modifier sweep)
-                  "release_modifiers")));
+                  "release_modifiers",
+                  // v0.1.13 shortcut presets: the PC server validates every combo part by part
+                  // (padremote_core.parse_combo_action — same modifier / base-key tables as
+                  // KeyLock). Win+Shift+S capture, Win+Shift+←/→ move window to monitor,
+                  // Win+P display mode.
+                  ShortcutPresets.COMBO_CAPTURE,
+                  ShortcutPresets.COMBO_WINDOW_LEFT,
+                  ShortcutPresets.COMBO_WINDOW_RIGHT,
+                  ShortcutPresets.COMBO_DISPLAY_MODE)));
 
   /** Whitelisted media / volume key actions. */
   public static final Set<String> MEDIA_ACTIONS =
@@ -279,6 +287,10 @@ public final class RemoteProtocol {
     try {
       Parser p = new Parser(json);
       Object v = p.value();
+      p.ws();
+      // v0.1.13: RFC 8259 §2 — a document is one value, so trailing garbage ("{…} x") is not
+      // valid JSON and must not be accepted as a server reply.
+      if (p.i != json.length()) return Collections.emptyMap();
       if (v instanceof Map) {
         @SuppressWarnings("unchecked")
         Map<String, Object> m = (Map<String, Object>) v;
@@ -474,12 +486,23 @@ public final class RemoteProtocol {
         char c = s.charAt(i++);
         if (c == '"') return out.toString();
         if (c != '\\') {
+          // v0.1.13: RFC 8259 §7 — a raw control character (U+0000..U+001F) is invalid JSON.
+          if (c < 0x20) throw new IllegalArgumentException("control char in string");
           out.append(c);
           continue;
         }
         if (i >= s.length()) throw new IllegalArgumentException("escape");
         char e = s.charAt(i++);
         switch (e) {
+          case '"':
+            out.append('"');
+            break;
+          case '\\':
+            out.append('\\');
+            break;
+          case '/':
+            out.append('/');
+            break;
           case 'n':
             out.append('\n');
             break;
@@ -497,24 +520,54 @@ public final class RemoteProtocol {
             break;
           case 'u':
             if (i + 4 > s.length()) throw new IllegalArgumentException("unicode");
-            out.append((char) Integer.parseInt(s.substring(i, i + 4), 16));
+            // v0.1.13: exactly four ASCII hex digits (Integer.parseInt also accepted a sign and
+            // full-width / Arabic-Indic digits, which are not JSON escapes).
+            int code = 0;
+            for (int k = 0; k < 4; k++) {
+              int d = hexDigit(s.charAt(i + k));
+              if (d < 0) throw new IllegalArgumentException("unicode");
+              code = (code << 4) | d;
+            }
+            out.append((char) code);
             i += 4;
             break;
           default:
-            out.append(e);
+            // v0.1.13: RFC 8259 §7 allows only the escapes above; \x was silently read as x.
+            throw new IllegalArgumentException("bad escape");
         }
       }
       throw new IllegalArgumentException("unterminated");
     }
 
     Double number() {
+      // v0.1.13: RFC 8259 §6 number grammar — ["-"] ("0" | [1-9][0-9]*) ("." [0-9]+)?
+      // ([eE] [+-]? [0-9]+)?. The old scanner accepted 01, -01, 1., .5 and +1 (Double.parseDouble
+      // tolerates them) as if they were valid JSON.
       int start = i;
-      while (i < s.length()) {
-        char c = s.charAt(i);
-        if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E') i++;
-        else break;
+      if (i < s.length() && s.charAt(i) == '-') i++;
+      if (i >= s.length()) throw new IllegalArgumentException("number");
+      char first = s.charAt(i);
+      if (first == '0') {
+        i++;
+      } else if (first >= '1' && first <= '9') {
+        i++;
+        while (i < s.length() && asciiDigit(s.charAt(i))) i++;
+      } else {
+        throw new IllegalArgumentException("bad number at " + start);
       }
-      if (start == i) throw new IllegalArgumentException("number");
+      if (i < s.length() && s.charAt(i) == '.') {
+        i++;
+        int frac = i;
+        while (i < s.length() && asciiDigit(s.charAt(i))) i++;
+        if (i == frac) throw new IllegalArgumentException("bad number at " + start);
+      }
+      if (i < s.length() && (s.charAt(i) == 'e' || s.charAt(i) == 'E')) {
+        i++;
+        if (i < s.length() && (s.charAt(i) == '+' || s.charAt(i) == '-')) i++;
+        int exp = i;
+        while (i < s.length() && asciiDigit(s.charAt(i))) i++;
+        if (i == exp) throw new IllegalArgumentException("bad number at " + start);
+      }
       return Double.valueOf(s.substring(start, i));
     }
 
@@ -522,6 +575,19 @@ public final class RemoteProtocol {
       if (i >= s.length() || s.charAt(i) != ch) throw new IllegalArgumentException("expected " + ch);
       i++;
     }
+  }
+
+  /** v0.1.13: ASCII hex digit value 0..15, or -1 (same rule as AppUpdater / RemoteBackup). */
+  static int hexDigit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+  }
+
+  /** v0.1.13: ASCII decimal digit only (never Unicode digits). */
+  static boolean asciiDigit(char c) {
+    return c >= '0' && c <= '9';
   }
 
   private static int clamp(int v, int lo, int hi) {

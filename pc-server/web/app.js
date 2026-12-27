@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.12";
+  var APP_VERSION = "0.1.13";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -91,8 +91,24 @@
   // (Unified Remote custom actions benchmark). One combo is one self-contained request, so no
   // key is ever left held on the PC; clearing the lock sends release_modifiers as a sweep.
   var COMBO_MODIFIERS = ["ctrl", "shift", "alt", "win"];
-  var KEY_ACTIONS = ["enter", "esc", "backspace", "delete", "tab", "space", "win", "alt_tab", "ctrl_c", "ctrl_v", "ctrl_a", "ctrl_z", "ctrl_s", "arrow_left", "arrow_up", "arrow_down", "arrow_right", "show_desktop", "copy", "paste", "f11", "ctrl_w", "ctrl_shift_t", "alt_f4", "m", "release_modifiers"];
-  var KEY_LABELS = { enter: "Enter", esc: "Esc", backspace: "Backspace", delete: "Delete", tab: "Tab", space: "Space", win: "Win", alt_tab: "Alt+Tab", ctrl_c: "Ctrl+C", ctrl_v: "Ctrl+V", ctrl_a: "Ctrl+A", ctrl_z: "Ctrl+Z", ctrl_s: "Ctrl+S", arrow_left: "←", arrow_up: "↑", arrow_down: "↓", arrow_right: "→", show_desktop: "바탕 화면 (Win+D)", copy: "복사 (Ctrl+C)", paste: "붙여넣기 (Ctrl+V)", f11: "F11 전체화면", ctrl_w: "Ctrl+W", ctrl_shift_t: "Ctrl+Shift+T", alt_f4: "Alt+F4", m: "M 음소거", release_modifiers: "수정 키 모두 해제" };
+  var KEY_ACTIONS = ["enter", "esc", "backspace", "delete", "tab", "space", "win", "alt_tab", "ctrl_c", "ctrl_v", "ctrl_a", "ctrl_z", "ctrl_s", "arrow_left", "arrow_up", "arrow_down", "arrow_right", "show_desktop", "copy", "paste", "f11", "ctrl_w", "ctrl_shift_t", "alt_f4", "m", "release_modifiers", "combo:shift+win+s", "combo:shift+win+left", "combo:shift+win+right", "combo:win+p"];
+  var KEY_LABELS = { enter: "Enter", esc: "Esc", backspace: "Backspace", delete: "Delete", tab: "Tab", space: "Space", win: "Win", alt_tab: "Alt+Tab", ctrl_c: "Ctrl+C", ctrl_v: "Ctrl+V", ctrl_a: "Ctrl+A", ctrl_z: "Ctrl+Z", ctrl_s: "Ctrl+S", arrow_left: "←", arrow_up: "↑", arrow_down: "↓", arrow_right: "→", show_desktop: "바탕 화면 (Win+D)", copy: "복사 (Ctrl+C)", paste: "붙여넣기 (Ctrl+V)", f11: "F11 전체화면", ctrl_w: "Ctrl+W", ctrl_shift_t: "Ctrl+Shift+T", alt_f4: "Alt+F4", m: "M 음소거", release_modifiers: "수정 키 모두 해제", "combo:shift+win+s": "Win+Shift+S 캡처", "combo:shift+win+left": "Win+Shift+← 창 이동", "combo:shift+win+right": "Win+Shift+→ 창 이동", "combo:win+p": "Win+P 화면 모드" };
+  // v0.1.13: one-line shortcut presets — same list, order and whitelist as Android
+  // ShortcutPresets (pc-server padremote_core.parse_combo_action validates every combo).
+  var SHORTCUT_PRESETS = [
+    { id: "alt_tab", label: "Alt+Tab", action: "alt_tab", kind: "key" },
+    { id: "capture", label: "Win+Shift+S 캡처", action: "combo:shift+win+s", kind: "key" },
+    { id: "copy", label: "Ctrl+C", action: "ctrl_c", kind: "key" },
+    { id: "paste", label: "Ctrl+V", action: "ctrl_v", kind: "key" },
+    { id: "desktop", label: "바탕 화면", action: "show_desktop", kind: "key" },
+    { id: "media_prev", label: "이전", action: "prev", kind: "media" },
+    { id: "media_play", label: "재생 · 일시정지", action: "play_pause", kind: "media" },
+    { id: "media_next", label: "다음", action: "next", kind: "media" },
+    { id: "mon_left", label: "Win+Shift+← 창 이동", action: "combo:shift+win+left", kind: "key" },
+    { id: "mon_right", label: "Win+Shift+→ 창 이동", action: "combo:shift+win+right", kind: "key" },
+    { id: "screen_mode", label: "Win+P 화면 모드", action: "combo:win+p", kind: "key" }
+  ];
+  var MEDIA_ACTIONS = ["play_pause", "next", "prev", "stop", "mute", "vol_up", "vol_down"];
   var BASE_KEY_BY_ACTION = { enter: "enter", esc: "esc", backspace: "backspace", delete: "delete", tab: "tab", space: "space", arrow_left: "left", arrow_right: "right", arrow_up: "up", arrow_down: "down", f11: "f11", m: "m" };
   var activeMods = [];
   var MAX_CHIPS = 8;
@@ -1536,6 +1552,71 @@
     });
   })();
 
+  // ------------------------------------------------------------------ shortcut presets (v0.1.13)
+  // Unified Remote "Quick Actions" benchmark: a favourite button can be pinned as a chip.
+  // Long-press (550 ms) a key preset → add it to 내 단축키 칩; a short tap sends it. Media
+  // presets go to /api/media and are never pinned (chips only carry /api/key actions).
+
+  function pinPresetChip(action, label) {
+    if (KEY_ACTIONS.indexOf(action) < 0) return false;
+    if (keyChips.some(function (c) { return c.action === action; })) {
+      toast("이미 저장된 단축키예요.");
+      return false;
+    }
+    if (keyChips.length >= MAX_CHIPS) {
+      toast("단축키 칩은 최대 " + MAX_CHIPS + "개까지 저장할 수 있어요.");
+      return false;
+    }
+    var text = label || KEY_LABELS[action] || action;
+    keyChips.push({ label: text, action: action });
+    saveKeyChips();
+    renderKeyChips();
+    haptic(12);
+    toast("단축키 칩을 추가했어요: " + text);
+    return true;
+  }
+
+  function sendPreset(action, kind) {
+    haptic(8);
+    if (kind === "media") {
+      if (MEDIA_ACTIONS.indexOf(action) < 0) return;
+      api("/api/media", { action: action });
+      return;
+    }
+    sendKeyAction(action);
+  }
+
+  function wireShortcutPresets() {
+    $$("[data-preset]").forEach(function (b) {
+      var action = b.getAttribute("data-preset");
+      var kind = b.getAttribute("data-preset-kind") || "key";
+      var timer = null;
+      var longFired = false;
+      function cancel() {
+        if (timer) { clearTimeout(timer); timer = null; }
+      }
+      if (kind === "key") {
+        b.addEventListener("pointerdown", function () {
+          longFired = false;
+          cancel();
+          timer = setTimeout(function () {
+            timer = null;
+            longFired = true;
+            pinPresetChip(action, b.textContent);
+          }, 550);
+        });
+        b.addEventListener("pointerup", cancel);
+        b.addEventListener("pointercancel", cancel);
+        b.addEventListener("pointerleave", cancel);
+        b.addEventListener("contextmenu", function (e) { if (e && e.preventDefault) e.preventDefault(); });
+      }
+      b.addEventListener("click", function () {
+        if (longFired) { longFired = false; return; }
+        sendPreset(action, kind);
+      });
+    });
+  }
+
   // ------------------------------------------------------------------ power + opaque confirm dialog
 
   var pendingPower = null;
@@ -2572,6 +2653,13 @@
    * "PRIVATE KEY BLOCK") — same rule as Android DiagnosticReport.PRIVATE_KEY_BLOCK.
    */
   var REPORT_PEM_KEY = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/gi;
+  // v0.1.13: quoted secret key/value pairs ("password":"…", "token": "…", "cookie":"…",
+  // session_id) — parity with Android DiagnosticReport.KEY_VALUE_SECRET. The separator may be
+  // preceded by the key's closing quote; a quoted value keeps its quotes around [REDACTED].
+  var REPORT_KV_SECRET = /\b(token|secret|password|passwd|pwd|auth|authorization|x-padremote-token|api[_-]?key|cookie|set-cookie|session[_-]?id|sessionid|private[_-]?key|access[_-]?token|refresh[_-]?token)("?\s*[:=]\s*)("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|[^\s,;&"']+)/gi;
+  // v0.1.13: an HTTP Cookie / Set-Cookie header holds several name=value pairs on one line;
+  // the whole header value is redacted (parity with Android DiagnosticReport.COOKIE_HEADER).
+  var REPORT_COOKIE_HEADER = /\b((?:set-)?cookie\s*:\s*)([^\r\n]+)/gi;
 
   /** Masks a MAC: keeps the first three octets (AA:BB:CC:••:••:••). */
   function reportMaskMac(mac) {
@@ -2607,7 +2695,13 @@
     s = s.replace(REPORT_PEM_KEY, "[REDACTED]");
     s = s.replace(/\b(bearer)\s+([A-Za-z0-9._~+/=-]{6,})/gi, "$1 [REDACTED]");
     s = s.replace(/([?&](?:token|key|secret|auth|password|passwd|pwd)=)([^&#\s]+)/gi, "$1[REDACTED]");
-    s = s.replace(/\b(token|secret|password|passwd|pwd|auth|authorization|x-padremote-token|api[_-]?key)(\s*[:=]\s*)([^\s,;]+)/gi, "$1$2[REDACTED]");
+    s = s.replace(REPORT_COOKIE_HEADER, "$1[REDACTED]");
+    // v0.1.13: one key/value rule for bare AND quoted pairs ("password":"…", "token": "…",
+    // "cookie":"…", session_id …). A quoted value keeps its quotes around [REDACTED].
+    s = s.replace(REPORT_KV_SECRET, function (m, key, sep, val) {
+      var q = (val.length >= 2 && (val.charAt(0) === "\"" || val.charAt(0) === "'") && val.charAt(val.length - 1) === val.charAt(0)) ? val.charAt(0) : "";
+      return key + sep + (q ? q + "[REDACTED]" + q : "[REDACTED]");
+    });
     s = s.replace(/[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(\.[A-Za-z0-9_-]{4,})?/g, "[REDACTED]");
     s = s.replace(/\b[0-9a-fA-F]{24,}\b/g, "[REDACTED]");
     s = s.replace(/[A-Za-z0-9+/=_-]{24,}/g, function (run) {
@@ -2863,6 +2957,7 @@
     renderKeyChips();
     initSettingsGroups();
     updateSettingsSubtitles();
+    wireShortcutPresets();
     selectTab("pad");
     // Quietly confirm a saved connection on launch, like the Android app, then poll RTT.
     if (configured()) {

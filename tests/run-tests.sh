@@ -31,6 +31,7 @@ mkdir -p build/test-classes
   src/dev/warage/padremote/TrackpadMath.java \
   src/dev/warage/padremote/ClipHistory.java \
   src/dev/warage/padremote/KeyLock.java \
+  src/dev/warage/padremote/ShortcutPresets.java \
   src/dev/warage/padremote/QuickChips.java \
   src/dev/warage/padremote/ProfileStatus.java \
   src/dev/warage/padremote/ConnectionDiagnostics.java \

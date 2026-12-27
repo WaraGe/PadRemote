@@ -349,6 +349,34 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
 /* ---------- modifier lock + quick chips (v0.0.4) ---------- */
 .mod-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
 .btn.mod.is-active { background: var(--primary); color: var(--on-primary); outline: 2px solid var(--primary); }
+/* v0.1.13: one-line shortcut preset strip — horizontal scroll, never wraps or clips. On a 360px
+   phone the pills keep their full label and scroll sideways; on a tablet landscape all fit in a
+   row. Same 36px pill height as .chip-main. */
+.preset-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin-top: 6px;
+  padding-bottom: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  max-width: 100%;
+}
+.preset-strip::-webkit-scrollbar { display: none; }
+.btn.preset {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+}
 .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .chip {
   display: inline-flex;
@@ -604,6 +632,8 @@ html[data-theme="light"] .dock-indicator {
   .page-head h1 { font-size: 20px; }
   .btn { font-size: 13px; padding: 8px 8px; }
   .btn.key { font-size: 11.5px; padding: 6px 2px; }
+  .btn.preset { font-size: 11.5px; padding: 6px 10px; }
+  .preset-strip { gap: 4px; }
   .keygrid { gap: 4px; }
   .mod-row { gap: 4px; }
   .badge { font-size: 12px; }
@@ -645,7 +675,7 @@ html[data-theme="light"] .dock-indicator {
   .status-card { min-height: 44px; padding: 8px 14px; }
 }
 @media (min-width: 640px) {
-  /* v0.1.12 (kept from v0.1.9): on an iPhone in landscape the notch / home indicator takes ~44 px on each side —
+  /* v0.1.13 (kept from v0.1.9): on an iPhone in landscape the notch / home indicator takes ~44 px on each side —
      the old fixed 28 px padding overrode the safe-area inset and put cards under the notch. */
   .pages { padding-left: max(28px, env(safe-area-inset-left, 0px)); padding-right: max(28px, env(safe-area-inset-right, 0px)); }
 }
