@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.16";
+  public static final String USER_AGENT = "PadRemote/0.1.17";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -868,6 +868,10 @@ public final class AppUpdater {
 
     /** v0.1.13: one root value with only whitespace after it (RFC 8259 §2). */
     Object parseDocument() {
+      // v0.1.17: tolerate ONE UTF-8 BOM only at the very start of the document. ws() no longer
+      // treats U+FEFF as whitespace (RFC 8259 allows only SP/HTAB/LF/CR), so a BOM between
+      // tokens or inside an object ({"tag_name"\uFEFF:"v1"}) is rejected as malformed JSON.
+      if (s.length() > 0 && s.charAt(0) == '\uFEFF') i = 1;
       Object v = parseValue();
       ws();
       if (i != s.length()) throw new IllegalArgumentException("trailing data at " + i);
@@ -877,7 +881,7 @@ public final class AppUpdater {
     private void ws() {
       while (i < s.length()) {
         char c = s.charAt(i);
-        if (c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == '\uFEFF') i++;
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t') i++;
         else break;
       }
     }
@@ -906,6 +910,9 @@ public final class AppUpdater {
         if (i >= s.length() || s.charAt(i) != ':')
           throw new IllegalArgumentException("expected : at " + i);
         i++;
+        // v0.1.17: duplicate object keys are refused instead of silently letting the last
+        // one win (a smuggled second "tag_name"/"assets" must not replace the first).
+        if (map.containsKey(key)) throw new IllegalArgumentException("duplicate key: " + key);
         map.put(key, parseValue());
         ws();
         if (i >= s.length()) throw new IllegalArgumentException("unterminated object");

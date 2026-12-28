@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.16";
+  var APP_VERSION = "0.1.17";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -60,6 +60,7 @@
     tapClick: true,
     naturalScroll: true,
     haptics: true,
+    keepAwake: true,
     dockGlass: 50,
     cardGlass: 20
   };
@@ -500,7 +501,54 @@
     renderServerCompat();
     renderBackupLast();
     updateSettingsSubtitles();
+    updateKeepAwake();
   }
+
+  // ------------------------------------------------------------------ screen wake lock (v0.1.17)
+  // KDE Connect "Keep screen on while using the presenter plugin" benchmark: while this
+  // phone/tablet is actually connected to the PC, keep the screen awake so the trackpad is
+  // ready; release it on disconnect, when the tab is hidden, or when the toggle is off. Uses
+  // the standard Screen Wake Lock API (no extra permission) and silently no-ops on browsers
+  // that do not support it.
+  var wakeLockSentinel = null;
+  var wakeLockPending = false;
+
+  function keepAwakeWanted() {
+    return !!settings.keepAwake && configured() && !!conn.connected && !document.hidden;
+  }
+
+  function releaseWakeLock() {
+    var sentinel = wakeLockSentinel;
+    wakeLockSentinel = null;
+    if (sentinel && typeof sentinel.release === "function") {
+      try {
+        var r = sentinel.release();
+        if (r && typeof r.catch === "function") r.catch(function () {});
+      } catch (e) {}
+    }
+  }
+
+  function updateKeepAwake() {
+    var want = keepAwakeWanted();
+    if (!want) { releaseWakeLock(); return; }
+    if (wakeLockSentinel || wakeLockPending) return;
+    if (typeof navigator === "undefined" || !navigator.wakeLock || typeof navigator.wakeLock.request !== "function") return;
+    wakeLockPending = true;
+    try {
+      var p = navigator.wakeLock.request("screen");
+      if (p && typeof p.then === "function") {
+        p.then(function (sentinel) {
+          wakeLockPending = false;
+          wakeLockSentinel = sentinel || null;
+          if (!keepAwakeWanted()) releaseWakeLock();
+        }, function () { wakeLockPending = false; wakeLockSentinel = null; });
+      } else {
+        wakeLockPending = false;
+        wakeLockSentinel = p || null;
+      }
+    } catch (e) { wakeLockPending = false; wakeLockSentinel = null; }
+  }
+
 
   // ------------------------------------------------------------------ server compatibility (v0.0.6)
   // GET /api/ping reports serverVersion / apiVersion / capabilities. A 0.0.5 PC server answers
@@ -938,6 +986,7 @@
       pingSeq++;
       pingBusy = false;
       stopPing();
+      updateKeepAwake();
       return;
     }
     // v0.1.2: adopt connection details another tab / a re-pairing link wrote while hidden
@@ -947,12 +996,14 @@
     pingSeq++;
     pingBusy = false;
     if (configured()) { pingDelay = PING_MS; pingNow(); }
+    updateKeepAwake();
   });
   window.addEventListener("pagehide", function () {
     releaseDragLock(true);
     clearMods(true);
     resetPointerGesture();
     restoreAllCopyFeedback();
+    releaseWakeLock();
   });
 
   // ------------------------------------------------------------------ trackpad
@@ -1295,17 +1346,20 @@
 
   function bindToggle(id, key) {
     var el = $(id);
+    if (!el) return;
     el.checked = !!settings[key];
     el.addEventListener("change", function () {
       settings[key] = el.checked;
       saveSettings();
       updateSettingsSubtitles();
       if (key === "haptics" && el.checked) haptic(12);
+      if (key === "keepAwake") updateKeepAwake();
     });
   }
   bindToggle("setTapClick", "tapClick");
   bindToggle("setNaturalScroll", "naturalScroll");
   bindToggle("setHaptics", "haptics");
+  bindToggle("setKeepAwake", "keepAwake");
 
   $("themeBtn").addEventListener("click", function () {
     settings.theme = effectiveDark() ? "light" : "dark";
@@ -2180,7 +2234,7 @@
     var port = Number(d.port);
     if (!(port >= 1 && port <= 65535) || Math.round(port) !== port) port = 8765;
     var endpoint = (host || "?") + ":" + port;
-    var label = diagOneLine(d.label, 64);
+    var label = diagOneLine(reportRedactSecrets(diagOneLine(d.label, 256)), 64);
     lines.push(label ? "PC: " + label + " (" + endpoint + ")" : "PC: " + endpoint);
     if (!d.configured) {
       lines.push("설정: PC 주소나 토큰이 비어 있어요");
@@ -2363,6 +2417,7 @@
     if ($("setTapClick")) $("setTapClick").checked = !!settings.tapClick;
     if ($("setNaturalScroll")) $("setNaturalScroll").checked = !!settings.naturalScroll;
     if ($("setHaptics")) $("setHaptics").checked = !!settings.haptics;
+    if ($("setKeepAwake")) $("setKeepAwake").checked = !!settings.keepAwake;
   }
 
   /**
@@ -2888,11 +2943,21 @@
   // myPassword=, sessionId=, xApiKey=, privateKey= — quoted JSON keys too). Case-sensitive so it
   // can tell myToken from the plain word "mytoken" (parity with Android DiagnosticReport.
   // CAMEL_SECRET_PAIR). No lookbehind (older Safari): the previous character is the prefix group.
-  var REPORT_CAMEL_SECRET = /(^|[^A-Za-z0-9_])((?:[a-z0-9]+[_-])*(?:(?:[A-Za-z][a-zA-Z0-9]*)?(?:Token|Secret|Password|Passwd|ApiKey|PrivateKey|SessionId|SessionID|Credential|Signature)|sessionId|sessionID|SessionID|apiKey))(["']?[ \t]*[:=][ \t]*)("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|[^\s,;&"']+)/g;
-  var REPORT_KV_SECRET = /(^|[^A-Za-z0-9])((?:[a-z0-9]+[_-])*(?:token|secret|password|passwd|pwd|auth|authorization|x-padremote-token|api[_-]?key|apikey|cookie|set-cookie|session[_-]?id|sessionid|private[_-]?key|access[_-]?token|refresh[_-]?token))(\b["']?[ \t]*[:=][ \t]*)("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|[^\s,;&"']+)/gi;
+  // v0.1.17: PascalCase prefixes (AccessToken, XApiKey, IdToken, AuthToken), trailing digits
+  // (myAccessToken2, apiKey2), quoted values with spaces/escapes, and Unicode horizontal blanks
+  // around the separator (clientSecret\u00A0=) — ported from PadGuard v0.2.2's masking audit.
+  var REPORT_CAMEL_SECRET = /(^|[^A-Za-z0-9_])((?:(?:[A-Za-z][a-zA-Z0-9]*)?(?:Token|Secret|Password|Passwd|ApiKey|apiKey|PrivateKey|Credential|Signature|SessionId|SessionID)|sessionId|sessionID|SessionId|apiKey)(?:[0-9]+)?)\b(["']?[ \t\u00A0\u1680\u180E\u2000-\u200D\u202F\u205F\u3000\uFEFF]*[:=][ \t\u00A0\u1680\u180E\u2000-\u200D\u202F\u205F\u3000\uFEFF]*)((?:"(?:[^"\\]|\\.){0,1024}"|'(?:[^'\\]|\\.){0,1024}'|"[^\r\n]*|'[^\r\n]*|[^ \t\r\n,;&"']+))/g;
+  // v0.1.17: joined auth prefixes without a separator (accesstoken, authtoken, refreshtoken,
+  // clientsecret, userpassword, idtoken, sessiontoken — lower-case and ALL-CAPS), trailing digits
+  // (token2, password1, access_token2, apiKey2), extra joined segments (access_token_v2,
+  // client_secret_key), an array suffix (token[]), Unicode blanks around the separator, and a
+  // quoted value with spaces/escapes. Ordinary words stay untouched: mytoken=5, MYTOKEN=5,
+  // tokenize, Secretary, PasswordManager, SessionIdle.
+  var REPORT_KV_SECRET = /(^|[^A-Za-z0-9])((?:[a-z0-9]+[_-])*(?:(?:access|refresh|auth|oauth|id|api|session|client|user|login|account|service|app|device|push|fcm|csrf|xsrf|jwt|sso|bearer|sign|signing|root|admin|db|database|master|private|public|shared|security|personal|pass|backup|recovery|sync|local|remote|webhook|bot|server|token|password|secret|credential)?(?:token|password|passwd|pwd|secret|api[_-]?key|apikey|auth(?:orization)?|x-padremote-token|cookie|set-cookie|session[_-]?id|sessionid|session(?:[_-]?id)?|private[_-]?key|credential|passphrase)(?:[_-][a-z0-9]+|[0-9]+)*))\b(?:\[[0-9a-z_\-]*\])?(["']?[ \t\u00A0\u1680\u180E\u2000-\u200D\u202F\u205F\u3000\uFEFF]*[:=][ \t\u00A0\u1680\u180E\u2000-\u200D\u202F\u205F\u3000\uFEFF]*)((?:"(?:[^"\\]|\\.){0,1024}"|'(?:[^'\\]|\\.){0,1024}'|"[^\r\n]*|'[^\r\n]*|[^ \t\r\n,;&"']+))/gi;
   // v0.1.13: an HTTP Cookie / Set-Cookie header holds several name=value pairs on one line;
   // the whole header value is redacted (parity with Android DiagnosticReport.COOKIE_HEADER).
-  var REPORT_COOKIE_HEADER = /\b((?:set-)?cookie\s*:\s*)([^\r\n]+)/gi;
+  // v0.1.17: only horizontal blanks (Unicode included) between Cookie and ':' — never a newline.
+  var REPORT_COOKIE_HEADER = /\b((?:set-)?cookie[ \t\u00A0\u1680\u180E\u2000-\u200D\u202F\u205F\u3000\uFEFF]*:[ \t\u00A0\u1680\u180E\u2000-\u200D\u202F\u205F\u3000\uFEFF]*)([^\r\n]+)/gi;
 
   /** Masks a MAC: keeps the first three octets (AA:BB:CC:••:••:••). */
   function reportMaskMac(mac) {
@@ -2926,7 +2991,7 @@
     var s = stripLoneSurrogates(text);
     if (!s) return "";
     s = s.replace(REPORT_PEM_KEY, "[REDACTED]");
-    s = s.replace(/\b(bearer)\s+([A-Za-z0-9._~+/=-]{6,})/gi, "$1 [REDACTED]");
+    s = s.replace(/\b(bearer|basic)[ \t\u00A0\u1680\u180E\u2000-\u200D\u202F\u205F\u3000\uFEFF]+([A-Za-z0-9._~+/=-]{6,})/gi, "$1 [REDACTED]");
     s = s.replace(/([?&](?:token|key|secret|auth|password|passwd|pwd)=)([^&#\s]+)/gi, "$1[REDACTED]");
     s = s.replace(REPORT_COOKIE_HEADER, "$1[REDACTED]");
     // v0.1.15: lowerCamelCase secret keys first (case-sensitive; leaves mytoken=5 / privacy key).
@@ -2973,7 +3038,7 @@
     var port = Number(d.port);
     if (!(port >= 1 && port <= 65535) || Math.round(port) !== port) port = 8765;
     var endpoint = (host ? reportMaskHost(host) : "?") + ":" + port;
-    var label = diagOneLine(reportRedactSecrets(d.label), 64);
+    var label = diagOneLine(reportRedactSecrets(diagOneLine(d.label, 256)), 64);
     lines.push(label ? "PC: " + label + " (" + endpoint + ")" : "PC: " + endpoint);
     var err = diagOneLine(d.lastErrorTag, 24).toLowerCase().replace(/[^a-z0-9_-]/g, "");
     var state;

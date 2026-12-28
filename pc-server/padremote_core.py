@@ -19,7 +19,7 @@ import time
 import unicodedata
 import urllib.parse
 
-VERSION = "0.1.16"
+VERSION = "0.1.17"
 # v0.0.6: wire API level reported by GET /api/ping and GET /api/status. An older PC server
 # (0.0.5 and earlier) answers /api/ping with 405 and has no serverVersion/capabilities fields,
 # so the Android app and the PWA can tell the user to update the PC server.
@@ -155,11 +155,12 @@ def is_loopback_address(host):
     """True only for a real loopback peer address (IPv4 127.0.0.0/8, IPv6 ::1, IPv4-mapped).
 
     Handles every textual form a dual-stack listener can report, e.g. ``::1``,
-    ``0:0:0:0:0:0:0:1``, ``::ffff:127.0.0.1`` and ``::ffff:7f00:1``; zone ids are stripped.
+    ``0:0:0:0:0:0:0:1``, ``::ffff:127.0.0.1`` and ``::ffff:7f00:1``; zone ids are stripped and
+    brackets, upper-case hex and surrounding whitespace are tolerated (v0.1.17).
     """
     if not host:
         return False
-    text = str(host).strip()
+    text = _strip_host_brackets(host).strip()
     if "%" in text:
         text = text.split("%", 1)[0]
     try:
@@ -201,12 +202,60 @@ def format_host_for_url(host):
     return "[" + h + "]" if is_ipv6_host(h) else h
 
 
+def _valid_zone_id(zone):
+    """True for an RFC 4007 / 6874 IPv6 zone id suffix (``12``, ``eth0``, ``Wi-Fi`` …) (v0.1.17).
+
+    The zone is copied into URLs, QR payloads and the banner, so it must stay a bare interface
+    name/index: 1..64 ASCII letters/digits/``. _ ~ -`` only. A ``/``, ``]``, ``%``, whitespace or
+    control character (e.g. ``fe80::1%12/../../x`` or ``fe80::1%``) used to pass simply because
+    only the part before ``%`` was parsed as an IP address.
+    """
+    if not zone or len(zone) > 64:
+        return False
+    return all(
+        ("a" <= ch <= "z") or ("A" <= ch <= "Z") or ("0" <= ch <= "9") or ch in "._~-"
+        for ch in zone
+    )
+
+
+def _split_ipv6_zone(text):
+    """(base, zone) for an IPv6 literal with an optional ``%zone`` suffix, or (text, None)."""
+    if "%" not in text:
+        return text, None
+    base, zone = text.split("%", 1)
+    return base, zone
+
+
+def canonical_bind_host(host):
+    """Canonical text of a --host listen address for URLs/QR (v0.1.17).
+
+    IPv6 literals are compressed and lower-cased (``0:0:0:0:0:0:0:1`` → ``::1``,
+    ``FE80:0::1%12`` → ``fe80::1%12``) and brackets are removed; IPv4 literals are canonicalised;
+    host names are kept as typed. Input that is not an IP literal is returned stripped.
+    """
+    text = _strip_host_brackets(host).strip()
+    if not text:
+        return ""
+    base, zone = _split_ipv6_zone(text)
+    try:
+        ip = ipaddress.ip_address(base)
+    except ValueError:
+        return text
+    if zone is not None:
+        if not isinstance(ip, ipaddress.IPv6Address) or not _valid_zone_id(zone):
+            return text
+        return "%s%%%s" % (ip, zone)
+    return str(ip)
+
+
 def is_valid_bind_host(host):
     """True for a listen address: IPv4/IPv6 literal, ``localhost`` or a plain host name.
 
     Refuses what a user might type by mistake — ``192.168.0.5:8765`` (a port glued to the
     host), a URL with a scheme, a path or whitespace — so ``--host`` fails with a clear message
-    instead of an obscure gaierror.
+    instead of an obscure gaierror. v0.1.17: an IPv6 zone id must be a bare interface name or
+    index (``fe80::1%12`` / ``fe80::1%Wi-Fi``) — empty zones, zones on IPv4 and zones holding
+    path/bracket/control characters are refused.
     """
     if not isinstance(host, str):
         return False
@@ -215,11 +264,17 @@ def is_valid_bind_host(host):
         return False
     if h.startswith("[") and h.endswith("]"):
         h = h[1:-1]
+    base, zone = _split_ipv6_zone(h)
     try:
-        ipaddress.ip_address(h.split("%", 1)[0] if "%" in h else h)
-        return True
+        ip = ipaddress.ip_address(base)
     except ValueError:
-        pass
+        ip = None
+    if ip is not None:
+        if zone is None:
+            return True
+        return isinstance(ip, ipaddress.IPv6Address) and _valid_zone_id(zone)
+    if zone is not None:
+        return False  # a zone suffix only belongs to an IPv6 literal
     if h.lower() == "localhost":
         return True
     if any(ch in h for ch in ":/@\\"):
@@ -275,10 +330,14 @@ def classify_bind_host(host):
         return "specific"
     if text.lower().rstrip(".") == "localhost":
         return "loopback"
-    base = text.split("%", 1)[0] if "%" in text else text
+    base, zone = _split_ipv6_zone(text)
+    if zone is not None and not _valid_zone_id(zone):
+        return "specific"  # malformed zone id is never a loopback/any bind
     try:
         ip = ipaddress.ip_address(base)
     except ValueError:
+        return "specific"
+    if zone is not None and not isinstance(ip, ipaddress.IPv6Address):
         return "specific"
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
@@ -304,6 +363,36 @@ def _clean_lan_ip(value):
     if ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local:
         return ""
     return str(ip)
+
+
+def is_virtual_adapter(name):
+    """True for a virtual / VPN / loopback-pseudo adapter name (v0.1.17).
+
+    Adapter friendly names differ by OS and language, so this matches well-known virtual
+    interface names case-insensitively (Docker ``docker0``/``br-…``, ``veth…``, Hyper-V
+    ``vEthernet (WSL)``/``Default Switch``, VMware ``VMnet1/8``, VirtualBox ``VirtualBox
+    Host-Only Network``, Tailscale/ZeroTier/WireGuard/OpenVPN ``tun0``/``utun3``, ``wg0``,
+    ``ppp0``, Windows ``Teredo``/``ISATAP``/``Loopback Pseudo-Interface``, Android USB tethering
+    ``rndis0`` …). Such addresses are still listed as "other addresses" but are never chosen as
+    the route-preferred pairing address when a physical adapter exists.
+    """
+    text = str(name or "").strip().lower()
+    if not text:
+        return False
+    for hint in (
+        "docker", "veth", "br-", "virbr", "vmware", "vmnet", "virtualbox", "vbox",
+        "hyper-v", "vethernet", "wsl", "default switch", "tailscale", "zerotier",
+        "wireguard", "openvpn", "ppp", "utun", "awdl", "llw", "bridge", "podman",
+        "loopback", "pseudo", "bluetooth", "teredo", "isatap", "tunnel", "tap-",
+        "tun", "wg", "vpn", "hamachi", "radmin", "npcap", "virtual", "가상", "host-only",
+        "rndis", "meta", "clash", "sing-box", "mihomo", "wintun", "l2tp", "pptp",
+        "docker_gwbridge", "br0", "vnic", "npcap loopback", "mobile hotspot", "mh-",
+    ):
+        if hint in text:
+            return True
+    if text.startswith(("tap", "tun", "wg", "utun", "ppp", "br", "veth", "docker")):
+        return True
+    return False
 
 
 class LanAddress:
@@ -356,7 +445,7 @@ def _loopback_local_host(bind_host):
     text = _strip_host_brackets(bind_host).strip()
     if text.lower().rstrip(".") == "localhost":
         return "127.0.0.1"
-    base = text.split("%", 1)[0] if "%" in text else text
+    base, _zone = _split_ipv6_zone(text)
     try:
         ip = ipaddress.ip_address(base)
     except ValueError:
@@ -435,9 +524,17 @@ class AccessPlan:
         """
         if not address:
             return False
-        if is_loopback_address(address):
+        # v0.1.17: a peer is judged only on a real IP address. A non-IP string (a forged
+        # "localhost", a host name or junk text) is never a same-PC peer — normalize_client_
+        # address() keeps unparseable text as lower-case, which must not match an own-name.
+        text = _strip_host_brackets(address).strip()
+        if not text:
+            return False
+        if is_loopback_address(text):
             return True
-        norm = normalize_client_address(address)
+        norm = normalize_client_address(text)
+        if not norm:
+            return False
         hosts = [self.local_host, self.remote_host] + [a.ip for a in self.addresses]
         for host in hosts:
             if host and normalize_client_address(host) == norm:
@@ -468,7 +565,9 @@ def resolve_access(bind_host, addresses=None, primary_ip=None):
     preferred = _clean_lan_ip(primary_ip) if primary_ip else ""
 
     if mode == "specific":
-        host = _strip_host_brackets(raw).strip()
+        # v0.1.17: canonical IPv6 (compressed/lower-case, brackets & zone kept clean) so the
+        # banner, /setup URL and QR all show the same address text the server actually bound.
+        host = canonical_bind_host(raw)
         host_key = normalize_client_address(host)
         adapter = ""
         for item in entries:
@@ -486,17 +585,32 @@ def resolve_access(bind_host, addresses=None, primary_ip=None):
         pref_key = normalize_client_address(preferred)
         for i, item in enumerate(ordered):
             if normalize_client_address(item.ip) == pref_key:
-                chosen = ordered.pop(i)
+                item = ordered[i]
+                # v0.1.17: a route-preferred address on a virtual/VPN adapter (Docker, WSL,
+                # Hyper-V, Tailscale/ZeroTier, VPN tunnel …) is usually unreachable from the
+                # phone, so it must not become the QR / pairing address while a physical
+                # Wi-Fi/Ethernet IPv4 address exists. It stays listed as another address.
+                if not is_virtual_adapter(item.adapter):
+                    chosen = ordered.pop(i)
                 break
-        if chosen is None:
+        if chosen is None and not any(
+            normalize_client_address(item.ip) == pref_key for item in entries
+        ):
             chosen = LanAddress(preferred, "")
     if chosen is None:
-        for i, item in enumerate(ordered):
-            if not is_ipv6_host(item.ip):
-                chosen = ordered.pop(i)
+        # Physical IPv4 first, then any IPv4, then a physical IPv6 ULA, then the first entry.
+        for want in (
+            lambda it: not is_virtual_adapter(it.adapter) and not is_ipv6_host(it.ip),
+            lambda it: not is_ipv6_host(it.ip),
+            lambda it: not is_virtual_adapter(it.adapter),
+            lambda it: True,
+        ):
+            for i, item in enumerate(ordered):
+                if want(item):
+                    chosen = ordered.pop(i)
+                    break
+            if chosen is not None:
                 break
-        if chosen is None and ordered:
-            chosen = ordered.pop(0)
         if chosen is None:
             return AccessPlan(raw, "any", local, None, (), "no_lan_address")
     return AccessPlan(raw, "any", local, chosen.ip, [chosen] + ordered, "")

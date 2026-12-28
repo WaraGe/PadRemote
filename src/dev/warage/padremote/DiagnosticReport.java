@@ -86,26 +86,84 @@ public final class DiagnosticReport {
    * lowercase words ({@code mytoken=5}, {@code privacy key note}, {@code tokenize}) stay as they
    * are. Ported from NextStop's v0.1.16 audit.
    */
-  private static final Pattern CAMEL_SECRET_PAIR = Pattern.compile(
-      "(?<![A-Za-z0-9_])((?:[a-z0-9]+[_-])*(?:(?:[A-Za-z][a-zA-Z0-9]*)?(?:Token|Secret|Password|Passwd"
-          + "|ApiKey|PrivateKey|SessionId|SessionID|Credential|Signature)|sessionId|sessionID|SessionID|apiKey))"
-          + "([\"']?[ \\t]*[:=][ \\t]*)"
-          + "(\"(?:[^\"\\\\\\r\\n]|\\\\.)*\"|'(?:[^'\\\\\\r\\n]|\\\\.)*'|[^\\s,;&\"']+)");
+  /**
+   * v0.1.17: the horizontal blanks a secret key and its separator may be joined by, and that may
+   * follow Bearer/Basic — ASCII space/tab plus every Unicode space (NBSP U+00A0, ogham U+1680,
+   * U+180E, en/em/thin spaces U+2000–U+200D, narrow NBSP U+202F, medium math space U+205F,
+   * ideographic space U+3000, BOM U+FEFF). Line breaks stay out on purpose so a mask never
+   * crosses a line in multi-line text; {@link #safeText} folds to one line FIRST and then masks,
+   * so "token\n=abc" / "token\u00A0=abc" can no longer dodge the mask. Ported from PadGuard
+   * v0.2.2's masking audit.
+   */
+  private static final String BLANKS =
+      " \\t\\u00A0\\u1680\\u180E\\u2000-\\u200D\\u202F\\u205F\\u3000\\uFEFF";
+  /**
+   * v0.1.17: secret value group — a double/single quoted value (spaces and escaped quotes kept,
+   * bounded to avoid backtracking on a hostile paste), an unclosed quote to end of line, or a
+   * bare token up to whitespace / comma / semicolon / &.
+   */
+  private static final String SECRET_VALUE =
+      "\"(?:[^\"\\\\]++|\\\\.){0,1024}\"|'(?:[^'\\\\]++|\\\\.){0,1024}'"
+          + "|\"[^\\r\\n]*|'[^\\r\\n]*|[^\\s,;&\"']+";
+  /**
+   * v0.1.17: the secret key core. Besides the old keyword list it accepts:
+   *
+   * <ul>
+   *   <li>a compound key written without a separator when its prefix is an auth word —
+   *       {@code accesstoken}, {@code authtoken}, {@code refreshtoken}, {@code clientsecret},
+   *       {@code userpassword}, {@code idtoken}, {@code sessiontoken} (lower-case and ALL-CAPS of
+   *       the camelCase keys already covered),</li>
+   *   <li>digits attached after the secret word ({@code token2}, {@code password1},
+   *       {@code access_token2}, {@code apiKey2}) and extra joined segments ({@code access_token_v2},
+   *       {@code client_secret_key}, {@code my_password_2}, {@code x-api-key-v2}), plus an array
+   *       bracket suffix ({@code token[]}).</li>
+   * </ul>
+   *
+   * Ordinary words still stay untouched: {@code mytoken=5}, {@code MYTOKEN=5}, {@code tokenize},
+   * {@code Secretary}, {@code PasswordManager}, {@code SessionIdle}.
+   */
+  private static final String SECRET_KEY_CORE =
+      "(?:access|refresh|auth|oauth|id|api|session|client|user|login|account|service|app"
+          + "|device|push|fcm|csrf|xsrf|jwt|sso|bearer|sign|signing|root|admin|db|database"
+          + "|master|private|public|shared|security|personal|pass|backup|recovery|sync|local"
+          + "|remote|webhook|bot|server|token|password|secret|credential)?"
+          + "(?:token|password|passwd|pwd|secret|api[_-]?key|apikey|auth(?:orization)?"
+          + "|x-padremote-token|cookie|set-cookie|session[_-]?id|sessionid"
+          + "|session(?:[_-]?id)?|private[_-]?key|credential|passphrase)(?:[_-][a-z0-9]+|[0-9]+)*";
+  /**
+   * v0.1.17: prefix/bare/quoted secret key-value pairs. The key may carry {@code foo_}/{@code foo-}
+   * prefixes, a joined auth prefix, digit suffix or extra segments; the separator accepts Unicode
+   * horizontal blanks around {@code :}/{@code =} (never a newline); the boundary is "previous
+   * character is not [A-Za-z0-9]". A quoted value keeps its quotes around {@code [REDACTED]}.
+   */
   private static final Pattern KEY_VALUE_SECRET = Pattern.compile(
-      "(?i)(?<![A-Za-z0-9])((?:[a-z0-9]+[_-])*(?:token|secret|password|passwd|pwd|auth|authorization"
-          + "|x-padremote-token|api[_-]?key|apikey|cookie|set-cookie|session[_-]?id|sessionid"
-          + "|private[_-]?key|access[_-]?token|refresh[_-]?token))"
-          + "([\"']?[ \\t]*[:=][ \\t]*)"
-          + "(\"(?:[^\"\\\\\\r\\n]|\\\\.)*\"|'(?:[^'\\\\\\r\\n]|\\\\.)*'|[^\\s,;&\"']+)");
+      "(?i)(?<![A-Za-z0-9])((?:[a-z0-9]+[_-])*" + SECRET_KEY_CORE + ")"
+          + "\\b(?:\\[[0-9a-z_\\-]*\\])?([\"']?[" + BLANKS + "]*[:=][" + BLANKS + "]*)"
+          + "(" + SECRET_VALUE + ")");
+  /**
+   * v0.1.17: case-sensitive lowerCamelCase secret keys ({@code accessToken}, {@code clientSecret},
+   * {@code myPassword}, {@code sessionId}, {@code xApiKey}, {@code privateKey} … including PascalCase
+   * {@code AccessToken}, {@code XApiKey}, {@code IdToken}, {@code AuthToken}), trailing digits
+   * ({@code myAccessToken2}, {@code apiKey2}) and Unicode blanks around the separator
+   * ({@code clientSecret\u00A0=}). Runs before KEY_VALUE_SECRET. Ported from PadGuard v0.2.2.
+   */
+  private static final Pattern CAMEL_SECRET_PAIR = Pattern.compile(
+      "(?<![A-Za-z0-9])((?:(?:[A-Za-z][a-zA-Z0-9]*)?(?:Token|Secret|Password|Passwd|ApiKey|apiKey"
+          + "|PrivateKey|Credential|Signature|SessionId|SessionID)|sessionId|sessionID|SessionId"
+          + "|apiKey)(?:[0-9]+)?)"
+          + "\\b([\"']?[" + BLANKS + "]*[:=][" + BLANKS + "]*)"
+          + "(" + SECRET_VALUE + ")");
   /**
    * v0.1.13: an HTTP {@code Cookie:} / {@code Set-Cookie:} header carries several name=value
    * pairs on one line ({@code SID=abc; csrftoken=zzz}); masking only the first token left the
    * rest of the line visible, so the whole header value up to the line break is replaced.
+   * v0.1.17: blanks/tabs (including Unicode spaces) between Cookie and ':' only — never a newline.
    */
   private static final Pattern COOKIE_HEADER =
-      Pattern.compile("(?i)\\b((?:set-)?cookie\\s*:\\s*)([^\\r\\n]+)");
+      Pattern.compile("(?i)\\b((?:set-)?cookie[" + BLANKS + "]*:[" + BLANKS + "]*)([^\\r\\n]+)");
+  /** v0.1.17: Bearer/Basic values accept Unicode blanks after the scheme (never a newline). */
   private static final Pattern BEARER =
-      Pattern.compile("(?i)\\b(bearer)\\s+([A-Za-z0-9._~+/=-]{6,})");
+      Pattern.compile("(?i)\\b(bearer|basic)[" + BLANKS + "]+[A-Za-z0-9._~+/=-]{6,}");
   /**
    * v0.1.12: PEM private key blocks — {@code -----BEGIN [RSA|EC|OPENSSH|ENCRYPTED|PGP … ]PRIVATE KEY-----}
    * up to the matching {@code -----END …PRIVATE KEY-----}. A block whose END line is missing (a
@@ -217,8 +275,12 @@ public final class DiagnosticReport {
   }
 
   private static String safeText(String value, int max) {
-    String cleaned = ConnectionDiagnostics.oneLine(redactSecrets(value == null ? "" : value), max);
-    return cleaned;
+    // v0.1.17: fold to one line FIRST, then mask, then apply the field limit. The old order
+    // (redact on raw text, fold afterwards) let a line break or Unicode space between a secret
+    // key and its '=' ("token\n=abc") dodge the mask and then printed "token =abc" unmasked.
+    String raw = value == null ? "" : value;
+    String folded = ConnectionDiagnostics.oneLine(raw, Math.max(max, 512));
+    return ConnectionDiagnostics.oneLine(redactSecrets(folded), max);
   }
 
   private static String networkText(String code) {

@@ -2,6 +2,38 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.17) — 주소계획·마스킹 심층 감사 + 연결 중 화면 켜짐 유지 (27번째 릴리스)
+
+**v0.1.16의 `AccessPlan`/루프백 QR 숨김을 가장자리까지 다시 감사하고, PadGuard v0.2.2에서 확인된 실제 마스킹 우회(줄바꿈·유니코드 공백·대소문자/숫자 접미 비밀 키)를 PadRemote의 Android·PWA 진단 보고서에 그대로 막았습니다.** `--host`의 IPv6 축약·존 ID·대소문자·앞뒤 공백을 정규화하고 잘못된 존(`%`, `%12/../x`)은 거부하며, `/setup`에 `/api/*`와 같은 Host/Origin/Sec-Fetch-Site 가드를 적용해 DNS 리바인딩이나 이 PC의 로컬 프록시가 루프백 피어로 토큰을 읽어 가지 못하게 했어요. `0.0.0.0`/`::`에서 Docker·WSL·VMware·Tailscale·VPN 같은 가상 어댑터가 라우팅 우선으로 잡혀도 물리 Wi‑Fi/Ethernet IPv4 뒤로 낮추고, 너무 긴 주소로 QR을 만들지 못하는 경우 `/setup`이 500 대신 주소를 보여 주며 QR만 숨기게 했어요. 연결 중에는 화면이 꺼지지 않도록 "연결 중 화면 켜짐 유지" 토글(PWA Screen Wake Lock · Android `FLAG_KEEP_SCREEN_ON`)을 추가했어요 — KDE Connect "Keep screen on while using the presenter plugin" 벤치마크입니다.
+
+### 1) `AccessPlan`·루프백 QR 숨김 심층 감사
+- **`classify_bind_host` / `canonical_bind_host`**: IPv6 전체/축약/대문자, 대괄호, IPv4-mapped(`::ffff:127.0.0.1`, `::ffff:7f00:1`), 존 ID(`fe80::1%12`), `LOCALHOST`·`localhost.`·앞뒤 공백을 모두 같은 규칙으로 분류·정규화합니다. `is_valid_bind_host`는 IPv6에만 존을 허용하고 존이 비었거나 `/`·`]`·`%`·제어 문자를 담으면(`fe80::1%`, `fe80::1%12/../x`) 거부합니다.
+- **`/setup` Host/Origin 가드 (프록시·리바인딩 우회 수정)**: v0.1.16의 `/setup`은 피어 주소(`is_same_pc`)만 확인해, 이 PC에서 도는 리버스 프록시/터널이 127.0.0.1에서 연결하면 외부로 토큰 페이지가 열렸고, DNS 리바인딩 페이지는 Host 헤더가 공격자 도메인이어도 루프백 피어로 통과했어요. 이제 `_is_setup_allowed`가 `/api/*`의 `_api_guard`(Host 허용 목록·Origin 일치·`Sec-Fetch-Site: cross-site` 거부)를 먼저 통과해야 합니다. 이 PC 브라우저가 `http://127.0.0.1:<port>/setup`을 직접 여는 것은 그대로 200입니다.
+- **`is_same_pc` 경계**: 대괄호·공백을 정리하고 IP가 아닌 문자열이나 빈 주소는 same-PC로 보지 않습니다. IPv4-mapped IPv6(`::ffff:192.168.0.12`)가 이 PC의 LAN 주소와 같으면 허용하는 동작은 유지합니다.
+- **가상 어댑터 우선순위**: `is_virtual_adapter()`가 Docker(`docker0`, `br-…`, `veth…`), Hyper-V/WSL(`vEthernet (WSL)`, `Default Switch`), VMware/VirtualBox, Tailscale/ZeroTier/WireGuard/OpenVPN(`tun*`, `utun*`, `wg*`, `ppp*`), Teredo/ISATAP/Loopback Pseudo, 가상/터널 어댑터를 알아보고, `lan_addresses()`가 물리 어댑터를 먼저 정렬하며, `resolve_access` `0.0.0.0`/`::`에서 라우팅 우선 주소가 가상 어댑터면 물리 IPv4를 기본 주소로 고릅니다(가상 어댑터는 "다른 주소"로 남고 `/setup`·배너에 가상 어댑터 표시). 지정 `--host`는 사용자가 고른 주소이므로 그대로 씁니다.
+- **QR 용량 초과 안전**: 호스트 이름·수기 토큰이 길어 페어링 URL이 QR 최대 용량(213바이트, 버전 10-M)을 넘기면 `_setup_html`이 `ValueError`로 500이 나던 것을 잡아 주소를 그대로 보여 주고 `#qrTooLong` 안내와 함께 QR만 숨깁니다. 콘솔 배너도 "Scan to pair" 머리글만 떠 있지 않게 먼저 QR을 만든 뒤 출력합니다.
+
+### 2) 비밀 값 마스킹 심층 감사 (Android `DiagnosticReport`·`ConnectionDiagnostics` · PWA `reportRedactSecrets`)
+- **줄바꿈 우회**: `DiagnosticReport.safeText`·PWA `buildDiagnosticReport`/`buildConnectionDiagnostics`가 마스킹을 먼저 하고 한 줄로 접던 순서를 **먼저 한 줄로 접고 그다음 마스킹**으로 바꿔, `token\n=abc`가 `token =abc`로 노출되던 경로를 막았습니다.
+- **유니코드 공백**: 비밀 키와 구분자 사이/`Bearer`·`Basic` 뒤의 NBSP(U+00A0)·U+1680·U+180E·U+2000–U+200D·U+202F·U+205F·U+3000·U+FEFF를 수평 공백으로 인식합니다(`Cookie` + NBSP + `:` 포함). 줄바꿈은 일부러 넘지 않아 다음 줄을 삼키지 않습니다.
+- **대소문자·숫자 접미·붙여 쓴 비밀 키**: `accesstoken`·`authtoken`·`refreshtoken`·`clientsecret`·`userpassword`·`idtoken`·`sessiontoken`(소문자·대문자), `token2`·`password1`·`access_token2`·`apiKey2`·`myAccessToken2`·`access_token_v2`·`client_secret_key`·`x-api-key-v2`·`token[]`, PascalCase(`AccessToken`·`XApiKey`)를 가립니다. `mytoken=5`·`MYTOKEN=5`·`tokenize`·`Secretary`·`PasswordManager`·`SessionIdle`·`privacy key note`·`session timeout`·`cookie recipe`는 그대로 둡니다.
+- **공백·이스케이프 포함 따옴표 값**: `password="my secret pass"`, `token='a b c'`, 닫히지 않은 `password="abc`까지 가리고 따옴표는 유지합니다. `Cookie:`/`Set-Cookie:` 헤더는 `Cookie`와 `:` 사이에 유니코드 수평 공백을 허용하되 줄을 넘지 않습니다.
+- **`ConnectionDiagnostics.build` 라벨 마스킹**: 기존 "연결 진단 복사"의 자유 입력 PC 라벨에도 같은 `redactSecrets`를 적용합니다(토큰 인자는 여전히 없음).
+
+### 3) `AppUpdater` 엄격 파서 추가 점검
+- `JsonParser.ws()`가 RFC 8259에 없는 U+FEFF를 토큰 사이 공백으로 받아주던 것을 고쳐, 문서 맨 처음 BOM 하나만 허용하고 `{"tag_name"` + U+FEFF + `:"v1"}` 같은 중간 BOM은 거부합니다.
+- 같은 JSON 객체의 중복 키(`{"tag_name":"v0.1.17","tag_name":"v9.9.9"}`)를 마지막 값으로 덮어쓰지 않고 거부합니다.
+- `ConnectionQuality`·`ShortcutPresets`·`RemoteProtocol`·`sw.js`를 재점검했고 기존 경계·캐시 규칙은 유지했습니다.
+
+### 4) 자체 발굴 — 연결 중 화면 켜짐 유지 (KDE Connect 벤치마크)
+- 출처: KDE Connect Bug 520877 "[Presentation remote] Keep screen on option" / commit `a0b714e0` "Keep screen on while using the presenter plugin" — Android `WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON`으로 발표 리모컨 사용 중 화면이 꺼지지 않게 함.
+- **Android**: `RemotePrefs.KEY_KEEP_AWAKE`(기본 ON)와 `MainActivity.applyKeepAwake()` — 연결되고 화면에 있을 때만 `FLAG_KEEP_SCREEN_ON`을 붙이고, 연결 해제·앱 이탈·토글 OFF에서 지우는 새 권한 없는 토글 "연결 중 화면 켜짐 유지"를 설정 → 트랙패드 동작에 추가(6개 언어).
+- **PWA**: `settings.keepAwake`(기본 ON) 토글 `#setKeepAwake` + `navigator.wakeLock.request("screen")` (Screen Wake Lock API, 추가 권한 없음) — 연결 중이고 탭이 보일 때만 잡고, 연결 해제·탭 숨김·토글 OFF에서 `release()`; `visibilitychange`에서 다시 잡습니다. 미지원 브라우저에서는 조용히 아무 일도 하지 않습니다.
+
+### 5) 버전·문서
+- `RemoteProtocol.VERSION 0.1.17`, `AppUpdater.USER_AGENT PadRemote/0.1.17`, manifest `versionCode 27`/`versionName 0.1.17`, `padremote_core.py VERSION 0.1.17`, `sw.js` 캐시 `padremote-v0.1.17`, `APP_VERSION 0.1.17`. 권한 정확히 4개(`INTERNET`·`ACCESS_NETWORK_STATE`·`VIBRATE`·`REQUEST_INSTALL_PACKAGES`) 유지, 기존 서명키(`f6f996…19d2`) v3-only 유지, 순수 단색 배경·접이식 설정·글꼴 배율 상한·실시간 리핏 유지.
+- 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.1.17.md` 갱신 (JVM 7,200체크 + Python 332테스트).
+
 ## 변경점 (v0.1.16) — 실제 접속 가능한 주소만 안내 + 루프백 QR 숨김 (26번째 릴리스)
 
 **PC 서버가 콘솔 배너·`/setup` 페이지·페어링 QR·브라우저 자동 열기에 서로 다른 주소를 쓰던 문제를 하나의 주소 결정(`AccessPlan`)으로 통일하고, 실제로 접속할 수 없는 주소는 안내하지 않게 한 릴리스입니다.** `--host 127.0.0.1`·`::1` 같은 루프백 전용 바인딩에서는 자동 감지된 LAN IP를 배너/QR에 내보내던 것(이슈 #1)을 고쳐 **"이 PC에서만 접속 가능"** 안내만 표시하고 원격 페어링 QR을 숨겸니다(LAN 접속 가능 문구 없음). `--host <LAN IP>`처럼 특정 인터페이스를 지정하면 자동 감지된 다른 IP 대신 그 주소를 우선 사용하고, `0.0.0.0`/`::` 전체 인터페이스에서는 경로 우선 LAN 주소를 골라 여러 어댑터(Wi-Fi·이더넷·VPN 등)를 이름과 함께 구분해 보여 줍니다. 설정 페이지는 이 PC의 주소로 열리는 경우(자기 자신의 LAN IP)에도 허용되도록 했으며, 토큰·`/api/*` 경로·Android 클라이언트 호환은 그대로 유지합니다.

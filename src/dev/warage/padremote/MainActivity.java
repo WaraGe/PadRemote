@@ -61,7 +61,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.16 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.17 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
  * <ol>
@@ -435,6 +435,7 @@ public final class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     resumedActivity = true;
+    applyKeepAwake();
     // v0.1.5: coming back from the background never leaves a copy button stuck on "✓ 복사됨".
     restoreCopyFeedback();
     if (UpdateCenter.waitingInstallPermission(this)
@@ -455,6 +456,7 @@ public final class MainActivity extends Activity {
   protected void onPause() {
     super.onPause();
     resumedActivity = false;
+    applyKeepAwake();
     // v0.1.5: leaving the screen restores the copy button now instead of relying on a delayed
     // callback that may be frozen while paused.
     restoreCopyFeedback();
@@ -818,7 +820,25 @@ public final class MainActivity extends Activity {
       }
       recordProfileStatus(false, tag, null, -1);
     }
+    applyKeepAwake();
     return changed;
+  }
+
+  /**
+   * v0.1.17: keep the screen on while connected to the PC (KDE Connect "Keep screen on while
+   * using the presenter plugin" benchmark). FLAG_KEEP_SCREEN_ON needs no extra permission and
+   * only applies while this activity is resumed; disconnecting, leaving the app or turning the
+   * setting off clears the flag so the normal screen timeout returns.
+   */
+  private void applyKeepAwake() {
+    Window w = getWindow();
+    if (w == null) return;
+    boolean want = resumedActivity && connected && RemotePrefs.keepAwake(this);
+    if (want) {
+      w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    } else {
+      w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
   }
 
   /** v0.0.4: remembers this PC's last success time / failure tag for the profile captions. */
@@ -2008,6 +2028,7 @@ public final class MainActivity extends Activity {
 
   private void render() {
     if (frame == null) return;
+    applyKeepAwake();
     // v0.1.5: a rebuild (rotation, theme, language) drops the button a pending "✓ 복사됨" text
     // belonged to; restore it and drop the callback before the views are replaced.
     restoreCopyFeedback();
@@ -4701,6 +4722,15 @@ public final class MainActivity extends Activity {
         Lang.t("padset_haptics_caption"),
         RemotePrefs.haptics(this),
         (bv, checked) -> RemotePrefs.setBool(this, RemotePrefs.KEY_HAPTICS, checked));
+    Views.toggleRow(
+        card,
+        Lang.t("padset_keep_awake_title"),
+        Lang.t("padset_keep_awake_caption"),
+        RemotePrefs.keepAwake(this),
+        (bv, checked) -> {
+          RemotePrefs.setBool(this, RemotePrefs.KEY_KEEP_AWAKE, checked);
+          applyKeepAwake();
+        });
   }
 
   private void buildThemeCard(LinearLayout page) {

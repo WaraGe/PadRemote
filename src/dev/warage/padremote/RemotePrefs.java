@@ -19,6 +19,8 @@ final class RemotePrefs {
   static final String KEY_TAP_CLICK = "tap_click";
   static final String KEY_NATURAL_SCROLL = "natural_scroll";
   static final String KEY_HAPTICS = "haptics";
+  /** v0.1.17: keep the phone/tablet screen on while the app is connected to the PC. */
+  static final String KEY_KEEP_AWAKE = "keep_awake";
   static final String KEY_HISTORY = "history";
   /** The volume slider position the PC was last told (best-effort volume steps). */
   static final String KEY_VOLUME = "volume";
@@ -217,6 +219,11 @@ final class RemotePrefs {
 
   static boolean haptics(Context c) {
     return getBool(c, KEY_HAPTICS, true);
+  }
+
+  /** v0.1.17: default ON while connected (KDE Connect "Keep screen on" benchmark). */
+  static boolean keepAwake(Context c) {
+    return getBool(c, KEY_KEEP_AWAKE, true);
   }
 
   static void setBool(Context c, String key, boolean v) {

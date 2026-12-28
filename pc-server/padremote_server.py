@@ -602,7 +602,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         A browser on the PC opening http://<LAN IP>:port/setup (--host <LAN IP> or 0.0.0.0)
         connects from the PC's own LAN address, not 127.0.0.1; any other device is refused.
+
+        v0.1.17: the same CSRF / DNS-rebinding Host·Origin·Sec-Fetch-Site guard as /api/*
+        applies here too. Without it, a DNS-rebinding page (its own domain pointed at 127.0.0.1)
+        or a local reverse proxy / tunnel running on this PC connected from a loopback peer and
+        could read the token printed on this page. A browser on this PC typing
+        http://127.0.0.1:<port>/setup (or its own LAN IP) still passes.
         """
+        if self._api_guard() is not None:
+            return False
         host = self.client_address[0] if self.client_address else ""
         return _server_plan(self.server).is_same_pc(host)
 
@@ -816,7 +824,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         no_lan = plan.no_lan_address
 
         # v0.1.16: the QR is only rendered when a phone can actually reach the pairing URL.
-        qr_block = '<div class="setup-qr">%s</div>' % qr.qr_svg(pairing) if remote_url else ""
+        # v0.1.17: a very long host name / hand-written token can push the pairing URL past the
+        # QR capacity (213 bytes, version 10-M). That used to raise ValueError and break the
+        # whole /setup page with a 500 — show the URL and hide only the QR now.
+        qr_block = ""
+        if remote_url:
+            try:
+                qr_block = '<div class="setup-qr">%s</div>' % qr.qr_svg(pairing)
+            except ValueError:
+                qr_block = (
+                    '<p class="setup-warn" id="qrTooLong">주소가 너무 길어 QR 코드를 만들지 '
+                    "못했어요 — 위 PAIRING URL을 직접 입력하세요.</p>"
+                )
 
         backend_note = ""
         if srv.backend.platform_name != "windows":
@@ -899,6 +918,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         # v0.1.16: with several adapters (Wi-Fi, Ethernet, VPN, vEthernet) list every address
         # with its adapter name so the user can tell which one the phone should use.
+        # v0.1.17: virtual/VPN adapters are marked so they are not mistaken for the home Wi-Fi.
         address_html = ""
         if not loopback_only and plan.addresses:
             rows = []
@@ -907,6 +927,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 is_primary = item.ip == plan.remote_host
                 adapter = esc(item.adapter) if item.adapter else "어댑터 이름 없음"
                 role = "기본 주소 · 위 QR/페어링 URL" if is_primary else "다른 주소"
+                if core.is_virtual_adapter(item.adapter):
+                    role = role + " · 가상 어댑터"
                 rows.append(
                     '<li><span class="setup-value">%s</span>'
                     '<span class="setup-addr-note">%s · %s</span></li>'
@@ -1216,6 +1238,8 @@ def print_banner(target, port, token, backend, show_qr=True):
         for item in plan.addresses:
             mark = "  <- QR / Pairing URL" if item.ip == plan.remote_host else ""
             adapter = item.adapter or "unknown adapter"
+            if core.is_virtual_adapter(item.adapter):
+                adapter = adapter + " (virtual adapter)"
             lines.append("    %s  — %s%s" % (core.format_host_for_url(item.ip), adapter, mark))
     lines.extend(extra)
     lines += [
@@ -1233,10 +1257,15 @@ def print_banner(target, port, token, backend, show_qr=True):
     console_print("\n".join(lines))
     if show_qr and qr_allowed:
         try:
+            # v0.1.17: build the QR first so a too-long URL does not print a dangling
+            # "Scan to pair" header with nothing under it.
+            block = qr.qr_console(remote_url, border=2)
             console_print("  Scan to pair (iPhone camera / QR scanner):\n")
-            console_print(qr.qr_console(remote_url, border=2))
+            console_print(block)
         except Exception:
-            pass
+            console_print(
+                "  Pairing URL is too long for a QR code — type the Pairing URL above manually.\n"
+            )
     elif show_qr and not qr_allowed:
         console_print("  Remote pairing QR hidden — no reachable LAN address (this PC only).\n")
     console_print("\n  Keep this window open while using PadRemote. Press Ctrl+C to stop.\n")

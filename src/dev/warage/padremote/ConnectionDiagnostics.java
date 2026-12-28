@@ -61,7 +61,10 @@ public final class ConnectionDiagnostics {
     boolean hostOk = RemoteLink.isValidHost(h);
     int p = RemoteLink.isValidPort(port) ? port : RemoteProtocol.DEFAULT_PORT;
     String endpoint = (hostOk ? h : "?") + ":" + p;
-    String label = oneLine(profileLabel, MAX_FIELD);
+    // v0.1.17: fold the free-form label to one line FIRST, then run the shared secret
+    // redactor (a profile label can carry "token\n=abc" or a pasted pairing URL).
+    String label =
+        oneLine(DiagnosticReport.redactSecrets(oneLine(profileLabel, 256)), MAX_FIELD);
     if (!label.isEmpty()) {
       out.append('\n').append(Lang.f("diag_pc", label, endpoint));
     } else {

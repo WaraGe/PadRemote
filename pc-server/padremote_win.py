@@ -26,7 +26,14 @@ import threading
 import time
 import webbrowser
 
-from padremote_core import BackendError, BackendUnavailable, is_valid_open_url, parse_combo_action
+from padremote_core import (
+    BackendError,
+    BackendUnavailable,
+    is_ipv6_host,
+    is_valid_open_url,
+    is_virtual_adapter,
+    parse_combo_action,
+)
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -990,6 +997,10 @@ def lan_addresses():
     Returns ``[{"ip": ..., "adapter": ...}, ...]`` with the route-preferred address first so
     the console banner and /setup page can show a user with several adapters (Wi-Fi, Ethernet,
     VPN, WSL/vEthernet) which address to use. Never raises; falls back to the hostname lookup.
+
+    v0.1.17: physical adapters are ordered before virtual / VPN adapters (Docker, vEthernet /
+    WSL, VMware, VirtualBox, Tailscale, WireGuard, tun/tap …) and a route-preferred address on
+    a virtual adapter is not put first — the phone on the same Wi-Fi can rarely reach those.
     """
     raw = []
     try:
@@ -1025,6 +1036,8 @@ def lan_addresses():
             continue
         seen.add(key)
         out.append({"ip": key, "adapter": adapter})
+    # v0.1.17: physical adapters first (stable), virtual/VPN adapters after them.
+    out.sort(key=lambda row: 1 if is_virtual_adapter(row.get("adapter")) else 0)
     try:
         preferred = _route_preferred_ipv4()
     except Exception:
@@ -1037,7 +1050,15 @@ def lan_addresses():
     if preferred:
         for i, item in enumerate(out):
             if item["ip"] == preferred:
-                out.insert(0, out.pop(i))
+                if is_virtual_adapter(item.get("adapter")):
+                    # A virtual/VPN route address is listed, but a physical IPv4 address (when
+                    # there is one) takes the preferred slot instead.
+                    for j, cand in enumerate(out):
+                        if not is_virtual_adapter(cand.get("adapter")) and not is_ipv6_host(cand["ip"]):
+                            out.insert(0, out.pop(j))
+                            break
+                else:
+                    out.insert(0, out.pop(i))
                 break
         else:
             out.insert(0, {"ip": preferred, "adapter": "기본 어댑터"})

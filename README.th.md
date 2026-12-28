@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- เวอร์ชันล่าสุด: **v0.1.16** (`versionCode 26`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.16.apk`, `PadRemote-0.1.16.apk.sha256`, `PadRemote-pc-server.zip`
+- เวอร์ชันล่าสุด: **v0.1.17** (`versionCode 27`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.17.apk`, `PadRemote-0.1.17.apk.sha256`, `PadRemote-pc-server.zip`
 - ลายนิ้วมือใบรับรองที่ใช้ลงนาม (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3 เท่านั้น)
-- การเปลี่ยนแปลง v0.1.16: เซิร์ฟเวอร์ PC ใช้แผนที่อยู่เดียวกัน (`AccessPlan`) สำหรับแบนเนอร์ `/setup` QR จับคู่ และการเปิดเบราว์เซอร์อัตโนมัติ การผูกแบบ loopback (`--host 127.0.0.1` / `::1`) แสดงว่าเชื่อมต่อได้เฉพาะเครื่องนี้และซ่อน QR ระยะไกล `--host <LAN IP>` ที่ระบุจะถูกใช้ก่อน และ `0.0.0.0` / `::` จะแสดงที่อยู่ LAN จริงพร้อมชื่ออะแดปเตอร์ — [CHANGELOG.md](CHANGELOG.md)
+- การเปลี่ยนแปลง v0.1.17: ตรวจสอบแผนที่อยู่ (`AccessPlan`) และการซ่อน QR แบบ loopback อย่างละเอียด — รองรับ IPv6 แบบย่อ/zone/ตัวพิมพ์/ช่องว่างของ `--host`, `/setup` มีการตรวจ Host/Origin (กัน DNS rebinding และพร็อกซีในเครื่องรั่วโทเคน), จัดอะแดปเตอร์เสมือน (Docker, WSL, VPN) ไว้หลัง Wi‑Fi/อีเทอร์เน็ตจริง และการปิดบังข้อมูลลับกันการขึ้นบรรทัดใหม่ ช่องว่าง Unicode ตัวพิมพ์ และคีย์ลงท้ายตัวเลข (`token2`, `accesstoken`, `ACCESSTOKEN`) เพิ่มการคงหน้าจอเปิดไว้ขณะเชื่อมต่อ (PWA Wake Lock · Android) — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 เปิด QR/URL (`http://<PC IP>:8765/?token=...`) ใน Safari → **แชร์ → เพิ่มไปยังหน้าจอโฮม**
 
 ### 3) Android (OPD2515 ฯลฯ)
-ติดตั้ง `PadRemote-0.1.16.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
+ติดตั้ง `PadRemote-0.1.17.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
 
 ### 1. แทร็กแพด
 <div align="left">
