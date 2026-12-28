@@ -2,6 +2,24 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.16) — 실제 접속 가능한 주소만 안내 + 루프백 QR 숨김 (26번째 릴리스)
+
+**PC 서버가 콘솔 배너·`/setup` 페이지·페어링 QR·브라우저 자동 열기에 서로 다른 주소를 쓰던 문제를 하나의 주소 결정(`AccessPlan`)으로 통일하고, 실제로 접속할 수 없는 주소는 안내하지 않게 한 릴리스입니다.** `--host 127.0.0.1`·`::1` 같은 루프백 전용 바인딩에서는 자동 감지된 LAN IP를 배너/QR에 내보내던 것(이슈 #1)을 고쳐 **"이 PC에서만 접속 가능"** 안내만 표시하고 원격 페어링 QR을 숨겸니다(LAN 접속 가능 문구 없음). `--host <LAN IP>`처럼 특정 인터페이스를 지정하면 자동 감지된 다른 IP 대신 그 주소를 우선 사용하고, `0.0.0.0`/`::` 전체 인터페이스에서는 경로 우선 LAN 주소를 골라 여러 어댑터(Wi-Fi·이더넷·VPN 등)를 이름과 함께 구분해 보여 줍니다. 설정 페이지는 이 PC의 주소로 열리는 경우(자기 자신의 LAN IP)에도 허용되도록 했으며, 토큰·`/api/*` 경로·Android 클라이언트 호환은 그대로 유지합니다.
+
+### 1) 주소 결정 통일 (`padremote_core.AccessPlan`)
+- **새 `classify_bind_host`·`resolve_access`·`AccessPlan`**: `--host`를 `loopback`(127.0.0.0/8, ::1, localhost) / `any`(0.0.0.0, ::) / `specific`(지정 주소·호스트 이름)으로 분류하고, 배너·`/setup`·QR·브라우저 자동 열기가 모두 같은 계획의 `local_url`·`remote_url`·`setup_url`을 읽어요.
+- **루프백 전용 바인딩**: `remote_host`가 없어 페어링 URL·QR을 만들지 않고, 배너와 `/setup`은 "이 PC에서만 접속 가능"과 이 PC 전용 URL(`http://127.0.0.1:port/?token=…` / `http://[::1]:port/?token=…`)만 보여 줘요. `qr.qr_svg`·`qr.qr_console` 호출 자체를 하지 않고(LAN IP·"LAN only" 문구 없음), 설정 페이지 도움말도 `--host 0.0.0.0` 또는 PC Wi-Fi 주소로 다시 실행하는 안내로 바뀝니다.
+- **특정 인터페이스 지정**: `--host 192.168.0.5`(또는 `fe80::1%12`)를 주면 자동 감지 LAN IP가 달라도 그 주소가 Listening·Pairing URL·QR·Host/Port·setup URL에 모두 사용되고, 다른 어댑터 주소는 "다른 주소"로만 나열돼요.
+- **전체 인터페이스(0.0.0.0 / ::)**: `padremote_win.lan_addresses()`(Windows `Get-NetIPAddress` PowerShell JSON, Linux/macOS `socket.if_nameindex`+ioctl+/proc/net/if_inet6, 실패 시 호스트 이름 조회)로 어댑터 이름과 주소를 모으고, 라우팅이 고른 IPv4(`local_ip()`)를 우선 선택해 IPv4 우선으로 나머지 주소를 나열해요. LAN 주소를 하나도 못 찾으면 v0.1.9의 "LAN IP를 찾지 못했어요" 경고를 유지하면서 QR을 숨겁니다.
+- **여러 어댑터 구분**: 배너의 `Network addresses` 줄과 `/setup`의 "이 PC의 네트워크 주소 (N개)" 목록이 각 주소의 페어링 URL·어댑터 이름·역할(기본 주소 / 다른 주소)을 함께 보여 줘요(360px에서도 줄바꿈, `.setup-addresses`).
+- **설정 페이지 접근**: `/setup`은 이제 루프백 피어뿐 아니라 **이 PC 자신의 주소**(`AccessPlan.is_same_pc`: 바인딩 주소·어댑터 주소)에서도 열려요 — `--host <LAN IP>`에서 브라우저 자동 열기가 실제로 그 주소(`plan.setup_url`)로 열리면 연결 원본 주소가 PC의 LAN IP가 되기 때문이에요. 같은 Wi-Fi의 휴대폰 주소는 계속 403 `loopback only`입니다.
+- **브라우저 자동 열기**: `webbrowser.open` 대상이 하드코딩된 `http://127.0.0.1:<port>/setup`에서 `plan.setup_url(port)`로 바뀌어 바인딩 주소(`::1`, 지정 LAN IP, 또는 0.0.0.0 → 127.0.0.1)에 맞춰요.
+
+### 2) 버전·문서와 호환
+- `RemoteProtocol.VERSION 0.1.16`, `AppUpdater.USER_AGENT PadRemote/0.1.16`, manifest `versionCode 26`/`versionName 0.1.16`, `padremote_core.py VERSION 0.1.16`, `sw.js` 캐시 `padremote-v0.1.16`, `APP_VERSION 0.1.16`. 권한 정확히 4개(`INTERNET`·`ACCESS_NETWORK_STATE`·`VIBRATE`·`REQUEST_INSTALL_PACKAGES`) 유지, 기존 서명키(`f6f996…19d2`) v3-only 유지.
+- **호환 유지**: 토큰 형식·설정 파일·`/?token=` 페어링 URL 형식·`/api/*` 요청/응답·Android 클라이언트 `RemoteLink`/`RemoteProtocol`은 바뀌지 않았어요. 기존 `print_banner(host, …)`·`make_server()` 호출은 호스트 문자열을 받아 같은 계획으로 변환합니다.
+- 6개 언어 README·`pc-server/README.md`·`docs/releases/v0.1.16.md` 갱신.
+
 ## 변경점 (v0.1.15) — 지연 범위·고정 단축키 칩 관리 + 교차 보안 감사 (25번째 릴리스)
 
 **PC 연결 품질 줄이 최근 성공 표본의 최소~최대 지연 범위와 흔들림(지터)·표본 수를 함께 보여 주고, 고정한 내 단축키 칩을 한눈에 보고 원탭으로 해제하거나 전체 초기화하는 릴리스입니다.** `평소 12ms (8~19ms · 흔들림 3ms · 표본 5개)`처럼 최근 5회 표본의 범위·흔들림·개수를 덧붙이고(표본 2개 미만일 때는 요약만 유지, Remotle 연결 통계 Jitter 벤치마크), 내 단축키 칩 위에 `고정한 단축키 3/8 · 순서: Enter → Esc → Ctrl+C` 상태 줄과 `칩 편집 (원탭 해제)`·`전체 초기화`(불투명 확인 창) 흐름을 넣었어요(Android·PWA). 교차 보안 감사로 진단 보고서가 `accessToken=`·`refreshToken=`·`clientSecret=`·`idToken=`·`myPassword=`·`sessionId=`·`xApiKey=`·`privateKey=` 같은 lowerCamelCase 비밀 키를 가리고(`mytoken=`·`privacy key`는 유지), `AppUpdater`가 숫자 없는 태그(`"v"`·`"vv"`·`"v-"`·`"v."`)를 거부하며(`isVersionToken`), `RemoteProtocol.serverVersion`도 같은 검증으로 가짜 서버 버전을 `COMPAT_OK`로 오보고하지 않아요. 추가 발굴로 `ConnectionQuality.addSample`이 잘못된 RTT에서 오래된 표본을 잃던 버그, PWA `qualityValidSamples`의 `null`→0ms 변환, PWA `api()`/`recoveryProbe` RTT 타이밍이 UI 작업까지 포함하던 문제를 고쳤어요.

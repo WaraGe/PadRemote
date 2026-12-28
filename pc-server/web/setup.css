@@ -23,11 +23,18 @@ body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-sys
 .setup-help ol { margin:0; padding-left:20px; }
 .setup-help li { margin:6px 0; color:var(--text2); font-size:13px; }
 .setup-help code { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:12.5px; word-break:break-all; color:var(--text); }
-/* v0.1.4: pairing URL / token copy buttons with "✓ 복사됨" feedback (opaque, neutral palette). */
-.setup-copy { margin:8px 0 0; padding:8px 14px; min-height:36px; border:1px solid var(--border); border-radius:10px; background:var(--card); color:var(--primary); font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+/* v0.1.4: pairing URL / token copy buttons with "✓ 복사됨" feedback (opaque, neutral palette). */.setup-copy { margin:8px 0 0; padding:8px 14px; min-height:36px; border:1px solid var(--border); border-radius:10px; background:var(--card); color:var(--primary); font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
 .setup-copy:hover { border-color:var(--primary); }
 .setup-copy:active { transform:translateY(1px); }
 .setup-copy:disabled { opacity:.85; cursor:default; color:var(--text2); }
+/* v0.1.16: every adapter address of this PC (adapter name + role) on the setup page. */
+.setup-addresses { margin-top:18px; padding:16px 20px 18px; border-radius:18px; background:var(--card); border:1px solid var(--border); }
+.setup-addresses ul { margin:8px 0 0; padding-left:20px; }
+.setup-addresses li { margin:8px 0; }
+.setup-addr-note { display:block; margin-top:2px; color:var(--text2); font-size:12.5px; overflow-wrap:anywhere; }
+@media (max-width: 560px) {
+  .setup-addresses { padding:12px 14px 14px; }
+}
 /* v0.1.11: narrow window — compact heading and QR so the pairing card still fits side by side
    at 360~520px (a phone browser opened on the PC page). */
 @media (max-width: 560px) {

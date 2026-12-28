@@ -16,6 +16,8 @@ surrogate pairs, clipboard ownership and zoom.
 """
 
 import ctypes
+import ipaddress
+import json
 import os
 import socket
 import subprocess
@@ -854,8 +856,8 @@ def make_backend():
     return UnsupportedBackend()
 
 
-def local_ip():
-    """Best-effort LAN IPv4 address of this machine (no packets are sent by this UDP connect)."""
+def _route_preferred_ipv4():
+    """The IPv4 address the routing table would use for off-host traffic (no packets sent)."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         sock.connect(("192.168.0.1", 80))
@@ -866,6 +868,14 @@ def local_ip():
         pass
     finally:
         sock.close()
+    return ""
+
+
+def local_ip():
+    """Best-effort LAN IPv4 address of this machine (no packets are sent by this UDP connect)."""
+    preferred = _route_preferred_ipv4()
+    if preferred:
+        return preferred
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
             ip = info[4][0]
@@ -874,3 +884,161 @@ def local_ip():
     except OSError:
         pass
     return "127.0.0.1"
+
+
+def _windows_adapter_addresses():
+    """Windows: Get-NetIPAddress gives every adapter's friendly name and address (v0.1.16)."""
+    script = (
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;"
+        "$ErrorActionPreference='SilentlyContinue';"
+        "Get-NetIPAddress -AddressFamily IPv4,IPv6 | "
+        "Select-Object InterfaceAlias,IPAddress,AddressState | ConvertTo-Json -Compress"
+    )
+    try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=4,
+            creationflags=flags,
+        )
+        raw = proc.stdout.decode("utf-8", "replace").strip() if proc.stdout else ""
+        if not raw:
+            return []
+        data = json.loads(raw)
+    except Exception:
+        return []
+    if isinstance(data, dict):
+        data = [data]
+    out = []
+    for row in data if isinstance(data, list) else []:
+        if not isinstance(row, dict):
+            continue
+        ip = str(row.get("IPAddress") or "").strip()
+        name = str(row.get("InterfaceAlias") or "").strip()
+        state = str(row.get("AddressState") or "").strip().lower()
+        if state and state not in ("preferred", "deprecated"):
+            continue
+        out.append({"ip": ip, "adapter": name})
+    return out
+
+
+def _unix_adapter_addresses():
+    """Linux/macOS: interface names from if_nameindex + ioctl IPv4 + /proc/net/if_inet6."""
+    out = []
+    try:
+        interfaces = socket.if_nameindex()
+    except OSError:
+        interfaces = []
+    try:
+        import fcntl
+        import struct
+    except ImportError:
+        fcntl = None
+        struct = None
+    if fcntl is not None:
+        for _index, name in interfaces:
+            try:
+                sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                try:
+                    packed = struct.pack("256s", name.encode("utf-8", "replace")[:15])
+                    res = fcntl.ioctl(sock.fileno(), 0x8915, packed)  # SIOCGIFADDR
+                    ip = socket.inet_ntoa(res[20:24])
+                finally:
+                    sock.close()
+                if ip:
+                    out.append({"ip": ip, "adapter": name})
+            except OSError:
+                continue
+    try:
+        with open("/proc/net/if_inet6", "r", encoding="ascii") as handle:
+            for line in handle:
+                parts = line.split()
+                if len(parts) < 6:
+                    continue
+                hex_addr, scope, dev = parts[0], parts[3], parts[5]
+                if scope == "10" or hex_addr.lower().startswith("fe80"):
+                    continue  # loopback / link-local (needs a zone id)
+                try:
+                    full = ":".join(hex_addr[i:i + 4] for i in range(0, 32, 4))
+                    ip = str(ipaddress.IPv6Address(full))
+                except ValueError:
+                    continue
+                out.append({"ip": ip, "adapter": dev})
+    except OSError:
+        pass
+    return out
+
+
+def _hostname_addresses():
+    out = []
+    try:
+        infos = socket.getaddrinfo(socket.gethostname(), None)
+    except OSError:
+        return out
+    for info in infos:
+        try:
+            ip = str(info[4][0])
+        except (IndexError, TypeError):
+            continue
+        out.append({"ip": ip, "adapter": "이 PC"})
+    return out
+
+
+def lan_addresses():
+    """Every non-loopback address of this PC with its adapter name, best effort (v0.1.16).
+
+    Returns ``[{"ip": ..., "adapter": ...}, ...]`` with the route-preferred address first so
+    the console banner and /setup page can show a user with several adapters (Wi-Fi, Ethernet,
+    VPN, WSL/vEthernet) which address to use. Never raises; falls back to the hostname lookup.
+    """
+    raw = []
+    try:
+        raw = _windows_adapter_addresses() if IS_WINDOWS else _unix_adapter_addresses()
+    except Exception:
+        raw = []
+    if not raw:
+        try:
+            raw = _hostname_addresses()
+        except Exception:
+            raw = []
+    out = []
+    seen = set()
+    for item in raw:
+        if isinstance(item, dict):
+            ip = str(item.get("ip") or "").strip()
+            adapter = str(item.get("adapter") or "").strip()[:80]
+        else:
+            ip = str(item or "").strip()
+            adapter = ""
+        if "%" in ip:
+            ip = ip.split("%", 1)[0]
+        try:
+            parsed = ipaddress.ip_address(ip)
+        except ValueError:
+            continue
+        if isinstance(parsed, ipaddress.IPv6Address) and parsed.ipv4_mapped is not None:
+            parsed = parsed.ipv4_mapped
+        if parsed.is_loopback or parsed.is_unspecified or parsed.is_multicast or parsed.is_link_local:
+            continue
+        key = str(parsed)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"ip": key, "adapter": adapter})
+    try:
+        preferred = _route_preferred_ipv4()
+    except Exception:
+        preferred = ""
+    if preferred:
+        try:
+            preferred = str(ipaddress.ip_address(preferred))
+        except ValueError:
+            preferred = ""
+    if preferred:
+        for i, item in enumerate(out):
+            if item["ip"] == preferred:
+                out.insert(0, out.pop(i))
+                break
+        else:
+            out.insert(0, {"ip": preferred, "adapter": "기본 어댑터"})
+    return out

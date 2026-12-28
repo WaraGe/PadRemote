@@ -8,9 +8,10 @@
 
 <div align="left">
 
-- 最新版本：**v0.1.15**（`versionCode 25`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.15.apk`、`PadRemote-0.1.15.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.1.16**（`versionCode 26`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.16.apk`、`PadRemote-0.1.16.apk.sha256`、`PadRemote-pc-server.zip`
 - 簽署憑證指紋（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，僅 v3）
+- v0.1.16 變更：PC 伺服器讓橫幅、`/setup`、配對 QR 與瀏覽器自動開啟共用同一個位址計畫（`AccessPlan`）。僅回環綁定（`--host 127.0.0.1` / `::1`）只顯示「僅此 PC 可連線」並隱藏遠端 QR；指定 `--host <LAN IP>` 時優先使用該位址；`0.0.0.0` / `::` 會連同網卡名稱列出實際 LAN 位址 — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -29,7 +30,7 @@
 在 Safari 開啟 QR/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 加入主畫面**。
 
 ### 3) Android（OPD2515 等）
-安裝 `PadRemote-0.1.15.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
+安裝 `PadRemote-0.1.16.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
 
 ### 1. 觸控板
 <div align="left">
@@ -84,7 +85,7 @@
 
 - 所有 `/api/*` 都需要 **配對代碼**（每次安裝隨機產生一次，存於 `%APPDATA%\PadRemote\config.json`），以 `X-PadRemote-Token` 標頭傳送並用**定時比較**驗證。缺少或錯誤回傳 401。
 - 預設只綁定區網（`0.0.0.0:8765`）。**僅在可信任的家用 Wi‑Fi 使用**，切勿用路由器連接埠轉送開放到網際網路。
-- 顯示 QR 碼與代碼的 `/setup` 頁面**僅限本機（回送位址）存取**（IPv4 `127.0.0.0/8`、IPv6 `::1`、IPv4 對應 `::ffff:127.0.0.1`，以 `ipaddress` 判定）。
+- 顯示 QR 碼與代碼的 `/setup` 頁面**僅限本機存取**（回送位址 IPv4 `127.0.0.0/8`、IPv6 `::1`、IPv4 對應 `::ffff:127.0.0.1`，以 `ipaddress` 判定，以及本機自身的綁定/網卡位址 `AccessPlan.is_same_pc`）。
 
 </div>
 
@@ -105,7 +106,7 @@
 |---|---|---|
 | Windows PC 伺服器 | `pc-server/` | 僅使用 Python 3.9+ 標準函式庫（零第三方套件）。透過 Win32 `ctypes` 實際控制滑鼠移動/點擊/捲動、鍵盤、音量與媒體鍵、剪貼簿讀寫、開啟 URL、螢幕鎖定/關閉/睡眠/重新啟動/關機。在主控台與設定頁面顯示 QR 碼與區網 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一鍵啟動。 |
 | iPhone 網頁應用程式（PWA） | `pc-server/web/` | 直接由 PC 伺服器提供。含 `manifest.webmanifest`、iOS 加入主畫面、三個分頁（觸控板 · 媒體/傳送 · 連線/設定）、純中性淺色/深色。 |
-| Android 平板應用程式 | `src/` → `PadRemote-0.1.15.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
+| Android 平板應用程式 | `src/` → `PadRemote-0.1.16.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
 
 ## PC 伺服器 API（皆需 `X-PadRemote-Token` 標頭）
 

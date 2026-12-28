@@ -28,7 +28,7 @@
  * v0.1.14: cache bumped for the server 0.1.14 build (connection quality one-liner + failure hint + quick reconnect, typical-latency note, prefixed secret key redaction, strict release JSON).
  * v0.1.15: cache bumped for the server 0.1.15 build (pinned shortcut chip status/one-tap unpin/reset-all, latency range + jitter + sample count, lowerCamelCase secret key redaction, digit-less version tags refused, PWA api() RTT timing).
  * The cache name is bumped every release and the old one is deleted on activate. */
-const CACHE = "padremote-v0.1.15";
+const CACHE = "padremote-v0.1.16";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

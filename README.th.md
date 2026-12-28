@@ -8,9 +8,10 @@
 
 <div align="left">
 
-- เวอร์ชันล่าสุด: **v0.1.15** (`versionCode 25`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.15.apk`, `PadRemote-0.1.15.apk.sha256`, `PadRemote-pc-server.zip`
+- เวอร์ชันล่าสุด: **v0.1.16** (`versionCode 26`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.16.apk`, `PadRemote-0.1.16.apk.sha256`, `PadRemote-pc-server.zip`
 - ลายนิ้วมือใบรับรองที่ใช้ลงนาม (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3 เท่านั้น)
+- การเปลี่ยนแปลง v0.1.16: เซิร์ฟเวอร์ PC ใช้แผนที่อยู่เดียวกัน (`AccessPlan`) สำหรับแบนเนอร์ `/setup` QR จับคู่ และการเปิดเบราว์เซอร์อัตโนมัติ การผูกแบบ loopback (`--host 127.0.0.1` / `::1`) แสดงว่าเชื่อมต่อได้เฉพาะเครื่องนี้และซ่อน QR ระยะไกล `--host <LAN IP>` ที่ระบุจะถูกใช้ก่อน และ `0.0.0.0` / `::` จะแสดงที่อยู่ LAN จริงพร้อมชื่ออะแดปเตอร์ — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -29,7 +30,7 @@
 เปิด QR/URL (`http://<PC IP>:8765/?token=...`) ใน Safari → **แชร์ → เพิ่มไปยังหน้าจอโฮม**
 
 ### 3) Android (OPD2515 ฯลฯ)
-ติดตั้ง `PadRemote-0.1.15.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
+ติดตั้ง `PadRemote-0.1.16.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
 
 ### 1. แทร็กแพด
 <div align="left">
@@ -84,7 +85,7 @@
 
 - ทุก `/api/*` ต้องใช้ **โทเคนจับคู่** (สุ่มครั้งเดียวต่อการติดตั้ง เก็บที่ `%APPDATA%\PadRemote\config.json`) ส่งผ่านเฮดเดอร์ `X-PadRemote-Token` และตรวจด้วย**การเทียบแบบเวลาคงที่** หากไม่มีหรือไม่ถูกต้อง → 401
 - ผูกกับ LAN เป็นค่าเริ่มต้น (`0.0.0.0:8765`) **ใช้เฉพาะ Wi‑Fi บ้านที่เชื่อถือได้** และอย่าเปิดสู่อินเทอร์เน็ตด้วยการ forward พอร์ตเราเตอร์
-- หน้า `/setup` ที่แสดง QR และโทเคน**เปิดได้เฉพาะเครื่องนี้ (loopback) เท่านั้น** (IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1` ตรวจด้วย `ipaddress`)
+- หน้า `/setup` ที่แสดง QR และโทเคน**เปิดได้เฉพาะเครื่องนี้เท่านั้น** (loopback IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1` ตรวจด้วย `ipaddress` และที่อยู่ที่ผูก/อะแดปเตอร์ของเครื่องนี้เอง `AccessPlan.is_same_pc`)
 
 </div>
 

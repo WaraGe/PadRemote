@@ -14,6 +14,9 @@ Sec-Fetch-Site headers and non-LAN Host names (DNS rebinding) are refused with 4
 CORS headers are ever sent. v0.0.4 adds per-client failed-token rate limiting (HTTP 429 with
 Retry-After after repeated wrong tokens), refuses chunked request bodies, bounds idle
 keep-alive connections with a 30 s timeout, and supports IPv6 listen addresses (``--host ::``).
+v0.1.16: the banner, /setup page, pairing QR and browser auto-open all read one AccessPlan —
+a loopback-only bind (127.0.0.1 / ::1) says this PC only and hides the remote QR, a specified
+--host address wins over the auto-detected LAN IP, and 0.0.0.0 / :: lists every adapter.
 Bind to the LAN only — never forward the port on your router.
 """
 
@@ -382,13 +385,18 @@ class PadRemoteServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     # Trackpad drags can arrive in short bursts after a stall: queue a few more than the 5 default.
     request_queue_size = 64
 
-    def __init__(self, addr, handler, token, backend, web_dir, port, lan_ip, throttle=None):
+    def __init__(self, addr, handler, token, backend, web_dir, port, access, throttle=None):
         super().__init__(addr, handler)
         self.token = token
         self.backend = backend
         self.web_dir = web_dir
         self.port = port
-        self.lan_ip = lan_ip
+        # v0.1.16: the single AccessPlan every address display reads (banner, /setup, QR,
+        # browser auto-open). A plain host string is accepted for older callers.
+        self.access = access if isinstance(access, core.AccessPlan) else core.plan_for_target(access)
+        self.bind_host = self.access.bind_host
+        # legacy attribute: the resolved LAN address (or the local address in loopback mode)
+        self.lan_ip = self.access.remote_host or self.access.local_host
         self.started = time.time()
         # v0.0.4: per-client failed-token limiter (10 wrong tokens / 60 s → 429 + lockout).
         self.auth_throttle = throttle if throttle is not None else core.AuthThrottle()
@@ -589,6 +597,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         host = self.client_address[0] if self.client_address else ""
         return core.is_loopback_address(host)
 
+    def _is_setup_allowed(self):
+        """v0.1.16: /setup is for this PC only — loopback peers and this PC's own addresses.
+
+        A browser on the PC opening http://<LAN IP>:port/setup (--host <LAN IP> or 0.0.0.0)
+        connects from the PC's own LAN address, not 127.0.0.1; any other device is refused.
+        """
+        host = self.client_address[0] if self.client_address else ""
+        return _server_plan(self.server).is_same_pc(host)
+
     def _split(self):
         parts = urllib.parse.urlsplit(self.path)
         return parts.path, urllib.parse.parse_qs(parts.query)
@@ -783,27 +800,127 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _setup_html(self):
         srv = self.server
-        host_hint = srv.lan_ip or "127.0.0.1"
+        plan = _server_plan(srv)
+        port = srv.port
+        token = srv.token
+        esc = html.escape
+
+        remote_url = plan.remote_url(port, token)
+        local_url = plan.local_url(port, token)
+        pairing = remote_url or local_url
+        host_hint = plan.remote_host or plan.local_host
         # v0.1.2: an IPv6 LAN address is bracketed in the pairing URL / Host value
         # (http://[fe80::1]:8765/?token=… — the old %s:port form was not a valid URL).
         host_for_url = core.format_host_for_url(host_hint)
-        pairing = "http://%s:%d/?token=%s" % (host_for_url, srv.port, srv.token)
-        svg = qr.qr_svg(pairing)
-        esc = html.escape
+        loopback_only = plan.loopback_only
+        no_lan = plan.no_lan_address
+
+        # v0.1.16: the QR is only rendered when a phone can actually reach the pairing URL.
+        qr_block = '<div class="setup-qr">%s</div>' % qr.qr_svg(pairing) if remote_url else ""
+
         backend_note = ""
         if srv.backend.platform_name != "windows":
             backend_note = (
                 '<p class="setup-warn">This computer is not Windows, so mouse/keyboard/clipboard '
                 "control is unavailable here (the HTTP API is running for development).</p>"
             )
-        # v0.1.9: when no LAN address was found the pairing URL is 127.0.0.1 — a phone cannot open
-        # it. Say so on the page instead of showing a QR that can never connect.
-        if core.is_loopback_address(host_hint):
+
+        if loopback_only:
+            subtitle = (
+                "이 PC에서만 접속 가능합니다 — 루프백 주소에만 바인딩되어 있어 이 PC의 브라우저에서만 "
+                "열 수 있어요."
+            )
+            url_label = "LOCAL URL (이 PC 전용)"
+            copy_label = "로컬 URL 복사"
+            usage_note = "이 PC의 브라우저에서 위 주소를 열면 리모컨 화면이 열려요."
             backend_note = (
                 backend_note
-                + '<p class="setup-warn">LAN IP를 찾지 못했어요 — 위 페어링 URL이 127.0.0.1이라 '
-                "휴대폰에서 열 수 없습니다. PC를 휴대폰과 같은 Wi-Fi(공유기)에 연결한 뒤 서버를 다시 시작하세요.</p>"
+                + '<p class="setup-warn" id="loopbackOnly">이 PC에서만 접속 가능 '
+                "(loopback only: <code>%s</code>) — 원격 페어링 QR을 숨겼어요. "
+                "휴대폰에서는 이 서버에 접속할 수 없습니다.</p>" % esc(plan.bind_host or plan.local_host)
             )
+            help_block = (
+                '<section class="setup-help" id="localOnlyHelp">'
+                "<h2>휴대폰에서 접속하려면</h2><ol>"
+                "<li>이 창에서 Ctrl+C로 서버를 멈춘 뒤 <code>python padremote_server.py --host 0.0.0.0</code>"
+                " 또는 PC의 Wi-Fi IP 주소로 다시 실행하세요.</li>"
+                "<li>PC와 휴대폰이 <b>같은 Wi-Fi</b>에 있을 때 그때 표시되는 주소와 QR을 사용하세요.</li>"
+                "</ol></section>"
+            )
+        elif no_lan:
+            subtitle = "LAN 주소를 찾지 못해 이 PC에서만 열 수 있어요."
+            url_label = "LOCAL URL (LAN 주소 없음)"
+            copy_label = "로컬 URL 복사"
+            usage_note = "이 PC의 브라우저에서 위 주소를 열면 리모컨 화면이 열려요."
+            backend_note = (
+                backend_note
+                + '<p class="setup-warn" id="noLanAddress">LAN IP를 찾지 못했어요 — 위 주소는 '
+                "%s라서 휴대폰에서 열 수 없습니다. 원격 페어링 QR을 숨겼어요. PC를 휴대폰과 같은 "
+                "Wi-Fi(공유기)에 연결한 뒤 서버를 다시 시작하세요.</p>"
+                % esc(core.format_host_for_url(plan.local_host))
+            )
+            help_block = (
+                '<section class="setup-help" id="noLanHelp">'
+                "<h2>연결이 안 될 때 확인하세요</h2><ol>"
+                "<li>PC와 휴대폰이 <b>같은 Wi-Fi</b>에 있어야 해요. 게스트 Wi-Fi·회사 Wi-Fi는 "
+                "기기끼리 통신을 막는 경우가 많아요.</li>"
+                "<li>Windows Defender 방화벽이 물으면 Python을 <b>개인 네트워크(Private)</b>에서 "
+                "허용하세요. 관리자 PowerShell에서 "
+                "<code>powershell -ExecutionPolicy Bypass -File setup-windows.ps1 -Firewall</code> 로 "
+                "TCP %d 규칙을 추가할 수 있어요.</li>" % port
+                + "<li>네트워크에 연결한 뒤 서버를 다시 시작하면 LAN 주소가 잡히고 QR·페어링 URL이 "
+                "표시됩니다.</li></ol></section>"
+            )
+        else:
+            subtitle = "iPhone·태블릿에서 아래 QR을 스캔하거나 주소를 입력하세요."
+            url_label = "PAIRING URL"
+            copy_label = "페어링 URL 복사"
+            usage_note = (
+                "Android 앱 <b>연결 · 설정 → PC 연결</b>에 주소(페어링 URL 통째로 가능)와 토큰을 입력하세요.\n"
+                "      iPhone은 Safari로 위 QR/URL을 열고 <b>공유 → 홈 화면에 추가</b>하면 앱처럼 열립니다."
+            )
+            if plan.mode == "specific":
+                backend_note = (
+                    backend_note
+                    + '<p class="setup-warn" id="specifiedBind">지정한 주소 '
+                    "(<code>%s</code>)로만 접속을 받아요 — QR과 페어링 URL도 이 주소를 사용합니다.</p>"
+                    % esc(plan.bind_host)
+                )
+            help_block = """<section class="setup-help">
+    <h2>연결이 안 될 때 확인하세요</h2>
+    <ol>
+      <li>PC와 휴대폰이 <b>같은 Wi-Fi</b>에 있어야 해요. 게스트 Wi-Fi·회사 Wi-Fi는 기기끼리 통신을 막는 경우가 많아요.</li>
+      <li>Windows Defender 방화벽이 물으면 Python을 <b>개인 네트워크(Private)</b>에서 허용하세요. 묻지 않았다면 관리자 PowerShell에서
+        <code>powershell -ExecutionPolicy Bypass -File setup-windows.ps1 -Firewall</code> 로 TCP %(port)d 규칙을 추가할 수 있어요.</li>
+      <li>Android: <b>PadRemote-%(ver)s.apk</b>를 설치하고 <b>연결 · 설정 → PC 연결</b>의 IP 칸에 위 PAIRING URL을 통째로 붙여넣은 뒤 <b>연결</b>을 누르세요.</li>
+      <li>iPhone: 위 QR을 Safari 카메라로 열고 <b>공유 → 홈 화면에 추가</b>. 열리지 않으면 Safari 주소창에 위 PAIRING URL을 직접 입력하세요.</li>
+    </ol>
+  </section>""" % {"port": port, "ver": esc(core.VERSION)}
+
+        # v0.1.16: with several adapters (Wi-Fi, Ethernet, VPN, vEthernet) list every address
+        # with its adapter name so the user can tell which one the phone should use.
+        address_html = ""
+        if not loopback_only and plan.addresses:
+            rows = []
+            for item in plan.addresses:
+                url_txt = plan.url_for(item.ip, port, token)
+                is_primary = item.ip == plan.remote_host
+                adapter = esc(item.adapter) if item.adapter else "어댑터 이름 없음"
+                role = "기본 주소 · 위 QR/페어링 URL" if is_primary else "다른 주소"
+                rows.append(
+                    '<li><span class="setup-value">%s</span>'
+                    '<span class="setup-addr-note">%s · %s</span></li>'
+                    % (esc(url_txt), adapter, role)
+                )
+            address_html = (
+                '<section class="setup-addresses">'
+                '<p class="setup-label">이 PC의 네트워크 주소 (%d개)</p>'
+                "<ul>%s</ul>"
+                '<p class="setup-note">휴대폰과 같은 Wi-Fi에 연결된 어댑터의 주소를 쓰세요. '
+                "여러 개가 보이면 위 PAIRING URL(기본 주소)부터 시도해 보세요.</p>"
+                "</section>" % (len(plan.addresses), "".join(rows))
+            )
+
         return """<!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -813,47 +930,44 @@ class Handler(http.server.BaseHTTPRequestHandler):
 <main class="setup">
   <p class="setup-overline">PADREMOTE PC SERVER v%(ver)s</p>
   <h1>%(name)s</h1>
-  <p class="setup-sub">iPhone·태블릿에서 아래 QR을 스캔하거나 주소를 입력하세요.</p>
+  <p class="setup-sub">%(subtitle)s</p>
   <section class="setup-card">
-    <div class="setup-qr">%(svg)s</div>
+    %(qr_block)s
     <div class="setup-info">
-      <p class="setup-label">PAIRING URL</p>
+      <p class="setup-label">%(url_label)s</p>
       <p class="setup-value" id="pairingUrl">%(pairing)s</p>
-      <button class="setup-copy" type="button" data-copy="pairingUrl">페어링 URL 복사</button>
+      <button class="setup-copy" type="button" data-copy="pairingUrl">%(copy_label)s</button>
       <p class="setup-label">HOST / PORT</p>
       <p class="setup-value" id="hostPort">%(host)s : %(port)d</p>
       <p class="setup-label">TOKEN</p>
       <p class="setup-value" id="pairingToken">%(token)s</p>
       <button class="setup-copy" type="button" data-copy="pairingToken">토큰 복사</button>
-      <p class="setup-note">Android 앱 <b>연결 · 설정 → PC 연결</b>에 주소(페어링 URL 통째로 가능)와 토큰을 입력하세요.
-      iPhone은 Safari로 위 QR/URL을 열고 <b>공유 → 홈 화면에 추가</b>하면 앱처럼 열립니다.</p>
+      <p class="setup-note">%(usage_note)s</p>
       <p><a class="setup-link" href="/?token=%(token)s">이 PC에서 리모컨 화면 열기</a></p>
     </div>
   </section>
+  %(address_html)s
   %(backend_note)s
-  <section class="setup-help">
-    <h2>연결이 안 될 때 확인하세요</h2>
-    <ol>
-      <li>PC와 휴대폰이 <b>같은 Wi-Fi</b>에 있어야 해요. 게스트 Wi-Fi·회사 Wi-Fi는 기기끼리 통신을 막는 경우가 많아요.</li>
-      <li>Windows Defender 방화벽이 물으면 Python을 <b>개인 네트워크(Private)</b>에서 허용하세요. 묻지 않았다면 관리자 PowerShell에서
-        <code>powershell -ExecutionPolicy Bypass -File setup-windows.ps1 -Firewall</code> 로 TCP %(port)d 규칙을 추가할 수 있어요.</li>
-      <li>Android: <b>PadRemote-%(ver)s.apk</b>를 설치하고 <b>연결 · 설정 → PC 연결</b>의 IP 칸에 위 PAIRING URL을 통째로 붙여넣은 뒤 <b>연결</b>을 누르세요.</li>
-      <li>iPhone: 위 QR을 Safari 카메라로 열고 <b>공유 → 홈 화면에 추가</b>. 열리지 않으면 Safari 주소창에 위 PAIRING URL을 직접 입력하세요.</li>
-    </ol>
-  </section>
+  %(help_block)s
   <p class="setup-warn">신뢰하는 집 Wi-Fi에서만 쓰세요. 공유기 포트 포워딩 등으로 인터넷에 열지 마세요.
-  이 페이지는 이 PC(로컬)에서만 열립니다.</p>
+  이 페이지는 이 PC에서만 열립니다.</p>
 </main>
 <script src="/setup.js"></script>
 </body></html>""" % {
             "ver": esc(core.VERSION),
             "name": esc(srv.backend.name),
-            "svg": svg,
+            "subtitle": esc(subtitle),
+            "qr_block": qr_block,
+            "url_label": esc(url_label),
             "pairing": esc(pairing),
+            "copy_label": esc(copy_label),
             "host": esc(host_for_url),
-            "port": srv.port,
-            "token": esc(srv.token),
+            "port": port,
+            "token": esc(token),
+            "usage_note": usage_note,
+            "address_html": address_html,
             "backend_note": backend_note,
+            "help_block": help_block,
         }
 
     # ---- dispatch -----------------------------------------------------------
@@ -975,7 +1089,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self._request_has_body():
                 self.close_connection = True
             if path == "/setup" or path == "/setup.html":
-                if not self._is_loopback():
+                if not self._is_setup_allowed():
                     self._send(403, "loopback only", "text/plain; charset=utf-8", head=head)
                     return
                 self._send(200, self._setup_html(), "text/html; charset=utf-8", head=head)
@@ -1015,56 +1129,146 @@ def pairing_url(ip, port, token):
     return "http://%s:%d/?token=%s" % (core.format_host_for_url(ip), port, token)
 
 
-def print_banner(ip, port, token, backend, show_qr=True):
-    url = pairing_url(ip, port, token)
-    # v0.1.2: bracket IPv6 literals everywhere the address appears (URL and host column).
-    host_for_url = core.format_host_for_url(ip)
+def _server_plan(srv):
+    """The AccessPlan for a running server (v0.1.16). Falls back to its legacy lan_ip."""
+    plan = getattr(srv, "access", None)
+    if isinstance(plan, core.AccessPlan):
+        return plan
+    return core.plan_for_target(getattr(srv, "lan_ip", None) or "127.0.0.1")
+
+
+def print_banner(target, port, token, backend, show_qr=True):
+    """Console banner built from the same AccessPlan as /setup, the QR and browser open.
+
+    ``target`` may be an AccessPlan (main passes srv.access) or a host string (a loopback
+    string becomes a loopback-only plan; anything else is a specified-address plan).
+    """
+    plan = target if isinstance(target, core.AccessPlan) else core.plan_for_target(target)
+    remote_url = plan.remote_url(port, token)
+    local_url = plan.local_url(port, token)
+    qr_allowed = plan.remote_available
+
+    lines = ["", "  PadRemote PC server v%s" % core.VERSION, "  PC name : %s" % backend.name]
+
+    if plan.loopback_only:
+        # v0.1.16: honest loopback banner. No LAN-access wording, no LAN IP, no phone QR.
+        host_for_url = core.format_host_for_url(plan.local_host)
+        lines += [
+            "  Listening: http://%s:%d  (이 PC에서만 접속 가능 · loopback only)" % (host_for_url, port),
+            "",
+            "  이 PC에서만 접속 가능 — bound to loopback %s only; a phone cannot reach this server."
+            % (plan.bind_host or plan.local_host),
+            "  Remote pairing QR is hidden (no LAN address is advertised).",
+            "  Local URL (open on this PC's browser only):",
+            "    %s" % local_url,
+            "  Host / Port / Token:",
+            "    %s  /  %d  /  %s" % (host_for_url, port, token),
+            "",
+            "  To let a phone connect, stop this server and restart with  --host 0.0.0.0",
+            "  (all interfaces) or  --host <this PC's Wi-Fi IP>.",
+            "",
+            "  This PC's setup page: %s" % plan.setup_url(port),
+            "",
+        ]
+        console_print("\n".join(lines))
+        if show_qr:
+            console_print("  Remote pairing QR hidden — 이 PC에서만 접속 가능 (loopback only).\n")
+        console_print("\n  Keep this window open while using PadRemote. Press Ctrl+C to stop.\n")
+        return
+
+    host_for_url = core.format_host_for_url(plan.remote_host or plan.local_host)
     extra = []
-    if core.is_loopback_address(ip):
-        # v0.1.9: no LAN address → the pairing URL is 127.0.0.1 and the phone cannot reach it.
+    if plan.no_lan_address:
+        lines.append(
+            "  Listening: http://%s:%d  (no LAN address found — this PC only)" % (host_for_url, port)
+        )
         extra = [
             "",
-            "  WARNING: no LAN (Wi-Fi/Ethernet) address was found — the Pairing URL above is 127.0.0.1,",
+            "  WARNING: no LAN (Wi-Fi/Ethernet) address was found — the Pairing URL above is %s,"
+            % core.format_host_for_url(plan.local_host),
             "  which the phone cannot open. Connect this PC to the same Wi-Fi as the phone and restart.",
+            "  Remote pairing QR is hidden.",
         ]
-    lines = [
-        "",
-        "  PadRemote PC server v%s" % core.VERSION,
-        "  PC name : %s" % backend.name,
-        "  Listening: http://%s:%d  (LAN only — trusted Wi-Fi, never port-forward)" % (host_for_url, port),
-        "",
-        "  Pairing URL (open on iPhone Safari, or type host/port/token in the Android app):",
-        "    %s" % url,
-        "  Host / Port / Token:",
-        "    %s  /  %d  /  %s" % (host_for_url, port, token),
-        *extra,
+    else:
+        lines.append(
+            "  Listening: http://%s:%d  (LAN only — trusted Wi-Fi, never port-forward)" % (host_for_url, port)
+        )
+        if plan.mode == "specific":
+            lines.append(
+                "  Bind     : %s (specified address — QR and Pairing URL use this address)" % plan.bind_host
+            )
+        elif plan.mode == "any":
+            lines.append(
+                "  Bind     : %s (all interfaces — route-preferred adapter address shown below)"
+                % plan.bind_host
+            )
+    lines.append("")
+    lines.append(
+        "  Pairing URL (open on iPhone Safari, or type host/port/token in the Android app):"
+        if remote_url
+        else "  Local URL (this PC only — a phone cannot open it):"
+    )
+    lines.append("    %s" % (remote_url or local_url))
+    lines.append("  Host / Port / Token:")
+    lines.append("    %s  /  %d  /  %s" % (host_for_url, port, token))
+    if plan.addresses:
+        lines.append("  Network addresses (pick the adapter connected to the same Wi-Fi as the phone):")
+        for item in plan.addresses:
+            mark = "  <- QR / Pairing URL" if item.ip == plan.remote_host else ""
+            adapter = item.adapter or "unknown adapter"
+            lines.append("    %s  — %s%s" % (core.format_host_for_url(item.ip), adapter, mark))
+    lines.extend(extra)
+    lines += [
         "",
         "  First-run check (v0.0.6):",
         "    1. If Windows Firewall asks, allow Python on Private networks (home Wi-Fi).",
         "       If the phone cannot connect, allow TCP %d in Windows Defender Firewall for Private." % port,
         "       (or run  powershell -ExecutionPolicy Bypass -File setup-windows.ps1 -Firewall  as admin).",
-        "    2. This PC's setup page: http://127.0.0.1:%d/setup  (QR, token and this URL again)" % port,
+        "    2. This PC's setup page: %s  (QR, token and this URL again)" % plan.setup_url(port),
         "    3. Phone and PC must be on the same Wi-Fi; guest Wi-Fi often blocks device-to-device traffic.",
         "    4. Android app: 연결 · 설정 → PC 연결 (paste the Pairing URL) / iPhone: scan the QR",
         "       or open the Pairing URL in Safari, then 공유 → 홈 화면에 추가.",
         "",
     ]
     console_print("\n".join(lines))
-    if show_qr:
+    if show_qr and qr_allowed:
         try:
             console_print("  Scan to pair (iPhone camera / QR scanner):\n")
-            console_print(qr.qr_console(url, border=2))
+            console_print(qr.qr_console(remote_url, border=2))
         except Exception:
             pass
+    elif show_qr and not qr_allowed:
+        console_print("  Remote pairing QR hidden — no reachable LAN address (this PC only).\n")
     console_print("\n  Keep this window open while using PadRemote. Press Ctrl+C to stop.\n")
+
+
+def resolve_for_bind(host):
+    """Builds the AccessPlan for a --host value using this PC's adapters (v0.1.16).
+
+    Loopback binds skip adapter enumeration entirely. Any/specific binds collect every LAN
+    address with its adapter name and prefer the route-selected IPv4 address.
+    """
+    if core.classify_bind_host(host) == "loopback":
+        return core.resolve_access(host)
+    addresses = []
+    primary = None
+    try:
+        addresses = win.lan_addresses()
+    except Exception:
+        addresses = []
+    try:
+        primary = win.local_ip()
+    except Exception:
+        primary = None
+    return core.resolve_access(host, addresses=addresses, primary_ip=primary)
 
 
 def make_server(host, port, token, backend=None, web_dir=WEB_DIR):
     if backend is None:
         backend = win.make_backend()
-    ip = win.local_ip()
+    plan = resolve_for_bind(host)
     cls = server_class_for(host)
-    srv = cls((host, port), Handler, token, backend, web_dir, port, ip)
+    srv = cls((host, port), Handler, token, backend, web_dir, port, plan)
     return srv
 
 
@@ -1114,11 +1318,12 @@ def main(argv=None):
         console_error_print("Could not start the server on %s port %d: %s" % (args.host, args.port, exc))
         console_error_print("Is another PadRemote server already running, or is the port in use?")
         return 1
-    ip = srv.lan_ip
-    print_banner(ip, args.port, token, backend, show_qr=not args.no_qr)
+    plan = srv.access
+    print_banner(plan, args.port, token, backend, show_qr=not args.no_qr)
     if not args.no_browser:
+        setup_url = plan.setup_url(args.port)
         threading.Thread(
-            target=lambda: (time.sleep(0.6), webbrowser.open("http://127.0.0.1:%d/setup" % args.port)),
+            target=lambda: (time.sleep(0.6), webbrowser.open(setup_url)),
             daemon=True,
         ).start()
     try:

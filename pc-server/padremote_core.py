@@ -19,7 +19,7 @@ import time
 import unicodedata
 import urllib.parse
 
-VERSION = "0.1.15"
+VERSION = "0.1.16"
 # v0.0.6: wire API level reported by GET /api/ping and GET /api/status. An older PC server
 # (0.0.5 and earlier) answers /api/ping with 405 and has no serverVersion/capabilities fields,
 # so the Android app and the PWA can tell the user to update the PC server.
@@ -253,6 +253,264 @@ def normalize_client_address(address):
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
     return str(ip)
+
+
+# ---- v0.1.16: one access-address plan for banner, /setup, QR and browser auto-open ---------
+#
+# Issue #1: a loopback-only bind (--host 127.0.0.1 / ::1) used to print a different LAN IP in
+# the console banner and /setup, so the phone was told to open an address the server did not
+# accept. Every place that shows an address now reads the same AccessPlan built here.
+
+
+def classify_bind_host(host):
+    """Classifies a --host listen address (v0.1.16).
+
+    Returns ``"loopback"`` for 127.0.0.0/8, ::1 and localhost, ``"any"`` for the unspecified
+    addresses 0.0.0.0 and ::, and ``"specific"`` for every other listen address (a chosen LAN
+    address, link-local address or host name). Brackets, zone ids and IPv4-mapped forms are
+    understood.
+    """
+    text = _strip_host_brackets(host).strip()
+    if not text:
+        return "specific"
+    if text.lower().rstrip(".") == "localhost":
+        return "loopback"
+    base = text.split("%", 1)[0] if "%" in text else text
+    try:
+        ip = ipaddress.ip_address(base)
+    except ValueError:
+        return "specific"
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if ip.is_loopback:
+        return "loopback"
+    if ip.is_unspecified:
+        return "any"
+    return "specific"
+
+
+def _clean_lan_ip(value):
+    """Canonical text of an address that a phone could use, or "" for loopback / link-local."""
+    text = _strip_host_brackets(value).strip()
+    if not text:
+        return ""
+    base = text.split("%", 1)[0] if "%" in text else text
+    try:
+        ip = ipaddress.ip_address(base)
+    except ValueError:
+        return ""
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local:
+        return ""
+    return str(ip)
+
+
+class LanAddress:
+    """One non-loopback address of this PC plus the adapter it belongs to (v0.1.16)."""
+
+    __slots__ = ("ip", "adapter")
+
+    def __init__(self, ip, adapter=""):
+        self.ip = str(ip or "").strip()
+        self.adapter = str(adapter or "").strip()[:80]
+
+    def __iter__(self):
+        yield self.ip
+        yield self.adapter
+
+    def __eq__(self, other):
+        if isinstance(other, LanAddress):
+            return self.ip == other.ip and self.adapter == other.adapter
+        return NotImplemented
+
+    def __repr__(self):
+        return "LanAddress(%r, %r)" % (self.ip, self.adapter)
+
+
+def _clean_lan_addresses(addresses):
+    out = []
+    seen = set()
+    for item in addresses or ():
+        if isinstance(item, LanAddress):
+            ip, adapter = item.ip, item.adapter
+        elif isinstance(item, dict):
+            ip, adapter = item.get("ip"), item.get("adapter", "")
+        elif isinstance(item, (tuple, list)) and item:
+            ip = item[0]
+            adapter = item[1] if len(item) > 1 else ""
+        else:
+            ip, adapter = item, ""
+        clean = _clean_lan_ip(ip)
+        if not clean:
+            continue
+        key = normalize_client_address(clean)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(LanAddress(clean, adapter))
+    return out
+
+
+def _loopback_local_host(bind_host):
+    text = _strip_host_brackets(bind_host).strip()
+    if text.lower().rstrip(".") == "localhost":
+        return "127.0.0.1"
+    base = text.split("%", 1)[0] if "%" in text else text
+    try:
+        ip = ipaddress.ip_address(base)
+    except ValueError:
+        return "127.0.0.1"
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        return str(ip.ipv4_mapped)
+    return str(ip)
+
+
+def _is_ipv6_unspecified(host):
+    text = _strip_host_brackets(host).strip()
+    text = text.split("%", 1)[0] if "%" in text else text
+    try:
+        ip = ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    if not isinstance(ip, ipaddress.IPv6Address) or ip.ipv4_mapped is not None:
+        return False
+    return ip.is_unspecified
+
+
+class AccessPlan:
+    """v0.1.16: the single source of truth for every address PadRemote shows.
+
+    The console banner, /setup page, pairing QR and browser auto-open URL all read this object,
+    so a loopback-only bind never advertises a LAN address or a phone QR, a specified --host
+    address is used instead of a different auto-detected LAN IP, and an all-interfaces bind
+    (0.0.0.0 / ::) picks one route-preferred LAN address while listing the other adapters.
+    """
+
+    def __init__(self, bind_host, mode, local_host, remote_host=None, addresses=(), reason=""):
+        self.bind_host = str(bind_host or "").strip()
+        self.mode = mode
+        self.local_host = local_host
+        self.remote_host = remote_host or None
+        self.addresses = tuple(addresses)
+        self.reason = reason
+
+    @property
+    def loopback_only(self):
+        return self.mode == "loopback"
+
+    @property
+    def remote_available(self):
+        return bool(self.remote_host)
+
+    @property
+    def no_lan_address(self):
+        return self.mode == "any" and not self.remote_host
+
+    @property
+    def display_host(self):
+        return self.remote_host or self.local_host
+
+    def url_for(self, host, port, token):
+        return "http://%s:%d/?token=%s" % (format_host_for_url(host), port, token)
+
+    def local_url(self, port, token):
+        return self.url_for(self.local_host, port, token)
+
+    def remote_url(self, port, token):
+        if not self.remote_host:
+            return None
+        return self.url_for(self.remote_host, port, token)
+
+    def setup_url(self, port):
+        """The /setup page over the address this binding actually accepts from this PC."""
+        return "http://%s:%d/setup" % (format_host_for_url(self.local_host), port)
+
+    def is_same_pc(self, address):
+        """True when a client address belongs to this PC (for the PC-only /setup page).
+
+        A browser on this PC opening http://<LAN IP>:port/setup connects from the PC's own LAN
+        address rather than 127.0.0.1, so that address must be accepted too; any other address
+        (a phone on the same Wi-Fi) stays refused.
+        """
+        if not address:
+            return False
+        if is_loopback_address(address):
+            return True
+        norm = normalize_client_address(address)
+        hosts = [self.local_host, self.remote_host] + [a.ip for a in self.addresses]
+        for host in hosts:
+            if host and normalize_client_address(host) == norm:
+                return True
+        return False
+
+    def __repr__(self):
+        return "AccessPlan(mode=%r, local=%r, remote=%r)" % (self.mode, self.local_host, self.remote_host)
+
+
+def resolve_access(bind_host, addresses=None, primary_ip=None):
+    """Builds the one AccessPlan from the --host value and this PC's adapters (v0.1.16).
+
+    loopback bind  -> no remote address at all (QR and LAN guidance are hidden).
+    specific bind  -> the specified address is the pairing address, even when the auto-detected
+                      LAN IP is different.
+    any bind       -> the route-preferred LAN address (primary_ip) if usable, else the first
+                      IPv4 adapter address, else any adapter address; without any LAN
+                      address the plan reports no_lan_address and callers hide the QR.
+    """
+    raw = (bind_host or "").strip()
+    mode = classify_bind_host(raw)
+    entries = _clean_lan_addresses(addresses)
+
+    if mode == "loopback":
+        return AccessPlan(raw, "loopback", _loopback_local_host(raw), None, (), "loopback_bind")
+
+    preferred = _clean_lan_ip(primary_ip) if primary_ip else ""
+
+    if mode == "specific":
+        host = _strip_host_brackets(raw).strip()
+        host_key = normalize_client_address(host)
+        adapter = ""
+        for item in entries:
+            if normalize_client_address(item.ip) == host_key:
+                adapter = item.adapter
+                break
+        rest = [item for item in entries if normalize_client_address(item.ip) != host_key]
+        return AccessPlan(raw, "specific", host, host, [LanAddress(host, adapter)] + rest, "")
+
+    # Any-address bind (0.0.0.0 or ::).
+    local = "::1" if _is_ipv6_unspecified(raw) else "127.0.0.1"
+    ordered = list(entries)
+    chosen = None
+    if preferred:
+        pref_key = normalize_client_address(preferred)
+        for i, item in enumerate(ordered):
+            if normalize_client_address(item.ip) == pref_key:
+                chosen = ordered.pop(i)
+                break
+        if chosen is None:
+            chosen = LanAddress(preferred, "")
+    if chosen is None:
+        for i, item in enumerate(ordered):
+            if not is_ipv6_host(item.ip):
+                chosen = ordered.pop(i)
+                break
+        if chosen is None and ordered:
+            chosen = ordered.pop(0)
+        if chosen is None:
+            return AccessPlan(raw, "any", local, None, (), "no_lan_address")
+    return AccessPlan(raw, "any", local, chosen.ip, [chosen] + ordered, "")
+
+
+def plan_for_target(target):
+    """AccessPlan for an already-chosen address string (banner / setup callers).
+
+    A loopback string becomes a loopback-only plan (no QR, no LAN claim); anything else is a
+    specified-address plan that uses exactly that host. An AccessPlan is returned unchanged.
+    """
+    if isinstance(target, AccessPlan):
+        return target
+    return resolve_access(str(target or "").strip())
 
 
 class AuthThrottle:

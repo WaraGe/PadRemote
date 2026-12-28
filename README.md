@@ -8,9 +8,10 @@
 
 <div align="left">
 
-- 최신 버전: **v0.1.15** (`versionCode 25`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.15.apk`, `PadRemote-0.1.15.apk.sha256`, `PadRemote-pc-server.zip`
+- 최신 버전: **v0.1.16** (`versionCode 26`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.16.apk`, `PadRemote-0.1.16.apk.sha256`, `PadRemote-pc-server.zip`
 - 서명 지문 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
+- v0.1.16 변경점: PC 서버가 배너·`/setup`·페어링 QR·브라우저 자동 열기를 하나의 주소 결정(`AccessPlan`)으로 읽습니다. `--host 127.0.0.1`·`::1` 루프백 바인딩에서는 "이 PC에서만 접속 가능" 안내만 표시하고 원격 페어링 QR을 숨기며, 지정한 `--host <LAN IP>`는 그 주소를 우선 사용하고 `0.0.0.0`/`::`는 어댑터 이름과 함께 실제 LAN 주소를 보여 줍니다 — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -33,7 +34,7 @@
 Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 화면에 추가**.
 
 ### 3) Android (OPD2515 등)
-`PadRemote-0.1.15.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
+`PadRemote-0.1.16.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
 
 ## 주요 기능
 
@@ -51,7 +52,7 @@ PC 프로필과 단축키, 트랙패드 설정은 JSON으로 백업해 Android�
 
 - 모든 `/api/*`는 **페어링 토큰**(설치당 1회 랜덤 생성, `%APPDATA%\PadRemote\config.json`)을 `X-PadRemote-Token` 헤더로 요구하고 **상수 시간 비교**로 검증합니다. 없거나 틀리면 401.
 - 기본 바인딩은 LAN(`0.0.0.0:8765`). **신뢰하는 집 Wi‑Fi에서만 사용**하고 공유기 포트 포워딩으로 인터넷에 열지 마세요.
-- QR·토큰을 보여 주는 `/setup` 페이지는 **PC 자신(루프백)에서만** 열립니다(IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1` — `ipaddress` 판정).
+- QR·토큰을 보여 주는 `/setup` 페이지는 **이 PC에서만** 열립니다(루프백 IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1` — `ipaddress` 판정, 그리고 이 PC 자신의 바인딩·어댑터 주소 `AccessPlan.is_same_pc`).
 - **CSRF·Origin·DNS 리바인딩 가드**: `/api/*`는 다른 오리진의 `Origin`(403 `forbidden_origin`), `Sec-Fetch-Site: cross-site`, LAN이 아닌 공용 도메인 `Host`(403 `forbidden_host`)를 거부하고 `Access-Control-Allow-Origin`을 절대 보내지 않으며 `OPTIONS`는 405입니다.
 - **인증 브루트포스 방어 (v0.0.4)**: 같은 기기에서 토큰을 60초에 10번 틀리면 30초(반복 시 최대 5분) 동안 429 `too_many_attempts` + `Retry-After`로 차단하고, 성공하면 기록을 지워요. 청크 본문(`Transfer-Encoding`)은 400으로 거부하고 연결을 닫으며, 유휴 keep-alive 연결은 30초에 정리해요.
 
@@ -74,7 +75,7 @@ PC 프로필과 단축키, 트랙패드 설정은 JSON으로 백업해 Android�
 |---|---|---|
 | Windows PC 서버 | `pc-server/` | Python 3.9+ 표준 라이브러리만 사용(서드파티 패키지 0). Win32 `ctypes`로 실제 마우스 이동/클릭/스크롤, 키보드, 볼륨·미디어 키, 클립보드 읽기/쓰기, URL 열기, 화면 잠금/끄기/절전/재시작/종료. 콘솔과 설정 페이지에 QR 코드·LAN IP 표시. `start-windows.bat` / `setup-windows.ps1` 원클릭 실행. |
 | iPhone 웹 앱 (PWA) | `pc-server/web/` | PC 서버가 그대로 서빙. `manifest.webmanifest`, 홈 화면 추가(iOS), 트랙패드·미디어·전송·설정 3탭, 순수 뉴트럴 라이트/다크. |
-| Android 태블릿 앱 | `src/` → `PadRemote-0.1.15.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
+| Android 태블릿 앱 | `src/` → `PadRemote-0.1.16.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
 
 ## PC 서버 API (모두 `X-PadRemote-Token` 헤더 필요)
 
