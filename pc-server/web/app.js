@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.17";
+  var APP_VERSION = "0.1.18";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -246,7 +246,7 @@
     // in dark mode still painted a dark toolbar/status bar.
     var metas = document.querySelectorAll('meta[name="theme-color"]');
     for (var mi = 0; mi < metas.length; mi++) {
-      metas[mi].setAttribute("content", dark ? "#0E1014" : "#F5F6F8");
+      metas[mi].setAttribute("content", dark ? "#000000" : "#FFFFFF");
     }
     updateSettingsSubtitles();
   }
@@ -2958,6 +2958,10 @@
   // the whole header value is redacted (parity with Android DiagnosticReport.COOKIE_HEADER).
   // v0.1.17: only horizontal blanks (Unicode included) between Cookie and ':' — never a newline.
   var REPORT_COOKIE_HEADER = /\b((?:set-)?cookie[ \t\u00A0\u1680\u180E\u2000-\u200D\u202F\u205F\u3000\uFEFF]*:[ \t\u00A0\u1680\u180E\u2000-\u200D\u202F\u205F\u3000\uFEFF]*)([^\r\n]+)/gi;
+  // v0.1.18 audit: Authorization / Proxy-Authorization headers carry any scheme (Token, Digest,
+  // AWS4-HMAC-SHA256 …) or a bare credential; the whole value up to the line break is redacted
+  // (parity with Android DiagnosticReport.AUTH_HEADER).
+  var REPORT_AUTH_HEADER = /\b((?:proxy-)?authorization[ \t\u00A0\u1680\u180E\u2000-\u200D\u202F\u205F\u3000\uFEFF]*:[ \t\u00A0\u1680\u180E\u2000-\u200D\u202F\u205F\u3000\uFEFF]*)([^\r\n]+)/gi;
 
   /** Masks a MAC: keeps the first three octets (AA:BB:CC:••:••:••). */
   function reportMaskMac(mac) {
@@ -2994,6 +2998,8 @@
     s = s.replace(/\b(bearer|basic)[ \t\u00A0\u1680\u180E\u2000-\u200D\u202F\u205F\u3000\uFEFF]+([A-Za-z0-9._~+/=-]{6,})/gi, "$1 [REDACTED]");
     s = s.replace(/([?&](?:token|key|secret|auth|password|passwd|pwd)=)([^&#\s]+)/gi, "$1[REDACTED]");
     s = s.replace(REPORT_COOKIE_HEADER, "$1[REDACTED]");
+    // v0.1.18: Authorization / Proxy-Authorization headers (any scheme) up to the line break.
+    s = s.replace(REPORT_AUTH_HEADER, "$1[REDACTED]");
     // v0.1.15: lowerCamelCase secret keys first (case-sensitive; leaves mytoken=5 / privacy key).
     s = s.replace(REPORT_CAMEL_SECRET, function (m, pre, key, sep, val) {
       var q = (val.length >= 2 && (val.charAt(0) === "\"" || val.charAt(0) === "'") && val.charAt(val.length - 1) === val.charAt(0)) ? val.charAt(0) : "";
@@ -3185,6 +3191,22 @@
   // ------------------------------------------------------------------ dock tabs
 
   var TABS = ["pad", "media", "settings"];
+  // v0.1.18 crystal-glass dock: the translucent pill follows the finger while grabbed (1.07×),
+  // then springs to the nearest tab (CSS cubic-bezier overshoot) with a light haptic tick.
+  var dockIndex = 0;
+  var suppressDockClickUntil = 0;
+
+  function dockCellWidth() {
+    var dock = $("dock");
+    var w = dock && dock.clientWidth ? dock.clientWidth : 0;
+    return w > 8 ? (w - 8) / TABS.length : 1;
+  }
+
+  function positionDockIndicator(pos, grabbed) {
+    var ind = $("dockIndicator");
+    if (!ind) return;
+    ind.style.transform = "translateX(" + (pos * dockCellWidth()) + "px) scale(" + (grabbed ? 1.07 : 1) + ")";
+  }
 
   function selectTab(id) {
     if (TABS.indexOf(id) < 0) id = "pad";
@@ -3197,15 +3219,64 @@
       tab.classList.toggle("is-selected", t === id);
       if (t === id) tab.setAttribute("aria-current", "page"); else tab.removeAttribute("aria-current");
     });
-    var idx = TABS.indexOf(id);
-    $("dockIndicator").style.transform = "translateX(" + (idx * 100) + "%)";
+    dockIndex = TABS.indexOf(id);
+    positionDockIndicator(dockIndex, false);
     window.scrollTo(0, 0);
   }
 
   $$(".dock-tab").forEach(function (tab) {
-    tab.addEventListener("click", function () { selectTab(tab.getAttribute("data-tab")); });
+    tab.addEventListener("click", function () {
+      if (Date.now() < suppressDockClickUntil) return;
+      selectTab(tab.getAttribute("data-tab"));
+    });
   });
   $("padBadge").addEventListener("click", function () { selectTab("settings"); });
+
+  (function initDockDrag() {
+    var dock = $("dock");
+    if (!dock || !dock.addEventListener) return;
+    var grabbing = false, dragging = false, downX = 0, downY = 0, startPos = 0, curPos = 0, lastIdx = 0;
+    function buzz(ms) { if (navigator.vibrate) { try { navigator.vibrate(ms); } catch (err) {} } }
+    dock.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      grabbing = true; dragging = false;
+      downX = e.clientX; downY = e.clientY;
+      startPos = dockIndex; curPos = dockIndex; lastIdx = Math.round(curPos);
+      dock.classList.add("is-grabbed");
+      positionDockIndicator(curPos, true);
+      buzz(8);
+    });
+    window.addEventListener("pointermove", function (e) {
+      if (!grabbing) return;
+      var dx = e.clientX - downX, dy = e.clientY - downY;
+      if (!dragging && Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy)) {
+        dragging = true;
+        try { dock.setPointerCapture(e.pointerId); } catch (err) {}
+      }
+      if (!dragging) return;
+      curPos = Math.max(0, Math.min(TABS.length - 1, startPos + dx / dockCellWidth()));
+      positionDockIndicator(curPos, true);
+      var near = Math.max(0, Math.min(TABS.length - 1, Math.round(curPos)));
+      if (near !== lastIdx) { lastIdx = near; buzz(6); }
+    });
+    function endDrag() {
+      if (!grabbing) return;
+      grabbing = false;
+      dock.classList.remove("is-grabbed");
+      if (dragging) {
+        dragging = false;
+        suppressDockClickUntil = Date.now() + 300;
+        var target = Math.max(0, Math.min(TABS.length - 1, Math.round(curPos)));
+        if (TABS[target] !== TABS[dockIndex]) selectTab(TABS[target]);
+        else positionDockIndicator(target, false);
+      } else {
+        positionDockIndicator(dockIndex, false);
+      }
+    }
+    window.addEventListener("pointerup", endDrag);
+    window.addEventListener("pointercancel", endDrag);
+    window.addEventListener("resize", function () { positionDockIndicator(dockIndex, false); });
+  })();
 
   // ------------------------------------------------------------------ compact 설정 (v0.1.10)
   // Each 설정 card is a collapsible group: all collapsed by default, one open at a time, with a

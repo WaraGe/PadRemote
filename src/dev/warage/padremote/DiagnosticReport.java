@@ -161,6 +161,15 @@ public final class DiagnosticReport {
    */
   private static final Pattern COOKIE_HEADER =
       Pattern.compile("(?i)\\b((?:set-)?cookie[" + BLANKS + "]*:[" + BLANKS + "]*)([^\\r\\n]+)");
+  /**
+   * v0.1.18 audit: an Authorization / Proxy-Authorization header can carry any scheme
+   * ({@code Token …}, {@code Digest …}, {@code AWS4-HMAC-SHA256 …}) or a bare credential. The
+   * old rules masked only the scheme word (KEY_VALUE_SECRET stopped at the first space), leaving
+   * the actual credential on the line. The whole header value up to the line break is replaced,
+   * like Cookie.
+   */
+  private static final Pattern AUTH_HEADER =
+      Pattern.compile("(?i)\\b((?:proxy-)?authorization[" + BLANKS + "]*:[" + BLANKS + "]*)([^\\r\\n]+)");
   /** v0.1.17: Bearer/Basic values accept Unicode blanks after the scheme (never a newline). */
   private static final Pattern BEARER =
       Pattern.compile("(?i)\\b(bearer|basic)[" + BLANKS + "]+[A-Za-z0-9._~+/=-]{6,}");
@@ -419,6 +428,14 @@ public final class DiagnosticReport {
     }
     cm.appendTail(cb);
     s = cb.toString();
+    // v0.1.18: Authorization / Proxy-Authorization headers (any scheme) up to the line break.
+    Matcher am = AUTH_HEADER.matcher(s);
+    StringBuffer ab = new StringBuffer(s.length() + 16);
+    while (am.find()) {
+      am.appendReplacement(ab, Matcher.quoteReplacement(am.group(1) + "[REDACTED]"));
+    }
+    am.appendTail(ab);
+    s = ab.toString();
     // v0.1.15: lowerCamelCase secret keys first (case-sensitive; leaves mytoken=5 / privacy key alone).
     Matcher cs = CAMEL_SECRET_PAIR.matcher(s);
     StringBuffer csb = new StringBuffer(s.length() + 16);

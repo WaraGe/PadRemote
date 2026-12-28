@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- เวอร์ชันล่าสุด: **v0.1.17** (`versionCode 27`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.17.apk`, `PadRemote-0.1.17.apk.sha256`, `PadRemote-pc-server.zip`
+- เวอร์ชันล่าสุด: **v0.1.18** (`versionCode 28`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.18.apk`, `PadRemote-0.1.18.apk.sha256`, `PadRemote-pc-server.zip`
 - ลายนิ้วมือใบรับรองที่ใช้ลงนาม (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3 เท่านั้น)
-- การเปลี่ยนแปลง v0.1.17: ตรวจสอบแผนที่อยู่ (`AccessPlan`) และการซ่อน QR แบบ loopback อย่างละเอียด — รองรับ IPv6 แบบย่อ/zone/ตัวพิมพ์/ช่องว่างของ `--host`, `/setup` มีการตรวจ Host/Origin (กัน DNS rebinding และพร็อกซีในเครื่องรั่วโทเคน), จัดอะแดปเตอร์เสมือน (Docker, WSL, VPN) ไว้หลัง Wi‑Fi/อีเทอร์เน็ตจริง และการปิดบังข้อมูลลับกันการขึ้นบรรทัดใหม่ ช่องว่าง Unicode ตัวพิมพ์ และคีย์ลงท้ายตัวเลข (`token2`, `accesstoken`, `ACCESSTOKEN`) เพิ่มการคงหน้าจอเปิดไว้ขณะเชื่อมต่อ (PWA Wake Lock · Android) — [CHANGELOG.md](CHANGELOG.md)
+- การเปลี่ยนแปลง v0.1.18: แถบแท็บด้านล่างเปลี่ยนเป็น**กระจกคริสตัลโปร่งแสงคมชัด**(ลบความเบลแบบฝ้า 0% ไม่มีไพล์ที่เลือกแบบทึบ — ทั้งแคปซูลนอกและไพล์ที่เลือกเป็นกระจกโปร่งแสง + ขอบไฮไลต์สีขาว + แสงเลนส์ด้านบน ขยาย 1.07× ตอนลาก สปริงสแนป และสั่นสะเทือน) ใช้กฎ UI 9 ข้อจากรีล 1·2 ทั่วทั้งแอป (วงกลมศูนย์กลาง 28−4=24 เงาเพียง 0/4dp CTA เด่นที่เดียว ชุดไอคอนเดียว ระยะห่าง 8/16/24 แตะ 48dp ช่องไฟ 8dp) และออกแบบหน้าจอใหม่ทั้งหมดเป็น**รีโมตมินิมอลสไตล์ Apple TV Remote · Things 3 · Raycast** (หัวสถานะบรรทัดเดียว ผิวทัชแพดกระจกเดียวขนาดใหญ่ ส่วนมีเดียแบบไม่มีขอบ หน้าพับ `자세히 보기`(เพิ่มเติม)) พร้อมแก้จากการตรวจสอบ 3 จุด: ปฏิเสธ `--host` ที่ไม่ใช่ ASCII, แก้คำสั่ง PowerShell ของอะแดปเตอร์ Windows, และปิดบังส่วนหัว `Authorization`/`Proxy-Authorization` — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 เปิด QR/URL (`http://<PC IP>:8765/?token=...`) ใน Safari → **แชร์ → เพิ่มไปยังหน้าจอโฮม**
 
 ### 3) Android (OPD2515 ฯลฯ)
-ติดตั้ง `PadRemote-0.1.17.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
+ติดตั้ง `PadRemote-0.1.18.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
 
 ### 1. แทร็กแพด
 <div align="left">

@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>PadRemote</title>
-<meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0E1014" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -18,7 +18,7 @@
 <body>
 <div class="app">
   <header class="topbar">
-    <img class="logo" src="/icon-192.png" alt="" width="28" height="28">
+    <img class="logo" src="/icon-192.png" alt="" width="24" height="24">
     <span class="brand">PadRemote</span>
     <button class="icon-btn" id="themeBtn" type="button" aria-label="테마 전환"></button>
   </header>
@@ -26,12 +26,9 @@
   <main class="pages">
     <!-- ===================== 트랙패드 ===================== -->
     <section class="page" id="page-pad" data-page="pad">
-      <div class="page-head">
-        <h1>트랙패드</h1>
-        <p>한 손가락으로 커서 이동, 한 번 탭은 좌클릭, 두 손가락은 스크롤·우클릭, 두 손가락을 벌리면 확대·축소예요.</p>
-      </div>
-
-      <button class="card status-card" id="padBadge" type="button">
+      <!-- v0.1.18 minimal remote: one status line (dot + state + PC name · latency), one wide glass
+           touch surface, three pill controls; options live in the collapsible 자세히 보기. -->
+      <button class="status-card" id="padBadge" type="button">
         <span class="pill" id="padBadgePill"><span class="dot"></span><span>미확인</span></span>
         <span class="status-sub" id="padBadgeSub">눌러서 연결 설정 열기</span>
       </button>
@@ -47,24 +44,22 @@
       </div>
 
       <div class="action-bar">
-        <button class="btn tonal" id="btnLeft" type="button">좌클릭</button>
-        <button class="btn tonal" id="btnScroll" type="button" aria-pressed="false">스크롤</button>
-        <button class="btn tonal" id="btnRight" type="button">우클릭</button>
+        <button class="btn tonal pill-btn" id="btnLeft" type="button">좌클릭</button>
+        <button class="btn tonal pill-btn" id="btnScroll" type="button" aria-pressed="false">스크롤</button>
+        <button class="btn tonal pill-btn" id="btnRight" type="button">우클릭</button>
       </div>
 
-      <div class="card section">
-        <div class="toggle-row">
-          <div class="toggle-words">
-            <span class="toggle-title">드래그 잠금</span>
-            <span class="toggle-sub">켜면 왼쪽 버튼을 누른 상태로 유지해 끌어 놓기(드래그)가 돼요. 놓기를 마치면 꺼 주세요.</span>
-          </div>
-          <label class="switch"><input type="checkbox" id="dragLock"><span class="slider"></span></label>
-        </div>
-      </div>
-
-      <details class="card section disclosure" id="padSens">
-        <summary>감도 조절</summary>
+      <details class="disclosure" id="padMore">
+        <summary>자세히 보기</summary>
         <div class="disclosure-body">
+          <div class="toggle-row">
+            <div class="toggle-words">
+              <span class="toggle-title">드래그 잠금</span>
+              <span class="toggle-sub">켜면 왼쪽 버튼을 누른 상태로 유지해 끌어 놓기(드래그)가 돼요. 놓기를 마치면 꺼 주세요.</span>
+            </div>
+            <label class="switch"><input type="checkbox" id="dragLock"><span class="slider"></span></label>
+          </div>
+          <div class="divider"></div>
           <div class="slider-head"><span>커서 감도</span><span class="badge" id="cursorSensVal">100%</span></div>
           <input class="range" type="range" id="cursorSens" min="20" max="300" step="5" value="100">
           <div class="ends"><span>느리게</span><span>빠르게</span></div>
@@ -78,11 +73,6 @@
 
     <!-- ===================== 미디어 · 전송 ===================== -->
     <section class="page" id="page-media" data-page="media" hidden>
-      <div class="page-head">
-        <h1>미디어 · 전송</h1>
-        <p>미디어 재생, 볼륨, 클립보드·링크 전송, 키보드, PC 전원을 한곳에서 다뤄요.</p>
-      </div>
-
       <div class="card section">
         <p class="overline">MEDIA</p>
         <h2>미디어 제어</h2>
@@ -206,27 +196,26 @@
         <p class="caption">영상·웹툰 볼 때 유용한 단축키: F11 전체화면 · Ctrl+W 탭 닫기 · Ctrl+Shift+T 닫은 탭 복구 · Alt+F4 창 닫기 · 바탕 화면(Win+D)</p>
       </div>
 
-      <div class="card section">
-        <p class="overline">POWER</p>
-        <h2>PC 전원</h2>
-        <p class="summary">화면만 끄거나 잠그고, 재시작·종료는 확인 창을 거쳐요.</p>
-        <div class="grid3">
-          <button class="btn tonal" data-power="lock" type="button">화면 잠금</button>
-          <button class="btn tonal" data-power="screen_off" type="button">화면 끄기</button>
-          <button class="btn tonal" data-power="sleep" type="button">절전</button>
+      <details class="disclosure" id="powerMore">
+        <summary>자세히 보기 · PC 전원</summary>
+        <div class="disclosure-body">
+          <div class="grid3">
+            <button class="btn tonal" data-power="lock" type="button">화면 잠금</button>
+            <button class="btn tonal" data-power="screen_off" type="button">화면 끄기</button>
+            <button class="btn tonal" data-power="sleep" type="button">절전</button>
+          </div>
+          <div class="grid2">
+            <button class="btn danger" data-power-confirm="restart" type="button">재시작</button>
+            <button class="btn danger" data-power-confirm="shutdown" type="button">종료</button>
+          </div>
         </div>
-        <div class="grid2">
-          <button class="btn danger" data-power-confirm="restart" type="button">재시작</button>
-          <button class="btn danger" data-power-confirm="shutdown" type="button">종료</button>
-        </div>
-      </div>
+      </details>
     </section>
 
     <!-- ===================== 연결 · 설정 ===================== -->
     <section class="page" id="page-settings" data-page="settings" hidden>
       <div class="page-head">
         <h1>연결 · 설정</h1>
-        <p>그룹을 눌러 펼치세요 — PC 연결, 트랙패드, 화면·테마, 리퀴드 글래스, 홈 화면 설치.</p>
       </div>
 
       <div class="card section group" id="grpConn">
@@ -239,7 +228,6 @@
           <span class="group-cue" aria-hidden="true">▸</span>
         </button>
         <div class="group-body" id="grpConnBody">
-        <p class="summary">PC 서버 화면에 표시된 IP·포트·토큰을 입력하세요. 페어링 URL을 통째로 붙여넣어도 돼요. Wake-on-LAN은 Android 앱에서 MAC을 입력해 써요.</p>
         <label class="field-label" for="hostInput">IP</label>
         <input class="field" id="hostInput" type="text" placeholder="PC IP (예: 192.168.0.12)" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false">
         <label class="field-label" for="portInput">포트 (기본 8765)</label>
@@ -251,47 +239,50 @@
           <button class="btn" id="tokenCopy" type="button">토큰 복사</button>
         </div>
         <p class="caption" id="tokenPreview"></p>
-        <div class="status-row"><span>상태</span><span class="pill" id="connBadgePill"><span class="dot"></span><span>미확인</span></span></div>
-        <p class="caption" id="connLastConnected"></p>
-        <p class="caption" id="connLast">아직 연결 기록이 없어요.</p>
-        <p class="caption quality-line" id="connQuality" hidden></p>
-        <p class="caption compat-note" id="serverCompat" hidden></p>
-        <div class="recovery-box" id="recoveryBox" hidden>
-          <p class="recovery-title" id="recoveryTitle"></p>
-          <p class="recovery-body" id="recoveryBody"></p>
-          <div class="grid2">
-            <button class="btn primary" id="oneTapRecover" type="button">원터치 복구</button>
-            <button class="btn" id="recoveryWol" type="button" hidden>PC 깨우기 안내</button>
-          </div>
-        </div>
         <div class="grid2">
           <button class="btn primary" id="connConnect" type="button">연결</button>
           <button class="btn" id="connDisconnect" type="button">해제</button>
         </div>
         <button class="btn full" id="connTest" type="button">연결 테스트</button>
-        <button class="btn full" id="connCopyCmd" type="button">PC 서버 실행 명령 복사</button>
-        <button class="btn full" id="connDiagCopy" type="button">연결 진단 복사</button>
-        <button class="btn full" id="connDiagExport" type="button">진단 로그 내보내기</button>
-        <div class="divider"></div>
-        <p class="caption">백업 · 복원 — PC 프로필 · URL 칩 · 단축키 칩 · 트랙패드 설정을 JSON 파일로 저장하고 불러와요.</p>
-        <p class="caption backup-last" id="backupLast"></p>
-        <div class="toggle-row">
-          <div class="toggle-words">
-            <span class="toggle-title">백업에 토큰 포함</span>
-            <span class="toggle-sub">끄면 PC 페어링 토큰을 파일에 쓰지 않아요 (기본값, 안전).</span>
+        <details class="disclosure" id="connMore">
+          <summary>자세히 보기</summary>
+          <div class="disclosure-body">
+            <div class="status-row"><span>상태</span><span class="pill" id="connBadgePill"><span class="dot"></span><span>미확인</span></span></div>
+            <p class="caption" id="connLastConnected"></p>
+            <p class="caption" id="connLast">아직 연결 기록이 없어요.</p>
+            <p class="caption quality-line" id="connQuality" hidden></p>
+            <p class="caption compat-note" id="serverCompat" hidden></p>
+            <div class="recovery-box" id="recoveryBox" hidden>
+              <p class="recovery-title" id="recoveryTitle"></p>
+              <p class="recovery-body" id="recoveryBody"></p>
+              <div class="grid2">
+                <button class="btn primary" id="oneTapRecover" type="button">원터치 복구</button>
+                <button class="btn" id="recoveryWol" type="button" hidden>PC 깨우기 안내</button>
+              </div>
+            </div>
+            <button class="btn full" id="connCopyCmd" type="button">PC 서버 실행 명령 복사</button>
+            <button class="btn full" id="connDiagCopy" type="button">연결 진단 복사</button>
+            <button class="btn full" id="connDiagExport" type="button">진단 로그 내보내기</button>
+            <div class="divider"></div>
+            <p class="caption backup-last" id="backupLast"></p>
+            <div class="toggle-row">
+              <div class="toggle-words">
+                <span class="toggle-title">백업에 토큰 포함</span>
+                <span class="toggle-sub">끄면 PC 페어링 토큰을 파일에 쓰지 않아요 (기본값, 안전).</span>
+              </div>
+              <label class="switch"><input type="checkbox" id="backupTokens"><span class="slider"></span></label>
+            </div>
+            <div class="grid2">
+              <button class="btn" id="backupExport" type="button">백업 내보내기</button>
+              <button class="btn" id="backupImport" type="button">백업 불러오기</button>
+            </div>
+            <input type="file" id="backupFile" accept="application/json,.json,text/plain" hidden>
+            <p class="caption backup-result" id="backupResult" hidden></p>
           </div>
-          <label class="switch"><input type="checkbox" id="backupTokens"><span class="slider"></span></label>
-        </div>
-        <div class="grid2">
-          <button class="btn" id="backupExport" type="button">백업 내보내기</button>
-          <button class="btn" id="backupImport" type="button">백업 불러오기</button>
-        </div>
-        <input type="file" id="backupFile" accept="application/json,.json,text/plain" hidden>
-        <p class="caption backup-result" id="backupResult" hidden></p>
-        <p class="caption">신뢰하는 집 Wi‑Fi에서만 쓰세요. 공유기 포트 포워딩으로 인터넷에 열지 마세요.</p>
+        </details>
       </div>
 
-        </div>
+      </div>
 
       <div class="card section group" id="grpPad">
         <button class="group-head" type="button" aria-expanded="false" aria-controls="grpPadBody">

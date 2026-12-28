@@ -121,7 +121,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertTrue(obj["ok"])
         self.assertEqual(obj["name"], "TEST-PC")
-        self.assertEqual(obj["version"], "0.1.17")
+        self.assertEqual(obj["version"], "0.1.18")
         self.assertEqual(self.b.calls, [])
 
     # ---- mouse ----
@@ -414,7 +414,7 @@ class V003CoreTests(unittest.TestCase):
         self.assertIn("m", core.KEY_ACTIONS)
         self.assertIn("m", win.KEY_ACTIONS)
         code, obj = core.dispatch(self.b, "GET", "/api/status", {core.TOKEN_HEADER: TOKEN}, None, TOKEN)
-        self.assertEqual(obj["version"], "0.1.17")
+        self.assertEqual(obj["version"], "0.1.18")
 
 
 class QrTests(unittest.TestCase):
@@ -539,9 +539,11 @@ class ServerHttpTests(unittest.TestCase):
     def test_neutral_palette_and_opaque_dialog_invariants(self):
         _, _, css_raw = self.request("GET", "/style.css")
         css = css_raw.decode("utf-8")
-        self.assertIn("#F5F6F8", css)
-        self.assertIn("#0E1014", css)
+        self.assertIn("#FFFFFF", css)
+        self.assertIn("#000000", css)
         self.assertNotIn("radial-gradient", css)  # no ambient orbs / colored radial gradients
+        self.assertNotIn("linear-gradient", css)  # v0.1.18: 0% gradient everywhere
+        self.assertNotIn("backdrop-filter", css)  # v0.1.18: crystal glass, no frost blur
         # dialogs are opaque: modal background is a solid variable, never var(--card-alpha)/--dock-alpha
         modal_block = css.split(".modal {", 1)[1].split("}", 1)[0]
         self.assertNotIn("--card-alpha", modal_block)
@@ -554,7 +556,7 @@ class ServerHttpTests(unittest.TestCase):
         for tab in ("트랙패드", "미디어 · 전송", "연결 · 설정"):
             self.assertIn(tab, html)
         for label in (
-            "좌클릭", "스크롤", "우클릭", "드래그 잠금", "감도 조절",
+            "좌클릭", "스크롤", "우클릭", "드래그 잠금", "자세히 보기", "커서 감도", "스크롤 감도",
             "미디어 제어", "볼륨", "클립보드 · 링크 전송", "PC로 보내기", "PC에서 바로 열기(URL)",
             "PC 클립보드 가져오기", "키보드 · 단축키", "PC 전원", "화면 잠금", "재시작", "종료",
             "PC 연결", "트랙패드 동작", "화면 · 테마", "리퀴드 글래스", "하단 바 투명도", "카드 투명도",
@@ -567,7 +569,7 @@ class ServerHttpTests(unittest.TestCase):
             self.assertIn(code, (400, 404), path)
 
     def test_setup_page_loopback_only_hides_qr(self):
-        # v0.1.17: a server bound to 127.0.0.1 accepts this PC only, so /setup must not show a
+        # v0.1.18: a server bound to 127.0.0.1 accepts this PC only, so /setup must not show a
         # phone QR or a PAIRING URL — it shows the honest loopback notice and the local URL.
         code, headers, raw = self.request("GET", "/setup")
         self.assertEqual(code, 200)
@@ -659,7 +661,7 @@ class ServerHttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(self.backend.calls[-1], ("key", "alt_f4"))
         code, _, raw = self.request("GET", "/api/status", token=TOKEN)
-        self.assertEqual(json.loads(raw)["version"], "0.1.17")
+        self.assertEqual(json.loads(raw)["version"], "0.1.18")
 
         _, _, raw = self.request("GET", "/app.js")
         js = raw.decode("utf-8")
@@ -677,7 +679,7 @@ class ServerHttpTests(unittest.TestCase):
                   "touch-action: manipulation"):
             self.assertIn(s, css)
         _, _, raw = self.request("GET", "/sw.js")
-        self.assertIn("padremote-v0.1.17", raw.decode("utf-8"))
+        self.assertIn("padremote-v0.1.18", raw.decode("utf-8"))
 
 
 
@@ -783,7 +785,7 @@ class ServerHttpTests(unittest.TestCase):
     def test_v003_pwa_assets_and_playback_keys(self):
         _, _, raw = self.request("GET", "/sw.js")
         sw = raw.decode("utf-8")
-        self.assertIn("padremote-v0.1.17", sw)
+        self.assertIn("padremote-v0.1.18", sw)
         self.assertIn("Network-first", sw)
         self.assertNotIn("padremote-v0.0.4", sw)
         _, _, raw = self.request("GET", "/app.js")
@@ -1151,7 +1153,7 @@ class V004HttpTests(unittest.TestCase):
     def test_v004_pwa_assets(self):
         _, _, raw = self.request("GET", "/sw.js")
         sw = raw.decode("utf-8")
-        self.assertIn("padremote-v0.1.17", sw)
+        self.assertIn("padremote-v0.1.18", sw)
         self.assertNotIn("padremote-v0.0.5", sw)
         _, _, raw = self.request("GET", "/app.js")
         js = raw.decode("utf-8")
@@ -1763,12 +1765,12 @@ class V005CoreTests(unittest.TestCase):
         with contextlib.redirect_stdout(buf):
             server.print_banner("192.168.0.12", 8765, TOKEN, backend, show_qr=False)
         out = buf.getvalue()
-        self.assertIn("PadRemote PC server v0.1.17", out)
+        self.assertIn("PadRemote PC server v0.1.18", out)
         self.assertIn("First-run check (v0.0.6)", out)
         self.assertIn("http://192.168.0.12:8765/?token=" + TOKEN, out)
         self.assertIn("Windows Firewall", out)
         self.assertIn("TCP 8765", out)
-        # v0.1.17: the setup link follows the bound address (specified host = same address).
+        # v0.1.18: the setup link follows the bound address (specified host = same address).
         self.assertIn("http://192.168.0.12:8765/setup", out)
         self.assertIn("same Wi-Fi", out)
         self.assertNotIn("127.0.0.1", out)
@@ -1872,7 +1874,7 @@ class V005HttpTests(unittest.TestCase):
     def test_http_pwa_v005_assets(self):
         _, _, raw = self._request("GET", "/sw.js")
         sw = raw.decode("utf-8")
-        self.assertIn("padremote-v0.1.17", sw)
+        self.assertIn("padremote-v0.1.18", sw)
         self.assertNotIn("padremote-v0.0.5", sw)
         _, _, raw = self._request("GET", "/app.js")
         js = raw.decode("utf-8")
@@ -1986,8 +1988,8 @@ class V006CoreTests(unittest.TestCase):
         self.assertTrue(obj["ok"])
         self.assertTrue(obj["pong"])
         self.assertEqual(obj["serverVersion"], core.VERSION)
-        self.assertEqual(obj["serverVersion"], "0.1.17")
-        self.assertEqual(obj["version"], "0.1.17")
+        self.assertEqual(obj["serverVersion"], "0.1.18")
+        self.assertEqual(obj["version"], "0.1.18")
         self.assertEqual(obj["apiVersion"], core.API_VERSION)
         for cap in ("ping", "server_version", "status", "combos", "release_modifiers"):
             self.assertIn(cap, obj["capabilities"])
@@ -2000,7 +2002,7 @@ class V006CoreTests(unittest.TestCase):
         self.assertEqual(code, 405)
         code, obj = core.dispatch(self.b, "GET", "/api/status", hdr, None, TOKEN)
         self.assertEqual(code, 200)
-        self.assertEqual(obj["serverVersion"], "0.1.17")
+        self.assertEqual(obj["serverVersion"], "0.1.18")
         self.assertIn("ping", obj["capabilities"])
         self.assertEqual(self.b.calls, [])
 
@@ -2113,7 +2115,7 @@ class V006CoreTests(unittest.TestCase):
         finally:
             sys.stdout = saved
         text = raw_buf.getvalue().decode("ascii")
-        self.assertIn("PadRemote PC server v0.1.17", text)
+        self.assertIn("PadRemote PC server v0.1.18", text)
         self.assertIn("Windows Firewall", text)
         self.assertIn("?", text)  # em dash / Korean words replaced, never a crash
 
@@ -2285,7 +2287,7 @@ class V006HttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         obj = json.loads(raw.decode("utf-8"))
         self.assertTrue(obj["ok"] and obj["pong"])
-        self.assertEqual(obj["serverVersion"], "0.1.17")
+        self.assertEqual(obj["serverVersion"], "0.1.18")
         self.assertIn("ping", obj["capabilities"])
         self.assertEqual(headers.get("content-type"), "application/json; charset=utf-8")
         # Cross-site Origin is refused with 403, like the other /api routes (no CORS relaxation).
@@ -2775,7 +2777,7 @@ class V006PwaTests(unittest.TestCase):
 
     def test_pwa_v006_static_assets_and_360px_rules(self):
         sw = server_static("sw.js")
-        self.assertIn('const CACHE = "padremote-v0.1.17";', sw)
+        self.assertIn('const CACHE = "padremote-v0.1.18";', sw)
         self.assertNotIn("padremote-v0.0.6", sw)
         js = server_static("app.js")
         for token in ("/api/ping", "MIN_SERVER_COMPAT", "probeServerCompat", "noteServerVersion",
@@ -3007,7 +3009,7 @@ class V007CoreTests(unittest.TestCase):
         finally:
             sys.stdout = saved
         text = raw.getvalue().decode("cp1252")
-        self.assertIn("PadRemote PC server v0.1.17", text)
+        self.assertIn("PadRemote PC server v0.1.18", text)
         self.assertIn("First-run check (v0.0.6)", text)
         self.assertIn("?", text)  # Korean words replaced, never a crash
 
@@ -3079,7 +3081,7 @@ class V007CoreTests(unittest.TestCase):
         self.assertIn("plain ascii text", "".join(fake.parts))
 
     def test_version_is_0_0_8(self):
-        self.assertEqual(core.VERSION, "0.1.17")
+        self.assertEqual(core.VERSION, "0.1.18")
         self.assertEqual(core.API_VERSION, 1)
         self.assertIn("ping", core.CAPABILITIES)
 
@@ -3152,7 +3154,7 @@ class V007HttpTests(unittest.TestCase):
             self.assertEqual(code, 200, (hdrs, raw))
             obj = json.loads(raw)
             self.assertTrue(obj["ok"] and obj["pong"])
-            self.assertEqual(obj["serverVersion"], "0.1.17")
+            self.assertEqual(obj["serverVersion"], "0.1.18")
             self.assertEqual(out.get("content-type"), "application/json; charset=utf-8")
             self.assertNotIn("access-control-allow-origin", out)
         # Token still required: missing / wrong → 401.
@@ -3304,7 +3306,7 @@ class V007PwaTests(unittest.TestCase):
 
     def test_pwa_static_assets_v007_and_360px_rules(self):
         sw = server_static("sw.js")
-        self.assertIn('const CACHE = "padremote-v0.1.17";', sw)
+        self.assertIn('const CACHE = "padremote-v0.1.18";', sw)
         self.assertNotIn("padremote-v0.0.8", sw)
         self.assertIn("Network-first", sw)
         css = server_static("style.css")
@@ -3312,7 +3314,7 @@ class V007PwaTests(unittest.TestCase):
         for token in ("flex-wrap: wrap", ".compat-note", ".backup-result", ".toast"):
             self.assertIn(token, css[media:], token)
         self.assertIn("overflow-wrap: anywhere", css)
-        self.assertEqual(core.VERSION, "0.1.17")
+        self.assertEqual(core.VERSION, "0.1.18")
 
 
 # ------------------------------------------------------------------ v0.0.8 regression tests
@@ -3388,7 +3390,7 @@ class V008HttpTests(unittest.TestCase):
         code, headers, raw = self._request("GET", "/api/ping?x=1&y=2", token=TOKEN, headers={"Host": host})
         self.assertEqual(code, 200)
         obj = json.loads(raw)
-        self.assertEqual(obj["serverVersion"], "0.1.17")
+        self.assertEqual(obj["serverVersion"], "0.1.18")
         self.assertEqual(obj["version"], core.VERSION)
         self.assertEqual(obj["apiVersion"], core.API_VERSION)
         self.assertTrue(obj["pong"])
@@ -3485,7 +3487,7 @@ class V008CoreTests(unittest.TestCase):
             sys.stdout, sys.stderr = saved_out, saved_err
         out = out_sink.data.decode("ascii")
         err = err_sink.data.decode("ascii")
-        self.assertIn("PadRemote PC server v0.1.17", out)
+        self.assertIn("PadRemote PC server v0.1.18", out)
         self.assertIn("?", out)
         self.assertIn("Invalid --host value", err)
 
@@ -3559,7 +3561,7 @@ class V008Win32LockTests(unittest.TestCase):
 class V008PwaTests(unittest.TestCase):
     def test_pwa_static_assets_v008_and_360px_rules(self):
         sw = server_static("sw.js")
-        self.assertIn('const CACHE = "padremote-v0.1.17";', sw)
+        self.assertIn('const CACHE = "padremote-v0.1.18";', sw)
         self.assertNotIn("padremote-v0.0.8", sw)
         self.assertIn("Network-first", sw)
         js = server_static("app.js")
@@ -3629,7 +3631,7 @@ class V009HttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         obj = json.loads(raw)
         self.assertTrue(obj["ok"] and obj["pong"])
-        self.assertEqual(obj["serverVersion"], "0.1.17")
+        self.assertEqual(obj["serverVersion"], "0.1.18")
         self.assertEqual(obj["version"], core.VERSION)
         self.assertEqual(obj["apiVersion"], core.API_VERSION)
         self.assertIn("ping", obj["capabilities"])
@@ -3724,7 +3726,7 @@ class V009CoreTests(unittest.TestCase):
             sys.stdout, sys.stderr = saved_out, saved_err
         out = "".join(out_sink.buf)
         err = "".join(err_sink.buf)
-        self.assertIn("PadRemote PC server v0.1.17", out)
+        self.assertIn("PadRemote PC server v0.1.18", out)
         self.assertIn("Invalid --host value", err)
 
 
@@ -3841,12 +3843,12 @@ class V009Win32LockTests(unittest.TestCase):
 class V009PwaTests(unittest.TestCase):
     def test_pwa_static_assets_v009_and_360px_rules(self):
         sw = server_static("sw.js")
-        self.assertIn('const CACHE = "padremote-v0.1.17";', sw)
+        self.assertIn('const CACHE = "padremote-v0.1.18";', sw)
         self.assertNotIn("padremote-v0.0.8", sw)
         self.assertIn("Network-first", sw)
         js = server_static("app.js")
         self.assertIn('MIN_SERVER_COMPAT = "0.0.6"', js)
-        self.assertIn('var APP_VERSION = "0.1.17";', js)
+        self.assertIn('var APP_VERSION = "0.1.18";', js)
         self.assertIn('var BACKUP_SCHEMA = "PadRemote.backup.v1";', js)
         self.assertIn("var BACKUP_MAX_DEPTH = 64;", js)
         html = server_static("index.html")
@@ -3880,7 +3882,7 @@ class V009PwaTests(unittest.TestCase):
         bad["schema"] = "OtherApp.backup.v1"
         box3 = PwaSandbox(conn)
         box3.import_backup(json.dumps(bad, ensure_ascii=False))
-        # v0.1.17: the rejection reason is shown (exact field + reason) and nothing is applied.
+        # v0.1.18: the rejection reason is shown (exact field + reason) and nothing is applied.
         self.assertFalse(box3.el("backupResult")["hidden"])
         self.assertIn("문제 항목: schema", box3.el("backupResult")["text"])
         self.assertIn("PadRemote.backup.v1", box3.el("backupResult")["text"])
@@ -3920,7 +3922,7 @@ class V009PwaTests(unittest.TestCase):
             too_deep = '{"app":"PadRemote","version":1,"x":' + "[" * depth + "]" * depth + "}"
             b = PwaSandbox(conn)
             b.import_backup(too_deep)
-            # v0.1.17: rejected with the exact reason shown; nothing is applied.
+            # v0.1.18: rejected with the exact reason shown; nothing is applied.
             self.assertFalse(b.el("backupResult")["hidden"], depth)
             self.assertIn("JSON 중첩", b.el("backupResult")["text"], depth)
             self.assertIn("적용하지 않았어요", b.el("toast")["text"], depth)
@@ -3964,7 +3966,7 @@ class V009PwaTests(unittest.TestCase):
     def test_pwa_connection_diagnostics_copy_excludes_token(self):
         secret = "SUPERSECRET_TOKEN_1234567890"
         conn = {"host": "192.168.0.12", "port": 8765, "token": secret, "connected": True,
-                "pcName": "HOME-PC", "serverVersion": "0.1.17", "serverCompat": "ok",
+                "pcName": "HOME-PC", "serverVersion": "0.1.18", "serverCompat": "ok",
                 "lastOkAt": 0, "lastFailAt": 0, "lastFailTag": ""}
         box = PwaSandbox(conn)
         box.drain()
@@ -3973,10 +3975,10 @@ class V009PwaTests(unittest.TestCase):
         text = box.copied()
         lines = text.split("\n")
         self.assertEqual(lines[0], "PadRemote 연결 진단")
-        self.assertIn("앱 버전: v0.1.17 (PWA)", text)
+        self.assertIn("앱 버전: v0.1.18 (PWA)", text)
         self.assertIn("PC: HOME-PC (192.168.0.12:8765)", text)
         self.assertIn("상태: 연결됨", text)
-        self.assertIn("PC 서버: v0.1.17 · 호환 가능 (최소 v0.0.6)", text)
+        self.assertIn("PC 서버: v0.1.18 · 호환 가능 (최소 v0.0.6)", text)
         self.assertRegex(text, r"RTT: 상태 \d+ms")
         self.assertIn("마지막 성공: 방금 전", text)
         self.assertIn("마지막 실패: 없음", text)
@@ -4015,7 +4017,7 @@ class V009PwaTests(unittest.TestCase):
         self.assertIn("설정: PC 주소나 토큰이 비어 있어요", un_text)
         self.assertEqual(len(un_text.split("\n")), 4)
         inj = {"host": "192.168.0.12", "port": 8765, "token": secret, "connected": True,
-               "pcName": "집\nPC\u0000", "serverVersion": "0.1.17", "serverCompat": "weird",
+               "pcName": "집\nPC\u0000", "serverVersion": "0.1.18", "serverCompat": "weird",
                "lastOkAt": 0, "lastFailAt": 0, "lastFailTag": ""}
         box_inj = PwaSandbox(inj)
         box_inj.drain()
@@ -4024,7 +4026,7 @@ class V009PwaTests(unittest.TestCase):
         inj_text = box_inj.copied()
         self.assertIn("PC: 집 PC (192.168.0.12:8765)", inj_text)
         self.assertNotIn("\u0000", inj_text)
-        self.assertIn("PC 서버: v0.1.17 · 호환 여부 확인 안 됨", inj_text)
+        self.assertIn("PC 서버: v0.1.18 · 호환 여부 확인 안 됨", inj_text)
         self.assertEqual(len(inj_text.split("\n")), 8)
         # Static guard: the builder body never touches conn / token / auth headers and the
         # click handler passes plain values, never the token field.
@@ -4084,7 +4086,7 @@ class V010HttpTests(unittest.TestCase):
         code, headers, raw = self._request("GET", "/api/ping?probe=1", token=TOKEN, headers={"Host": host})
         self.assertEqual(code, 200)
         obj = json.loads(raw)
-        self.assertEqual(obj["serverVersion"], "0.1.17")
+        self.assertEqual(obj["serverVersion"], "0.1.18")
         self.assertEqual(obj["serverVersion"], core.VERSION)
         self.assertTrue(obj["ok"] and obj["pong"])
         self.assertIn("ping", obj["capabilities"])
@@ -4194,7 +4196,7 @@ class V010CoreTests(unittest.TestCase):
             server.console_error_print("Invalid --host value: '우리집'")
         finally:
             sys.stdout, sys.stderr = saved_out, saved_err
-        self.assertIn("PadRemote PC server v0.1.17", "".join(out_sink.buf))
+        self.assertIn("PadRemote PC server v0.1.18", "".join(out_sink.buf))
         self.assertIn("Invalid --host value", "".join(err_sink.buf))
 
 
@@ -4302,11 +4304,11 @@ class V010Win32LockTests(unittest.TestCase):
 class V010PwaTests(unittest.TestCase):
     def test_pwa_static_assets_v010_360px_and_neutral(self):
         sw = server_static("sw.js")
-        self.assertIn('const CACHE = "padremote-v0.1.17";', sw)
+        self.assertIn('const CACHE = "padremote-v0.1.18";', sw)
         self.assertNotIn("padremote-v0.0.9", sw)
         self.assertIn("Network-first", sw)
         js = server_static("app.js")
-        self.assertIn('var APP_VERSION = "0.1.17";', js)
+        self.assertIn('var APP_VERSION = "0.1.18";', js)
         self.assertIn('MIN_SERVER_COMPAT = "0.0.6"', js)
         self.assertIn('var BACKUP_SCHEMA = "PadRemote.backup.v1";', js)
         self.assertIn("var BACKUP_MAX_DEPTH = 64;", js)
@@ -4319,8 +4321,8 @@ class V010PwaTests(unittest.TestCase):
         self.assertIn("overflow-wrap: anywhere", css)
         self.assertNotIn("radial-gradient", css)
         html = server_static("index.html")
-        self.assertIn('content="#F5F6F8"', html)
-        self.assertIn('content="#0E1014"', html)
+        self.assertIn('content="#FFFFFF"', html)
+        self.assertIn('content="#000000"', html)
 
     def test_pwa_export_toast_shows_pc_and_chip_counts(self):
         conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890", "connected": True,
@@ -4354,7 +4356,7 @@ class V010PwaTests(unittest.TestCase):
     def test_pwa_backup_guards_and_diagnostics_v010(self):
         secret = "SUPERSECRET_TOKEN_0102030405"
         conn = {"host": "192.168.0.12", "port": 8765, "token": secret, "connected": True,
-                "pcName": "HOME-PC", "serverVersion": "0.1.17", "serverCompat": "ok",
+                "pcName": "HOME-PC", "serverVersion": "0.1.18", "serverCompat": "ok",
                 "lastOkAt": 0, "lastFailAt": 0, "lastFailTag": ""}
         box = PwaSandbox(conn)
         box.drain()
@@ -4362,8 +4364,8 @@ class V010PwaTests(unittest.TestCase):
         box.click("connDiagCopy:click")
         text = box.copied()
         self.assertEqual(len(text.split("\n")), 8)
-        self.assertIn("앱 버전: v0.1.17 (PWA)", text)
-        self.assertIn("PC 서버: v0.1.17 · 호환 가능 (최소 v0.0.6)", text)
+        self.assertIn("앱 버전: v0.1.18 (PWA)", text)
+        self.assertIn("PC 서버: v0.1.18 · 호환 가능 (최소 v0.0.6)", text)
         self.assertNotIn(secret, text)
         self.assertNotIn("token", text.lower())
         # Top-level members only, depth > 64 rejected, lone surrogate survives a roundtrip.
@@ -4401,18 +4403,19 @@ class V010ContrastAndDocsTests(unittest.TestCase):
         # The info card's permission chips use op_text_secondary on op_surface_high.
         self.assertGreaterEqual(helper.ratio(light["op_text_secondary"], light["op_surface_high"]), 4.5)
         self.assertGreaterEqual(helper.ratio(dark["op_text_secondary"], dark["op_surface_high"]), 4.5)
-        # Android's window background is AmbientBackground (pure neutral light #F5F6F8 / dark #0E1014).
+        # Android's window background is AmbientBackground (v0.1.18: pure solid #FFFFFF / #000000).
         with open(os.path.join(SERVER_DIR, "..", "src", "dev", "warage", "padremote", "AmbientBackground.java"),
                   "r", encoding="utf-8") as f:
             ambient = f.read()
-        self.assertIn("0xFFF5F6F8", ambient)
-        self.assertIn("0xFF101216", ambient)
-        self.assertIn("0xFF0C0E12", ambient)
+        self.assertIn("LIGHT_BG = 0xFFFFFFFF", ambient)
+        self.assertIn("DARK_BG = 0xFF000000", ambient)
         self.assertNotIn("RadialGradient", ambient)
+        self.assertNotIn("LinearGradient", ambient)
         css = server_static("style.css")
-        self.assertIn("--bg: #F5F6F8", css)
-        self.assertIn("--bg: #0E1014", css)
+        self.assertIn("--bg: #FFFFFF", css)
+        self.assertIn("--bg: #000000", css)
         self.assertNotIn("radial-gradient", css)
+        self.assertNotIn("linear-gradient", css)
 
     def test_v010_six_language_readmes_and_docs(self):
         root = os.path.abspath(os.path.join(SERVER_DIR, ".."))
@@ -4424,9 +4427,9 @@ class V010ContrastAndDocsTests(unittest.TestCase):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
             self.assertIn(switch, text, name)
-            self.assertIn("v0.1.17", text, name)
-            self.assertIn("PadRemote-0.1.17.apk", text, name)
-            self.assertIn("versionCode 27", text, name)
+            self.assertIn("v0.1.18", text, name)
+            self.assertIn("PadRemote-0.1.18.apk", text, name)
+            self.assertIn("versionCode 28", text, name)
             h2_counts.append(len([l for l in text.split("\n") if l.startswith("## ")]))
         # The Korean README keeps the "주요 기능" and "테스트 범위" sections; the streamlined
         # translations have the 6 shared sections. Each language still needs the core sections.
@@ -4439,7 +4442,7 @@ class V010ContrastAndDocsTests(unittest.TestCase):
         self.assertIn("0.1.1", notes)
         self.assertIn("PadRemote-0.1.1.apk", notes)
         with open(os.path.join(root, "pc-server", "README.md"), "r", encoding="utf-8") as f:
-            self.assertIn("0.1.17", f.read())
+            self.assertIn("0.1.18", f.read())
 
 
 # ------------------------------------------------------------------ v0.1.1 audit tests
@@ -4765,7 +4768,7 @@ class V011PwaTests(unittest.TestCase):
 
     def test_pwa_url_guard_rejects_deep_encoded_controls(self):
         conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890", "connected": True,
-                "pcName": "HOME-PC", "serverVersion": "0.1.17", "serverCompat": "ok"}
+                "pcName": "HOME-PC", "serverVersion": "0.1.18", "serverCompat": "ok"}
         box = PwaSandbox(conn)
         box.drain()
         self._record_fetch(box)
@@ -4785,7 +4788,7 @@ class V011PwaTests(unittest.TestCase):
 
     def test_pwa_drag_lock_release_sent_when_connection_looks_off(self):
         conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890", "connected": True,
-                "pcName": "HOME-PC", "serverVersion": "0.1.17", "serverCompat": "ok"}
+                "pcName": "HOME-PC", "serverVersion": "0.1.18", "serverCompat": "ok"}
         box = PwaSandbox(conn)
         box.drain()
         self._record_fetch(box)
@@ -4813,7 +4816,7 @@ class V011PwaTests(unittest.TestCase):
 
     def test_pwa_drag_lock_release_retried_after_reconnect(self):
         conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890", "connected": True,
-                "pcName": "HOME-PC", "serverVersion": "0.1.17", "serverCompat": "ok"}
+                "pcName": "HOME-PC", "serverVersion": "0.1.18", "serverCompat": "ok"}
         box = PwaSandbox(conn)
         box.drain()
         self._record_fetch(box)
@@ -4840,7 +4843,7 @@ class V011PwaTests(unittest.TestCase):
 
     def test_pwa_scroll_sends_whole_notches_and_carries_fraction(self):
         conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890", "connected": True,
-                "pcName": "HOME-PC", "serverVersion": "0.1.17", "serverCompat": "ok"}
+                "pcName": "HOME-PC", "serverVersion": "0.1.18", "serverCompat": "ok"}
         box = PwaSandbox(conn)
         box.drain()
         self._record_fetch(box)
@@ -5009,7 +5012,7 @@ class V012HttpTests(unittest.TestCase):
         self.assertIn("http://[fe80::1]:%d/?token=%s" % (self.port, TOKEN), body)
         self.assertIn("[fe80::1] : %d" % self.port, body)
         self.assertNotIn("http://fe80::1:", body)
-        # v0.1.17: the pairing URL keeps the specified address even though the PC also has a
+        # v0.1.18: the pairing URL keeps the specified address even though the PC also has a
         # different LAN address (the other adapter is only listed as an alternative).
         self.assertIn('id="pairingUrl">http://[fe80::1]:%d/?token=%s' % (self.port, TOKEN), body)
 
@@ -5019,7 +5022,7 @@ class V012HttpTests(unittest.TestCase):
         code, out, raw = self._request(
             "GET", "/api/status", token=TOKEN, headers={"Host": host6, "Origin": "http://" + host6})
         self.assertEqual(code, 200, raw)
-        self.assertEqual(json.loads(raw)["serverVersion"], "0.1.17")
+        self.assertEqual(json.loads(raw)["serverVersion"], "0.1.18")
         self.assertNotIn("access-control-allow-origin", out)
         code, out, raw = self._request(
             "GET", "/api/status", token=TOKEN, headers={"Host": host6, "Origin": "http://[::1]:9999"})
@@ -5053,7 +5056,7 @@ class V012HttpTests(unittest.TestCase):
             self.assertEqual(code, 401)
             code, _, raw = self._request("GET", "/api/status", token=new_token, port=srv2.port)
             self.assertEqual(code, 200)
-            self.assertEqual(json.loads(raw)["serverVersion"], "0.1.17")
+            self.assertEqual(json.loads(raw)["serverVersion"], "0.1.18")
             self.assertEqual(core.load_or_create_token(path), new_token)
         finally:
             if srv2 is not None:
@@ -5075,7 +5078,7 @@ class V012PwaTests(unittest.TestCase):
             "  if (__unauth) return Promise.resolve({ ok:false, status:401,"
             "    json:function(){ return Promise.resolve({ok:false, error:'unauthorized'}); } });"
             "  return Promise.resolve({ ok:true, status:200,"
-            "    json:function(){ return Promise.resolve({ok:true, name:'HOME-PC', serverVersion:'0.1.17'}); } });"
+            "    json:function(){ return Promise.resolve({ok:true, name:'HOME-PC', serverVersion:'0.1.18'}); } });"
             "};"
         )
 
@@ -5085,7 +5088,7 @@ class V012PwaTests(unittest.TestCase):
 
     def _conn(self, token="tok-abcdef1234567890", pc="HOME-PC"):
         return {"host": "192.168.0.12", "port": 8765, "token": token, "connected": True,
-                "pcName": pc, "serverVersion": "0.1.17", "serverCompat": "ok"}
+                "pcName": pc, "serverVersion": "0.1.18", "serverCompat": "ok"}
 
     def _touch(self, box, kind, x, y, touches=None):
         pts = touches if touches is not None else [{"clientX": x, "clientY": y}]
@@ -5185,9 +5188,9 @@ class V012PwaTests(unittest.TestCase):
         self.assertEqual(box.stored("conn")["error"], "")
         js = server_static("app.js")
         self.assertIn("if (s === \"off\" && conn.error === \"unauthorized\") return \"토큰 확인 필요\";", js)
-        self.assertIn("var APP_VERSION = \"0.1.17\";", js)
+        self.assertIn("var APP_VERSION = \"0.1.18\";", js)
         sw = server_static("sw.js")
-        self.assertIn("const CACHE = \"padremote-v0.1.17\";", sw)
+        self.assertIn("const CACHE = \"padremote-v0.1.18\";", sw)
         self.assertNotIn("\"padremote-v0.1.1\"", sw)
 
 
@@ -5434,7 +5437,7 @@ class V013PwaTests(unittest.TestCase):
             "fetch = function(path, opts){"
             "  __calls.push({path: path, body: (opts && opts.body) ? String(opts.body) : null});"
             "  return Promise.resolve({ ok:true, status:200,"
-            "    json:function(){ return Promise.resolve({ok:true, name:'HOME-PC', serverVersion:'0.1.17'}); } });"
+            "    json:function(){ return Promise.resolve({ok:true, name:'HOME-PC', serverVersion:'0.1.18'}); } });"
             "};"
         )
 
@@ -5444,7 +5447,7 @@ class V013PwaTests(unittest.TestCase):
 
     def _conn(self, **overrides):
         conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890", "connected": True,
-                "pcName": "HOME-PC", "serverVersion": "0.1.17", "serverCompat": "ok"}
+                "pcName": "HOME-PC", "serverVersion": "0.1.18", "serverCompat": "ok"}
         conn.update(overrides)
         return conn
 
@@ -5515,9 +5518,9 @@ class V013PwaTests(unittest.TestCase):
 
     def test_conn_last_shows_server_version(self):
         now_ms = int(time.time() * 1000)
-        box = PwaSandbox(self._conn(lastOkAt=now_ms, serverVersion="0.1.17"))
+        box = PwaSandbox(self._conn(lastOkAt=now_ms, serverVersion="0.1.18"))
         box.drain()
-        self.assertIn("\u00b7 v0.1.17", box.el("connLast")["text"])
+        self.assertIn("\u00b7 v0.1.18", box.el("connLast")["text"])
         self.assertIn("\ub9c8\uc9c0\ub9c9 \uc131\uacf5:", box.el("connLast")["text"])
         box2 = PwaSandbox(self._conn(lastOkAt=now_ms, serverVersion=""))
         box2.drain()
@@ -5558,9 +5561,9 @@ class V013PwaTests(unittest.TestCase):
         js = server_static("app.js")
         self.assertIn("pendScroll.dx = 0; pendScroll.dy = 0;", js)
         self.assertIn("|| c === 0x2028 || c === 0x2029", js)
-        self.assertIn("var APP_VERSION = \"0.1.17\";", js)
+        self.assertIn("var APP_VERSION = \"0.1.18\";", js)
         sw = server_static("sw.js")
-        self.assertIn("const CACHE = \"padremote-v0.1.17\";", sw)
+        self.assertIn("const CACHE = \"padremote-v0.1.18\";", sw)
         self.assertNotIn("padremote-v0.1.2", sw)
 
 
@@ -5604,7 +5607,7 @@ class V014HttpTests(unittest.TestCase):
         ).encode("ascii")
 
     def _read_response(self, sock):
-        # v0.1.17: a single recv can return two pipelined responses at once. Keeping the bytes
+        # v0.1.18: a single recv can return two pipelined responses at once. Keeping the bytes
         # after this response (per socket id) means the next read sees the second response
         # instead of b"" — the old helper dropped them and made the pipelining check flaky.
         leftover = getattr(self, "_leftover", None)
@@ -5809,8 +5812,8 @@ class V014HttpTests(unittest.TestCase):
     def test_pwa_version_and_cache_are_v014(self):
         app = server_static("app.js")
         sw = server_static("sw.js")
-        self.assertIn('var APP_VERSION = "0.1.17";', app)
-        self.assertIn('const CACHE = "padremote-v0.1.17";', sw)
+        self.assertIn('var APP_VERSION = "0.1.18";', app)
+        self.assertIn('const CACHE = "padremote-v0.1.18";', sw)
         self.assertNotIn("padremote-v0.1.3", sw)
         self.assertIn('url.pathname === "/setup.js"', sw)
         self.assertIn("var COPY_FEEDBACK_MS = 1800;", app)
@@ -5845,7 +5848,7 @@ class V014ConfigSymlinkTests(unittest.TestCase):
         with open(self.path, encoding="utf-8") as f:
             data = json.load(f)
         self.assertEqual(data["token"], token)
-        self.assertEqual(data["version"], "0.1.17")
+        self.assertEqual(data["version"], "0.1.18")
         with open(target, encoding="utf-8") as f:
             self.assertEqual(json.load(f)["token"], target_token, "the link target was modified")
         # Second call reuses the new regular file; no temp file is left behind.
@@ -6221,7 +6224,7 @@ class V014PwaTests(unittest.TestCase):
 
     def _conn(self, **overrides):
         conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890", "connected": True,
-                "pcName": "HOME-PC", "serverVersion": "0.1.17", "serverCompat": "ok"}
+                "pcName": "HOME-PC", "serverVersion": "0.1.18", "serverCompat": "ok"}
         conn.update(overrides)
         return conn
 
@@ -6232,7 +6235,7 @@ class V014PwaTests(unittest.TestCase):
             "  __calls.push({path: path, body: (opts && opts.body) ? String(opts.body) : null});"
             "  if (__freeze && __freeze === path) return new Promise(function(){});"
             "  return Promise.resolve({ ok:true, status:200,"
-            "    json:function(){ return Promise.resolve({ok:true, name:'HOME-PC', serverVersion:'0.1.17'}); } });"
+            "    json:function(){ return Promise.resolve({ok:true, name:'HOME-PC', serverVersion:'0.1.18'}); } });"
             "};" % json.dumps(freeze_path)
         )
 
@@ -6340,11 +6343,11 @@ if __name__ == "__main__":
     unittest.main()
 
 
-# ------------------------------------------------------------------ v0.1.17 regression tests
+# ------------------------------------------------------------------ v0.1.18 regression tests
 
 
 class V015HttpTests(unittest.TestCase):
-    """v0.1.17: pipelined request deadline, cap slot bookkeeping, log-line and framing guards."""
+    """v0.1.18: pipelined request deadline, cap slot bookkeeping, log-line and framing guards."""
 
     @classmethod
     def setUpClass(cls):
@@ -6395,7 +6398,7 @@ class V015HttpTests(unittest.TestCase):
 
     def test_pipelined_request_with_buffered_first_byte_closes_at_deadline(self):
         # One complete request + 1 byte of the next in one write: the buffered byte starts the
-        # second request's 5 s clock at request begin. Before v0.1.17 it waited the 30 s idle
+        # second request's 5 s clock at request begin. Before v0.1.18 it waited the 30 s idle
         # timeout because the deadline only started after the next recv returned.
         s = socket.create_connection(("127.0.0.1", self.port), timeout=8.0)
         try:
@@ -6409,7 +6412,7 @@ class V015HttpTests(unittest.TestCase):
             while len(rest) < need:
                 rest += s.recv(65536)
             self.assertIn(b"HTTP/1.1 200", head)
-            self.assertIn(b'"serverVersion": "0.1.17"', rest[:need])
+            self.assertIn(b'"serverVersion": "0.1.18"', rest[:need])
             t1 = time.monotonic()
             closed = False
             s.settimeout(0.5)
@@ -6522,7 +6525,7 @@ class V015HttpTests(unittest.TestCase):
         ok = raw(("GET /api/status HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-PadRemote-Token: %s\r\nX-Junk: "
                   % (self.port, TOKEN)).encode("ascii") + b"\xff\xfe\r\nConnection: close\r\n\r\n")
         self.assertIn(b"HTTP/1.1 200", ok)
-        self.assertIn(b'"serverVersion": "0.1.17"', ok)
+        self.assertIn(b'"serverVersion": "0.1.18"', ok)
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         try:
             conn.request("GET", "/api/status", headers={core.TOKEN_HEADER: TOKEN})
@@ -6540,7 +6543,7 @@ class V015HttpTests(unittest.TestCase):
 
 
 class V015Win32Tests(unittest.TestCase):
-    """v0.1.17: Win32 cleanup helpers never abort the unwind; clipboard_set error mapping."""
+    """v0.1.18: Win32 cleanup helpers never abort the unwind; clipboard_set error mapping."""
 
     def test_cleanup_helpers_swallow_baseexception(self):
         b = win.WindowsBackend()
@@ -6597,11 +6600,11 @@ class V015Win32Tests(unittest.TestCase):
 
 @unittest.skipUnless(quickjs is not None, "quickjs is not installed")
 class V015PwaTests(unittest.TestCase):
-    """v0.1.17: surrogate-safe PWA cuts, copy feedback restore on hide, backup last-export line."""
+    """v0.1.18: surrogate-safe PWA cuts, copy feedback restore on hide, backup last-export line."""
 
     def _conn(self, **overrides):
         conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890", "connected": True,
-                "pcName": "HOME-PC", "serverVersion": "0.1.17", "serverCompat": "ok"}
+                "pcName": "HOME-PC", "serverVersion": "0.1.18", "serverCompat": "ok"}
         conn.update(overrides)
         return conn
 
@@ -6701,17 +6704,17 @@ class V015PwaTests(unittest.TestCase):
 
 
 class V015DocsTests(unittest.TestCase):
-    """v0.1.17 release metadata and PWA static invariants."""
+    """v0.1.18 release metadata and PWA static invariants."""
 
     def test_release_metadata_and_version_constants(self):
-        self.assertEqual(core.VERSION, "0.1.17")
+        self.assertEqual(core.VERSION, "0.1.18")
         app = server_static("app.js")
         sw = server_static("sw.js")
         setup = server_static("setup.js")
         html = server_static("index.html")
-        self.assertIn('var APP_VERSION = "0.1.17";', app)
+        self.assertIn('var APP_VERSION = "0.1.18";', app)
         self.assertIn('var COPY_FEEDBACK_MS = 1800;', app)
-        self.assertIn("const CACHE = \"padremote-v0.1.17\";", sw)
+        self.assertIn("const CACHE = \"padremote-v0.1.18\";", sw)
         self.assertNotIn("padremote-v0.1.4", sw)
         self.assertIn("id=\"backupLast\"", html)
         self.assertIn("function restoreAllCopyFeedback()", app)
@@ -6723,22 +6726,22 @@ class V015DocsTests(unittest.TestCase):
                      "README.zh-TW.md", "README.ja.md", "README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
-            self.assertIn("0.1.17", text, name)
-        with open(os.path.join(root, "docs", "releases", "v0.1.17.md"), "r", encoding="utf-8") as f:
+            self.assertIn("0.1.18", text, name)
+        with open(os.path.join(root, "docs", "releases", "v0.1.18.md"), "r", encoding="utf-8") as f:
             notes = f.read()
-        self.assertIn("PadRemote-0.1.17.apk", notes)
-        self.assertIn("versionCode 27", notes)
+        self.assertIn("PadRemote-0.1.18.apk", notes)
+        self.assertIn("versionCode 28", notes)
         with open(os.path.join(SERVER_DIR, "README.md"), "r", encoding="utf-8") as f:
-            self.assertIn("v0.1.17 additions", f.read())
+            self.assertIn("v0.1.18 additions", f.read())
 
 
 @unittest.skipUnless(quickjs is not None, "quickjs is not installed")
 class V016PwaTests(unittest.TestCase):
-    """v0.1.17: backup card change hint (지금과 같음 / 이후 변경됨) on the PWA."""
+    """v0.1.18: backup card change hint (지금과 같음 / 이후 변경됨) on the PWA."""
 
     def _conn(self, **overrides):
         conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890", "connected": True,
-                "pcName": "HOME-PC", "serverVersion": "0.1.17", "serverCompat": "ok"}
+                "pcName": "HOME-PC", "serverVersion": "0.1.18", "serverCompat": "ok"}
         conn.update(overrides)
         return conn
 
@@ -6778,7 +6781,7 @@ class V016PwaTests(unittest.TestCase):
         self.assertNotIn("지금과 같음", box4.el("backupLast")["text"])
         self.assertNotIn("이후 변경됨", box4.el("backupLast")["text"])
 
-        # Pre-0.1.17 install (export time only, no fingerprint): line shown without a hint.
+        # Pre-0.1.18 install (export time only, no fingerprint): line shown without a hint.
         box5 = PwaSandbox(self._conn(), store={"lastBackupAt": stored_at})
         box5.drain()
         old_line = box5.el("backupLast")["text"]
@@ -6813,7 +6816,7 @@ class V016PwaTests(unittest.TestCase):
 
 
 class V016HttpTests(unittest.TestCase):
-    """v0.1.17: re-check of the server framing / Host / Origin / log guards over real HTTP."""
+    """v0.1.18: re-check of the server framing / Host / Origin / log guards over real HTTP."""
 
     @classmethod
     def setUpClass(cls):
@@ -6899,7 +6902,7 @@ class V016HttpTests(unittest.TestCase):
               "Connection: close\r\n\r\n" % (host, TOKEN)).encode("ascii")
         r = self._raw(ok)
         self.assertIn(b"HTTP/1.1 200", r)
-        self.assertIn(b'"serverVersion": "0.1.17"', r)
+        self.assertIn(b'"serverVersion": "0.1.18"', r)
 
     def test_unicode_line_separators_cannot_split_a_log_line(self):
         self.assertEqual(server.sanitize_log_path("/api/x\u2028fake"), "/api/x?fake")
@@ -6921,7 +6924,7 @@ class V016HttpTests(unittest.TestCase):
 
 
 class V017HttpTests(unittest.TestCase):
-    """v0.1.17: leftover-drain deadline (0.25 s total), non-blocking 503 over the 64 cap, C1 log
+    """v0.1.18: leftover-drain deadline (0.25 s total), non-blocking 503 over the 64 cap, C1 log
     path, config symlink/atomic write, Win32 recovery re-check over the real source."""
 
     @classmethod
@@ -7053,7 +7056,7 @@ class V017HttpTests(unittest.TestCase):
         finally:
             s.close()
         self.assertTrue(raw.startswith(b"HTTP/1.1 200"), raw[:80])
-        self.assertIn(b'"serverVersion": "0.1.17"', raw)
+        self.assertIn(b'"serverVersion": "0.1.18"', raw)
         self.assertIn(b"Connection: close", raw)
 
     def test_config_symlink_and_atomic_write_recheck(self):
@@ -7070,7 +7073,7 @@ class V017HttpTests(unittest.TestCase):
             with open(target, "r", encoding="utf-8") as f:
                 self.assertEqual(json.load(f), original)
             with open(link, "r", encoding="utf-8") as f:
-                self.assertEqual(json.load(f), {"token": token, "version": "0.1.17"})
+                self.assertEqual(json.load(f), {"token": token, "version": "0.1.18"})
             self.assertEqual([n for n in os.listdir(d) if n.endswith(".tmp")], [])
             src = server_core_source()
             self.assertIn("O_EXCL", src)
@@ -7093,11 +7096,11 @@ def server_core_source():
 
 @unittest.skipUnless(quickjs is not None, "quickjs is not installed")
 class V017PwaTests(unittest.TestCase):
-    """v0.1.17: restore difference summary, backup export stamp bound, C1 cleanup, export escape."""
+    """v0.1.18: restore difference summary, backup export stamp bound, C1 cleanup, export escape."""
 
     def _conn(self, **overrides):
         conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890", "connected": True,
-                "pcName": "HOME-PC", "serverVersion": "0.1.17", "serverCompat": "ok"}
+                "pcName": "HOME-PC", "serverVersion": "0.1.18", "serverCompat": "ok"}
         conn.update(overrides)
         return conn
 
@@ -7196,36 +7199,36 @@ class V017PwaTests(unittest.TestCase):
     def test_pwa_version_cache_017(self):
         app = server_static("app.js")
         sw = server_static("sw.js")
-        self.assertIn('var APP_VERSION = "0.1.17";', app)
-        self.assertIn('const CACHE = "padremote-v0.1.17";', sw)
+        self.assertIn('var APP_VERSION = "0.1.18";', app)
+        self.assertIn('const CACHE = "padremote-v0.1.18";', sw)
         self.assertNotIn("padremote-v0.1.6", sw)
 
 
 class V017DocsTests(unittest.TestCase):
-    """v0.1.17 release metadata."""
+    """v0.1.18 release metadata."""
 
     def test_release_metadata(self):
-        self.assertEqual(core.VERSION, "0.1.17")
+        self.assertEqual(core.VERSION, "0.1.18")
         root = os.path.abspath(os.path.join(SERVER_DIR, ".."))
         for name in ("CHANGELOG.md", "README.md", "README.en.md", "README.zh-CN.md",
                      "README.zh-TW.md", "README.ja.md", "README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
-            self.assertIn("0.1.17", text, name)
-        with open(os.path.join(root, "docs", "releases", "v0.1.17.md"), "r", encoding="utf-8") as f:
+            self.assertIn("0.1.18", text, name)
+        with open(os.path.join(root, "docs", "releases", "v0.1.18.md"), "r", encoding="utf-8") as f:
             notes = f.read()
-        self.assertIn("PadRemote-0.1.17.apk", notes)
-        self.assertIn("versionCode 27", notes)
+        self.assertIn("PadRemote-0.1.18.apk", notes)
+        self.assertIn("versionCode 28", notes)
         with open(os.path.join(SERVER_DIR, "README.md"), "r", encoding="utf-8") as f:
-            self.assertIn("v0.1.17 additions", f.read())
+            self.assertIn("v0.1.18 additions", f.read())
         with open(os.path.join(root, "AndroidManifest.xml"), "r", encoding="utf-8") as f:
             manifest = f.read()
-        self.assertIn('android:versionCode="27"', manifest)
-        self.assertIn('android:versionName="0.1.17"', manifest)
+        self.assertIn('android:versionCode="28"', manifest)
+        self.assertIn('android:versionName="0.1.18"', manifest)
 
 
 class V018HttpTests(unittest.TestCase):
-    """v0.1.17: Host/Origin OWS-only strip, non-ASCII / fullwidth port and host rejection,
+    """v0.1.18: Host/Origin OWS-only strip, non-ASCII / fullwidth port and host rejection,
     AuthThrottle non-finite clock guard + concurrency, strict parse_port_arg whitespace."""
 
     @classmethod
@@ -7419,7 +7422,7 @@ class V018HttpTests(unittest.TestCase):
 
 
 class V018PwaTests(unittest.TestCase):
-    """v0.1.17: selected-state accessibility in the PWA and version/cache bump."""
+    """v0.1.18: selected-state accessibility in the PWA and version/cache bump."""
 
     def test_theme_aria_pressed_and_chip_groups(self):
         html = server_static("index.html")
@@ -7432,12 +7435,12 @@ class V018PwaTests(unittest.TestCase):
         self.assertIn('id="keyChips" role="group" aria-label="빠른 단축키 칩"', html)
         self.assertIn('b.setAttribute("aria-pressed", on ? "true" : "false");', js)
         self.assertIn('auto.setAttribute("aria-pressed", settings.theme === "system" ? "true" : "false");', js)
-        self.assertIn('var APP_VERSION = "0.1.17";', js)
-        self.assertIn('const CACHE = "padremote-v0.1.17";', server_static("sw.js"))
+        self.assertIn('var APP_VERSION = "0.1.18";', js)
+        self.assertIn('const CACHE = "padremote-v0.1.18";', server_static("sw.js"))
 
 
 class V019WindowsAndLayoutTests(unittest.TestCase):
-    """v0.1.17: Windows launcher scripts, /setup first-run guidance, PWA safe-area / theme-color."""
+    """v0.1.18: Windows launcher scripts, /setup first-run guidance, PWA safe-area / theme-color."""
 
     def _read(self, name):
         with open(os.path.join(SERVER_DIR, name), "r", encoding="utf-8") as f:
@@ -7470,7 +7473,7 @@ class V019WindowsAndLayoutTests(unittest.TestCase):
         self.assertIn("chcp 65001 >nul", bat)
         self.assertIn('cd /d "%~dp0"', bat)
         self.assertIn("%PY% padremote_server.py %*", bat)
-        # v0.1.17: each launcher is tested with the version check itself, so a py launcher with
+        # v0.1.18: each launcher is tested with the version check itself, so a py launcher with
         # no Python 3 no longer stops the script before it tries python on PATH.
         self.assertIn('py -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)"', bat)
         self.assertIn('python -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)"', bat)
@@ -7518,7 +7521,7 @@ class V019WindowsAndLayoutTests(unittest.TestCase):
     def test_banner_loopback_is_honest_and_no_lan_warns(self):
         import contextlib
         import io
-        # v0.1.17: a loopback bind says "이 PC에서만 접속 가능" and prints no LAN-access claim.
+        # v0.1.18: a loopback bind says "이 PC에서만 접속 가능" and prints no LAN-access claim.
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             server.print_banner("127.0.0.1", 8765, TOKEN, FakeBackend(), show_qr=False)
@@ -7547,7 +7550,7 @@ class V019WindowsAndLayoutTests(unittest.TestCase):
         self.assertNotIn("WARNING: no LAN", buf2.getvalue())
 
     def test_setup_page_checklist_loopback_and_no_lan_warning(self):
-        # v0.1.17: loopback bind -> honest notice, QR hidden, no "LAN IP를 찾지 못했어요" message.
+        # v0.1.18: loopback bind -> honest notice, QR hidden, no "LAN IP를 찾지 못했어요" message.
         srv = server.make_server("127.0.0.1", 0, TOKEN, FakeBackend())
         try:
             html = server.Handler._setup_html(type("H", (), {"server": srv})())
@@ -7594,19 +7597,19 @@ class V019WindowsAndLayoutTests(unittest.TestCase):
 
     def test_pwa_safe_area_and_theme_color(self):
         css = self._read(os.path.join("web", "style.css"))
-        self.assertIn("padding-left: max(28px, env(safe-area-inset-left, 0px))", css)
-        self.assertIn("padding-right: max(28px, env(safe-area-inset-right, 0px))", css)
-        self.assertNotIn(".pages { padding-left: 28px; padding-right: 28px; }", css)
-        self.assertIn("env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))", css)
+        self.assertIn("padding-left: max(24px, env(safe-area-inset-left, 0))", css)
+        self.assertIn("padding-right: max(24px, env(safe-area-inset-right, 0))", css)
+        self.assertNotIn(".pages { padding-left: 24px; padding-right: 24px; }", css)
+        self.assertIn("env(safe-area-inset-top, 0)) max(16px, env(safe-area-inset-right, 0))", css)
         js = self._read(os.path.join("web", "app.js"))
         self.assertIn("document.querySelectorAll('meta[name=\"theme-color\"]')", js)
-        self.assertIn('metas[mi].setAttribute("content", dark ? "#0E1014" : "#F5F6F8");', js)
+        self.assertIn('metas[mi].setAttribute("content", dark ? "#000000" : "#FFFFFF");', js)
         self.assertNotIn("var meta = document.querySelector('meta[name=\"theme-color\"]');", js)
-        self.assertIn('var APP_VERSION = "0.1.17";', js)
-        self.assertIn('const CACHE = "padremote-v0.1.17";', self._read(os.path.join("web", "sw.js")))
+        self.assertIn('var APP_VERSION = "0.1.18";', js)
+        self.assertIn('const CACHE = "padremote-v0.1.18";', self._read(os.path.join("web", "sw.js")))
 
 class V0110PwaAndDocsTests(unittest.TestCase):
-    """v0.1.17: token masking, last-connection/one-tap recovery, strict backup validation,
+    """v0.1.18: token masking, last-connection/one-tap recovery, strict backup validation,
     redacted diagnostic report and update progress on the PWA side + release docs."""
 
     def _read(self, name):
@@ -7729,7 +7732,7 @@ class V0110PwaAndDocsTests(unittest.TestCase):
         self.assertEqual(html.count('class="group-head"'), 5)
         self.assertEqual(html.count('aria-expanded="false"'), 5)
         self.assertNotIn("<p>PC 연결, 트랙패드 감도, 테마, 리퀴드 글래스, 아이콘, 업데이트.</p>", html)
-        self.assertIn("그룹을 눌러 펼치세요", html)
+        self.assertNotIn("그룹을 눌러 펼치세요", html)  # v0.1.18 minimal: no settings intro paragraph
         # Balanced markup inside the settings page.
         a = html.index('id="page-settings"')
         b = html.index("</section>", a)
@@ -7767,77 +7770,77 @@ class V0110PwaAndDocsTests(unittest.TestCase):
             self.assertEqual(box2.el("grpConnSub")["text"], "PC 미설정")
 
     def test_release_metadata_and_docs(self):
-        self.assertEqual(core.VERSION, "0.1.17")
+        self.assertEqual(core.VERSION, "0.1.18")
         root = os.path.abspath(os.path.join(SERVER_DIR, ".."))
         sw = server_static("sw.js")
-        self.assertIn('const CACHE = "padremote-v0.1.17";', sw)
-        self.assertIn('var APP_VERSION = "0.1.17";', server_static("app.js"))
+        self.assertIn('const CACHE = "padremote-v0.1.18";', sw)
+        self.assertIn('var APP_VERSION = "0.1.18";', server_static("app.js"))
         for name in ("CHANGELOG.md", "README.md", "README.en.md", "README.zh-CN.md",
                      "README.zh-TW.md", "README.ja.md", "README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
-            self.assertIn("0.1.17", text, name)
-        with open(os.path.join(root, "docs", "releases", "v0.1.17.md"), "r", encoding="utf-8") as f:
+            self.assertIn("0.1.18", text, name)
+        with open(os.path.join(root, "docs", "releases", "v0.1.18.md"), "r", encoding="utf-8") as f:
             notes = f.read()
-        self.assertIn("PadRemote-0.1.17.apk", notes)
-        self.assertIn("versionCode 27", notes)
-        self.assertIn("v0.1.17", notes)
+        self.assertIn("PadRemote-0.1.18.apk", notes)
+        self.assertIn("versionCode 28", notes)
+        self.assertIn("v0.1.18", notes)
         with open(os.path.join(root, "CHANGELOG.md"), "r", encoding="utf-8") as f:
-            self.assertIn("## 변경점 (v0.1.17)", f.read())
+            self.assertIn("## 변경점 (v0.1.18)", f.read())
         with open(os.path.join(SERVER_DIR, "README.md"), "r", encoding="utf-8") as f:
             readme = f.read()
-        self.assertIn("v0.1.17 additions", readme)
-        self.assertIn("PadRemote-0.1.17.apk", readme)
+        self.assertIn("v0.1.18 additions", readme)
+        self.assertIn("PadRemote-0.1.18.apk", readme)
         with open(os.path.join(root, "AndroidManifest.xml"), "r", encoding="utf-8") as f:
             manifest = f.read()
-        self.assertIn('android:versionCode="27"', manifest)
-        self.assertIn('android:versionName="0.1.17"', manifest)
-        # 6-language READMEs carry the version, APK name and versionCode 27.
+        self.assertIn('android:versionCode="28"', manifest)
+        self.assertIn('android:versionName="0.1.18"', manifest)
+        # 6-language READMEs carry the version, APK name and versionCode 28.
         for name in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
                      "README.ja.md", "README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
-            self.assertIn("PadRemote-0.1.17.apk", text, name)
-            self.assertIn("versionCode 27", text, name)
-            self.assertIn("v0.1.17", text, name)
+            self.assertIn("PadRemote-0.1.18.apk", text, name)
+            self.assertIn("versionCode 28", text, name)
+            self.assertIn("v0.1.18", text, name)
 
 
-# ------------------------------------------------------------------ v0.1.17 regression tests (compact sizing audit)
+# ------------------------------------------------------------------ v0.1.18 regression tests (compact sizing audit)
 
 
 class V011CompactTests(unittest.TestCase):
-    """v0.1.17: PWA / PC setup button & dialog sizing audit + DST-safe last-connected stamp."""
+    """v0.1.18: PWA / PC setup button & dialog sizing audit + DST-safe last-connected stamp."""
 
     def test_compact_pwa_css_rules(self):
         css = server_static("style.css")
         self.assertIn("font-size: 14px;\n  line-height: 1.42;", css)
         btn = css[css.index(".btn {"):css.index(".btn:active")]
-        self.assertIn("min-height: 40px;", btn)
-        self.assertIn("padding: 8px 14px;", btn)
-        self.assertIn("border-radius: 12px;", btn)
+        self.assertIn("min-height: 48px;", btn)
+        self.assertIn("padding: 8px 16px;", btn)
+        self.assertIn("border-radius: 8px;", btn)
         self.assertIn("font-size: 14px;", btn)
-        self.assertNotIn("min-height: 50px;", btn)
+        self.assertNotIn("min-height: 40px;", btn)
         self.assertNotIn("font-size: 15px;", btn)
-        self.assertIn(".action-bar .btn { min-height: 40px; }", css)
+        self.assertIn(".action-bar .btn { min-height: 56px; border-radius: 999px; }", css)
         self.assertNotIn(".action-bar .btn { min-height: 54px; }", css)
-        self.assertIn(".btn.key { min-height: 40px; padding: 6px 4px; font-size: 12px;", css)
+        self.assertIn(".btn.key { min-height: 48px; padding: 8px 8px; font-size: 12px;", css)
         modal = css[css.index(".modal {"):css.index(".modal h3")]
         for needle in ("max-height: 85vh;", "max-height: 85dvh;", "display: flex;",
-                       "flex-direction: column;", "overflow: hidden;", "padding: 20px;",
+                       "flex-direction: column;", "overflow: hidden;", "padding: 16px;",
                        "border-radius: 24px;"):
             self.assertIn(needle, modal)
         self.assertIn(".modal h3 { margin: 0; font-size: 17px;", css)
         self.assertIn(".modal p { margin: 8px 0 0; color: var(--text-2); font-size: 14px; line-height: 1.45; min-height: 0; overflow-y: auto;", css)
-        self.assertIn(".modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; flex: none; }", css)
-        for needle in (".choice {\n  min-height: 40px;",
-                       ".toggle-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 0; }",
-                       ".history li {\n  margin-top: 6px;\n  padding: 0 12px;\n  min-height: 44px;",
-                       ".disclosure summary {\n  list-style: none;\n  min-height: 40px;",
-                       ".chip-main { min-height: 36px;",
-                       ".status-row { display: flex; align-items: center; justify-content: space-between; min-height: 36px;",
+        self.assertIn(".modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; flex: none; }", css)
+        for needle in (".choice {\n  min-height: 48px;",
+                       ".toggle-row { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 8px 0; }",
+                       ".history li {\n  margin-top: 8px;\n  padding: 0 16px;\n  min-height: 48px;",
+                       ".disclosure summary {\n  list-style: none;\n  min-height: 48px;",
+                       ".chip-main { min-height: 48px;",
+                       ".status-row { display: flex; align-items: center; justify-content: space-between; min-height: 48px;",
                        "@media (max-height: 420px) {",
                        ".action-bar, .grid2, .grid3, .keygrid, .mod-row { max-width: 480px; }",
-                       ".group-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 52px;",
+                       ".group-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 56px;",
                        ".group-title { font-size: 14px; line-height: 1.25;",
                        ".group-sub { flex: 0 1 auto; min-width: 0; max-width: 50%; text-align: right; font-size: 11px;"):
             self.assertIn(needle, css)
@@ -7852,7 +7855,7 @@ class V011CompactTests(unittest.TestCase):
         for needle in ('id="confirmBackdrop"', 'id="confirmTitle"', 'id="confirmBody"', 'class="modal-actions"'):
             self.assertIn(needle, html)
         js = server_static("app.js")
-        self.assertIn('var APP_VERSION = "0.1.17";', js)
+        self.assertIn('var APP_VERSION = "0.1.18";', js)
         self.assertIn("var today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());", js)
         self.assertIn("var day = Date.UTC(then.getFullYear(), then.getMonth(), then.getDate());", js)
         self.assertIn("var diff = Math.round((today - day) / 86400000);", js)
@@ -7861,14 +7864,14 @@ class V011CompactTests(unittest.TestCase):
         self.assertIn("probeServerCompat();", tc)
         self.assertIn("renderConnUI();", tc)
         self.assertGreater(tc.index("renderConnUI();"), tc.index("probeServerCompat();"))
-        self.assertIn('const CACHE = "padremote-v0.1.17";', server_static("sw.js"))
+        self.assertIn('const CACHE = "padremote-v0.1.18";', server_static("sw.js"))
 
     @unittest.skipUnless(quickjs is not None, "quickjs is not installed")
     def test_pwa_last_connected_renders_today(self):
         box0 = PwaSandbox({"host": "", "port": 8765, "token": "", "connected": False})
         now = int(box0.ctx.eval("Date.now()"))
         box = PwaSandbox({"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890",
-                          "connected": True, "pcName": "HOME-PC", "serverVersion": "0.1.17",
+                          "connected": True, "pcName": "HOME-PC", "serverVersion": "0.1.18",
                           "serverCompat": "", "lastOkAt": now - 60000, "lastFailAt": 0, "lastFailTag": ""})
         box.drain()
         text = box.el("connLastConnected")["text"]
@@ -7880,11 +7883,11 @@ class V011CompactTests(unittest.TestCase):
         self.assertEqual(box2.el("connLastConnected")["text"], "연결 기록 없음")
 
 
-# ------------------------------------------------------------------ v0.1.17 regression tests (cross-app audit)
+# ------------------------------------------------------------------ v0.1.18 regression tests (cross-app audit)
 
 
 class V0112AuditTests(unittest.TestCase):
-    """v0.1.17: cross-app audit — PWA PEM private-key redaction & MAC masking parity (Android v0.1.11),
+    """v0.1.18: cross-app audit — PWA PEM private-key redaction & MAC masking parity (Android v0.1.11),
     lone-surrogate stripping in the PWA report and the PC clipboard get, wide-screen .btn.full pill,
     version / docs hygiene."""
 
@@ -7958,9 +7961,9 @@ class V0112AuditTests(unittest.TestCase):
         self.assertGreater(css.index(rule), css.index("@media (min-width: 700px) {"))
         self.assertLess(css.index(rule), css.index("@media (max-height: 420px) {"))
         # Phones keep the full-width target.
-        self.assertIn(".btn.full { width: 100%; margin-top: 6px; }", css)
-        self.assertIn('const CACHE = "padremote-v0.1.17";', server_static("sw.js"))
-        self.assertIn('var APP_VERSION = "0.1.17";', js)
+        self.assertIn(".btn.full { width: 100%; margin-top: 8px; }", css)
+        self.assertIn('const CACHE = "padremote-v0.1.18";', server_static("sw.js"))
+        self.assertIn('var APP_VERSION = "0.1.18";', js)
 
     def test_core_clipboard_get_drops_lone_surrogates(self):
         backend = FakeBackend()
@@ -7987,52 +7990,52 @@ class V0112AuditTests(unittest.TestCase):
         headers = {"X-PadRemote-Token": TOKEN}
         code, body = core.dispatch(backend, "GET", "/api/status", headers, None, TOKEN)
         self.assertEqual(code, 200)
-        self.assertEqual(body["version"], "0.1.17")
-        self.assertEqual(body["serverVersion"], "0.1.17")
+        self.assertEqual(body["version"], "0.1.18")
+        self.assertEqual(body["serverVersion"], "0.1.18")
         code, body = core.dispatch(backend, "GET", "/api/ping", headers, None, TOKEN)
         self.assertEqual(code, 200)
-        self.assertEqual(body["version"], "0.1.17")
+        self.assertEqual(body["version"], "0.1.18")
         self.assertTrue(body["pong"])
 
     def test_release_metadata_and_docs_0112(self):
-        self.assertEqual(core.VERSION, "0.1.17")
+        self.assertEqual(core.VERSION, "0.1.18")
         root = os.path.abspath(os.path.join(SERVER_DIR, ".."))
         sw = server_static("sw.js")
-        self.assertIn('const CACHE = "padremote-v0.1.17";', sw)
+        self.assertIn('const CACHE = "padremote-v0.1.18";', sw)
         self.assertNotIn('const CACHE = "padremote-v0.1.11";', sw)
-        self.assertIn('var APP_VERSION = "0.1.17";', server_static("app.js"))
+        self.assertIn('var APP_VERSION = "0.1.18";', server_static("app.js"))
         for name in ("CHANGELOG.md", "README.md", "README.en.md", "README.zh-CN.md",
                      "README.zh-TW.md", "README.ja.md", "README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
-            self.assertIn("v0.1.17", text, name)
-            self.assertIn("0.1.17", text, name)
-        with open(os.path.join(root, "docs", "releases", "v0.1.17.md"), "r", encoding="utf-8") as f:
+            self.assertIn("v0.1.18", text, name)
+            self.assertIn("0.1.18", text, name)
+        with open(os.path.join(root, "docs", "releases", "v0.1.18.md"), "r", encoding="utf-8") as f:
             notes = f.read()
-        self.assertIn("PadRemote-0.1.17.apk", notes)
-        self.assertIn("versionCode 27", notes)
-        self.assertIn("v0.1.17", notes)
+        self.assertIn("PadRemote-0.1.18.apk", notes)
+        self.assertIn("versionCode 28", notes)
+        self.assertIn("v0.1.18", notes)
         with open(os.path.join(root, "CHANGELOG.md"), "r", encoding="utf-8") as f:
-            self.assertIn("## 변경점 (v0.1.17)", f.read())
+            self.assertIn("## 변경점 (v0.1.18)", f.read())
         with open(os.path.join(SERVER_DIR, "README.md"), "r", encoding="utf-8") as f:
             readme = f.read()
-        self.assertIn("v0.1.17 additions", readme)
-        self.assertIn("PadRemote-0.1.17.apk", readme)
+        self.assertIn("v0.1.18 additions", readme)
+        self.assertIn("PadRemote-0.1.18.apk", readme)
         with open(os.path.join(root, "AndroidManifest.xml"), "r", encoding="utf-8") as f:
             manifest = f.read()
-        self.assertIn('android:versionCode="27"', manifest)
-        self.assertIn('android:versionName="0.1.17"', manifest)
+        self.assertIn('android:versionCode="28"', manifest)
+        self.assertIn('android:versionName="0.1.18"', manifest)
         self.assertEqual(manifest.count("<uses-permission "), 4)
         for name in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
                      "README.ja.md", "README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
-            self.assertIn("PadRemote-0.1.17.apk", text, name)
-            self.assertIn("versionCode 27", text, name)
+            self.assertIn("PadRemote-0.1.18.apk", text, name)
+            self.assertIn("versionCode 28", text, name)
 
 
 class V0113AuditTests(unittest.TestCase):
-    """v0.1.17: one-line shortcut presets + multi-monitor presets (Android/PWA/PC server whitelist),
+    """v0.1.18: one-line shortcut presets + multi-monitor presets (Android/PWA/PC server whitelist),
     quoted secret key/value + Cookie header redaction parity with Android DiagnosticReport,
     OpenPGP private key block re-pin, and release metadata."""
 
@@ -8080,7 +8083,7 @@ class V0113AuditTests(unittest.TestCase):
         css = server_static("style.css")
         sw = server_static("sw.js")
         for needle in (
-            'var APP_VERSION = "0.1.17";',
+            'var APP_VERSION = "0.1.18";',
             "var SHORTCUT_PRESETS = [",
             "function sendPreset(action, kind) {",
             "function wireShortcutPresets() {",
@@ -8115,10 +8118,10 @@ class V0113AuditTests(unittest.TestCase):
             self.assertIn('data-preset="%s" data-preset-kind="media"' % action, html)
         self.assertIn("Win+Shift+←/→: 현재 창을 왼쪽/오른쪽 모니터로 이동", html)
         for needle in (".preset-strip {", "flex-wrap: nowrap;", "overflow-x: auto;", ".btn.preset {",
-                       "flex: 0 0 auto;", "min-height: 36px;", "white-space: nowrap;",
-                       ".btn.preset { font-size: 11.5px; padding: 6px 10px; }"):
+                       "flex: 0 0 auto;", "min-height: 48px;", "white-space: nowrap;",
+                       ".btn.preset { font-size: 11.5px; padding: 8px 16px; }"):
             self.assertIn(needle, css)
-        self.assertIn('const CACHE = "padremote-v0.1.17";', sw)
+        self.assertIn('const CACHE = "padremote-v0.1.18";', sw)
         self.assertNotIn("padremote-v0.1.12", sw)
 
     @unittest.skipUnless(quickjs is not None, "quickjs is not installed")
@@ -8216,55 +8219,55 @@ class V0113AuditTests(unittest.TestCase):
             win._user32, win._kernel32, win._powrprof, win.time = saved
 
     def test_status_and_release_metadata_0113(self):
-        self.assertEqual(core.VERSION, "0.1.17")
+        self.assertEqual(core.VERSION, "0.1.18")
         backend = FakeBackend()
         headers = {"X-PadRemote-Token": TOKEN}
         code, body = core.dispatch(backend, "GET", "/api/status", headers, None, TOKEN)
         self.assertEqual(code, 200)
-        self.assertEqual(body["version"], "0.1.17")
-        self.assertEqual(body["serverVersion"], "0.1.17")
+        self.assertEqual(body["version"], "0.1.18")
+        self.assertEqual(body["serverVersion"], "0.1.18")
         code, body = core.dispatch(backend, "GET", "/api/ping", headers, None, TOKEN)
         self.assertEqual(code, 200)
-        self.assertEqual(body["serverVersion"], "0.1.17")
+        self.assertEqual(body["serverVersion"], "0.1.18")
         self.assertTrue(body["pong"])
         root = os.path.abspath(os.path.join(SERVER_DIR, ".."))
         sw = server_static("sw.js")
-        self.assertIn('const CACHE = "padremote-v0.1.17";', sw)
+        self.assertIn('const CACHE = "padremote-v0.1.18";', sw)
         self.assertNotIn('const CACHE = "padremote-v0.1.12";', sw)
         js = server_static("app.js")
-        self.assertIn('var APP_VERSION = "0.1.17";', js)
+        self.assertIn('var APP_VERSION = "0.1.18";', js)
         for name in ("CHANGELOG.md", "README.md", "README.en.md", "README.zh-CN.md",
                      "README.zh-TW.md", "README.ja.md", "README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
-            self.assertIn("v0.1.17", text, name)
+            self.assertIn("v0.1.18", text, name)
             if name != "CHANGELOG.md":
-                self.assertIn("PadRemote-0.1.17.apk", text, name)
-                self.assertIn("versionCode 27", text, name)
-        with open(os.path.join(root, "docs", "releases", "v0.1.17.md"), "r", encoding="utf-8") as f:
+                self.assertIn("PadRemote-0.1.18.apk", text, name)
+                self.assertIn("versionCode 28", text, name)
+        with open(os.path.join(root, "docs", "releases", "v0.1.18.md"), "r", encoding="utf-8") as f:
             notes = f.read()
-        self.assertIn("PadRemote-0.1.17.apk", notes)
-        self.assertIn("versionCode 27", notes)
-        self.assertIn("v0.1.17", notes)
+        self.assertIn("PadRemote-0.1.18.apk", notes)
+        self.assertIn("versionCode 28", notes)
+        self.assertIn("v0.1.18", notes)
         self.assertNotIn("__APK_SHA__", notes)
         with open(os.path.join(root, "CHANGELOG.md"), "r", encoding="utf-8") as f:
-            self.assertIn("## 변경점 (v0.1.17)", f.read())
+            self.assertIn("## 변경점 (v0.1.18)", f.read())
         with open(os.path.join(SERVER_DIR, "README.md"), "r", encoding="utf-8") as f:
             readme = f.read()
-        self.assertIn("## v0.1.17 additions", readme)
-        self.assertIn("PadRemote-0.1.17.apk", readme)
+        self.assertIn("## v0.1.18 additions", readme)
+        self.assertIn("PadRemote-0.1.18.apk", readme)
         with open(os.path.join(root, "AndroidManifest.xml"), "r", encoding="utf-8") as f:
             manifest = f.read()
-        self.assertIn('android:versionCode="27"', manifest)
-        self.assertIn('android:versionName="0.1.17"', manifest)
+        self.assertIn('android:versionCode="28"', manifest)
+        self.assertIn('android:versionName="0.1.18"', manifest)
         self.assertEqual(manifest.count("<uses-permission "), 4)
 
 
-# ------------------------------------------------------------------ v0.1.17 regression tests
+# ------------------------------------------------------------------ v0.1.18 regression tests
 
 
 class V0114AuditTests(unittest.TestCase):
-    """v0.1.17: connection quality one-liner + failure hints + quick reconnect (Android/PWA),
+    """v0.1.18: connection quality one-liner + failure hints + quick reconnect (Android/PWA),
     typical-latency baseline note (RustDesk/Remotle benchmark), prefixed secret-key redaction,
     AppUpdater strict JSON types, finite numbers and strict comma grammar, PWA recovery RTT fix."""
 
@@ -8347,7 +8350,7 @@ class V0114AuditTests(unittest.TestCase):
     def test_pwa_quality_ui_quick_retry_and_offline_hint(self):
         now_ms = int(time.time() * 1000)
         conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890",
-                "connected": True, "pcName": "HOME-PC", "serverVersion": "0.1.17",
+                "connected": True, "pcName": "HOME-PC", "serverVersion": "0.1.18",
                 "serverCompat": "ok", "lastOkAt": now_ms - 60000, "lastFailAt": 0, "lastFailTag": ""}
         box = PwaSandbox(conn, fetch_queue=[{"status": 200, "data": {"ok": True, "name": "HOME-PC"}}])
         box.drain()
@@ -8374,8 +8377,8 @@ class V0114AuditTests(unittest.TestCase):
              "lastFailAt": now_ms - 5000},
             fetch_queue=[
                 {"status": 401, "data": {"ok": False, "error": "unauthorized"}},
-                {"status": 200, "data": {"ok": True, "pong": True, "serverVersion": "0.1.17"}},
-                {"status": 200, "data": {"ok": True, "name": "HOME-PC", "version": "0.1.17"}},
+                {"status": 200, "data": {"ok": True, "pong": True, "serverVersion": "0.1.18"}},
+                {"status": 200, "data": {"ok": True, "name": "HOME-PC", "version": "0.1.18"}},
             ])
         bad.drain()
         self.assertEqual(bad.el("padQuality")["text"], "토큰이 올바르지 않음 — 새 토큰 입력")
@@ -8433,7 +8436,7 @@ class V0114AuditTests(unittest.TestCase):
         css = server_static("style.css")
         sw = server_static("sw.js")
         for needle in (
-            'var APP_VERSION = "0.1.17";',
+            'var APP_VERSION = "0.1.18";',
             "var QUALITY_GOOD_MAX_MS = 40, QUALITY_FAIR_MAX_MS = 120, QUALITY_MAX_SAMPLES = 5;",
             "var QUALITY_MIN_BASELINE = 2, QUALITY_SPIKE_MIN_DELTA_MS = 40;",
             "function qualityBucket(ms)", "function qualityLabel(ms)", "function qualitySummary(ms)",
@@ -8471,14 +8474,14 @@ class V0114AuditTests(unittest.TestCase):
             ".quality-row[hidden] { display: none; }",
             ".quality-line { margin: 0; color: var(--text-2); font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }",
             ".quality-line[hidden] { display: none; }",
-            ".btn.quality-retry { min-height: 36px; padding: 6px 12px; font-size: 12.5px; }",
+            ".btn.quality-retry { min-height: 48px; padding: 8px 16px; font-size: 12.5px; }",
             ".btn.quality-retry[hidden] { display: none; }",
-            ".btn.quality-retry { font-size: 12px; padding: 6px 10px; }",
+            ".btn.quality-retry { font-size: 12px; padding: 8px 16px; }",
         ):
             self.assertIn(needle, css, needle)
         small = css[css.index("@media (max-width: 360px) {"):]
-        self.assertIn(".btn.quality-retry { font-size: 12px; padding: 6px 10px; }", small)
-        self.assertIn('const CACHE = "padremote-v0.1.17";', sw)
+        self.assertIn(".btn.quality-retry { font-size: 12px; padding: 8px 16px; }", small)
+        self.assertIn('const CACHE = "padremote-v0.1.18";', sw)
         self.assertNotIn("padremote-v0.1.13", sw)
         with open(os.path.join(SERVER_DIR, "..", "src", "dev", "warage", "padremote", "ConnectionQuality.java"),
                   "r", encoding="utf-8") as f:
@@ -8497,10 +8500,10 @@ class V0114AuditTests(unittest.TestCase):
             "private void recordRttSample(int ms)",
             'out.putIntegerArrayList("rttSamples"',
             'state.getIntegerArrayList("rttSamples")',
-            "badgeQualityView = quality;", "connQualityView = Views.caption(card, qualityLine());",
+            "badgeQualityView = quality;", "connQualityView = Views.caption(more, qualityLine());",
             "applyQualityText(badgeQualityView);", "applyQualityText(connQualityView);",
             'Lang.t("quality_retry_btn")', "quality.setMaxLines(3);",
-            "badgeCard.setContentDescription(",
+            "statusArea.setContentDescription(",
         ):
             self.assertIn(needle, main, needle)
         with open(os.path.join(SERVER_DIR, "..", "src", "dev", "warage", "padremote", "Lang.java"),
@@ -8515,33 +8518,33 @@ class V0114AuditTests(unittest.TestCase):
                                                      "r", encoding="utf-8").read())
 
     def test_server_version_and_release_metadata_0114(self):
-        self.assertEqual(core.VERSION, "0.1.17")
+        self.assertEqual(core.VERSION, "0.1.18")
         backend = FakeBackend()
         headers = {"X-PadRemote-Token": TOKEN}
         code, body = core.dispatch(backend, "GET", "/api/status", headers, None, TOKEN)
         self.assertEqual(code, 200)
-        self.assertEqual(body["version"], "0.1.17")
-        self.assertEqual(body["serverVersion"], "0.1.17")
+        self.assertEqual(body["version"], "0.1.18")
+        self.assertEqual(body["serverVersion"], "0.1.18")
         code, body = core.dispatch(backend, "GET", "/api/ping", headers, None, TOKEN)
         self.assertEqual(code, 200)
-        self.assertEqual(body["serverVersion"], "0.1.17")
+        self.assertEqual(body["serverVersion"], "0.1.18")
         self.assertTrue(body["pong"])
         self.assertIn("ping", core.CAPABILITIES)
         root = os.path.abspath(os.path.join(SERVER_DIR, ".."))
         sw = server_static("sw.js")
-        self.assertIn('const CACHE = "padremote-v0.1.17";', sw)
+        self.assertIn('const CACHE = "padremote-v0.1.18";', sw)
         self.assertNotIn('const CACHE = "padremote-v0.1.13";', sw)
-        self.assertIn('var APP_VERSION = "0.1.17";', server_static("app.js"))
+        self.assertIn('var APP_VERSION = "0.1.18";', server_static("app.js"))
         with open(os.path.join(root, "AndroidManifest.xml"), "r", encoding="utf-8") as f:
             manifest = f.read()
-        self.assertIn('android:versionCode="27"', manifest)
-        self.assertIn('android:versionName="0.1.17"', manifest)
+        self.assertIn('android:versionCode="28"', manifest)
+        self.assertIn('android:versionName="0.1.18"', manifest)
         self.assertEqual(manifest.count("<uses-permission "), 4)
         self.assertEqual(manifest.count("<activity-alias"), 5)
-        with open(os.path.join(root, "docs", "releases", "v0.1.17.md"), "r", encoding="utf-8") as f:
+        with open(os.path.join(root, "docs", "releases", "v0.1.18.md"), "r", encoding="utf-8") as f:
             notes = f.read()
-        self.assertIn("PadRemote-0.1.17.apk", notes)
-        self.assertIn("versionCode 27", notes)
+        self.assertIn("PadRemote-0.1.18.apk", notes)
+        self.assertIn("versionCode 28", notes)
         self.assertIn("ConnectionQuality", notes)
         self.assertIn("12ms", notes)
         self.assertNotIn("__APK_SHA__", notes)
@@ -8549,25 +8552,25 @@ class V0114AuditTests(unittest.TestCase):
                      "README.zh-TW.md", "README.ja.md", "README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
-            self.assertIn("v0.1.17", text, name)
+            self.assertIn("v0.1.18", text, name)
             if name != "CHANGELOG.md":
-                self.assertIn("PadRemote-0.1.17.apk", text, name)
-                self.assertIn("versionCode 27", text, name)
+                self.assertIn("PadRemote-0.1.18.apk", text, name)
+                self.assertIn("versionCode 28", text, name)
         # README was streamlined (doc commit) — the feature history lives in CHANGELOG.
         with open(os.path.join(root, "CHANGELOG.md"), "r", encoding="utf-8") as f:
             history = f.read()
         self.assertIn("ConnectionQuality", history)
         self.assertIn("12ms", history)
         with open(os.path.join(root, "CHANGELOG.md"), "r", encoding="utf-8") as f:
-            self.assertIn("## 변경점 (v0.1.17)", f.read())
+            self.assertIn("## 변경점 (v0.1.18)", f.read())
         with open(os.path.join(SERVER_DIR, "README.md"), "r", encoding="utf-8") as f:
             readme = f.read()
-        self.assertIn("## v0.1.17 additions", readme)
-        self.assertIn("PadRemote-0.1.17.apk", readme)
+        self.assertIn("## v0.1.18 additions", readme)
+        self.assertIn("PadRemote-0.1.18.apk", readme)
 
 
 class V0115AuditTests(unittest.TestCase):
-    """v0.1.17: latency range / jitter / sample count, pinned shortcut chip management,
+    """v0.1.18: latency range / jitter / sample count, pinned shortcut chip management,
     lowerCamelCase secret redaction, digit-less version tags, api() RTT timing."""
 
     def _quality_js(self):
@@ -8603,7 +8606,7 @@ class V0115AuditTests(unittest.TestCase):
         self.assertEqual(ev("qualityConnectedLine(12, [12])"), "12ms · 양호")
         self.assertEqual(ev("qualityBaselineNote(210, [12, 14, 13])"),
                          "평소보다 느림 (평소 13ms · 12~14ms · 흔들림 2ms · 표본 3개)")
-        # v0.1.17 fix: Number(null) / Number("") / booleans are NOT samples (Android parity).
+        # v0.1.18 fix: Number(null) / Number("") / booleans are NOT samples (Android parity).
         self.assertEqual(json.loads(ev("JSON.stringify(qualityValidSamples([null, '', true, false, 12, '13', 14]))")), [12, 14])
         ev("recordRttSample(null); recordRttSample(''); recordRttSample(true); recordRttSample(undefined);")
         self.assertEqual(ev("rttSamples.length"), 0)
@@ -8622,7 +8625,7 @@ class V0115AuditTests(unittest.TestCase):
     def test_pwa_rtt_is_measured_inside_api_fetch_json_only(self):
         now_ms = int(time.time() * 1000)
         conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890",
-                "connected": True, "pcName": "HOME-PC", "serverVersion": "0.1.17",
+                "connected": True, "pcName": "HOME-PC", "serverVersion": "0.1.18",
                 "serverCompat": "ok", "lastOkAt": now_ms - 60000, "lastFailAt": 0, "lastFailTag": ""}
         ctx = quickjs.Context()
         ctx.eval(PWA_PRELUDE)
@@ -8633,7 +8636,7 @@ class V0115AuditTests(unittest.TestCase):
         ctx.eval("performance.now = function(){ return __clock; };")
         ctx.eval(
             "fetch = function(path, opts){ __clock += 7; return Promise.resolve({ok:true, status:200, "
-            "json:function(){ __clock += 2; return Promise.resolve({ok:true, name:'HOME-PC', serverVersion:'0.1.17'}); }}); };")
+            "json:function(){ __clock += 2; return Promise.resolve({ok:true, name:'HOME-PC', serverVersion:'0.1.18'}); }}); };")
         ctx.eval(server_static("app.js"))
         for _ in range(100):
             if not ctx.execute_pending_job():
@@ -8646,7 +8649,7 @@ class V0115AuditTests(unittest.TestCase):
     def test_pwa_pinned_chip_status_and_reset_all(self):
         now_ms = int(time.time() * 1000)
         conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890",
-                "connected": True, "pcName": "HOME-PC", "serverVersion": "0.1.17",
+                "connected": True, "pcName": "HOME-PC", "serverVersion": "0.1.18",
                 "serverCompat": "ok", "lastOkAt": now_ms - 60000, "lastFailAt": 0, "lastFailTag": ""}
         store = {
             "urlChips": [{"label": "메일", "url": "https://mail.example/"}],
@@ -8734,8 +8737,8 @@ class V0115AuditTests(unittest.TestCase):
         self.assertEqual(ctx.eval("conn.serverCompat"), "unknown")
         ctx.eval("conn.serverCompat = ''; noteServerVersion({ serverVersion: 'v.' });")
         self.assertEqual(ctx.eval("conn.serverCompat"), "unknown")
-        ctx.eval("noteServerVersion({ serverVersion: 'v0.1.17' });")
-        self.assertEqual(ctx.eval("conn.serverVersion"), "0.1.17")
+        ctx.eval("noteServerVersion({ serverVersion: 'v0.1.18' });")
+        self.assertEqual(ctx.eval("conn.serverVersion"), "0.1.18")
         self.assertEqual(ctx.eval("conn.serverCompat"), "ok")
         ctx.eval("conn.serverVersion = ''; conn.serverCompat = ''; noteServerVersion({ version: '0.0.5' });")
         self.assertEqual(ctx.eval("conn.serverCompat"), "outdated")
@@ -8746,7 +8749,7 @@ class V0115AuditTests(unittest.TestCase):
         css = server_static("style.css")
         sw = server_static("sw.js")
         for needle in (
-            'var APP_VERSION = "0.1.17";',
+            'var APP_VERSION = "0.1.18";',
             "function qualityMin(samples)", "function qualityMax(samples)", "function qualityJitter(samples)",
             'if (typeof raw !== "number" || !isFinite(n) || n < 0) continue;',
             'if (typeof ms !== "number") return;',
@@ -8769,15 +8772,15 @@ class V0115AuditTests(unittest.TestCase):
                        'class="caption chip-status"'):
             self.assertIn(needle, html, needle)
         for needle in (
-            ".chip-status { margin: 4px 0 0; overflow-wrap: anywhere; }",
+            ".chip-status { margin: 8px 0 0; overflow-wrap: anywhere; }",
             ".chip-status[hidden] { display: none; }",
-            ".chip-manage { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }",
+            ".chip-manage { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }",
             ".chip-manage[hidden] { display: none; }",
-            ".chip-manage .btn { min-height: 40px; }",
+            ".chip-manage .btn { min-height: 48px; }",
             ".chip-manage .btn { flex: 1 1 auto; }",
         ):
             self.assertIn(needle, css, needle)
-        self.assertIn('const CACHE = "padremote-v0.1.17";', sw)
+        self.assertIn('const CACHE = "padremote-v0.1.18";', sw)
         self.assertNotIn("padremote-v0.1.14", sw)
         with open(os.path.join(SERVER_DIR, "..", "src", "dev", "warage", "padremote", "DiagnosticReport.java"),
                   "r", encoding="utf-8") as f:
@@ -8813,28 +8816,28 @@ class V0115AuditTests(unittest.TestCase):
                        'chips_key_edit_btn', 'chips_key_edit_done', '"✕ " + chip.displayLabel()'):
             self.assertIn(needle, main, needle)
 
-        # Server version + release metadata 0.1.17.
-        self.assertEqual(core.VERSION, "0.1.17")
+        # Server version + release metadata 0.1.18.
+        self.assertEqual(core.VERSION, "0.1.18")
         backend = FakeBackend()
         headers = {"X-PadRemote-Token": TOKEN}
         code, body = core.dispatch(backend, "GET", "/api/status", headers, None, TOKEN)
         self.assertEqual(code, 200)
-        self.assertEqual(body["version"], "0.1.17")
-        self.assertEqual(body["serverVersion"], "0.1.17")
+        self.assertEqual(body["version"], "0.1.18")
+        self.assertEqual(body["serverVersion"], "0.1.18")
         code, body = core.dispatch(backend, "GET", "/api/ping", headers, None, TOKEN)
         self.assertEqual(code, 200)
-        self.assertEqual(body["serverVersion"], "0.1.17")
+        self.assertEqual(body["serverVersion"], "0.1.18")
         root = os.path.abspath(os.path.join(SERVER_DIR, ".."))
         with open(os.path.join(root, "AndroidManifest.xml"), "r", encoding="utf-8") as f:
             manifest = f.read()
-        self.assertIn('android:versionCode="27"', manifest)
-        self.assertIn('android:versionName="0.1.17"', manifest)
+        self.assertIn('android:versionCode="28"', manifest)
+        self.assertIn('android:versionName="0.1.18"', manifest)
         self.assertEqual(manifest.count("<uses-permission "), 4)
         self.assertEqual(manifest.count("<activity-alias"), 5)
-        with open(os.path.join(root, "docs", "releases", "v0.1.17.md"), "r", encoding="utf-8") as f:
+        with open(os.path.join(root, "docs", "releases", "v0.1.18.md"), "r", encoding="utf-8") as f:
             notes = f.read()
-        self.assertIn("PadRemote-0.1.17.apk", notes)
-        self.assertIn("versionCode 27", notes)
+        self.assertIn("PadRemote-0.1.18.apk", notes)
+        self.assertIn("versionCode 28", notes)
         self.assertIn("ConnectionQuality", notes)
         self.assertIn("12ms", notes)
         self.assertIn("CAMEL_SECRET_PAIR", notes)
@@ -8844,21 +8847,21 @@ class V0115AuditTests(unittest.TestCase):
                      "README.zh-TW.md", "README.ja.md", "README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
-            self.assertIn("v0.1.17", text, name)
+            self.assertIn("v0.1.18", text, name)
             if name != "CHANGELOG.md":
-                self.assertIn("PadRemote-0.1.17.apk", text, name)
-                self.assertIn("versionCode 27", text, name)
+                self.assertIn("PadRemote-0.1.18.apk", text, name)
+                self.assertIn("versionCode 28", text, name)
         with open(os.path.join(root, "CHANGELOG.md"), "r", encoding="utf-8") as f:
-            self.assertIn("## 변경점 (v0.1.17)", f.read())
+            self.assertIn("## 변경점 (v0.1.18)", f.read())
         with open(os.path.join(SERVER_DIR, "README.md"), "r", encoding="utf-8") as f:
             readme = f.read()
-        self.assertIn("## v0.1.17 additions", readme)
-        self.assertIn("PadRemote-0.1.17.apk", readme)
+        self.assertIn("## v0.1.18 additions", readme)
+        self.assertIn("PadRemote-0.1.18.apk", readme)
 
 
-# ------------------------------------------------------------------ v0.1.17: reachable addresses only
+# ------------------------------------------------------------------ v0.1.18: reachable addresses only
 class V0116AccessAddressTests(unittest.TestCase):
-    """v0.1.17: one AccessPlan for banner, /setup, QR and browser auto-open.
+    """v0.1.18: one AccessPlan for banner, /setup, QR and browser auto-open.
 
     Covers issue #1: a loopback-only bind (127.0.0.1 / ::1) must say \"이 PC에서만 접속 가능\" and hide
     the remote pairing QR (no LAN claim), a specified --host address must win over the auto-detected
@@ -9324,7 +9327,7 @@ class V0116AccessAddressTests(unittest.TestCase):
         try:
             handler = object.__new__(server.Handler)
             handler.server = srv
-            # v0.1.17: _is_setup_allowed now also runs the /api/* Host/Origin/Sec-Fetch-Site
+            # v0.1.18: _is_setup_allowed now also runs the /api/* Host/Origin/Sec-Fetch-Site
             # guard, so a direct call needs a valid Host header like a real request.
             handler.headers = {"Host": "127.0.0.1:%d" % port}
             for addr, want in (("127.0.0.1", True), ("::1", True), ("192.168.88.5", True),
@@ -9384,44 +9387,44 @@ class V0116AccessAddressTests(unittest.TestCase):
 
     # ---- release metadata / source parity ------------------------------------------
     def test_v0116_release_metadata_and_source_parity(self):
-        self.assertEqual(core.VERSION, "0.1.17")
+        self.assertEqual(core.VERSION, "0.1.18")
         backend = FakeBackend()
         headers = {core.TOKEN_HEADER: TOKEN}
         code, body = core.dispatch(backend, "GET", "/api/status", headers, None, TOKEN)
         self.assertEqual(code, 200)
-        self.assertEqual(body["version"], "0.1.17")
-        self.assertEqual(body["serverVersion"], "0.1.17")
+        self.assertEqual(body["version"], "0.1.18")
+        self.assertEqual(body["serverVersion"], "0.1.18")
         code, body = core.dispatch(backend, "GET", "/api/ping", headers, None, TOKEN)
         self.assertEqual(code, 200)
-        self.assertEqual(body["serverVersion"], "0.1.17")
+        self.assertEqual(body["serverVersion"], "0.1.18")
         root = os.path.abspath(os.path.join(SERVER_DIR, ".."))
         with open(os.path.join(root, "AndroidManifest.xml"), "r", encoding="utf-8") as f:
             manifest = f.read()
-        self.assertIn('android:versionCode="27"', manifest)
-        self.assertIn('android:versionName="0.1.17"', manifest)
+        self.assertIn('android:versionCode="28"', manifest)
+        self.assertIn('android:versionName="0.1.18"', manifest)
         self.assertEqual(manifest.count("<uses-permission "), 4)
         with open(os.path.join(SERVER_DIR, "README.md"), "r", encoding="utf-8") as f:
             readme = f.read()
-        self.assertIn("## v0.1.17 additions", readme)
+        self.assertIn("## v0.1.18 additions", readme)
         self.assertIn("AccessPlan", readme)
-        self.assertIn("PadRemote-0.1.17.apk", readme)
+        self.assertIn("PadRemote-0.1.18.apk", readme)
         with open(os.path.join(SERVER_DIR, "web", "setup.css"), "r", encoding="utf-8") as f:
             css = f.read()
         for needle in (".setup-addresses", ".setup-addr-note", ".setup-addresses li"):
             self.assertIn(needle, css)
-        with open(os.path.join(root, "docs", "releases", "v0.1.17.md"), "r", encoding="utf-8") as f:
+        with open(os.path.join(root, "docs", "releases", "v0.1.18.md"), "r", encoding="utf-8") as f:
             notes = f.read()
-        for needle in ("PadRemote-0.1.17.apk", "versionCode 27", "AccessPlan", "이 PC에서만 접속 가능",
+        for needle in ("PadRemote-0.1.18.apk", "versionCode 28", "AccessPlan", "이 PC에서만 접속 가능",
                        "loopback only", "WARNING: no LAN (Wi-Fi/Ethernet) address was found"):
             self.assertIn(needle, notes)
         self.assertNotIn("__APK_SHA__", notes)
 
 
-# ------------------------------------------------------------------ v0.1.17 regression tests
+# ------------------------------------------------------------------ v0.1.18 regression tests
 
 
 class V0117AccessAuditTests(unittest.TestCase):
-    """v0.1.17: AccessPlan / loopback-QR deep audit edge cases."""
+    """v0.1.18: AccessPlan / loopback-QR deep audit edge cases."""
 
     def test_classify_bind_host_ipv6_edges(self):
         for host in (" 127.0.0.1 ", "\u00a0[::1]\u3000", "0:0:0:0:0:0:0:1", "::FFFF:127.0.0.1",
@@ -9619,7 +9622,7 @@ class V0117AccessAuditTests(unittest.TestCase):
         html = read("pc-server/web/index.html")
         app = server_static("app.js")
         manifest = read("AndroidManifest.xml")
-        self.assertIn("PadRemote v0.1.17", main)
+        self.assertIn("PadRemote v0.1.18", main)
         for needle in ("applyKeepAwake", "FLAG_KEEP_SCREEN_ON", "padset_keep_awake_title",
                        "RemotePrefs.KEY_KEEP_AWAKE"):
             self.assertIn(needle, main, needle)
@@ -9635,8 +9638,8 @@ class V0117AccessAuditTests(unittest.TestCase):
         self.assertIn('navigator.wakeLock.request("screen")', app)
         self.assertIn("updateKeepAwake();", app)
         self.assertIn("releaseWakeLock();", app)
-        self.assertIn('android:versionCode="27"', manifest)
-        self.assertIn('android:versionName="0.1.17"', manifest)
+        self.assertIn('android:versionCode="28"', manifest)
+        self.assertIn('android:versionName="0.1.18"', manifest)
         self.assertEqual(manifest.count("<uses-permission "), 4)
         self.assertEqual(manifest.count("<activity-alias"), 5)
         # READMEs: switch links + current version, no stale v0.1.16 text, and no keepAwake/token terms leak
@@ -9646,21 +9649,21 @@ class V0117AccessAuditTests(unittest.TestCase):
                      "README.ja.md", "README.th.md"):
             text = read(name)
             self.assertIn(switch, text, name)
-            self.assertIn("v0.1.17", text, name)
-            self.assertIn("PadRemote-0.1.17.apk", text, name)
-            self.assertIn("versionCode 27", text, name)
+            self.assertIn("v0.1.18", text, name)
+            self.assertIn("PadRemote-0.1.18.apk", text, name)
+            self.assertIn("versionCode 28", text, name)
             self.assertNotIn("0.1.16", text, name)
             self.assertIn("AccessPlan", text, name)
-        notes = read("docs/releases/v0.1.17.md")
-        for needle in ("PadRemote-0.1.17.apk", "versionCode 27", "AccessPlan", "이 PC에서만 접속 가능",
+        notes = read("docs/releases/v0.1.18.md")
+        for needle in ("PadRemote-0.1.18.apk", "versionCode 28", "AccessPlan", "이 PC에서만 접속 가능",
                        "loopback only", "WARNING: no LAN (Wi-Fi/Ethernet) address was found",
                        "KDE Connect", "https://bugs.kde.org/show_bug.cgi?id=520877", "a0b714e0",
                        "Screen Wake Lock", "FLAG_KEEP_SCREEN_ON", "token2", "accesstoken"):
             self.assertIn(needle, notes, needle)
         self.assertNotIn("__APK_SHA__", notes)
-        self.assertIn("## 변경점 (v0.1.17)", read("CHANGELOG.md"))
+        self.assertIn("## 변경점 (v0.1.18)", read("CHANGELOG.md"))
         server_readme = read("pc-server/README.md")
-        self.assertIn("## v0.1.17 additions", server_readme)
+        self.assertIn("## v0.1.18 additions", server_readme)
         self.assertIn("is_virtual_adapter()", server_readme)
         self.assertIn("_api_guard()", server_readme)
 
@@ -9684,7 +9687,7 @@ def _serve_v0117(bind, adapters=None, primary=None):
 
 @unittest.skipUnless(quickjs is not None, "quickjs is not installed")
 class V0117PwaAuditTests(unittest.TestCase):
-    """v0.1.17: PWA masking edge cases + keep-awake Wake Lock flow."""
+    """v0.1.18: PWA masking edge cases + keep-awake Wake Lock flow."""
 
     @staticmethod
     def _report_slice():
@@ -9760,7 +9763,7 @@ class V0117PwaAuditTests(unittest.TestCase):
 
     def test_pwa_connection_diagnostics_folds_then_masks(self):
         conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890",
-                "connected": True, "pcName": "token\n=SECRET42", "serverVersion": "0.1.17",
+                "connected": True, "pcName": "token\n=SECRET42", "serverVersion": "0.1.18",
                 "serverCompat": "ok"}
         box = PwaSandbox(conn)
         box.drain()
@@ -9788,7 +9791,7 @@ class V0117PwaAuditTests(unittest.TestCase):
 
     def test_pwa_keep_awake_wake_lock_flow(self):
         conn = {"host": "192.168.0.12", "port": 8765, "token": "tok-abcdef1234567890",
-                "connected": True, "pcName": "HOME-PC", "serverVersion": "0.1.17",
+                "connected": True, "pcName": "HOME-PC", "serverVersion": "0.1.18",
                 "serverCompat": "ok", "lastOkAt": 1}
         box = PwaSandbox.__new__(PwaSandbox)
         box.ctx = quickjs.Context()
@@ -9826,3 +9829,193 @@ class V0117PwaAuditTests(unittest.TestCase):
         # keepAwake is device-local: it is not part of the JSON backup.
         blob = box.export_backup()
         self.assertNotIn("keepAwake", json.dumps(blob))
+
+
+class V0118CrystalGlassAndAuditTests(unittest.TestCase):
+    """v0.1.18: crystal-glass tab bar (no frost blur, translucent pill), minimal remote
+    redesign and the three audit fixes (ASCII host validation, Windows adapter command,
+    Authorization / Proxy-Authorization header redaction)."""
+
+    def test_valid_bind_host_ascii_only(self):
+        # v0.1.18 audit: Unicode letters / fullwidth digits used to pass str.isalnum() but then
+        # got 403 from the ASCII-only /setup Host guard.
+        for bad in ("한글", "１２７.０.０.１", "pc-한글.local", "my_pc.local", "exa mple.com",
+                    "host_1.local", "ａｂｃ"):
+            self.assertFalse(core.is_valid_bind_host(bad), repr(bad))
+        for ok in ("my-pc.local", "pc1", "PC-2.lan", "xn--9d0b.com", "192.168.0.12", "::1",
+                   "fe80::1%Wi-Fi", "localhost"):
+            self.assertTrue(core.is_valid_bind_host(ok), repr(ok))
+
+    def test_windows_adapter_command_and_parse(self):
+        with open(os.path.join(SERVER_DIR, "padremote_win.py"), "r", encoding="utf-8") as f:
+            win_src = f.read()
+        self.assertIn("Get-NetIPAddress | ", win_src)
+        self.assertNotIn("-AddressFamily IPv4,IPv6", win_src)
+        rows = [
+            {"InterfaceAlias": "Wi-Fi", "IPAddress": "192.168.0.12", "AddressState": "Preferred"},
+            {"InterfaceAlias": "vEthernet (WSL)", "IPAddress": "172.20.0.1", "AddressState": "Preferred"},
+            {"InterfaceAlias": "Loopback Pseudo-Interface 1", "IPAddress": "127.0.0.1", "AddressState": "Deprecated"},
+        ]
+        captured = {}
+
+        class FakeProc:
+            stdout = json.dumps(rows).encode("utf-8")
+
+        def fake_run(args, **kwargs):
+            captured["args"] = args
+            return FakeProc()
+
+        original = win.subprocess.run
+        win.subprocess.run = fake_run
+        try:
+            out = win._windows_adapter_addresses()
+        finally:
+            win.subprocess.run = original
+        self.assertIn("Get-NetIPAddress | ", " ".join(captured.get("args", [])))
+        self.assertNotIn("-AddressFamily", " ".join(captured.get("args", [])))
+        self.assertIn({"ip": "192.168.0.12", "adapter": "Wi-Fi"}, out)
+        self.assertIn({"ip": "172.20.0.1", "adapter": "vEthernet (WSL)"}, out)
+
+    @unittest.skipUnless(quickjs is not None, "quickjs is not installed")
+    def test_pwa_auth_header_redaction(self):
+        box = PwaSandbox({"host": "", "port": 8765, "token": "", "connected": False})
+        js = server_static("app.js")
+        box.ctx.eval(js[js.index("function reportMaskHost(host) {"):js.index("function reportNetText()")])
+        call = "reportRedactSecrets(%s)"
+        self.assertEqual(box.ctx.eval(call % json.dumps("Authorization: Token abcdef1234567890")),
+                         "Authorization: [REDACTED]")
+        self.assertEqual(box.ctx.eval(call % json.dumps('Proxy-Authorization: Digest username="u", response=zzz999')),
+                         "Proxy-Authorization: [REDACTED]")
+        self.assertEqual(box.ctx.eval(call % json.dumps("authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload")),
+                         "authorization: [REDACTED]")
+        out = box.ctx.eval(call % json.dumps("GET /api/status HTTP/1.1\nAuthorization: Token secret123456\nHost: pc"))
+        self.assertNotIn("secret123456", out)
+        self.assertIn("Authorization: [REDACTED]", out)
+        self.assertIn("Host: pc", out)
+        self.assertEqual(box.ctx.eval(call % json.dumps("plain text no headers")), "plain text no headers")
+
+    @unittest.skipUnless(quickjs is not None, "quickjs is not installed")
+    def test_pwa_dock_drag_and_glass_pill(self):
+        # Load only the dock section of app.js (inside the IIFE) against a tiny DOM stub.
+        js = server_static("app.js")
+        dock_js = js[js.index('var TABS = ["pad", "media", "settings"];'):js.index('  // ------------------------------------------------------------------ compact 설정')]
+        stub = (
+            "var __els = {}; var __w = {}; var __vib = 0;\n"
+            "function $(id) {\n"
+            "  if (!__els[id]) {\n"
+            "    __els[id] = { id: id, style: {}, hidden: false, clientWidth: id === 'dock' ? 320 : 0,\n"
+            "      classList: { add: function(){}, remove: function(){}, toggle: function(){} },\n"
+            "      addEventListener: function(ev, fn){ __w[id + ':' + ev] = fn; },\n"
+            "      setAttribute: function(){}, removeAttribute: function(){} };\n"
+            "  }\n"
+            "  return __els[id];\n"
+            "}\n"
+            "function $$() { return []; }\n"
+            "var document = { querySelector: function(){ return { classList: { toggle: function(){}, add: function(){}, remove: function(){} },\n"
+            "  setAttribute: function(){}, removeAttribute: function(){} }; }, querySelectorAll: function(){ return []; } };\n"
+            "function releaseDragLock(){} function clearMods(){}\n"
+            "var window = { addEventListener: function(ev, fn){ __w['window:' + ev] = fn; }, scrollTo: function(){} };\n"
+            "var navigator = { vibrate: function(ms){ __vib++; } };\n"
+        )
+        ctx = quickjs.Context()
+        ctx.eval(stub)
+        ctx.eval(dock_js)
+        ctx.eval("selectTab('pad');")
+        self.assertEqual(ctx.eval("__els['dockIndicator'].style.transform"), "translateX(0px) scale(1)")
+        ctx.eval("selectTab('media');")
+        self.assertEqual(ctx.eval("__els['dockIndicator'].style.transform"), "translateX(104px) scale(1)")
+        self.assertFalse(ctx.eval("__els['page-media'].hidden"))
+        self.assertTrue(ctx.eval("__els['page-pad'].hidden"))
+        # Pointer drag: grab at x=104 → 1.07× magnify, move one cell right → follows and snaps to settings.
+        ctx.eval("__w['dock:pointerdown']({pointerType:'touch', button:0, clientX:104, clientY:700, pointerId:1});")
+        self.assertEqual(ctx.eval("__els['dockIndicator'].style.transform"), "translateX(104px) scale(1.07)")
+        self.assertEqual(ctx.eval("__vib"), 1)
+        ctx.eval("__w['window:pointermove']({clientX:208, clientY:702, pointerId:1});")
+        self.assertEqual(ctx.eval("__els['dockIndicator'].style.transform"), "translateX(208px) scale(1.07)")
+        self.assertGreaterEqual(ctx.eval("__vib"), 2)
+        ctx.eval("__w['window:pointerup']({clientX:208, clientY:702, pointerId:1});")
+        self.assertEqual(ctx.eval("__els['dockIndicator'].style.transform"), "translateX(208px) scale(1)")
+        self.assertFalse(ctx.eval("__els['page-settings'].hidden"))
+        self.assertLess(ctx.eval("suppressDockClickUntil"), ctx.eval("Date.now()") + 5000)
+        self.assertGreater(ctx.eval("suppressDockClickUntil"), 0)
+        # A tap without dragging keeps the current tab.
+        ctx.eval("__w['dock:pointerdown']({pointerType:'touch', button:0, clientX:200, clientY:700, pointerId:2});")
+        ctx.eval("__w['window:pointerup']({clientX:202, clientY:701, pointerId:2});")
+        self.assertFalse(ctx.eval("__els['page-settings'].hidden"))
+        self.assertEqual(ctx.eval("__els['dockIndicator'].style.transform"), "translateX(208px) scale(1)")
+
+    def test_glass_and_minimal_layout_sources(self):
+        root = os.path.abspath(os.path.join(SERVER_DIR, ".."))
+        def src(rel):
+            with open(os.path.join(root, rel), "r", encoding="utf-8") as f:
+                return f.read()
+        spec = src("src/dev/warage/padremote/UiSpec.java")
+        drawable = src("src/dev/warage/padremote/LiquidGlassDrawable.java")
+        dock = src("src/dev/warage/padremote/GlassDock.java")
+        tabbar = src("src/dev/warage/padremote/LiquidGlassTabBar.java")
+        views = src("src/dev/warage/padremote/Views.java")
+        main = src("src/dev/warage/padremote/MainActivity.java")
+        css = server_static("style.css")
+        html = server_static("index.html")
+        js = server_static("app.js")
+        # 8 · 16 · 24 spacing scale, 28 − 4 = 24 concentric pill, 48dp touch, 0/4dp shadows.
+        self.assertIn("ONE = 8;", spec)
+        self.assertIn("TWO = 16;", spec)
+        self.assertIn("THREE = 24;", spec)
+        self.assertIn("BAR_OUTER_RADIUS = 28;", spec)
+        self.assertIn("BAR_PADDING = 4;", spec)
+        self.assertIn("BAR_INNER_RADIUS = BAR_OUTER_RADIUS - BAR_PADDING;", spec)
+        self.assertIn("TOUCH_MIN = 48;", spec)
+        self.assertIn("ELEVATION_FLAT_DP = 0;", spec)
+        self.assertIn("ELEVATION_FLOATING_DP = 4;", spec)
+        self.assertIn("LIGHT_CANVAS = 0xFFFFFFFF;", spec)
+        self.assertIn("DARK_CANVAS = 0xFF000000;", spec)
+        # Crystal glass, no frost blur, translucent glass pill (never opaque).
+        self.assertNotIn("setRenderEffect", dock)
+        self.assertNotIn("import android.graphics.RenderEffect", dock)
+        self.assertNotIn("import android.graphics.RenderNode", dock)
+        self.assertIn("setOnScrollChangeListener", dock)
+        self.assertNotIn("new LinearGradient", drawable)
+        self.assertNotIn("setRenderEffect", drawable)
+        self.assertIn("LIGHT_PILL_FILL = 0x24000000;", spec)
+        self.assertIn("DARK_PILL_FILL = 0x3DFFFFFF;", spec)
+        self.assertIn("CRYSTAL_RIM_DP = 1.25f;", spec)
+        self.assertIn("STYLE_INDICATOR", drawable)
+        self.assertIn("GLASS_OPAQUE_FALLBACK", drawable)
+        self.assertIn("canvas.isHardwareAccelerated()", drawable)
+        self.assertIn("indicator.setBackground(LiquidGlassDrawable.indicator(c))", tabbar)
+        self.assertIn("LiquidGlassTabBarModel.grabScale(grabbed)", tabbar)
+        self.assertIn("performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)", tabbar)
+        # Minimal remote: 1-line status header, 52% glass pad, borderless media sections, 자세히 보기.
+        self.assertIn("headerSubtitle()", main)
+        self.assertIn("0.52f", main)
+        self.assertIn('Views.disclosure(page, Lang.t("more_details"), "pad_more", false)', main)
+        self.assertIn('Views.disclosure(card, Lang.t("more_details"), "conn_more", false)', main)
+        self.assertIn('Views.disclosure(page, Lang.t("more_details"), "media_power", false)', main)
+        self.assertIn("static LinearLayout section(LinearLayout parent, String title)", views)
+        self.assertIn("static Button selectedButton(", views)
+        self.assertNotIn('Lang.t("padset_sec_summary")', main)
+        self.assertNotIn('Lang.t("theme_summary")', main)
+        # PWA alignment: pure solid background, no blur/gradient, translucent glass pill + rim.
+        self.assertIn("--bg: #FFFFFF;", css)
+        self.assertIn("--bg: #000000;", css)
+        self.assertNotIn("backdrop-filter", css)
+        self.assertNotIn("linear-gradient", css)
+        self.assertIn("background: rgba(0, 0, 0, 0.14);", css)
+        self.assertIn("background: rgba(255, 255, 255, 0.24);", css)
+        self.assertIn("border: 1.25px solid rgba(255, 255, 255, 0.86);", css)
+        self.assertIn(".dock::before {", css)
+        self.assertIn("height: 72px;", css)
+        self.assertIn("padding: 4px;", css)
+        self.assertIn("scale(\" + (grabbed ? 1.07 : 1) + \")", js)
+        self.assertIn("function initDockDrag()", js)
+        self.assertIn("REPORT_AUTH_HEADER", js)
+        self.assertIn('id="padMore"', html)
+        self.assertIn('id="powerMore"', html)
+        self.assertIn('id="connMore"', html)
+        self.assertGreaterEqual(html.count("자세히 보기"), 3)
+        # Windows PowerShell enumeration command fixed for the adapter list.
+        with open(os.path.join(SERVER_DIR, "padremote_win.py"), "r", encoding="utf-8") as f:
+            win_src = f.read()
+        self.assertIn("Get-NetIPAddress | ", win_src)
+        self.assertNotIn("-AddressFamily IPv4,IPv6", win_src)

@@ -898,7 +898,11 @@ def _windows_adapter_addresses():
     script = (
         "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;"
         "$ErrorActionPreference='SilentlyContinue';"
-        "Get-NetIPAddress -AddressFamily IPv4,IPv6 | "
+        # v0.1.18 audit: the AddressFamily parameter takes a single value — passing the list
+        # "IPv4,IPv6" made Get-NetIPAddress fail every time, so Windows adapter enumeration
+        # silently fell back to the host name only. Enumerate all families instead (the parser
+        # below accepts IPv4 and IPv6 rows).
+        "Get-NetIPAddress | "
         "Select-Object InterfaceAlias,IPAddress,AddressState | ConvertTo-Json -Compress"
     )
     try:

@@ -2,6 +2,40 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.18) — 리퀴드 글래스 크리스탈 하단바 · 릴스 1·2탄 9대 공식 · 미니멀 리모트 · 심층 감사 (28번째 릴리스)
+
+**v0.1.17의 뉴트럴 UI를 사용자 실기기 피드백에 맞춰 “서리 블러 0%의 선명한 반투명 크리스탈 유리 하단바 + Apple TV 리모트 · Things 3 · Raycast 풍 미니멀 리모트”로 전면 개편하고, 실제 버그 3건을 감사·수정한 릴리스입니다.** 기능·4개 권한·기존 서명키(v3-only)·프로토콜은 100% 그대로입니다.
+
+### 1) 하단 플로팅 탭바 — 선명한 반투명 크리스탈 유리 (서리 블러 제거 · 불투명 선택 알약 제거)
+- **사용자 피드백**: “블러 빼고 선명한 반투명 유리 + 쨍한 선택 알약, 아이폰 유리 특유의 반짝이는 테두리/렌즈 느낌” → 이어서 “선택 알약까지 전체 다 반투명으로 가자(불투명 흰/검 반전 알약 금지)”.
+- **`RenderEffect` 서리 블러 0%**: Android `GlassDock`의 백드롭 RenderNode/블러와 PWA `backdrop-filter`를 모두 제거. 하드웨어 가속에서는 크리스탈 유리, 소프트웨어 렌더링에서는 불투명 폴백, 투명도 100%에서는 테두리만 남는 완전 투명(`UiSpec.glassTier` 3단계).
+- **바깥 캡슐**: 낮은 알파 반투명 유리 + 1.25 dp 스펙큘러 림(상단 흰빛 1.5 dp) + 유리 조각에만 한정된 미세 렌즈 글린트.
+- **선택 알약**: 불투명 반전이 아닌 한 단계 또렷한 반투명 유리(라이트 `0x24000000` / 다크 `0x3DFFFFFF`) + 흰빛 림 + 상단 렌즈 하이라이트. 선택 탭은 선명한 단색 잉크(라이트 `#111111`, 다크 `#FFFFFF`), 비선택 탭은 약 55% 알파.
+- **기하·모션**: 동심원 28 − 4 = 24 dp 알약, 바 72 dp · 하단 16 dp · 최대 440 dp, 드래그 1.07× 확대(1.06–1.08 범위), 스프링(stiffness 220 · damping 16 · mass 0.8) 스냅, 탭 근처 아이콘 6% 탄력 강조, 햅틱 틱. 순수 Android Java 네이티브 `LiquidGlassTabBar`(외부 라이브러리 0) + `LiquidGlassTabBarModel`(JVM 테스트). PWA에도 같은 드래그·1.07×·오버슈트 스냅·햅틱.
+- **그라데이션 0%**: 앱 배경 순수 `#FFFFFF`/`#000000`, 카드 평면 단색(라이트 `#F5F6F8` / 다크 `#141414`) + 1 dp 헤어라인. `LinearGradient` 셰이더·카드 광택·트랙 그라데이션·장식 오브 전부 제거.
+
+### 2) 릴스 1·2탄 9대 공식 전면 적용 (`UiSpec`)
+- 동심원(`안쪽 = 바깥 − 패딩`: 28−4=24, 24−16=8) · 그림자 0 dp/4 dp 두 단계 · 강조색은 핵심 CTA 1곳(`primaryButton`)만(선택 옵션은 `selectedButton` 외곽선, 키보드 타자·복구 버튼은 톤 버튼) · 아이콘 1세트(24 dp 벡터).
+- 여백은 8 · 16 · 24 dp만(같은 묶음 8 dp, 묶음 사이 24 dp), 왼쪽 시작선 하나, 모든 버튼·키·프리셋·칩·선택 셀·입력란 최소 48 × 48 dp, 인접 버튼 8 dp 간격. Android와 PWA CSS를 함께 정렬.
+
+### 3) 미니멀 리모트 전면 리디자인 (기능 100% 보존)
+- **첫 화면**: 로고·큰 제목·요약문·중첩 배지 카드를 없애고 **1줄 상태 헤더(색 점 + 상태 알약 + PC 이름 · 지연 ms)** 아래에 화면 높이 약 52%(360–560 dp)의 넓은 단일 유리 터치패드, 그 아래 48 dp 알약 컨트롤 3개(좌클릭·스크롤·우클릭).
+- **`자세히 보기` 아코디언**: 트랙패드의 연결 품질·원터치 복구·드래그 잠금·감도 슬라이더, 미디어 탭의 PC 전원·빠른 URL 칩·최근 보낸 항목·단축키 칩, 설정의 연결 그룹 세부(저장된 PC·MAC/WOL·상태·진단·백업·안내)를 모두 접이식으로 수납. 연결 그룹은 **IP·포트·토큰 + 연결 버튼**이 먼저 보입니다.
+- **테두리 없는 섹션**: 미디어 탭의 카드 테두리·오버라인·장황한 설명문을 제거하고 알약/아이콘 그리드 중심으로 정리. 설정 그룹의 요약문 제거(그룹 아코디언 유지).
+- **PWA 동일 정렬**: 상태 1줄 → 52vh 유리 트랙패드 → 알약 3버튼 → `자세히 보기`, 테두리 없는 미디어 섹션, 전원 `자세히 보기`, 연결 그룹 재배치, 순수 `#FFFFFF/#000000` + 크리스탈 도크.
+
+### 4) 심층 버그·보안 감사 — 실제 수정 3건
+- **`is_valid_bind_host` 비ASCII 우회**: `str.isalnum()`이 `"한글"`·전각 `"１２７.０.０.１"`을 통과시켰지만 `/setup` Host 가드(ASCII 전용)가 403을 내고 QR에 비ASCII가 실렸습니다. 이제 호스트 이름 라벨은 ASCII `A-Z a-z 0-9 -`만 허용(IDN은 punycode).
+- **Windows 어댑터 탐지 PowerShell 오류**: `Get-NetIPAddress -AddressFamily IPv4,IPv6`는 단일 값만 받아 항상 실패→호스트 이름 폴백이었습니다. `Get-NetIPAddress | Select-Object InterfaceAlias,IPAddress,AddressState | ConvertTo-Json -Compress`로 수정.
+- **`Authorization`/`Proxy-Authorization` 마스킹 누락**: `Token`/`Digest` 같은 비-Bearer 스킴에서 스킴 단어만 가리고 자격 증명을 노출하던 문제를 Android `DiagnosticReport.AUTH_HEADER`와 PWA `REPORT_AUTH_HEADER`로 줄 끝까지 `[REDACTED]` 처리(동등 수정).
+
+### 5) 다음 버전(v0.1.19) 후보
+- AI 코딩 세션 허용/거절 원탭 버튼(`ersinkoc/phonebox`, MIT 개념 참고) · USB/Wi-Fi 자동 폴백(KDE Connect 등) · 홈 화면 위젯 카드 레이아웃(1×1 연결 토글, 2×1 미디어 카드).
+
+### 6) 버전·문서
+- `RemoteProtocol.VERSION 0.1.18`, `AppUpdater.USER_AGENT PadRemote/0.1.18`, manifest `versionCode 28`/`versionName 0.1.18`, `padremote_core.py VERSION 0.1.18`, `sw.js` 캐시 `padremote-v0.1.18`, `APP_VERSION 0.1.18`. 권한 정확히 4개·기존 서명키(v3-only)·접이식 설정·6개 언어 README·용량 표기 `KB`/`MB`/`GB` 유지.
+- 6개 언어 README · `pc-server/README.md` · 이 문서 · `docs/releases/v0.1.18.md` 갱신.
+
 ## 변경점 (v0.1.17) — 주소계획·마스킹 심층 감사 + 연결 중 화면 켜짐 유지 (27번째 릴리스)
 
 **v0.1.16의 `AccessPlan`/루프백 QR 숨김을 가장자리까지 다시 감사하고, PadGuard v0.2.2에서 확인된 실제 마스킹 우회(줄바꿈·유니코드 공백·대소문자/숫자 접미 비밀 키)를 PadRemote의 Android·PWA 진단 보고서에 그대로 막았습니다.** `--host`의 IPv6 축약·존 ID·대소문자·앞뒤 공백을 정규화하고 잘못된 존(`%`, `%12/../x`)은 거부하며, `/setup`에 `/api/*`와 같은 Host/Origin/Sec-Fetch-Site 가드를 적용해 DNS 리바인딩이나 이 PC의 로컬 프록시가 루프백 피어로 토큰을 읽어 가지 못하게 했어요. `0.0.0.0`/`::`에서 Docker·WSL·VMware·Tailscale·VPN 같은 가상 어댑터가 라우팅 우선으로 잡혀도 물리 Wi‑Fi/Ethernet IPv4 뒤로 낮추고, 너무 긴 주소로 QR을 만들지 못하는 경우 `/setup`이 500 대신 주소를 보여 주며 QR만 숨기게 했어요. 연결 중에는 화면이 꺼지지 않도록 "연결 중 화면 켜짐 유지" 토글(PWA Screen Wake Lock · Android `FLAG_KEEP_SCREEN_ON`)을 추가했어요 — KDE Connect "Keep screen on while using the presenter plugin" 벤치마크입니다.

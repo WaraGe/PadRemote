@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.17.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.18.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,14 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback. Since v0.1.16 the console banner, `/setup`, the pairing QR and the browser auto-open all read one `AccessPlan`: a loopback-only bind (`127.0.0.1`, `::1`, `localhost`) says this PC only and hides the remote QR; a specified address (`--host 192.168.0.5`) is used as-is instead of the auto-detected LAN IP; `0.0.0.0` / `::` picks the route-preferred LAN address and lists every adapter with its name.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.18 additions
+
+- **Crystal-glass dock, no frost blur**: the PWA dock (and the Android floating tab bar) dropped `backdrop-filter` / `RenderEffect` blur and the opaque selection pill. The outer capsule and the selection pill are both translucent crystal glass (light pill `rgba(0,0,0,.14)`, dark pill `rgba(255,255,255,.24)`) with a thin white specular rim, a top lens glint, 28 px outer radius / 4 px padding / 24 px pill radius (concentric), 72 px height, 16 px bottom margin, drag-to-select with 1.07× pill magnification, overshoot spring snap and haptics.
+- **Minimal remote layout**: pure solid `#FFFFFF` / `#000000` background, flat solid cards (`#F5F6F8` / `#141414`) with a 1 px hairline, 8 · 16 · 24 px spacing only, 48 px touch targets, 8 px gaps, one filled accent CTA per section. The first screen is a one-line status (dot + state + PC name · latency), one wide glass touchpad (52 vh), three pill buttons and a collapsible `자세히 보기` (drag lock + sensitivity). Media sections are borderless; PC power and the connection group's advanced parts (status, diagnostics, backup) live in `자세히 보기` — all features kept.
+- **Audit fixes**: `is_valid_bind_host` now accepts ASCII host-name labels only (Unicode letters / fullwidth digits were accepted by `str.isalnum()` but then refused by the ASCII-only `/setup` Host guard → 403 and a non-ASCII QR); Windows `_windows_adapter_addresses` no longer passes the invalid multi-value `Get-NetIPAddress -AddressFamily IPv4,IPv6` (the cmdlet takes a single value, so adapter enumeration always failed and fell back to the hostname); `reportRedactSecrets` now redacts whole `Authorization` / `Proxy-Authorization` header values (any scheme such as `Token` or `Digest`) to the end of the line, matching Android `DiagnosticReport.AUTH_HEADER`.
+- **Server version 0.1.18** (`GET /api/status` → `version: "0.1.18"`, `GET /api/ping` → `serverVersion: "0.1.18"`). Service worker cache `padremote-v0.1.18`, `APP_VERSION = "0.1.18"`. No `/api/*` route, token format, `/?token=` pairing URL or Android client contract changed.
+- **Next-version candidates (v0.1.19)**: one-tap Allow/Deny for AI coding sessions (`ersinkoc/phonebox`, MIT), USB/Wi-Fi automatic fallback (KDE Connect), home-screen widget cards.
 
 ## v0.1.17 additions
 

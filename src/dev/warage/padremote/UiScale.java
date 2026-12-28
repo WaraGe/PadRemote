@@ -94,25 +94,25 @@ public final class UiScale {
   // ---------------------------------------------------------------- 높이·간격 (dp)
 
   /** 기본 버튼 높이(예전 50dp — 너무 컸다). */
-  public static final int BUTTON_HEIGHT_DP = 40;
+  public static final int BUTTON_HEIGHT_DP = 48;
   /** 키 그리드 버튼 높이(예전 48dp). */
-  public static final int KEY_BUTTON_HEIGHT_DP = 40;
+  public static final int KEY_BUTTON_HEIGHT_DP = 48;
   /** v0.1.13: 한 줄 단축키 프리셋 알약 높이 — 키 그리드(40dp)보다 4dp 낮은 컴팩트 칩(터치 36dp). */
-  public static final int PRESET_HEIGHT_DP = 36;
+  public static final int PRESET_HEIGHT_DP = 48;
   /** 팝업 버튼 높이. */
-  public static final int DIALOG_BUTTON_HEIGHT_DP = 40;
+  public static final int DIALOG_BUTTON_HEIGHT_DP = 48;
   /** 선택 칸(langChoiceCell: 테마·언어·저장 PC) 최소 높이(예전 46dp). */
-  public static final int CHOICE_CELL_MIN_HEIGHT_DP = 40;
+  public static final int CHOICE_CELL_MIN_HEIGHT_DP = 48;
   /** 아이콘 선택 칸 최소 높이(예전 88dp). */
-  public static final int ICON_CELL_MIN_HEIGHT_DP = 84;
+  public static final int ICON_CELL_MIN_HEIGHT_DP = 88;
   /** 입력칸 최소 높이. */
-  public static final int FIELD_MIN_HEIGHT_DP = 44;
+  public static final int FIELD_MIN_HEIGHT_DP = 48;
   /** 토글 줄 최소 높이(예전 52dp). */
   public static final int TOGGLE_ROW_MIN_DP = 48;
   /** 상태 줄 최소 높이(예전 40/44dp). */
-  public static final int STATUS_ROW_MIN_DP = 36;
+  public static final int STATUS_ROW_MIN_DP = 48;
   /** 클립보드 히스토리 줄 최소 높이(예전 48dp). */
-  public static final int HISTORY_ROW_MIN_DP = 44;
+  public static final int HISTORY_ROW_MIN_DP = 48;
   /** 버튼 최소 폭. */
   public static final int BUTTON_MIN_WIDTH_DP = 48;
   /** 버튼 사이 간격(세로로 쌓인 두 버튼 사이 = 4dp 위 + 4dp 아래 = 8dp). */
@@ -120,23 +120,23 @@ public final class UiScale {
   /** 버튼 좌우 패딩(예전 20dp). */
   public static final int BUTTON_SIDE_PAD_DP = 16;
   /** 가로 화면에서 버튼 줄의 최대 폭 — 태블릿에서 버튼이 카드 폭 전체로 늘어나지 않게 한다. */
-  public static final int ACTION_ROW_MAX_DP = 420;
+  public static final int ACTION_ROW_MAX_DP = 416;
   /** 팝업 상자 안쪽 여백(예전 28dp/26dp). */
-  public static final int DIALOG_PAD_DP = 20;
+  public static final int DIALOG_PAD_DP = 16;
   /** 팝업 본문 위 여백(showGlassDialog 메시지 줄). */
   public static final int DIALOG_BODY_PAD_DP = 8;
   /** 팝업 제목 줄 아래 여유. */
-  public static final int DIALOG_TITLE_PAD_DP = 2;
+  public static final int DIALOG_TITLE_PAD_DP = 8;
   /** 팝업 버튼 줄 위 여백(Views.actions 윗 마진). */
   public static final int DIALOG_BUTTON_GAP_DP = 8;
   /** 설정 접이식 머리줄 최소 높이. */
-  public static final int ACCORDION_ROW_MIN_DP = 52;
+  public static final int ACCORDION_ROW_MIN_DP = 56;
   /** 설정 접이식 머리줄 화살표 자리. */
   public static final int ACCORDION_CUE_DP = 16;
   /** 머리줄 제목과 오른쪽 부제 사이 간격. */
   public static final int ACCORDION_GAP_DP = 8;
   /** 부제와 화살표 사이 간격. */
-  public static final int ACCORDION_CUE_GAP_DP = 4;
+  public static final int ACCORDION_CUE_GAP_DP = 8;
   /** 팝업 스크롤 본문 바닥값(화면이 아주 낮을 때도 본문은 이만큼 보인다). */
   public static final int MIN_SCROLL_DP = 72;
 

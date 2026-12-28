@@ -19,7 +19,7 @@ import time
 import unicodedata
 import urllib.parse
 
-VERSION = "0.1.17"
+VERSION = "0.1.18"
 # v0.0.6: wire API level reported by GET /api/ping and GET /api/status. An older PC server
 # (0.0.5 and earlier) answers /api/ping with 405 and has no serverVersion/capabilities fields,
 # so the Android app and the PWA can tell the user to update the PC server.
@@ -279,9 +279,18 @@ def is_valid_bind_host(host):
         return True
     if any(ch in h for ch in ":/@\\"):
         return False
+    # v0.1.18 audit: host-name labels are ASCII only (A-Z a-z 0-9 -), matching the /setup Host
+    # guard (_is_allowed_host_name). Python's str.isalnum() accepted Unicode letters such as
+    # "한글" and fullwidth digits "１２７.０.０.１", which passed --host validation, printed a
+    # non-ASCII QR payload and then got every /setup request answered with 403. IDN hosts must
+    # be given in punycode (xn--...).
+    if not h.isascii():
+        return False
     labels = h.rstrip(".").split(".")
     return all(
-        label and len(label) <= 63 and all(ch.isalnum() or ch == "-" for ch in label)
+        label
+        and len(label) <= 63
+        and all(("a" <= ch <= "z") or ("A" <= ch <= "Z") or ("0" <= ch <= "9") or ch == "-" for ch in label)
         for label in labels
     )
 

@@ -8,10 +8,10 @@ Turn your Android device or iPhone into a trackpad and media remote for a Window
 
 <div align="left">
 
-- Latest version: **v0.1.17** (`versionCode 27`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.17.apk`, `PadRemote-0.1.17.apk.sha256`, `PadRemote-pc-server.zip`
+- Latest version: **v0.1.18** (`versionCode 28`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.18.apk`, `PadRemote-0.1.18.apk.sha256`, `PadRemote-pc-server.zip`
 - Signer fingerprint (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- What's new in v0.1.17: a deep audit of the address plan (`AccessPlan`) and loopback QR hiding — IPv6 abbreviation/zone/case/whitespace handling for `--host`, a Host/Origin guard on `/setup` (blocks DNS-rebinding and local-proxy token leaks), virtual adapters (Docker, WSL, VPN) ranked behind physical Wi‑Fi/Ethernet, and secret masking that resists line breaks, Unicode spaces, letter case and digit-suffixed keys (`token2`, `accesstoken`, `ACCESSTOKEN`). Plus keep-screen-on while connected (PWA Wake Lock · Android) — [CHANGELOG.md](CHANGELOG.md)
+- What's new in v0.1.18: the bottom tab bar is now **crisp translucent crystal glass** (frost blur removed, no opaque selection pill — both the outer capsule and the selection pill are translucent glass with a white specular rim + top lens highlight, 1.07× drag magnify, spring snap and haptics), the reels 1·2 nine UI rules are applied everywhere (concentric 28−4=24, 0/4 dp shadows only, one accent CTA, one icon set, 8/16/24 spacing, 48 dp touch targets, 8 dp gaps), and the screens are fully redesigned as an **Apple TV Remote · Things 3 · Raycast-style minimal remote** (one-line status header, one wide glass touch surface, borderless media sections, collapsible 자세히 보기 accordions). Includes three audit fixes: non-ASCII `--host` rejection, the Windows adapter PowerShell command, and `Authorization`/`Proxy-Authorization` header redaction — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@ Turn your Android device or iPhone into a trackpad and media remote for a Window
 Open the QR/URL (`http://<PC IP>:8765/?token=...`) in Safari → **Share → Add to Home Screen**.
 
 ### 3) Android (OPD2515 etc.)
-Install `PadRemote-0.1.17.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
+Install `PadRemote-0.1.18.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
 
 ### 1. Trackpad
 <div align="left">
@@ -85,7 +85,7 @@ Install `PadRemote-0.1.17.apk` → **Connect · Settings → PC connection**: pa
 
 - Every `/api/*` call requires the **pairing token** (random once per install, `%APPDATA%\PadRemote\config.json`) in the `X-PadRemote-Token` header, checked with a **constant-time comparison**. Missing or wrong → 401.
 - Binds to the LAN by default (`0.0.0.0:8765`). **Use it only on a trusted home Wi‑Fi** and never open it to the internet with router port forwarding.
-- The `/setup` page that shows the QR code and token is served to **this computer only** — loopback IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1` (checked with `ipaddress`) plus this PC's own bound/adapter addresses (`AccessPlan.is_same_pc`, v0.1.17).
+- The `/setup` page that shows the QR code and token is served to **this computer only** — loopback IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1` (checked with `ipaddress`) plus this PC's own bound/adapter addresses (`AccessPlan.is_same_pc`, v0.1.18).
 
 </div>
 
@@ -106,7 +106,7 @@ Install `PadRemote-0.1.17.apk` → **Connect · Settings → PC connection**: pa
 |---|---|---|
 | Windows PC server | `pc-server/` | Python 3.9+ standard library only (zero third-party packages). Real mouse move/click/scroll, keyboard, volume & media keys, clipboard read/write, open URL, screen lock/off/sleep/restart/shutdown through Win32 `ctypes`. Shows the QR code and LAN IP in the console and setup page. One-click `start-windows.bat` / `setup-windows.ps1`. |
 | iPhone web app (PWA) | `pc-server/web/` | Served by the PC server itself. `manifest.webmanifest`, Add to Home Screen on iOS, three tabs (Trackpad · Media/Share · Connect/Settings), pure neutral light/dark. |
-| Android tablet app | `src/` → `PadRemote-0.1.17.apk` | PadFont/PadCTS v1.2.2+ Liquid Glass frame (3-tab floating dock, 5 launcher icons, in-app updater). |
+| Android tablet app | `src/` → `PadRemote-0.1.18.apk` | PadFont/PadCTS v1.2.2+ Liquid Glass frame (3-tab floating dock, 5 launcher icons, in-app updater). |
 
 ## PC server API (all require the `X-PadRemote-Token` header)
 

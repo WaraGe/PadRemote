@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// PadRemote — pure-Java model of the v0.1.18 native liquid glass floating tab bar (no Android imports).
+package dev.warage.padremote;
+
+/**
+ * Geometry, motion and glass rules of the floating capsule tab bar, ported from the
+ * {@code Kashifstar151/rn-liquid-glass-bottom-tabs} concept to plain Java so they can be tested
+ * on a desktop JVM:
+ *
+ * <ul>
+ *   <li><b>Concentric geometry</b>: outer capsule 28 dp, 4 dp padding, so the selection pill is
+ *       24 dp ({@link UiSpec#BAR_INNER_RADIUS}). The pill is one cell wide inside the padded row.
+ *   <li><b>Grab &amp; drag</b>: the pill follows the finger while the bar is grabbed and grows
+ *       symmetrically ({@link #GRAB_SCALE}, 1.07 — inside the user's 1.06–1.08 window); tabs near
+ *       the pill flex slightly ({@link #emphasisScale}).
+ *   <li><b>Snap</b>: on release the pill springs to the nearest tab (rounded with a 0.5 cell
+ *       threshold) using the reference spring defaults (stiffness 220, damping 16, mass 0.8).
+ *   <li><b>Crystal glass, no frost blur (v0.1.18 feedback)</b>: hardware rendering draws crisp
+ *       translucent crystal glass with a thin specular rim and lens glint on the bar/pill only;
+ *       software rendering falls back to an opaque solid surface; 100 % on the transparency
+ *       slider draws the rim only. No gradient shaders anywhere.
+ * </ul>
+ */
+public final class LiquidGlassTabBarModel {
+  private LiquidGlassTabBarModel() {}
+
+  /** Magnify on grab: 1.07 (user feedback: 1.06–1.08 while held/dragging). */
+  public static final float GRAB_SCALE = 1.07f;
+  public static final float GRAB_SCALE_MIN = 1.06f;
+  public static final float GRAB_SCALE_MAX = 1.08f;
+
+  /** Fraction of a tab cell the pill must cross before the release snaps to it. */
+  public static final float SNAP_THRESHOLD = 0.5f;
+
+  /** Spring defaults of rn-liquid-glass-bottom-tabs (stiffness 220, damping 16, mass 0.8). */
+  public static final float SPRING_STIFFNESS = 220f;
+  public static final float SPRING_DAMPING = 16f;
+  public static final float SPRING_MASS = 0.8f;
+
+  /** Integration step for the semi-implicit Euler spring (seconds). */
+  public static final float SPRING_STEP = 0.002f;
+
+  /** Position (tab units) and velocity (tab units/s) under which the pill is considered settled. */
+  public static final float SETTLE_POSITION = 0.004f;
+  public static final float SETTLE_VELOCITY = 0.05f;
+
+  /** Extra scale a tab icon gains while the pill passes over its centre (ripple deformation). */
+  public static final float EMPHASIS_SCALE = 0.06f;
+
+  /** Concentric inner radius of the selection pill: outer − padding (28 − 4 = 24). */
+  public static int innerRadiusDp(int outerDp, int paddingDp) {
+    return UiSpec.concentric(outerDp, paddingDp);
+  }
+
+  /** Width of one tab cell inside the padded capsule (px). */
+  public static float cellWidth(int barWidthPx, int paddingPx, int count) {
+    if (count <= 0) return 0f;
+    return Math.max(0f, (barWidthPx - 2f * paddingPx) / count);
+  }
+
+  /** Indicator translation X (px) for a fractional position in tab units (0 .. count−1). */
+  public static float indicatorX(int barWidthPx, int paddingPx, int count, float position) {
+    float cell = cellWidth(barWidthPx, paddingPx, count);
+    return paddingPx + clampPosition(position, count) * cell;
+  }
+
+  /** Indicator translation Y (px): vertical centring inside the padded capsule. */
+  public static float indicatorY(int barHeightPx, int paddingPx, int count) {
+    if (count <= 0) return 0f;
+    return paddingPx;
+  }
+
+  /** Indicator width (px): one tab cell. */
+  public static float indicatorWidth(int barWidthPx, int paddingPx, int count) {
+    return cellWidth(barWidthPx, paddingPx, count);
+  }
+
+  /** Indicator height (px): bar height minus the concentric padding on both sides. */
+  public static float indicatorHeight(int barHeightPx, int paddingPx, int count) {
+    if (count <= 0) return 0f;
+    return Math.max(0f, barHeightPx - 2f * paddingPx);
+  }
+
+  /** Clamps an indicator position (tab units) into 0 .. count−1. */
+  public static float clampPosition(float position, int count) {
+    if (count <= 0 || Float.isNaN(position)) return 0f;
+    if (position < 0f) return 0f;
+    if (position > count - 1) return count - 1;
+    return position;
+  }
+
+  /** Nearest tab index for a position in tab units (clamped). */
+  public static int nearestIndex(float position, int count) {
+    if (count <= 0) return 0;
+    int idx = Math.round(clampPosition(position, count));
+    return Math.max(0, Math.min(count - 1, idx));
+  }
+
+  /**
+   * Tab index for a tap at {@code xPx} inside the bar, or −1 when the point falls in the capsule
+   * padding outside any cell.
+   */
+  public static int indexAtX(float xPx, int barWidthPx, int paddingPx, int count) {
+    if (count <= 0) return -1;
+    float cell = cellWidth(barWidthPx, paddingPx, count);
+    if (cell <= 0f) return 0;
+    float rel = xPx - paddingPx;
+    if (rel < 0f || rel >= cell * count) return -1;
+    int idx = (int) (rel / cell);
+    return Math.max(0, Math.min(count - 1, idx));
+  }
+
+  /** Magnified pill scale while grabbed (1.07), 1.0 otherwise. */
+  public static float grabScale(boolean grabbed) {
+    return grabbed ? GRAB_SCALE : 1f;
+  }
+
+  /** True when {@code scale} is inside the 1.06–1.08 grab window. */
+  public static boolean grabScaleInRange(float scale) {
+    return scale >= GRAB_SCALE_MIN && scale <= GRAB_SCALE_MAX;
+  }
+
+  /** Ripple emphasis scale for a tab icon {@code dist} cells from the held/settling pill centre. */
+  public static float emphasisScale(float dist) {
+    float d = Math.abs(dist);
+    if (d >= 1f) return 1f;
+    return 1f + EMPHASIS_SCALE * (1f - d);
+  }
+
+  /**
+   * Glass tier for the bar surface (v0.1.18: frost blur removed per user feedback).
+   * Hardware rendering → crisp translucent crystal glass; software rendering → opaque solid
+   * surface fallback; 100 % on the transparency slider → clear rim only.
+   */
+  public static int tierFor(boolean hardwareAccelerated, int percent) {
+    return UiSpec.glassTier(hardwareAccelerated, percent);
+  }
+
+  /** Legacy 3-arg overload kept for source compatibility: the SDK level no longer changes the tier. */
+  public static int tierFor(int apiLevel, int percent) {
+    return UiSpec.glassTier(true, percent);
+  }
+
+  /** Name of a tier for diagnostics and tests. */
+  public static String tierName(int tier) {
+    return UiSpec.glassTierName(tier);
+  }
+
+  /**
+   * Advances the spring state {position, velocity} toward {@code target} by {@code dtSeconds}
+   * using semi-implicit Euler in 2 ms sub-steps (stable at any frame rate, matching the
+   * reference implementation).
+   */
+  public static void stepSpring(float[] state, float target, float dtSeconds) {
+    if (state == null || state.length < 2) return;
+    float dt = dtSeconds;
+    if (dt < 0.001f) dt = 0.001f;
+    if (dt > 0.05f) dt = 0.05f;
+    float remaining = dt;
+    while (remaining > 0f) {
+      float h = Math.min(SPRING_STEP, remaining);
+      float accel =
+          (SPRING_STIFFNESS * (target - state[0]) - SPRING_DAMPING * state[1]) / SPRING_MASS;
+      state[1] += accel * h;
+      state[0] += state[1] * h;
+      remaining -= h;
+    }
+  }
+
+  /** True when the spring has come to rest on {@code target}. */
+  public static boolean settled(float position, float velocity, float target) {
+    return Math.abs(position - target) <= SETTLE_POSITION
+        && Math.abs(velocity) <= SETTLE_VELOCITY;
+  }
+
+  /** Approximate duration (ms) a spring started from rest at {@code distance} tabs takes to settle. */
+  public static int settleDurationMs(float distance) {
+    float[] st = {0f, 0f};
+    int frames = 0;
+    while (frames < 120 && !settled(st[0], st[1], distance)) {
+      stepSpring(st, distance, 1f / 60f);
+      frames++;
+    }
+    return frames * 16;
+  }
+}

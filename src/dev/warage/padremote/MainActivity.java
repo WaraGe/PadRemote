@@ -61,9 +61,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.17 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.18 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
- * <p>Three cleanly separated tabs inside the floating Liquid Glass capsule dock:
+ * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
+ * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
+ * spring snap + haptics, no frost blur, specular rim + lens glint on the glass only):
  * <ol>
  *   <li><b>트랙패드</b> — connection badge, large touch canvas (1-finger move, tap left click,
  *       2-finger scroll / tap right click, drag lock), dedicated 좌클릭 / 스크롤 / 우클릭 bar and a
@@ -1219,7 +1221,7 @@ public final class MainActivity extends Activity {
     String label = statusText();
     if (badgePillView != null) badgePillView.setText(label);
     if (connPillView != null) connPillView.setText(label);
-    if (badgeSubView != null) badgeSubView.setText(badgeSubtitle());
+    if (badgeSubView != null) badgeSubView.setText(headerSubtitle());
     applyQualityText(badgeQualityView);
     applyQualityText(connQualityView);
     refreshConnLast();
@@ -1913,7 +1915,7 @@ public final class MainActivity extends Activity {
   private void applyDialogFieldPalette(EditText e) {
     if (e == null) return;
     android.graphics.drawable.GradientDrawable fieldBg =
-        Views.rounded(this, ink(R.color.op_surface_high), 12);
+        Views.rounded(this, ink(R.color.op_surface_high), UiSpec.INNER_RADIUS);
     fieldBg.setStroke(Math.max(1, Views.dp(this, 1)), ink(R.color.op_choice_stroke));
     e.setBackground(fieldBg);
     e.setHintTextColor(ink(R.color.op_text_muted));
@@ -2002,7 +2004,7 @@ public final class MainActivity extends Activity {
   /** v0.1.12: dialog window width in px — min(520dp, screen width − 32dp), at least 1px. */
   private int dialogWidthPx() {
     int screenW = getResources().getDisplayMetrics().widthPixels;
-    int width = Math.min(Views.dp(this, 520), screenW - Views.dp(this, 32));
+    int width = Math.min(Views.dp(this, 520), screenW - Views.dp(this, UiSpec.TWO * 2));
     return Math.max(1, width);
   }
 
@@ -2074,13 +2076,15 @@ public final class MainActivity extends Activity {
 
     int navWidth =
         Math.min(
-            Views.dp(this, 520),
-            getResources().getDisplayMetrics().widthPixels - Views.dp(this, 40));
+            Views.dp(this, UiSpec.BAR_MAX_WIDTH),
+            Math.max(
+                Views.dp(this, UiSpec.BAR_MIN_WIDTH),
+                getResources().getDisplayMetrics().widthPixels - Views.dp(this, UiSpec.TWO * 2)));
     FrameLayout.LayoutParams navLp =
-        new FrameLayout.LayoutParams(navWidth, Views.dp(this, Views.NAV_BAR_HEIGHT_DP));
+        new FrameLayout.LayoutParams(navWidth, Views.dp(this, UiSpec.BAR_HEIGHT));
     navLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-    navLp.bottomMargin = Views.dp(this, Views.NAV_BAR_MARGIN_DP);
-    frame.addView(GlassDock.wrap(scroll, bottomNav(), 7), navLp);
+    navLp.bottomMargin = Views.dp(this, UiSpec.BAR_BOTTOM_MARGIN);
+    frame.addView(GlassDock.wrap(scroll, buildNavBar()), navLp);
     lastRenderedTabIndex = tabIndex(tab);
     animateIndicator = false;
     renderedSignature = configSignature(getResources().getConfiguration().screenWidthDp);
@@ -2103,23 +2107,38 @@ public final class MainActivity extends Activity {
     }
   }
 
+  /**
+   * v0.1.18 minimal status header (Apple TV Remote / Things 3 feel): one line — state pill
+   * (dot + state) + PC name · latency ms — tappable to open 연결 · 설정, plus the theme toggle.
+   */
   private View topBar() {
     LinearLayout bar = new LinearLayout(this);
     bar.setGravity(Gravity.CENTER_VERTICAL);
-    bar.setPadding(Views.dp(this, 16), Views.dp(this, 6), Views.dp(this, 4), 0);
-    ImageView logo = new ImageView(this);
-    logo.setImageResource(logoRes(iconChoice));
-    logo.setContentDescription("PadRemote");
-    LinearLayout.LayoutParams lp =
-        new LinearLayout.LayoutParams(Views.dp(this, 28), Views.dp(this, 28));
-    lp.setMargins(0, 0, Views.dp(this, 10), 0);
-    bar.addView(logo, lp);
-    TextView brand = new TextView(this);
-    brand.setText("PadRemote");
-    brand.setTextSize(Views.TITLE);
-    brand.setTypeface(Views.medium());
-    brand.setTextColor(ink(R.color.op_text));
-    bar.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+    bar.setMinimumHeight(Views.dp(this, UiSpec.TOUCH_MIN + UiSpec.GROUP_GAP));
+    bar.setPadding(
+        Views.dp(this, UiSpec.TWO), Views.dp(this, UiSpec.GROUP_GAP),
+        Views.dp(this, UiSpec.GROUP_GAP), 0);
+    LinearLayout statusArea = new LinearLayout(this);
+    statusArea.setOrientation(LinearLayout.HORIZONTAL);
+    statusArea.setGravity(Gravity.CENTER_VERTICAL);
+    statusArea.setMinimumHeight(Views.dp(this, UiSpec.TOUCH_MIN));
+    statusArea.setClickable(true);
+    statusArea.setFocusable(true);
+    statusArea.setContentDescription(Lang.t("pad_tap_to_settings"));
+    statusArea.setOnClickListener(v -> selectTab(TAB_SETTINGS));
+    badgePillView = Views.pill(this, statusBool(), statusText());
+    statusArea.addView(badgePillView, new LinearLayout.LayoutParams(-2, -2));
+    badgeSubView = new TextView(this);
+    badgeSubView.setText(headerSubtitle());
+    badgeSubView.setTextSize(Views.BODY);
+    badgeSubView.setTypeface(Views.medium());
+    badgeSubView.setTextColor(ink(R.color.op_text));
+    badgeSubView.setSingleLine(true);
+    badgeSubView.setEllipsize(TextUtils.TruncateAt.END);
+    LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, -2, 1f);
+    sp.setMargins(Views.dp(this, UiSpec.GROUP_GAP), 0, Views.dp(this, UiSpec.GROUP_GAP), 0);
+    statusArea.addView(badgeSubView, sp);
+    bar.addView(statusArea, new LinearLayout.LayoutParams(0, -2, 1f));
     final boolean dark = ThemePreference.dark(this);
     bar.addView(
         Views.iconButton(
@@ -2135,6 +2154,14 @@ public final class MainActivity extends Activity {
               recreate();
             }));
     return bar;
+  }
+
+  /** One-line header subtitle: PC name (or PadRemote) · live latency in ms when connected. */
+  private String headerSubtitle() {
+    String name = pcName == null ? "" : pcName.trim();
+    if (name.isEmpty()) name = "PadRemote";
+    if (connected && rttMs >= 0) return name + " · " + rttMs + "ms";
+    return name;
   }
 
   private static int logoRes(String id) {
@@ -2185,59 +2212,28 @@ public final class MainActivity extends Activity {
     render();
   }
 
-  private View bottomNav() {
-    final int current = tabIndex(tab);
-    final LiquidGlassDrawable glass =
-        LiquidGlassDrawable.capsule(this, lastRenderedTabIndex, TABS.length);
-    glass.setIndicator(current, TABS.length, animateIndicator);
-    FrameLayout bar = new FrameLayout(this);
-    bar.setBackground(glass);
-    bar.setClipToPadding(false);
-    bar.setClipChildren(false);
-    LinearLayout row = new LinearLayout(this);
-    row.setOrientation(LinearLayout.HORIZONTAL);
-    row.setPadding(Views.dp(this, 4), Views.dp(this, 4), Views.dp(this, 4), Views.dp(this, 4));
-    bar.addView(row, new FrameLayout.LayoutParams(-1, -1));
-    for (int i = 0; i < TABS.length; i++) {
-      final String id = TABS[i];
-      final boolean selected = i == current;
-      final String label = Lang.t("tab_" + id);
-      LinearLayout cell = new LinearLayout(this);
-      cell.setOrientation(LinearLayout.VERTICAL);
-      cell.setGravity(Gravity.CENTER);
-      cell.setClickable(true);
-      cell.setFocusable(true);
-      // v0.1.8: also expose the selected state itself (AccessibilityNodeInfo.isSelected) so
-      // TalkBack / Switch Access announce the current tab as selected, not only the label.
-      cell.setSelected(selected);
-      cell.setContentDescription(
-          Lang.f(selected ? "a11y_tab_selected" : "a11y_tab_unselected", label));
-      cell.setForeground(
-          new android.graphics.drawable.RippleDrawable(
-              ColorStateList.valueOf(ink(R.color.op_outline)),
-              null,
-              Views.rounded(this, 0xffffffff, 28)));
-      cell.setOnClickListener(v -> selectTab(id));
-      ImageView icon = new ImageView(this);
-      icon.setImageResource(TAB_ICONS[i]);
-      icon.setImageTintList(
-          ColorStateList.valueOf(ink(selected ? R.color.op_primary : R.color.op_text_secondary)));
-      icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-      cell.addView(icon, new LinearLayout.LayoutParams(Views.dp(this, 22), Views.dp(this, 22)));
-      TextView text = new TextView(this);
-      text.setText(label);
-      Views.cappedText(text, this, UiScale.TAB_LABEL_SP, UiScale.BUTTON_MAX_FONT_SCALE);
-      text.setTypeface(Views.medium());
-      text.setSingleLine(true);
-      text.setEllipsize(TextUtils.TruncateAt.END);
-      text.setGravity(Gravity.CENTER);
-      text.setTextColor(ink(selected ? R.color.op_primary : R.color.op_text_secondary));
-      LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
-      tp.setMargins(0, Views.dp(this, 2), 0, 0);
-      cell.addView(text, tp);
-      row.addView(cell, new LinearLayout.LayoutParams(0, -1, 1f));
-    }
-    return bar;
+  /**
+   * v0.1.18: floating crystal-glass capsule tab bar (UiSpec: outer radius 28 dp, padding 4 dp,
+   * selection pill 24 dp = 28 − 4, height 72 dp, bottom margin 16 dp). Drag across the bar or
+   * tap a tab — the translucent glass pill grows to 1.07× while grabbed, springs to the nearest
+   * tab and gives a light haptic tick. The selected tab icon/label turn crisp solid while the
+   * other tabs stay at ~55 % ink.
+   */
+  private View buildNavBar() {
+    String[] labels = new String[TABS.length];
+    for (int i = 0; i < TABS.length; i++) labels[i] = Lang.t("tab_" + TABS[i]);
+    return new LiquidGlassTabBar(
+        this,
+        TABS,
+        labels,
+        TAB_ICONS,
+        tabIndex(tab),
+        id -> {
+          if (!id.equals(tab)) {
+            haptic(8);
+            selectTab(id);
+          }
+        });
   }
 
   private void buildPage(LinearLayout page) {
@@ -2259,7 +2255,7 @@ public final class MainActivity extends Activity {
             page, "PadRemote" + (ver.isEmpty() ? "" : " " + ver) + Lang.t("footer_credit"));
     f.setGravity(Gravity.CENTER_HORIZONTAL);
     LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) f.getLayoutParams();
-    lp.setMargins(0, Views.dp(this, 14), 0, Views.dp(this, 26));
+    lp.setMargins(0, Views.dp(this, UiSpec.TWO), 0, Views.dp(this, UiSpec.SECTION_GAP));
   }
 
   private String versionLabel() {
@@ -2305,17 +2301,20 @@ public final class MainActivity extends Activity {
             Views.rounded(
                 this,
                 ink(danger ? R.color.op_danger_container : R.color.op_primary_container),
-                12),
+                UiSpec.INNER_RADIUS),
             null));
-    b.setMinHeight(Views.dp(this, UiScale.KEY_BUTTON_HEIGHT_DP));
-    b.setMinimumHeight(Views.dp(this, UiScale.KEY_BUTTON_HEIGHT_DP));
+    b.setMinHeight(Views.dp(this, UiSpec.BUTTON_HEIGHT));
+    b.setMinimumHeight(Views.dp(this, UiSpec.BUTTON_HEIGHT));
     b.setMinimumWidth(0);
-    b.setPadding(Views.dp(this, 4), Views.dp(this, 6), Views.dp(this, 4), Views.dp(this, 6));
+    b.setPadding(
+        Views.dp(this, UiSpec.GROUP_GAP), Views.dp(this, UiSpec.GROUP_GAP),
+        Views.dp(this, UiSpec.GROUP_GAP), Views.dp(this, UiSpec.GROUP_GAP));
     b.setSingleLine(true);
     b.setEllipsize(TextUtils.TruncateAt.END);
     b.setOnClickListener(v -> action.run());
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f);
-    p.setMargins(Views.dp(this, 3), Views.dp(this, 4), Views.dp(this, 3), Views.dp(this, 4));
+    // 8 dp gap between adjacent keys (right margin only); the left edge stays on one start line.
+    p.setMargins(0, 0, Views.dp(this, UiSpec.BUTTON_GAP), 0);
     row.addView(b, p);
     return b;
   }
@@ -2348,7 +2347,7 @@ public final class MainActivity extends Activity {
     row.setGravity(Gravity.CENTER_VERTICAL);
     scroll.addView(row, new android.view.ViewGroup.LayoutParams(-2, -2));
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-    lp.setMargins(0, Views.dp(this, 4), 0, 0);
+    lp.setMargins(0, Views.dp(this, UiSpec.GROUP_GAP), 0, 0);
     parent.addView(scroll, lp);
     return row;
   }
@@ -2366,13 +2365,15 @@ public final class MainActivity extends Activity {
     b.setBackground(
         new android.graphics.drawable.RippleDrawable(
             ColorStateList.valueOf(0x33000000),
-            Views.rounded(this, ink(R.color.op_primary_container), 18),
+            Views.rounded(this, ink(R.color.op_primary_container), UiSpec.PILL_RADIUS),
             null));
-    b.setMinHeight(Views.dp(this, UiScale.PRESET_HEIGHT_DP));
-    b.setMinimumHeight(Views.dp(this, UiScale.PRESET_HEIGHT_DP));
+    b.setMinHeight(Views.dp(this, UiSpec.BUTTON_HEIGHT));
+    b.setMinimumHeight(Views.dp(this, UiSpec.BUTTON_HEIGHT));
     b.setMinWidth(0);
     b.setMinimumWidth(0);
-    b.setPadding(Views.dp(this, 12), Views.dp(this, 4), Views.dp(this, 12), Views.dp(this, 4));
+    b.setPadding(
+        Views.dp(this, UiSpec.TWO), Views.dp(this, UiSpec.GROUP_GAP),
+        Views.dp(this, UiSpec.TWO), Views.dp(this, UiSpec.GROUP_GAP));
     b.setSingleLine(true);
     b.setEllipsize(null);
     b.setOnClickListener(v -> presetTap(preset));
@@ -2386,7 +2387,7 @@ public final class MainActivity extends Activity {
           });
     }
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
-    p.setMargins(0, 0, Views.dp(this, 6), 0);
+    p.setMargins(0, 0, Views.dp(this, UiSpec.BUTTON_GAP), 0);
     row.addView(b, p);
   }
 
@@ -2425,15 +2426,17 @@ public final class MainActivity extends Activity {
     e.setHintTextColor(ink(R.color.op_text_muted));
     e.setTextColor(ink(R.color.op_text));
     e.setTextSize(Views.BODY);
-    // v0.1.11: 14sp capped at 1.2x font scale (was 15sp), 44dp min height, 12x10dp padding.
+    // v0.1.18: 14sp capped at 1.2x font scale, 48dp min height, 16x8dp padding, 8dp inner radius.
     Views.cappedText(e, this, UiScale.INPUT_SP, UiScale.BUTTON_MAX_FONT_SCALE);
     // v0.0.5: visible 1dp border (choice-stroke ≥3:1 in both themes) so a text field is
     // recognisable without relying on the faint surface-high fill alone.
     android.graphics.drawable.GradientDrawable fieldBg =
-        Views.rounded(this, ink(R.color.op_surface_high), 12);
+        Views.rounded(this, ink(R.color.op_surface_high), UiSpec.INNER_RADIUS);
     fieldBg.setStroke(Math.max(1, Views.dp(this, 1)), ink(R.color.op_choice_stroke));
     e.setBackground(fieldBg);
-    e.setPadding(Views.dp(this, 12), Views.dp(this, 10), Views.dp(this, 12), Views.dp(this, 10));
+    e.setPadding(
+        Views.dp(this, UiSpec.TWO), Views.dp(this, UiSpec.GROUP_GAP),
+        Views.dp(this, UiSpec.TWO), Views.dp(this, UiSpec.GROUP_GAP));
     e.setMinHeight(Views.dp(this, UiScale.FIELD_MIN_HEIGHT_DP));
     e.setInputType(inputType);
     if (multiLine) {
@@ -2446,7 +2449,7 @@ public final class MainActivity extends Activity {
       e.setImeOptions(EditorInfo.IME_ACTION_DONE);
     }
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-    p.setMargins(0, Views.dp(this, 6), 0, Views.dp(this, 2));
+    p.setMargins(0, Views.dp(this, UiSpec.GROUP_GAP), 0, Views.dp(this, UiSpec.GROUP_GAP));
     parent.addView(e, p);
     return e;
   }
@@ -2459,7 +2462,7 @@ public final class MainActivity extends Activity {
     t.setTypeface(Views.medium());
     t.setTextColor(ink(R.color.op_text_secondary));
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-    p.setMargins(0, Views.dp(this, 10), 0, 0);
+    p.setMargins(0, Views.dp(this, UiSpec.TWO), 0, 0);
     parent.addView(t, p);
     return t;
   }
@@ -2467,64 +2470,9 @@ public final class MainActivity extends Activity {
   // ---------------------------------------------------------------- TAB 1: 트랙패드
 
   private void buildPadPage(LinearLayout page) {
-    Views.header(page, Lang.t("pad_title"), Lang.t("pad_summary"), null);
-
-    // Connection status badge (tap → 연결 · 설정).
-    LinearLayout badgeCard = Views.card(page);
-    badgeCard.setClickable(true);
-    badgeCard.setFocusable(true);
-    badgeCard.setOnClickListener(v -> selectTab(TAB_SETTINGS));
-    badgeCard.setContentDescription(Lang.t("pad_tap_to_settings"));
-    LinearLayout badgeRow = new LinearLayout(this);
-    badgeRow.setOrientation(LinearLayout.HORIZONTAL);
-    badgeRow.setGravity(Gravity.CENTER_VERTICAL);
-    TextView statePill = Views.pill(this, statusBool(), statusText());
-    badgePillView = statePill;
-    badgeRow.addView(statePill, new LinearLayout.LayoutParams(-2, -2));
-    TextView sub = new TextView(this);
-    sub.setText(badgeSubtitle());
-    badgeSubView = sub;
-    sub.setTextSize(Views.CAPTION);
-    sub.setTextColor(ink(R.color.op_text_secondary));
-    sub.setSingleLine(true);
-    sub.setEllipsize(TextUtils.TruncateAt.END);
-    LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, -2, 1f);
-    sp.setMargins(Views.dp(this, 10), 0, 0, 0);
-    badgeRow.addView(sub, sp);
-    badgeCard.addView(badgeRow, new LinearLayout.LayoutParams(-1, -2));
-    lastBadgeText = sub.getText().toString();
-
-    // v0.1.14: one-line connection quality (12ms · 양호 / 85ms · 보통 / 210ms · 느림 · 평소 12ms)
-    // or, after a failure, the likely cause (same Wi‑Fi · PC sleep · firewall) + quick reconnect.
-    // The line wraps (no singleLine / ellipsis) so it stays readable on a 360dp phone.
-    TextView quality = new TextView(this);
-    badgeQualityView = quality;
-    quality.setText(qualityLine());
-    quality.setTextSize(Views.CAPTION);
-    quality.setTextColor(ink(R.color.op_text_secondary));
-    quality.setLineSpacing(0, 1.18f);
-    quality.setMaxLines(3);
-    quality.setVisibility(qualityLine().isEmpty() ? View.GONE : View.VISIBLE);
-    LinearLayout.LayoutParams qp = new LinearLayout.LayoutParams(-1, -2);
-    qp.setMargins(0, Views.dp(this, 6), 0, 0);
-    badgeCard.addView(quality, qp);
-    String qText = qualityLine();
-    badgeCard.setContentDescription(
-        qText.isEmpty() ? Lang.t("pad_tap_to_settings") : Lang.t("pad_tap_to_settings") + " · " + qText);
-    if (configured() && !connected && lastErrorTag != null) {
-      LinearLayout quickRow = Views.actions(badgeCard);
-      Button quickRetry =
-          Views.button(
-              quickRow,
-              Lang.t("quality_retry_btn"),
-              () -> {
-                if (!recoveryBusy) runOneTapRecovery();
-              });
-      quickRetry.setEnabled(!recoveryBusy);
-      quickRetry.setAlpha(recoveryBusy ? 0.45f : 1f);
-    }
-
-    // The touch canvas.
+    // v0.1.18 minimal remote (Apple TV Remote / Things 3): one wide glass touch surface right
+    // under the one-line status header — no page title, no badge card, no nested boxes. The
+    // connection details and trackpad options live in the collapsible 자세히 보기 below.
     final TrackpadView pad = new TrackpadView(this);
     pad.setBackground(LiquidGlassDrawable.card(this));
     pad.setHint(Lang.t(connected ? "pad_hint_connected" : "pad_hint_disconnected"));
@@ -2533,8 +2481,10 @@ public final class MainActivity extends Activity {
     pad.setContentDescription(Lang.t("pad_a11y_canvas"));
     int padHeight =
         Math.max(
-            Views.dp(this, 300),
-            Math.min(Views.dp(this, 520), (int) (getResources().getDisplayMetrics().heightPixels * 0.42f)));
+            Views.dp(this, 360),
+            Math.min(
+                Views.dp(this, 560),
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.52f)));
     pad.setListener(
         new TrackpadView.Listener() {
           @Override
@@ -2568,15 +2518,15 @@ public final class MainActivity extends Activity {
           }
         });
     LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-1, padHeight);
-    pp.setMargins(0, 0, 0, Views.dp(this, 14));
+    pp.setMargins(0, Views.dp(this, UiSpec.GROUP_GAP), 0, Views.dp(this, UiSpec.TWO));
     page.addView(pad, pp);
     padView = pad;
 
-    // Dedicated 좌클릭 / 스크롤 / 우클릭 bar.
+    // Dedicated 좌클릭 / 스크롤 / 우클릭 pill row (48 dp targets, 8 dp gaps).
     LinearLayout clickRow = new LinearLayout(this);
     clickRow.setOrientation(LinearLayout.HORIZONTAL);
     LinearLayout.LayoutParams crp = new LinearLayout.LayoutParams(-1, -2);
-    crp.setMargins(0, 0, 0, Views.dp(this, 4));
+    crp.setMargins(0, 0, 0, Views.dp(this, UiSpec.SECTION_GAP));
     page.addView(clickRow, crp);
     Views.button(
         clickRow,
@@ -2603,10 +2553,33 @@ public final class MainActivity extends Activity {
           else toast(Lang.t("pad_not_connected_toast"));
         });
 
-    // Drag lock.
-    LinearLayout dragCard = Views.card(page);
+    // 자세히 보기: connection quality / one-tap recovery, drag lock, sensitivity sliders.
+    LinearLayout more = Views.disclosure(page, Lang.t("more_details"), "pad_more", false);
+    TextView quality = new TextView(this);
+    badgeQualityView = quality;
+    quality.setText(qualityLine());
+    quality.setTextSize(Views.CAPTION);
+    quality.setTextColor(ink(R.color.op_text_secondary));
+    quality.setLineSpacing(0, 1.18f);
+    quality.setMaxLines(3);
+    quality.setVisibility(qualityLine().isEmpty() ? View.GONE : View.VISIBLE);
+    LinearLayout.LayoutParams qp = new LinearLayout.LayoutParams(-1, -2);
+    qp.setMargins(0, Views.dp(this, UiSpec.GROUP_GAP), 0, 0);
+    more.addView(quality, qp);
+    if (configured() && !connected && lastErrorTag != null) {
+      LinearLayout quickRow = Views.actions(more);
+      Button quickRetry =
+          Views.button(
+              quickRow,
+              Lang.t("quality_retry_btn"),
+              () -> {
+                if (!recoveryBusy) runOneTapRecovery();
+              });
+      quickRetry.setEnabled(!recoveryBusy);
+      quickRetry.setAlpha(recoveryBusy ? 0.45f : 1f);
+    }
     Views.toggleRow(
-        dragCard,
+        more,
         Lang.t("pad_draglock_title"),
         Lang.t("pad_draglock_caption"),
         dragLock,
@@ -2614,21 +2587,17 @@ public final class MainActivity extends Activity {
           if (suppressToggle) return;
           setDragLock(isChecked);
         });
-
-    // Collapsible sensitivity panel.
-    LinearLayout sens = Views.disclosure(page, Lang.t("pad_sens_disclosure"), "pad_sens", false);
-    LinearLayout sensCard = Views.card(sens);
-    sensCard.setVisibility(View.VISIBLE);
+    Views.divider(more);
     addSensitivitySlider(
-        sensCard,
+        more,
         Lang.t("padset_cursor_label"),
         RemotePrefs.cursorSens(this),
         "padset_cursor_a11y",
         true,
         0);
-    Views.divider(sensCard);
+    Views.divider(more);
     addSensitivitySlider(
-        sensCard,
+        more,
         Lang.t("padset_scroll_label"),
         RemotePrefs.scrollSens(this),
         "padset_scroll_a11y",
@@ -2660,21 +2629,23 @@ public final class MainActivity extends Activity {
     name.setMaxLines(2);
     name.setEllipsize(TextUtils.TruncateAt.END);
     LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1f);
-    np.setMargins(0, 0, Views.dp(this, 10), 0);
+    np.setMargins(0, 0, Views.dp(this, UiSpec.TWO), 0);
     head.addView(name, np);
     final TextView value = new TextView(this);
     value.setText(GlassOpacity.label(saved));
     value.setTextSize(Views.BODY);
     value.setTypeface(Views.medium());
     value.setTextColor(ink(R.color.op_primary));
-    value.setBackground(Views.rounded(this, ink(R.color.op_primary_container), 999));
-    value.setPadding(Views.dp(this, 10), Views.dp(this, 3), Views.dp(this, 10), Views.dp(this, 3));
+    value.setBackground(Views.rounded(this, ink(R.color.op_primary_container), UiSpec.PILL_RADIUS));
+    value.setPadding(
+        Views.dp(this, UiSpec.GROUP_GAP), Views.dp(this, UiSpec.GROUP_GAP),
+        Views.dp(this, UiSpec.GROUP_GAP), Views.dp(this, UiSpec.GROUP_GAP));
     value.setSingleLine(true);
     value.setGravity(Gravity.CENTER);
     value.setContentDescription(Lang.f(a11yKey, GlassOpacity.label(saved)));
     head.addView(value, new LinearLayout.LayoutParams(-2, -2));
     LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
-    hp.setMargins(0, Views.dp(this, topDp), 0, Views.dp(this, 2));
+    hp.setMargins(0, Views.dp(this, topDp), 0, Views.dp(this, UiSpec.GROUP_GAP));
     card.addView(head, hp);
 
     final SeekBar bar = new SeekBar(this);
@@ -2697,7 +2668,7 @@ public final class MainActivity extends Activity {
     fast.setGravity(Gravity.END);
     ends.addView(fast, new LinearLayout.LayoutParams(0, -2, 1f));
     LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-1, -2);
-    ep.setMargins(0, 0, 0, Views.dp(this, 2));
+    ep.setMargins(0, 0, 0, Views.dp(this, UiSpec.GROUP_GAP));
     card.addView(ends, ep);
 
     bar.setOnSeekBarChangeListener(
@@ -2733,7 +2704,9 @@ public final class MainActivity extends Activity {
   // ---------------------------------------------------------------- TAB 2: 미디어 · 전송
 
   private void buildMediaPage(LinearLayout page) {
-    Views.header(page, Lang.t("media_title"), Lang.t("media_summary"), null);
+    // v0.1.18 minimal remote layout: borderless sections (media, volume, clipboard, keyboard)
+    // with pill/icon grids; PC power sits in a collapsible 자세히 보기 at the bottom.
+    Views.header(page, Lang.t("media_title"), null, null);
     buildMediaCard(page);
     buildVolumeCard(page);
     buildClipboardCard(page);
@@ -2742,16 +2715,16 @@ public final class MainActivity extends Activity {
     footer(page);
   }
 
+  // v0.1.18 minimal layout: the old helper captions (pb_sec_label / pb_caption) are gone from
+  // the main surface; the playback shortcuts stay as a clean key row.
   private void buildMediaCard(LinearLayout page) {
-    LinearLayout card = Views.card(page);
-    Views.cardHeader(card, "MEDIA", Lang.t("media_sec_title"), Lang.t("media_sec_summary"));
-    LinearLayout row = hrow(card, 8);
+    LinearLayout card = Views.section(page, Lang.t("media_sec_title"));
+    LinearLayout row = hrow(card, 0);
     Views.button(row, Lang.t("media_prev"), () -> mediaTap("prev", Lang.t("media_prev")));
     Views.button(row, Lang.t("media_play_pause"), () -> mediaTap("play_pause", Lang.t("media_play_pause")));
     Views.button(row, Lang.t("media_next"), () -> mediaTap("next", Lang.t("media_next")));
     // v0.0.3 compact playback presets for YouTube / Netflix (keyboard shortcuts the sites use).
-    Views.caption(card, Lang.t("pb_sec_label"));
-    LinearLayout pbRow = hrow(card, 0);
+    LinearLayout pbRow = hrow(card, 8);
     gridButton(pbRow, Lang.t("pb_back"), false, () -> keyTap("arrow_left", Lang.t("pb_back")),
         () -> pinKeyChip("arrow_left", Lang.t("pb_back")));
     gridButton(pbRow, Lang.t("pb_play"), false, () -> keyTap("space", Lang.t("pb_play")),
@@ -2760,7 +2733,6 @@ public final class MainActivity extends Activity {
         () -> pinKeyChip("arrow_right", Lang.t("pb_fwd")));
     gridButton(pbRow, Lang.t("pb_mute"), false, () -> keyTap("m", Lang.t("pb_mute")),
         () -> pinKeyChip("m", Lang.t("pb_mute")));
-    Views.caption(card, Lang.t("pb_caption"));
   }
 
   private void mediaTap(String action, String label) {
@@ -2775,9 +2747,8 @@ public final class MainActivity extends Activity {
   }
 
   private void buildVolumeCard(LinearLayout page) {
-    LinearLayout card = Views.card(page);
-    Views.cardHeader(card, "VOLUME", Lang.t("vol_sec_title"), Lang.t("vol_sec_summary"));
-    LinearLayout row = hrow(card, 8);
+    LinearLayout card = Views.section(page, null);
+    LinearLayout row = hrow(card, 0);
     Views.button(row, Lang.t("vol_mute"), () -> mediaTap("mute", Lang.t("vol_mute")));
     Views.button(row, Lang.t("vol_down"), () -> mediaTap("vol_down", Lang.t("vol_down")));
     Views.button(row, Lang.t("vol_up"), () -> mediaTap("vol_up", Lang.t("vol_up")));
@@ -2796,11 +2767,13 @@ public final class MainActivity extends Activity {
     value.setTextSize(Views.BODY);
     value.setTypeface(Views.medium());
     value.setTextColor(ink(R.color.op_primary));
-    value.setBackground(Views.rounded(this, ink(R.color.op_primary_container), 999));
-    value.setPadding(Views.dp(this, 10), Views.dp(this, 3), Views.dp(this, 10), Views.dp(this, 3));
+    value.setBackground(Views.rounded(this, ink(R.color.op_primary_container), UiSpec.PILL_RADIUS));
+    value.setPadding(
+        Views.dp(this, UiSpec.GROUP_GAP), Views.dp(this, UiSpec.GROUP_GAP),
+        Views.dp(this, UiSpec.GROUP_GAP), Views.dp(this, UiSpec.GROUP_GAP));
     head.addView(value, new LinearLayout.LayoutParams(-2, -2));
     LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
-    hp.setMargins(0, Views.dp(this, 12), 0, Views.dp(this, 2));
+    hp.setMargins(0, Views.dp(this, UiSpec.TWO), 0, Views.dp(this, UiSpec.GROUP_GAP));
     card.addView(head, hp);
 
     final SeekBar bar = new SeekBar(this);
@@ -2836,9 +2809,7 @@ public final class MainActivity extends Activity {
   }
 
   private void buildClipboardCard(LinearLayout page) {
-    LinearLayout card = Views.card(page);
-    Views.cardHeader(
-        card, Lang.t("clip_sec_overline"), Lang.t("clip_sec_title"), Lang.t("clip_sec_summary"));
+    LinearLayout card = Views.section(page, Lang.t("clip_sec_title"));
 
     final EditText input =
         editField(
@@ -2871,14 +2842,14 @@ public final class MainActivity extends Activity {
     Views.button(getRow, Lang.t("clip_get_btn"), this::fetchClipboard);
 
     // ---- v0.0.4 quick URL chips (Unified Remote custom actions benchmark) ----
-    Views.divider(card);
-    Views.caption(card, Lang.t("chips_url_sec"));
+    LinearLayout more = Views.disclosure(card, Lang.t("more_details"), "clip_more", false);
+    Views.caption(more, Lang.t("chips_url_sec"));
     List<QuickChips.Chip> urlChips = QuickChips.urls(chips);
     if (urlChips.isEmpty()) {
-      Views.caption(card, Lang.t("chips_url_empty"));
+      Views.caption(more, Lang.t("chips_url_empty"));
     } else {
       for (int start = 0; start < urlChips.size(); start += 4) {
-        LinearLayout row = hrow(card, start == 0 ? 2 : 0);
+        LinearLayout row = hrow(more, start == 0 ? 2 : 0);
         int end = Math.min(start + 4, urlChips.size());
         for (int i = start; i < end; i++) {
           final QuickChips.Chip chip = urlChips.get(i);
@@ -2892,19 +2863,19 @@ public final class MainActivity extends Activity {
         }
         for (int i = end - start; i < 4; i++) addSpacer(row);
       }
-      Views.caption(card, Lang.t("chips_url_hint"));
+      Views.caption(more, Lang.t("chips_url_hint"));
     }
-    LinearLayout chipAddRow = Views.actions(card);
+    LinearLayout chipAddRow = Views.actions(more);
     Views.button(
         chipAddRow,
         Lang.t("chips_url_add_btn"),
         () -> saveUrlChipFromInput(input.getText() == null ? "" : input.getText().toString()));
 
-    Views.divider(card);
-    Views.caption(card, Lang.t("clip_history_title"));
+    Views.divider(more);
+    Views.caption(more, Lang.t("clip_history_title"));
     List<String> history = ClipHistory.decode(RemotePrefs.historyRaw(this));
     if (history.isEmpty()) {
-      Views.caption(card, Lang.t("clip_history_empty"));
+      Views.caption(more, Lang.t("clip_history_empty"));
     } else {
       for (final String item : history) {
         TextView t = new TextView(this);
@@ -2915,11 +2886,11 @@ public final class MainActivity extends Activity {
         t.setEllipsize(TextUtils.TruncateAt.END);
         t.setMinHeight(Views.dp(this, UiScale.HISTORY_ROW_MIN_DP));
         t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setPadding(Views.dp(this, 10), 0, Views.dp(this, 10), 0);
+        t.setPadding(Views.dp(this, UiSpec.TWO), 0, Views.dp(this, UiSpec.TWO), 0);
         t.setBackground(
             new android.graphics.drawable.RippleDrawable(
                 ColorStateList.valueOf(ink(R.color.op_outline)),
-                Views.rounded(this, ink(R.color.op_surface_high), 12),
+                Views.rounded(this, ink(R.color.op_surface_high), UiSpec.INNER_RADIUS),
                 null));
         t.setContentDescription(Lang.f("clip_history_item_a11y", item));
         t.setOnClickListener(
@@ -2928,8 +2899,8 @@ public final class MainActivity extends Activity {
               render();
             });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(0, Views.dp(this, 6), 0, 0);
-        card.addView(t, lp);
+        lp.setMargins(0, Views.dp(this, UiSpec.GROUP_GAP), 0, 0);
+        more.addView(t, lp);
       }
     }
   }
@@ -3005,17 +2976,15 @@ public final class MainActivity extends Activity {
         });
   }
 
+  // v0.1.18 minimal layout: the modifier caption (keylock_caption) and verbose hint are gone;
+  // the armed state is shown on the modifier pills themselves (KeyLock.modHintText stays unused).
   private void buildKeyboardCard(LinearLayout page) {
-    LinearLayout card = Views.card(page);
-    Views.cardHeader(card, "KEYBOARD", Lang.t("key_sec_title"), Lang.t("key_sec_summary"));
+    LinearLayout card = Views.section(page, Lang.t("key_sec_title"));
     // ---- v0.1.13 one-line shortcut presets + multi-monitor presets ----
-    Views.caption(card, Lang.t("preset_sec"));
     LinearLayout quickPresetRow = presetStrip(card);
     for (ShortcutPresets.Preset p : ShortcutPresets.quick()) addPresetButton(quickPresetRow, p);
-    Views.caption(card, Lang.t("preset_monitor_sec"));
     LinearLayout monitorPresetRow = presetStrip(card);
     for (ShortcutPresets.Preset p : ShortcutPresets.monitor()) addPresetButton(monitorPresetRow, p);
-    Views.caption(card, Lang.t("preset_monitor_hint"));
     Views.divider(card);
     final EditText input =
         editField(
@@ -3040,7 +3009,7 @@ public final class MainActivity extends Activity {
           }
         });
     LinearLayout typeRow = Views.actions(card);
-    Views.primaryButton(
+    Views.button(
         typeRow,
         Lang.t("key_type_btn"),
         () -> {
@@ -3057,8 +3026,7 @@ public final class MainActivity extends Activity {
         });
 
     // ---- v0.0.4 modifier lock: arm Ctrl / Shift / Alt / Win, then a key sends the combo ----
-    Views.caption(card, Lang.t("keylock_caption"));
-    LinearLayout modRow = hrow(card, 2);
+    LinearLayout modRow = hrow(card, 8);
     final String canonMods = KeyLock.normalize(modifierLock);
     for (final String mod : KeyLock.ORDER) {
       final boolean on = modArmed(canonMods, mod);
@@ -3069,7 +3037,6 @@ public final class MainActivity extends Activity {
       mb.setContentDescription(
           Lang.f("keylock_mod_a11y", modLabel(mod), Lang.t(on ? "pill_on" : "pill_off")));
     }
-    Views.caption(card, modHintText());
     if (!canonMods.isEmpty()) {
       LinearLayout clearRow = Views.actions(card);
       Views.button(clearRow, Lang.t("keylock_clear"), () -> clearModifierLock(true));
@@ -3123,12 +3090,12 @@ public final class MainActivity extends Activity {
 
     // ---- v0.0.4 quick shortcut chips: long-press any key above to pin it here ----
     // v0.1.15: one-glance count / order line, one-tap unpin edit mode and reset-all (confirm).
-    Views.divider(card);
-    Views.caption(card, Lang.t("chips_key_sec"));
+    LinearLayout more = Views.disclosure(card, Lang.t("more_details"), "key_more", false);
+    Views.caption(more, Lang.t("chips_key_sec"));
     List<QuickChips.Chip> keyChips = QuickChips.keys(chips);
     if (keyChips.isEmpty()) {
       chipEditMode = false;
-      Views.caption(card, Lang.t("chips_key_empty"));
+      Views.caption(more, Lang.t("chips_key_empty"));
     } else {
       TextView keyChipOrder =
           Views.caption(
@@ -3140,9 +3107,9 @@ public final class MainActivity extends Activity {
                   QuickChips.keyOrder(keyChips, " → ")));
       // Wraps inside the card at 360dp and tablet landscape (no singleLine / ellipsize).
       keyChipOrder.setContentDescription(keyChipOrder.getText());
-      if (chipEditMode) Views.caption(card, Lang.t("chips_key_edit_hint"));
+      if (chipEditMode) Views.caption(more, Lang.t("chips_key_edit_hint"));
       for (int start = 0; start < keyChips.size(); start += 4) {
-        LinearLayout row = hrow(card, start == 0 ? 2 : 0);
+        LinearLayout row = hrow(more, start == 0 ? 2 : 0);
         int end = Math.min(start + 4, keyChips.size());
         for (int i = start; i < end; i++) {
           final QuickChips.Chip chip = keyChips.get(i);
@@ -3166,7 +3133,7 @@ public final class MainActivity extends Activity {
         }
         for (int i = end - start; i < 4; i++) addSpacer(row);
       }
-      LinearLayout keyChipManageRow = Views.actions(card);
+      LinearLayout keyChipManageRow = Views.actions(more);
       Views.button(
           keyChipManageRow,
           Lang.t(chipEditMode ? "chips_key_edit_done" : "chips_key_edit_btn"),
@@ -3177,7 +3144,7 @@ public final class MainActivity extends Activity {
           });
       Views.button(keyChipManageRow, Lang.t("chips_reset_btn"), this::confirmResetKeyChips);
     }
-    Views.caption(card, Lang.t("chips_key_hint"));
+    Views.caption(more, Lang.t("chips_key_hint"));
 
     // ---- v0.0.4 letters/digits for modifier combos (Ctrl+A, Shift+Tab…), collapsed by default ----
     LinearLayout letters = Views.disclosure(card, Lang.t("keylock_letters"), "key_letters", false);
@@ -3214,7 +3181,7 @@ public final class MainActivity extends Activity {
     b.setBackground(
         new android.graphics.drawable.RippleDrawable(
             ColorStateList.valueOf(0x33000000),
-            Views.rounded(this, ink(on ? R.color.op_primary : R.color.op_primary_container), 14),
+            Views.rounded(this, ink(on ? R.color.op_primary : R.color.op_primary_container), UiSpec.INNER_RADIUS),
             null));
   }
 
@@ -3406,9 +3373,10 @@ public final class MainActivity extends Activity {
   }
 
   private void buildPowerCard(LinearLayout page) {
-    LinearLayout card = Views.card(page);
-    Views.cardHeader(card, "POWER", Lang.t("power_sec_title"), Lang.t("power_sec_summary"));
-    LinearLayout r1 = hrow(card, 8);
+    // v0.1.18: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
+    // on the main remote surface.
+    LinearLayout card = Views.disclosure(page, Lang.t("more_details"), "media_power", false);
+    LinearLayout r1 = hrow(card, 0);
     Views.button(r1, Lang.t("power_lock"), () -> powerTap("lock", Lang.t("power_lock")));
     Views.button(r1, Lang.t("power_screen_off"), () -> powerTap("screen_off", Lang.t("power_screen_off")));
     Views.button(r1, Lang.t("power_sleep"), () -> powerTap("sleep", Lang.t("power_sleep")));
@@ -3457,7 +3425,7 @@ public final class MainActivity extends Activity {
   // ---------------------------------------------------------------- TAB 3: 연결 · 설정
 
   private void buildSettingsPage(LinearLayout page) {
-    Views.header(page, Lang.t("settings_title"), Lang.t("settings_summary"), null);
+    Views.header(page, Lang.t("settings_title"), null, null);
     buildConnCard(page);
     buildPadSettingsCard(page);
     buildThemeCard(page);
@@ -3528,7 +3496,7 @@ public final class MainActivity extends Activity {
       sub.setSingleLine(false);
       sub.setMaxLines(2);
       LinearLayout.LayoutParams spp = new LinearLayout.LayoutParams(-1, -2);
-      spp.setMargins(0, Views.dp(this, 2), 0, 0);
+      spp.setMargins(0, Views.dp(this, UiSpec.GROUP_GAP), 0, 0);
       words.addView(sub, spp);
       LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(0, -2, 1f);
       wp.setMargins(0, 0, Views.dp(this, UiScale.ACCORDION_GAP_DP), 0);
@@ -3538,8 +3506,8 @@ public final class MainActivity extends Activity {
       row.addView(name, new LinearLayout.LayoutParams(-2, -2));
       LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, -2, 1f);
       sp.setMargins(
-          Views.dp(this, UiScale.ACCORDION_GAP_DP + 2), 0,
-          Views.dp(this, UiScale.ACCORDION_GAP_DP + 2), 0);
+          Views.dp(this, UiScale.ACCORDION_GAP_DP), 0,
+          Views.dp(this, UiScale.ACCORDION_GAP_DP), 0);
       row.addView(sub, sp);
       LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
       cp.setMargins(Views.dp(this, UiScale.ACCORDION_CUE_GAP_DP), 0, 0, 0);
@@ -3553,7 +3521,7 @@ public final class MainActivity extends Activity {
       line.setBackgroundColor(ink(R.color.op_outline));
       LinearLayout.LayoutParams lp =
           new LinearLayout.LayoutParams(-1, Math.max(1, Views.dp(this, 1)));
-      lp.setMargins(0, Views.dp(this, 10), 0, Views.dp(this, 4));
+      lp.setMargins(0, Views.dp(this, UiSpec.TWO), 0, 0);
       card.addView(line, lp);
     }
     return card;
@@ -3623,78 +3591,6 @@ public final class MainActivity extends Activity {
     LinearLayout card =
         settingsGroupCard(page, "conn", Lang.t("conn_sec_title"), settingsGroupSubtitle("conn"));
     if (!"conn".equals(settingsGroup)) return;
-    Views.caption(card, Lang.t("conn_sec_summary"));
-
-    // ---- v0.0.3 saved PC profiles: one tap switches host / port / token / MAC.
-    Views.caption(card, Lang.t("profile_sec"));
-    if (profiles.isEmpty()) {
-      Views.body(card, Lang.t("profile_empty"));
-    } else {
-      // v0.0.8: one-line summary — "저장됨 3개 · 최근 연결: 집 PC (방금 전)".
-      profileSummaryView =
-          Views.caption(
-              card, ProfileStatus.summary(profiles, profileStatuses, System.currentTimeMillis()));
-      final int cols =
-          NarrowLayout.languageColumns(getResources().getConfiguration().screenWidthDp);
-      for (int start = 0; start < profiles.size(); start += cols) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
-        rp.setMargins(0, Views.dp(this, start == 0 ? 6 : 4), 0, 0);
-        card.addView(row, rp);
-        int end = Math.min(start + cols, profiles.size());
-        for (int i = start; i < end; i++) {
-          final PcProfiles.Profile profile = profiles.get(i);
-          final boolean selected = profileMatchesInputs(profile);
-          LinearLayout cell =
-              Views.langChoiceCell(row, profile.displayLabel(), selected, () -> applyProfile(profile));
-          cell.setContentDescription(
-              Lang.f(
-                  selected ? "a11y_profile_selected" : "a11y_profile_unselected",
-                  profile.displayLabel()));
-        }
-        for (int i = end - start; i < cols; i++) {
-          row.addView(new View(this), new LinearLayout.LayoutParams(0, -2, 1f));
-        }
-      }
-      Views.caption(card, Lang.t("profile_caption"));
-      // v0.0.4: each saved PC's last success / failure (stored newest first in profileStatuses).
-      // v0.0.7: the same caption also shows the server version and GET /api/ping RTT (ms).
-      long nowMs = System.currentTimeMillis();
-      for (PcProfiles.Profile p : profiles) {
-        ProfileStatus.Entry st = ProfileStatus.find(profileStatuses, p.host, p.port);
-        if (st == null) continue;
-        String text = ProfileStatus.caption(st, nowMs);
-        if (text.isEmpty()) continue;
-        TextView line = Views.caption(card, "• " + p.displayLabel() + " — " + text);
-        line.setSingleLine(true);
-        line.setEllipsize(TextUtils.TruncateAt.END);
-      }
-      // v0.1.10: each saved PC's pairing token is masked in the profile summary unless the
-      // user explicitly revealed tokens (ab••••yz / a•••• / ••••).
-      for (PcProfiles.Profile p : profiles) {
-        String tokenPreview = SecretMask.preview(p.token, tokenRevealed);
-        if (tokenPreview.isEmpty()) continue;
-        TextView tokenLine =
-            Views.caption(card, Lang.f("profile_token_line", p.displayLabel(), tokenPreview));
-        tokenLine.setSingleLine(true);
-        tokenLine.setEllipsize(TextUtils.TruncateAt.END);
-      }
-    }
-    LinearLayout profileRow = Views.actions(card);
-    Views.button(profileRow, Lang.t("profile_save_btn"), this::saveCurrentProfile);
-    PcProfiles.Profile activeProfile = matchingProfile();
-    if (activeProfile != null) {
-      // v0.0.7: one-tap edit (rename / change host + port) and duplicate for the active profile.
-      Views.button(
-          profileRow, Lang.t("profile_edit_btn"), () -> showProfileEditDialog(activeProfile, false));
-      Views.button(profileRow, Lang.t("profile_duplicate_btn"), () -> duplicateProfile(activeProfile));
-      Views.dangerButton(
-          profileRow,
-          Lang.f("profile_delete_btn", activeProfile.displayLabel()),
-          () -> confirmDeleteProfile(activeProfile));
-    }
-    Views.divider(card);
 
     fieldLabel(card, "IP");
     hostField =
@@ -3793,11 +3689,92 @@ public final class MainActivity extends Activity {
         Views.button(tokenRow, Lang.t("token_copy_btn"), () -> copyTokenFromButton(tokenButtons[1]));
     tokenPreviewView = Views.caption(card, tokenPreviewText());
 
+    LinearLayout mainRow = Views.actions(card);
+    Views.primaryButton(mainRow, Lang.t("conn_connect"), this::connectFromInputs);
+    Views.button(mainRow, Lang.t("conn_disconnect"), this::disconnect);
+    LinearLayout testRow = Views.actions(card);
+    Views.button(testRow, Lang.t("conn_test"), () -> verifyConnection(true, null));
+
+    // v0.1.18 minimal settings: saved PCs, MAC/Wake-on-LAN, status, diagnostics, backup and
+    // notes sit in the collapsible 자세히 보기 so the connection group opens to just the
+    // three fields and the primary 연결 button.
+    LinearLayout more = Views.disclosure(card, Lang.t("more_details"), "conn_more", false);
+    // ---- v0.0.3 saved PC profiles: one tap switches host / port / token / MAC.
+    Views.caption(more, Lang.t("profile_sec"));
+    if (profiles.isEmpty()) {
+      Views.body(more, Lang.t("profile_empty"));
+    } else {
+      // v0.0.8: one-line summary — "저장됨 3개 · 최근 연결: 집 PC (방금 전)".
+      profileSummaryView =
+          Views.caption(
+              more, ProfileStatus.summary(profiles, profileStatuses, System.currentTimeMillis()));
+      final int cols =
+          NarrowLayout.languageColumns(getResources().getConfiguration().screenWidthDp);
+      for (int start = 0; start < profiles.size(); start += cols) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+        rp.setMargins(0, Views.dp(this, start == 0 ? 6 : 4), 0, 0);
+        more.addView(row, rp);
+        int end = Math.min(start + cols, profiles.size());
+        for (int i = start; i < end; i++) {
+          final PcProfiles.Profile profile = profiles.get(i);
+          final boolean selected = profileMatchesInputs(profile);
+          LinearLayout cell =
+              Views.langChoiceCell(row, profile.displayLabel(), selected, () -> applyProfile(profile));
+          cell.setContentDescription(
+              Lang.f(
+                  selected ? "a11y_profile_selected" : "a11y_profile_unselected",
+                  profile.displayLabel()));
+        }
+        for (int i = end - start; i < cols; i++) {
+          row.addView(new View(this), new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+      }
+      Views.caption(more, Lang.t("profile_caption"));
+      // v0.0.4: each saved PC's last success / failure (stored newest first in profileStatuses).
+      // v0.0.7: the same caption also shows the server version and GET /api/ping RTT (ms).
+      long nowMs = System.currentTimeMillis();
+      for (PcProfiles.Profile p : profiles) {
+        ProfileStatus.Entry st = ProfileStatus.find(profileStatuses, p.host, p.port);
+        if (st == null) continue;
+        String text = ProfileStatus.caption(st, nowMs);
+        if (text.isEmpty()) continue;
+        TextView line = Views.caption(more, "• " + p.displayLabel() + " — " + text);
+        line.setSingleLine(true);
+        line.setEllipsize(TextUtils.TruncateAt.END);
+      }
+      // v0.1.10: each saved PC's pairing token is masked in the profile summary unless the
+      // user explicitly revealed tokens (ab••••yz / a•••• / ••••).
+      for (PcProfiles.Profile p : profiles) {
+        String tokenPreview = SecretMask.preview(p.token, tokenRevealed);
+        if (tokenPreview.isEmpty()) continue;
+        TextView tokenLine =
+            Views.caption(more, Lang.f("profile_token_line", p.displayLabel(), tokenPreview));
+        tokenLine.setSingleLine(true);
+        tokenLine.setEllipsize(TextUtils.TruncateAt.END);
+      }
+    }
+    LinearLayout profileRow = Views.actions(more);
+    Views.button(profileRow, Lang.t("profile_save_btn"), this::saveCurrentProfile);
+    PcProfiles.Profile activeProfile = matchingProfile();
+    if (activeProfile != null) {
+      // v0.0.7: one-tap edit (rename / change host + port) and duplicate for the active profile.
+      Views.button(
+          profileRow, Lang.t("profile_edit_btn"), () -> showProfileEditDialog(activeProfile, false));
+      Views.button(profileRow, Lang.t("profile_duplicate_btn"), () -> duplicateProfile(activeProfile));
+      Views.dangerButton(
+          profileRow,
+          Lang.f("profile_delete_btn", activeProfile.displayLabel()),
+          () -> confirmDeleteProfile(activeProfile));
+    }
+    Views.divider(more);
+
     // ---- v0.0.3 MAC address + Wake-on-LAN (optional, pure-Java UDP broadcast on port 9).
-    fieldLabel(card, Lang.t("mac_label"));
+    fieldLabel(more, Lang.t("mac_label"));
     macField =
         editField(
-            card,
+            more,
             macText,
             Lang.t("mac_hint"),
             InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
@@ -3817,12 +3794,12 @@ public final class MainActivity extends Activity {
             macText = s == null ? "" : s.toString();
           }
         });
-    LinearLayout wolRow = Views.actions(card);
+    LinearLayout wolRow = Views.actions(more);
     Views.button(wolRow, Lang.t("wol_btn"), this::wakePc);
-    Views.caption(card, Lang.t("wol_caption"));
+    Views.caption(more, Lang.t("wol_caption"));
     if (wolNotice != null && !wolNotice.isEmpty()) {
       Views.callout(
-          card,
+          more,
           wolNoticeError ? Views.Tone.WARNING : Views.Tone.SUCCESS,
           Lang.t("wol_guide_title"),
           wolNotice);
@@ -3840,19 +3817,19 @@ public final class MainActivity extends Activity {
     connPillView = Views.pill(this, statusBool(), statusText());
     statusRow.addView(connPillView, new LinearLayout.LayoutParams(-2, -2));
     LinearLayout.LayoutParams srp = new LinearLayout.LayoutParams(-1, -2);
-    srp.setMargins(0, Views.dp(this, 10), 0, 0);
-    card.addView(statusRow, srp);
+    srp.setMargins(0, Views.dp(this, UiSpec.TWO), 0, 0);
+    more.addView(statusRow, srp);
     // v0.0.4: "마지막 성공: 3분 전" for the host:port currently in the fields.
     // v0.1.10: a clean last-connection stamp ("마지막 연결 · 오늘 01:20" / "연결 기록 없음").
     ProfileStatus.Entry activeStat = currentStatusEntry();
     connLastConnectedView =
         Views.caption(
-            card,
+            more,
             ConnectionRecovery.lastConnectedText(
                 System.currentTimeMillis(), activeStat == null ? 0L : activeStat.lastOkMs));
-    connLastView = Views.caption(card, connLastText());
+    connLastView = Views.caption(more, connLastText());
     // v0.1.14: one-line connection quality / failure hint under the last-connection lines.
-    connQualityView = Views.caption(card, qualityLine());
+    connQualityView = Views.caption(more, qualityLine());
     connQualityView.setTextColor(ink(R.color.op_text_secondary));
     connQualityView.setLineSpacing(0, 1.18f);
     applyQualityText(connQualityView);
@@ -3861,10 +3838,10 @@ public final class MainActivity extends Activity {
       // firewall / Wake-on-LAN when a MAC is saved / retry).
       ConnectionRecovery.Plan plan =
           ConnectionRecovery.planForStep(recoveryStep, lastErrorTag, hasSavedMac());
-      Views.callout(card, Views.Tone.WARNING, plan.title, plan.body);
-      LinearLayout recoveryRow = Views.actions(card);
+      Views.callout(more, Views.Tone.WARNING, plan.title, plan.body);
+      LinearLayout recoveryRow = Views.actions(more);
       Button recoverBtn =
-          Views.primaryButton(
+          Views.button(
               recoveryRow,
               Lang.t(recoveryBusy ? "recover_busy" : "recover_btn"),
               () -> {
@@ -3878,7 +3855,7 @@ public final class MainActivity extends Activity {
     }
     if (serverOutdated()) {
       Views.callout(
-          card,
+          more,
           Views.Tone.WARNING,
           Lang.t("server_outdated_title"),
           Lang.f(
@@ -3889,12 +3866,7 @@ public final class MainActivity extends Activity {
               RemoteProtocol.MIN_SERVER_COMPAT));
     }
 
-    LinearLayout mainRow = Views.actions(card);
-    Views.primaryButton(mainRow, Lang.t("conn_connect"), this::connectFromInputs);
-    Views.button(mainRow, Lang.t("conn_disconnect"), this::disconnect);
-    LinearLayout testRow = Views.actions(card);
-    Views.button(testRow, Lang.t("conn_test"), () -> verifyConnection(true, null));
-    LinearLayout cmdRow = Views.actions(card);
+    LinearLayout cmdRow = Views.actions(more);
     // v0.1.4: the copy buttons flip to "✓ 복사됨" for COPY_FEEDBACK_MS on success.
     final Button[] cmdButtons = new Button[2];
     cmdButtons[0] =
@@ -3904,37 +3876,37 @@ public final class MainActivity extends Activity {
         Views.button(cmdRow, Lang.t("conn_diag_btn"), () -> copyConnectionDiagnostics(cmdButtons[1]));
     // v0.1.10: structured, redacted diagnostic report (token / auth header / pairing URL secret
     // removed, MAC and private IP suffixes masked).
-    LinearLayout reportRow = Views.actions(card);
+    LinearLayout reportRow = Views.actions(more);
     final Button[] reportButtons = new Button[1];
     reportButtons[0] =
         Views.button(
             reportRow, Lang.t("diag_export_btn"), () -> copyDiagnosticReport(reportButtons[0]));
 
     // ---- v0.0.5 JSON backup: PC profiles + quick chips + trackpad settings (tokens opt-in) ----
-    Views.divider(card);
-    Views.caption(card, Lang.t("backup_sec"));
-    Views.caption(card, Lang.t("backup_caption"));
+    Views.divider(more);
+    Views.caption(more, Lang.t("backup_sec"));
+    Views.caption(more, Lang.t("backup_caption"));
     // v0.1.5: one-line status — last JSON backup time (with age) and the saved PC count.
     // v0.1.6: also "지금과 같음" / "이후 변경됨" against the setup saved at that export.
     Views.caption(
-        card,
+        more,
         RemoteBackup.lastBackupLine(
             RemotePrefs.lastBackupMs(this),
             profiles.size(),
             System.currentTimeMillis(),
             RemoteBackup.backupChangeState(RemotePrefs.lastBackupSignature(this), currentBackup())));
     Views.toggleRow(
-        card,
+        more,
         Lang.t("backup_tokens_title"),
         Lang.t("backup_tokens_sub"),
         backupIncludeTokens,
         (bv, checked) -> backupIncludeTokens = checked);
-    LinearLayout backupRow = Views.actions(card);
+    LinearLayout backupRow = Views.actions(more);
     Views.button(backupRow, Lang.t("backup_export_btn"), this::startBackupExport);
     Views.button(backupRow, Lang.t("backup_import_btn"), this::startBackupImport);
     if (backupNotice != null && !backupNotice.isEmpty()) {
       Views.callout(
-          card,
+          more,
           backupNoticeError || backupNoticeWarning ? Views.Tone.WARNING : Views.Tone.SUCCESS,
           Lang.t(backupNoticeError ? "backup_reject_title" : "backup_result_title"),
           backupNotice);
@@ -3942,9 +3914,9 @@ public final class MainActivity extends Activity {
 
     RemoteLink.Target parsed = RemoteLink.parsePairingLink(hostText);
     if (parsed.hasHost() && !RemoteLink.isLanHost(parsed.host)) {
-      Views.callout(card, Views.Tone.WARNING, null, Lang.t("conn_caption_lan_warn"));
+      Views.callout(more, Views.Tone.WARNING, null, Lang.t("conn_caption_lan_warn"));
     }
-    Views.caption(card, Lang.t("conn_caption_trusted"));
+    Views.caption(more, Lang.t("conn_caption_trusted"));
   }
 
   /**
@@ -3979,7 +3951,7 @@ public final class MainActivity extends Activity {
         null,
         Lang.f("app_info_perms_pill", AppFacts.permissionCount()));
     ViewGroup chipsRow = Views.chipFlow(this);
-    chipsRow.setPadding(0, Views.dp(this, 2), 0, 0);
+    chipsRow.setPadding(0, Views.dp(this, UiSpec.GROUP_GAP), 0, 0);
     card.addView(chipsRow, new LinearLayout.LayoutParams(-1, -2));
     for (String permission : AppFacts.PERMISSIONS) {
       chipsRow.addView(
@@ -4684,7 +4656,6 @@ public final class MainActivity extends Activity {
     LinearLayout card =
         settingsGroupCard(page, "pad", Lang.t("padset_sec_title"), settingsGroupSubtitle("pad"));
     if (!"pad".equals(settingsGroup)) return;
-    Views.caption(card, Lang.t("padset_sec_summary"));
     addSensitivitySlider(
         card,
         Lang.t("padset_cursor_label"),
@@ -4737,7 +4708,6 @@ public final class MainActivity extends Activity {
     LinearLayout card =
         settingsGroupCard(page, "theme", Lang.t("theme_title"), settingsGroupSubtitle("theme"));
     if (!"theme".equals(settingsGroup)) return;
-    Views.caption(card, Lang.t("theme_summary"));
     final String mode = ThemePreference.mode(this);
     LinearLayout row = new LinearLayout(this);
     row.setOrientation(LinearLayout.HORIZONTAL);
@@ -4748,7 +4718,6 @@ public final class MainActivity extends Activity {
     Views.langChoiceCell(row, Lang.t("theme_light"), ThemeMode.LIGHT.equals(mode), () -> onThemeModeChoice(ThemeMode.LIGHT));
     LinearLayout autoRow = new LinearLayout(this);
     autoRow.setOrientation(LinearLayout.VERTICAL);
-    autoRow.setPadding(Views.dp(this, 3), 0, Views.dp(this, 3), 0);
     card.addView(autoRow, new LinearLayout.LayoutParams(-1, -2));
     Views.langChoiceCell(autoRow, Lang.t("theme_auto"), ThemeMode.SYSTEM.equals(mode), () -> onThemeModeChoice(ThemeMode.SYSTEM));
     Views.caption(card, Lang.t("theme_auto_hint"));
@@ -4771,7 +4740,6 @@ public final class MainActivity extends Activity {
     LinearLayout card =
         settingsGroupCard(page, "glass", Lang.t("glass_title"), settingsGroupSubtitle("glass"));
     if (!"glass".equals(settingsGroup)) return;
-    Views.caption(card, Lang.t("glass_summary"));
     addGlassSlider(
         card,
         Lang.t("glass_dock_label"),
@@ -4789,7 +4757,6 @@ public final class MainActivity extends Activity {
         "a11y_glass_card_slider",
         "a11y_glass_card_value",
         false);
-    Views.caption(card, Lang.t("glass_caption"));
   }
 
   private void addGlassSlider(
@@ -4812,7 +4779,7 @@ public final class MainActivity extends Activity {
     name.setMaxLines(2);
     name.setEllipsize(TextUtils.TruncateAt.END);
     LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1f);
-    np.setMargins(0, 0, Views.dp(this, 10), 0);
+    np.setMargins(0, 0, Views.dp(this, UiSpec.TWO), 0);
     head.addView(name, np);
 
     final TextView value = new TextView(this);
@@ -4820,14 +4787,16 @@ public final class MainActivity extends Activity {
     value.setTextSize(Views.BODY);
     value.setTypeface(Views.medium());
     value.setTextColor(ink(R.color.op_primary));
-    value.setBackground(Views.rounded(this, ink(R.color.op_primary_container), 999));
-    value.setPadding(Views.dp(this, 10), Views.dp(this, 3), Views.dp(this, 10), Views.dp(this, 3));
+    value.setBackground(Views.rounded(this, ink(R.color.op_primary_container), UiSpec.PILL_RADIUS));
+    value.setPadding(
+        Views.dp(this, UiSpec.GROUP_GAP), Views.dp(this, UiSpec.GROUP_GAP),
+        Views.dp(this, UiSpec.GROUP_GAP), Views.dp(this, UiSpec.GROUP_GAP));
     value.setSingleLine(true);
     value.setGravity(Gravity.CENTER);
     value.setContentDescription(Lang.f(a11yValueKey, GlassOpacity.label(saved)));
     head.addView(value, new LinearLayout.LayoutParams(-2, -2));
     LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
-    hp.setMargins(0, Views.dp(this, first ? 10 : 0), 0, Views.dp(this, 2));
+    hp.setMargins(0, Views.dp(this, first ? UiSpec.TWO : 0), 0, Views.dp(this, UiSpec.GROUP_GAP));
     card.addView(head, hp);
 
     final SeekBar bar = new SeekBar(this);
@@ -4849,7 +4818,7 @@ public final class MainActivity extends Activity {
     clear.setGravity(Gravity.END);
     ends.addView(clear, new LinearLayout.LayoutParams(0, -2, 1f));
     LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-1, -2);
-    ep.setMargins(0, 0, 0, Views.dp(this, 2));
+    ep.setMargins(0, 0, 0, Views.dp(this, UiSpec.GROUP_GAP));
     card.addView(ends, ep);
 
     bar.setOnSeekBarChangeListener(
@@ -4902,7 +4871,6 @@ public final class MainActivity extends Activity {
     LinearLayout card =
         settingsGroupCard(page, "icon", Lang.t("icon_title"), settingsGroupSubtitle("icon"));
     if (!"icon".equals(settingsGroup)) return;
-    Views.caption(card, Lang.t("icon_summary"));
     final int columns =
         NarrowLayout.iconColumns(getResources().getConfiguration().screenWidthDp);
     final List<IconChoice.Option> options = IconChoice.options();
@@ -4910,7 +4878,6 @@ public final class MainActivity extends Activity {
       LinearLayout row = new LinearLayout(this);
       row.setOrientation(LinearLayout.HORIZONTAL);
       LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
-      rp.setMargins(0, Views.dp(this, start == 0 ? 6 : 4), 0, 0);
       card.addView(row, rp);
       int end = Math.min(start + columns, options.size());
       for (int i = start; i < end; i++) {
@@ -4969,13 +4936,11 @@ public final class MainActivity extends Activity {
     LinearLayout card =
         settingsGroupCard(page, "lang", Lang.t("lang_title"), settingsGroupSubtitle("lang"));
     if (!"lang".equals(settingsGroup)) return;
-    Views.caption(card, Lang.t("lang_summary"));
     final String saved = Languages.saved(this);
     LinearLayout autoRow = new LinearLayout(this);
     autoRow.setOrientation(LinearLayout.VERTICAL);
-    autoRow.setPadding(Views.dp(this, 3), 0, Views.dp(this, 3), 0);
     LinearLayout.LayoutParams arp = new LinearLayout.LayoutParams(-1, -2);
-    arp.setMargins(0, Views.dp(this, 8), 0, 0);
+    arp.setMargins(0, Views.dp(this, UiSpec.GROUP_GAP), 0, 0);
     card.addView(autoRow, arp);
     Views.langChoiceCell(autoRow, Lang.t("lang_auto"), Lang.AUTO.equals(saved), () -> onLanguageChoice(Lang.AUTO));
     final List<String> supported = Lang.SUPPORTED;
@@ -4985,7 +4950,6 @@ public final class MainActivity extends Activity {
       LinearLayout row = new LinearLayout(this);
       row.setOrientation(LinearLayout.HORIZONTAL);
       LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
-      rp.setMargins(0, Views.dp(this, 12), 0, 0);
       card.addView(row, rp);
       for (int i = start; i < start + columns && i < supported.size(); i++) {
         final String code = supported.get(i);
@@ -5011,7 +4975,6 @@ public final class MainActivity extends Activity {
     LinearLayout card =
         settingsGroupCard(page, "update", Lang.t("update_title"), settingsGroupSubtitle("update"));
     if (!"update".equals(settingsGroup)) return;
-    Views.caption(card, Lang.t("update_summary"));
 
     Views.toggleRow(
         card,
@@ -5443,7 +5406,7 @@ public final class MainActivity extends Activity {
   private void addBusyRow(LinearLayout parent, String text) {
     LinearLayout busyRow = new LinearLayout(this);
     busyRow.setGravity(Gravity.CENTER_VERTICAL);
-    busyRow.setPadding(0, Views.dp(this, 4), 0, Views.dp(this, 4));
+    busyRow.setPadding(0, Views.dp(this, UiSpec.GROUP_GAP), 0, Views.dp(this, UiSpec.GROUP_GAP));
     ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
     pb.setIndeterminateTintList(ColorStateList.valueOf(ink(R.color.op_primary)));
     busyRow.addView(pb, new LinearLayout.LayoutParams(Views.dp(this, 24), Views.dp(this, 24)));
@@ -5455,7 +5418,7 @@ public final class MainActivity extends Activity {
     bt.setTypeface(Views.medium());
     bt.setTextColor(ink(R.color.op_primary));
     LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
-    bp.setMargins(Views.dp(this, 10), 0, 0, 0);
+    bp.setMargins(Views.dp(this, UiSpec.TWO), 0, 0, 0);
     busyRow.addView(bt, bp);
     parent.addView(busyRow);
   }

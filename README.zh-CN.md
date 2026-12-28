@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 最新版本：**v0.1.17**（`versionCode 27`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.17.apk`、`PadRemote-0.1.17.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.1.18**（`versionCode 28`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.18.apk`、`PadRemote-0.1.18.apk.sha256`、`PadRemote-pc-server.zip`
 - 签名证书指纹（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，仅 v3）
-- v0.1.17 变更：深度审计地址计划（`AccessPlan`）与回环 QR 隐藏——`--host` 支持 IPv6 缩写/作用域/大小写/空白，`/setup` 增加 Host/Origin 防护（阻止 DNS 重绑定与本地代理泄露令牌），将 Docker、WSL、VPN 等虚拟网卡排在物理 Wi‑Fi/以太网之后，秘密遮蔽可防换行、Unicode 空格、大小写与数字后缀密钥（`token2`、`accesstoken`、`ACCESSTOKEN`）绕过。新增连接时屏幕常亮（PWA Wake Lock · Android）— [CHANGELOG.md](CHANGELOG.md)
+- v0.1.18 变更：底部标签栏改为**清澈的半透明水晶玻璃**（移除磨砂模糊，不再使用不透明选中胶囊——外胶囊与选中胶囊均为半透明玻璃 + 白色高光边框 + 顶部镜面高光，拖动 1.07× 放大、弹簧回弹与触感反馈），全面应用 Reels 1·2 九大公式（同心 28−4=24、仅 0/4dp 阴影、单一强调 CTA、一套图标、8/16/24 间距、48dp 触控、8dp 间隔），并将界面整体重设计为 **Apple TV Remote · Things 3 · Raycast 风格极简遥控器**（单行状态栏、宽大的单一玻璃触控面、无边框媒体分区、`자세히 보기`(更多) 折叠面板）。包含三项审计修复：拒绝非 ASCII `--host`、修正 Windows 网卡 PowerShell 命令、`Authorization`/`Proxy-Authorization` 请求头遮蔽 — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 在 Safari 打开二维码/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 添加到主屏幕**。
 
 ### 3) Android（OPD2515 等）
-安装 `PadRemote-0.1.17.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
+安装 `PadRemote-0.1.18.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
 
 ### 1. 触控板
 <div align="left">
@@ -106,7 +106,7 @@
 |---|---|---|
 | Windows PC 服务器 | `pc-server/` | 仅 Python 3.9+ 标准库（零第三方依赖）。通过 Win32 `ctypes` 实现真实的鼠标移动/点击/滚动、键盘、音量与媒体键、剪贴板读写、打开 URL、屏幕锁定/关闭/睡眠/重启/关机。在控制台与设置页面显示二维码和局域网 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一键启动。 |
 | iPhone 网页应用（PWA） | `pc-server/web/` | 直接由 PC 服务器托管。包含 `manifest.webmanifest`、iOS 添加到主屏幕、三个标签页（触控板 · 媒体/传输 · 连接/设置）、纯中性浅色/深色。 |
-| Android 平板应用 | `src/` → `PadRemote-0.1.17.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
+| Android 平板应用 | `src/` → `PadRemote-0.1.18.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
 
 ## PC 服务器 API（均需 `X-PadRemote-Token` 请求头）
 
