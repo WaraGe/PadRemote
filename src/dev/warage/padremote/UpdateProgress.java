@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.33 — in-app update download progress: the horizontal solid progress bar state,
+// PadRemote v0.1.34 — in-app update download progress: the horizontal solid progress bar state,
 // the immutable snapshot line (canceling · retry number · last percent) and the monotonic
 // download elapsed ms. Pure Java, no Android imports (PadCTS v1.3.14 · PayCal v0.5.9 ·
 // SmoothOS v0.5.4 parity).
 package dev.warage.padremote;
+
+import java.util.Locale;
 
 /**
  * Formats the update download progress the UPDATE card shows while the APK streams in, and the
@@ -29,9 +31,9 @@ package dev.warage.padremote;
 public final class UpdateProgress {
   private UpdateProgress() {}
 
-  /** v0.1.33: bar state while the total is unknown — the bar flows indeterminately (no fake %). */
+  /** v0.1.34: bar state while the total is unknown — the bar flows indeterminately (no fake %). */
   public static final int BAR_INDETERMINATE = -1;
-  /** v0.1.33: bar state when there is no active download or a cancel is in flight (bar hidden). */
+  /** v0.1.34: bar state when there is no active download or a cancel is in flight (bar hidden). */
   public static final int BAR_HIDDEN = -2;
 
   /** True when the total size is known (a positive Content-Length) and a real percentage exists. */
@@ -49,7 +51,7 @@ public final class UpdateProgress {
   }
 
   /**
-   * v0.1.33 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): state of the horizontal progress bar
+   * v0.1.34 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): state of the horizontal progress bar
    * under the UPDATE card's progress row — {@code 0..100} when a download is active and the
    * response declared a {@code Content-Length}, {@link #BAR_INDETERMINATE} (-1) while the total
    * is unknown, and {@link #BAR_HIDDEN} (-2) once there is no active download or the user asked
@@ -62,7 +64,7 @@ public final class UpdateProgress {
   }
 
   /**
-   * v0.1.33 (PayCal v0.5.9 · SmoothOS v0.5.4 parity): the UPDATE card's progress line built from
+   * v0.1.34 (PayCal v0.5.9 · SmoothOS v0.5.4 parity): the UPDATE card's progress line built from
    * the immutable snapshot values, so a recreated screen reads the same last percent and retry
    * number the worker recorded.
    *
@@ -94,7 +96,7 @@ public final class UpdateProgress {
   }
 
   /**
-   * v0.1.33: download elapsed time in ms from two {@link System#nanoTime()} readings (monotonic,
+   * v0.1.34: download elapsed time in ms from two {@link System#nanoTime()} readings (monotonic,
    * so a wall-clock change cannot make the duration negative or huge). A zero/non-positive delta
    * returns 0, a sub-millisecond delta rounds up to 1 ms, and the result is clamped to
    * {@link DownloadHistory#MAX_ELAPSED_MS} (10 minutes — the download budget is 3 minutes). The
@@ -109,20 +111,50 @@ public final class UpdateProgress {
   }
 
   /**
-   * v0.1.33 (PadCTS v1.3.15 parity): TalkBack announcement bucket for the streaming progress row,
+   * v0.1.34 (PadCTS v1.3.15 parity): TalkBack announcement bucket for the streaming progress row,
    * so the screen does not read out every 64 KB step. With a known total a new bucket starts
    * every 10% (0..10, 100% = 10); without a total the bucket advances once per decimal megabyte
    * (0..64, the APK cap). A negative count counts as 0. The UI updates the live region's
    * contentDescription only when this value changes.
    */
   public static int announceBucket(long done, long total) {
+    // v0.1.34 audit (SmoothOS v0.5.6 parity): d is clamped non-negative, a huge done never wraps
+    // (percent delegates to AppUpdater.progressPercent's d * 100 overflow guard) and the result
+    // stays inside 0..10 with a known total and 0..64 without one.
     long d = Math.max(0L, done);
     if (isDeterminate(total)) {
       int p = percent(d, total);
       if (p < 0) p = 0;
+      if (p > 100) p = 100;
       return Math.min(10, p / 10);
     }
     long mb = d / 1_000_000L;
     return (int) Math.max(0L, Math.min(64L, mb));
+  }
+
+  /**
+   * v0.1.34 (SmoothOS v0.5.6 · PadGuard v0.3.8 parity): compact decimal download size for a
+   * response without a Content-Length (a chunked download), so the progress row shows the real
+   * received amount instead of a made-up percentage: {@code 0 B}, {@code 999 B}, {@code 621 KB},
+   * {@code 1.2 MB}, {@code 1.5 GB}, {@code 2.0 TB}. Below 1 MB the KB value is a whole number
+   * (rounded; 999,500 B and up promote to {@code 1.0 MB} instead of printing {@code 1000 KB}),
+   * MB and above keep one decimal. Decimal units only (1 KB = 1,000 B, 1 MB = 1,000,000 B); a
+   * negative count (unknown) reads as {@code 0 B} so the card never shows a negative size.
+   */
+  public static String size(long bytes) {
+    long b = Math.max(0L, bytes);
+    if (b < 1_000L) return b + " B";
+    if (b < 1_000_000L) {
+      long kb = Math.round(b / 1000.0);
+      if (kb < 1000L) return kb + " KB";
+    }
+    double v = b / 1_000_000.0;
+    final String[] units = {"MB", "GB", "TB"};
+    int u = 0;
+    while (u < units.length - 1 && Math.round(v * 10.0) >= 10_000L) {
+      v /= 1000.0;
+      ++u;
+    }
+    return String.format(Locale.ROOT, "%.1f %s", v, units[u]);
   }
 }

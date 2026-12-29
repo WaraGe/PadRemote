@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.33";
+  public static final String USER_AGENT = "PadRemote/0.1.34";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -608,7 +608,7 @@ public final class AppUpdater {
    * v0.1.1: true when {@code f} itself is a symbolic link (checked without following it).
    * {@link java.nio.file.Files#isSymbolicLink} is available from Android API 26 (minSdk 28).
    *
-   * <p>v0.1.31 audit (PadCTS v1.3.12 · NextStop v0.1.33 · PayCal v0.5.8 parity): fail-closed —
+   * <p>v0.1.31 audit (PadCTS v1.3.12 · NextStop v0.1.34 · PayCal v0.5.8 parity): fail-closed —
    * when the check itself throws (SecurityException, InvalidPathException and the like) the path
    * is treated as a link, so {@code storeVerifiedApk} / {@code downloadAttempt} /
    * {@code cleanupStaleApks} / {@code deletePartFileQuietly} refuse it instead of letting it
@@ -4402,7 +4402,10 @@ public final class AppUpdater {
 
   /**
    * v0.1.10: download progress text for the update card — {@code "42% · 0.4 / 1.0 MB"} when the
-   * total is known, or an indeterminate fallback {@code "0.4 MB"} when Content-Length is unknown.
+   * total is known, or an indeterminate fallback when Content-Length is unknown.
+   * v0.1.34 (SmoothOS v0.5.6 · PadGuard v0.3.8 parity): without a Content-Length (a chunked
+   * response) the fallback is the decimal received size — {@code "0 B"}, {@code "621 KB"},
+   * {@code "1.5 MB"} ({@link UpdateProgress#size(long)}) — never a made-up percentage.
    * The percentage is clamped to 0..100 and never exceeds the declared total.
    */
   public static String progressText(long done, long total) {
@@ -4413,7 +4416,7 @@ public final class AppUpdater {
       int pct = progressPercent(clamped, t);
       return pct + "% · " + megabytes(clamped) + " / " + megabytes(t) + " MB";
     }
-    return megabytes(d) + " MB";
+    return UpdateProgress.size(d);
   }
 
   /**
@@ -4845,7 +4848,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.33 (SmoothOS v0.5.5 parity): the same commit check, and when {@code actualShaOut} is a
+   * v0.1.34 (SmoothOS v0.5.5 parity): the same commit check, and when {@code actualShaOut} is a
    * non-empty array its first slot receives the hex SHA-256 actually computed from the .part
    * file (before a mismatched .part is deleted) — so the failed-download detail can show a short
    * expected / actual SHA prefix line. {@code null} keeps the v0.1.10 behaviour.

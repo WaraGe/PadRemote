@@ -2,6 +2,55 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.34) — 다운로드 통계 한 줄 · 실패·취소 행 길게 눌러 복사 · API 다이제스트 불일치 라벨 · chunked 십진 KB/MB 진행률 · 엄격 wholeElapsed · 심층 감사 (44번째 릴리스)
+
+**다운로드 기록 제목 아래에 `최근 3건 중 성공 1건 (33%) · 평균 189 ms` 통계 한 줄이 붙고(진단 보고서에도 `다운로드 통계:` 줄), 실패·취소 다운로드 행을 길게 눌러(48 dp · TalkBack `길게 눌러 상세를 복사합니다`) 토큰을 가린 상세 본문을 바로 복사(성공/빈값/실패 토스트)하는 릴리스입니다.** 체크섬 불일치(`SHA-256 불일치`, `SHA 기대 … · 실제 …`)와 API 다이제스트 vs `.sha256` 불일치(`API 다이제스트 불일치`, `API 다이제스트 … · 체크섬 …`)를 별도 라벨로 나누고, `Content-Length` 없는 chunked 다운로드는 가짜 `0%` 대신 받은 크기를 십진 `KB`/`MB`(`UpdateProgress.size`)로 표시합니다. `DownloadHistory.wholeElapsed`는 순수 정수 리터럴만 허용(`1e3`·`1.9` 거부, 확인 기록 `ms` 경로에도 적용)하고 `UpdateProgress.announceBucket`은 오버플로 가드(0..10 / 0..64)를 유지합니다. 4개 권한 · 기존 서명키(v3-only) · `/api/*` 계약 · 순수 `#FFFFFF`/`#000000` 단색 배경 · 불투명 알약 없는 반투명 크리스탈 유리 하단바는 그대로입니다.
+
+- 기준: `v0.1.33` (`7eaec8f` / 문서 `3fbd7ea`, `versionCode 43`, JVM 9,798체크 · Python 417테스트) 위에 그대로 덮어쓰기 업데이트됩니다.
+- 버전: `versionName="0.1.34"` · `versionCode="44"` (versionCode 44) · `RemoteProtocol.VERSION 0.1.34` · User-Agent `PadRemote/0.1.34`
+- 서명: 기존 `/workspace/padremote-keystore/padremote-release.jks` (RSA 2048, v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`)
+- 권한: 정확히 4개(`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) — 추가 0, `CAMERA` 없음
+- APK: `PadRemote-0.1.34.apk` · 1007948 bytes (1007.95 KB = 1.01 MB) · SHA-256 `1917668c6d0fb6e22de10aaff8d42f21768418ff0f83adae675e7162209a8547`
+- PC 서버 zip: `PadRemote-pc-server.zip` · 234236 bytes (234.24 KB = 0.23 MB) · SHA-256 `99966b7a1dde83d695c5247cb35e868483e4d33d57f75da6e8ddffb8ba3deda0`
+- 릴리스: https://github.com/WaraGe/PadRemote/releases/tag/v0.1.34
+
+### 1) 다운로드 기록 통계 한 줄 (`DownloadHistory.statsLine` · `MainActivity` · `UpdateHistory`)
+
+- **`DownloadHistory.statsLine`**(PadCTS v1.3.16 패리티): 최근 3건(최대 `MAX_RECORDS`)에서 `최근 {1}건 중 성공 {2}건 ({3}%) · 평균 {4} ms`(`update_dl_stats`) 한 줄. 성공은 `ok`만, 평균은 정상 `ms` 기록만(없으면 `update_dl_stats_rate` 비율 문장), null 건너뜀, 빈 목록 `""`.
+- **UPDATE 카드**: `다운로드 기록 (최근 N건)` 제목 바로 아래 통계 캡션(행 목록보다 먼저).
+- **진단 보고서**: `UpdateHistory.diagnosticText`가 다운로드 기록 블록 뒤에 `다운로드 통계: …`(`update_diag_dl_stats`) 줄을 추가(기록 없으면 생략, `MAX_REPORT_CHARS` 상한 유지).
+
+### 2) 실패·취소 행 길게 눌러 복사 + TalkBack (`Views.tapCaption` · `MainActivity.copyDownloadDetail` · `DownloadHistory.detailRowA11y`)
+
+- **`Views.tapCaption` 5인자 오버로드**(PadCTS v1.3.16 · SmoothOS v0.5.4 패리티): 4인자는 `null`로 위임. 롱프레스 시 `setLongClickable(true)` + `setOnLongClickListener`, 48 dp 최소 터치·리플·포커스 유지.
+- **`copyDownloadDetail`**: 다이얼로그 `[복사]`와 롱프레스 공용. 빈 본문 `update_dl_copy_empty` · 성공 `update_dl_detail_copied_toast` · 실패 `conn_copy_failed` 정직 토스트, 본문은 `DownloadHistory.detailMessage`의 토큰 가림 200자 상세.
+- **TalkBack**: `detailRowA11y` = `detailA11y` + `. ` + `update_dl_longpress_a11y`(`길게 눌러 상세를 복사합니다`). 성공 행은 일반 줄.
+
+### 3) 교차 패치 (SmoothOS v0.5.6 · PadGuard v0.3.8 · PadCTS v1.3.16)
+
+- **digest-disagree vs sha256 mismatch**: `UpdateCenter`가 두 공개 체크섬 소스가 모두 유효하고 다를 때만 `digest-disagree`, 그 밖은 `no usable SHA-256 (missing or invalid)`로 기록. `DownloadHistory.digestDisagree`(구버전 `sources disagree` 포함) → `API 다이제스트 불일치`(`update_dl_reason_digest`) · `shaApiSummaryLine`(`update_dl_detail_sha_api` → `API 다이제스트 a1b2c3d4… · 체크섬 9f8e7d6c…`). 파일 체크섬 불일치는 기존 `SHA-256 불일치` + `SHA 기대 … · 실제 …`.
+- **chunked 십진 `KB`/`MB`**: `UpdateProgress.size(long)` (`0 B` · `999 B` · `621 KB` · `1.0 MB` 승격 · `1.5 GB` · `2.0 TB` · 음수 `0 B`)를 `AppUpdater.progressText`의 총량 미정 분기가 사용, `progressLine`의 재시도 접두 유지, `0%` 없음.
+- **재시도 코어 전달 점검**: `downloadToPartFile`은 모든 시도에 같은 리스너를 넘기고 재시도 시 `onProgress(0, -1)` 초기화, TalkBack 버킷은 불변 스냅샷에서 읽으므로 누락 없음 — 1,500,000 B chunked 루프백 서버로 이벤트 수·total -1·마지막 `1.5 MB`·버킷 0→1 확인.
+- **`DownloadHistory.wholeElapsed`**: 순수 JSON 정수(`Long`/`Integer`/`Short`/`Byte`)만 허용, `1e3`·`1e300`·`1.9`·문자열·불리언·음수·상한 초과는 0. `UpdateHistory.parse`의 확인 기록 `ms` 경로에도 적용.
+- **`UpdateProgress.announceBucket` 오버플로 가드**: `d = Math.max(0L, done)`, `p` 0..100 클램프 → 0..10 / 0..64. `Long.MAX_VALUE`/`Long.MIN_VALUE` 경계 테스트.
+- 실제 GitHub 302 `Location`(~955자) 통과 유지 · 아코디언 헤더 48/56 dp 유지 · Lang 키 8개 추가(6개 언어).
+
+### 4) 심층 감사 — 발견·수정
+
+1. 체크섬 소스 불일치와 체크섬 파일 누락이 같은 사유 문자열 → `digest-disagree` vs `no usable SHA-256 (missing or invalid)` 분리(라벨·제목·본문·구버전 기록 테스트).
+2. 확인 기록 `ms`도 `1e3`을 1000 ms로 변환 → `DownloadHistory.wholeElapsed` 공유로 수정.
+3. chunked 1 MB 미만이 `0.0 MB`/`0.4 MB`로 뭉개짐 → `UpdateProgress.size` 십진 `B`/`KB`/`MB`/`GB`/`TB`와 999,500 B 승격, 루프백 스트림 검증.
+4. 통계·롱프레스 복사 부재 → `statsLine`(카드·진단) + 롱프레스 즉시 복사(정직 토스트·TalkBack).
+5. `announceBucket` 경계 회귀 방지 → 명시적 클램프 + 경계 테스트.
+6. 접근성·i18n·십진 단위 → 360 dp × 1.15× 폭 예산(통계 줄 2줄 · 다이제스트 줄 2줄), 신규 8키 ×6개 언어, 이진 접두 단위 없음.
+
+### 5) 버전·문서·검증
+
+- `RemoteProtocol.VERSION 0.1.34`, `AppUpdater.USER_AGENT PadRemote/0.1.34`, manifest `versionCode 44`/`versionName 0.1.34`, `padremote_core.py VERSION 0.1.34`, `sw.js` 캐시 `padremote-v0.1.34`, `APP_VERSION 0.1.34`. 권한 4개·기존 서명키(v3-only) 유지.
+- 6개 언어 README · `pc-server/README.md`(`## v0.1.34 additions`) · `docs/releases/v0.1.34.md` · 이 항목 갱신.
+- 테스트: JVM 10,022체크 (v0.1.33 9,798 → +224 · `releaseV0134Invariants`) + Python 419테스트 (+2 · `V0134ReleaseDocsTests`) 전체 통과. `apksigner verify`: v3-only(인증서 SHA-256 `f6f996…19d2`), `zipalign -c 4` OK, `aapt dump badging`: versionCode 44 / versionName 0.1.34 / 권한 4개.
+- 라이브 `AppUpdater`(실제 GitHub): 게시 직후 `fetchLatest` · 실제 302 `Location` 통과 · 다운로드 SHA-256 일치를 측정해 반영합니다.
+
 ## 변경점 (v0.1.33) — 실패/취소 다운로드 상세 다이얼로그 · [다시 다운로드] · SHA 앞부분 요약 · TalkBack 진행률 버킷 · 단일 finishedAt · 심층 감사 (43번째 릴리스)
 
 **다운로드 기록의 실패·취소 행을 탭하면(48 dp · TalkBack) 토큰을 가린 200자 사유·소요 `ms`·분류·다음 행동과 `[다시 다운로드]` 바로가기가 있는 상세 다이얼로그가 열리고, 체크섬 실패에는 기대/실제 SHA-256 앞부분 한 줄이 붙는 릴리스입니다.** 진행률은 `UpdateProgress.announceBucket`(10% / 1 MB) 버킷이 바뀔 때만 `ACCESSIBILITY_LIVE_REGION_POLITE` 라이브 리전의 `contentDescription`을 바꿔 낭독하고(초기 고정 · 유휴 시 `null` · 재시도/취소/결과 강제 낭독), 워커 종료는 단일 `finishedAtMs` 타임스탬프를 쓰며 늦은 취소는 기록을 중복시키지 않습니다. `CANCEL_LOCK` 안의 `begin()`/워커 시작과 워커 `finally`의 스레드 참조만 정리로 오래된 워커 경합을 닫았습니다. 4개 권한 · 기존 서명키(v3-only) · `/api/*` 계약 · 순수 `#FFFFFF`/`#000000` 단색 배경 · 불투명 알약 없는 반투명 크리스탈 유리 하단바는 그대로입니다.

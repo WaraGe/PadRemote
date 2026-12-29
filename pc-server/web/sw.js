@@ -42,15 +42,15 @@
  * check elapsed ms, download retries 3× / 800·1,600 ms + .part cleanup + ENOSPC stop).
  * v0.1.31: cache bumped for the server 0.1.31 build (collapsible check history + failure-detail
  * dialog in the app, cancel-state freeze, AUTH_HEADER short-value masking; PWA assets unchanged).
- * v0.1.33: cache bumped for the server 0.1.33 build (immutable progress snapshot, solid
- * horizontal progress bar, three-record download history with cancel elapsed ms and diagnostics
- * block, Bearer double-mask normalisation, failed/canceled download detail + [다시 다운로드],
- * SHA prefix summary line, TalkBack progress live region; PWA assets unchanged).
+ * v0.1.34: cache bumped for the server 0.1.34 build (download statistics line, long-press copy
+ * of a failed/canceled download row, digest-disagree vs sha256 mismatch labels, chunked decimal
+ * KB/MB progress size, strict wholeElapsed integer check, bucket overflow guard; PWA assets
+ * unchanged).
  * v0.1.30: cache bumped for the server 0.1.30 build (unified diagnostics share template
  * subject/header + 공유 앱이 없어 복사했습니다, symlink-safe .part cleanup, pending-prefs guard,
  * pre-worker download cancel, PWA strips the pairing token/code from the URL via window.history).
  */
-const CACHE = "padremote-v0.1.33";
+const CACHE = "padremote-v0.1.34";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {
