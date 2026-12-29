@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.30";
+  public static final String USER_AGENT = "PadRemote/0.1.31";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -607,13 +607,19 @@ public final class AppUpdater {
   /**
    * v0.1.1: true when {@code f} itself is a symbolic link (checked without following it).
    * {@link java.nio.file.Files#isSymbolicLink} is available from Android API 26 (minSdk 28).
+   *
+   * <p>v0.1.31 audit (PadCTS v1.3.12 · NextStop v0.1.32 · PayCal v0.5.8 parity): fail-closed —
+   * when the check itself throws (SecurityException, InvalidPathException and the like) the path
+   * is treated as a link, so {@code storeVerifiedApk} / {@code downloadAttempt} /
+   * {@code cleanupStaleApks} / {@code deletePartFileQuietly} refuse it instead of letting it
+   * through. Before, the exception read as "not a link" and the symlink guard was bypassed.
    */
   static boolean isSymlink(File f) {
     if (f == null) return false;
     try {
       return java.nio.file.Files.isSymbolicLink(f.toPath());
     } catch (RuntimeException | Error e) {
-      return false;
+      return true;
     }
   }
 

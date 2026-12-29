@@ -63,16 +63,23 @@ final class UpdateCenter {
   static final String KEY_SHA_APK = "update_sha_apk";
   /** v0.1.30: time of the last successful update check (0 = never); stays when the history is cleared. */
   static final String KEY_LAST_SUCCESS_MS = "last_success_check_ms";
-  /** v0.1.30: whether the check-history detail lines (raw reason · next step) are expanded. */
-  static final String KEY_HISTORY_OPEN = "update_history_open";
+  /**
+   * v0.1.31: the last [다운로드 취소] elapsed time in milliseconds (0 = none / unknown) — shown as
+   * a diagnostics line and appended to the cancel notice.
+   */
+  static final String KEY_LAST_CANCEL_MS = "last_cancel_ms";
   /** v0.1.30 (PadCTS v1.3.9 cross-patch): selected check-history filter chip (all/success/failure). */
   static final String KEY_HISTORY_FILTER = "update_history_filter";
   /**
-   * v0.1.30: pre-rename key names kept in the same "update" prefs file before v0.1.30
-   * (notes_open / sha_open / notes_version / sha_apk) — removed during hygiene so a renamed key
-   * never leaves an orphaned value behind.
+   * v0.1.30: pre-rename key names kept in the same "update" prefs file before v0.1.31
+   * (notes_open / sha_open / notes_version / sha_apk / update_history_open — the v0.1.30 inline
+   * history-detail toggle, replaced in v0.1.31 by the collapsible history + failure-detail dialog
+   * whose open state lives in ui prefs open.update_history) — removed during hygiene so a renamed
+   * or retired key never leaves an orphaned value behind.
    */
-  static final String[] LEGACY_TOGGLE_KEYS = {"notes_open", "sha_open", "notes_version", "sha_apk"};
+  static final String[] LEGACY_TOGGLE_KEYS = {
+    "notes_open", "sha_open", "notes_version", "sha_apk", "update_history_open"
+  };
 
   /** Result of comparing the installed app's signer with a downloaded APK (v1.1.1). */
   static final int SIGNER_UNKNOWN = 0;
@@ -121,6 +128,19 @@ final class UpdateCenter {
    * worker wakes up. Reset when a new download begins and when the owning worker finishes.
    */
   private static volatile boolean downloadCancelRequested;
+  /**
+   * v0.1.31: true from [다운로드 취소] until the worker finishes — the update card's busy row and
+   * the cancel button show "취소하는 중…" and late progress/retry callbacks are ignored instead
+   * of overwriting it (and a recreated screen restores the same state through
+   * {@link #isDownloadCancelling()}).
+   */
+  private static volatile boolean downloadCanceling;
+  /** v0.1.31: monotonic ({@code System.nanoTime}) reading when cancel was requested, for elapsed ms. */
+  private static volatile long cancelRequestedNanos;
+  /** v0.1.31: the last cancel's elapsed ms in this process (kept in memory next to the pref). */
+  private static volatile long lastCancelElapsedMs;
+  /** v0.1.31: true once a cancel elapsed was recorded in this process (a 0 ms value still wins). */
+  private static volatile boolean lastCancelRecorded;
 
   interface CheckCallback {
     /** Called on the main thread. {@code release} is null when the check failed. */
@@ -146,13 +166,47 @@ final class UpdateCenter {
     void onRetry(int retry, int totalRetries);
   }
 
-  /** v0.1.30: [다운로드 취소] — interrupts the download worker thread (no-op when idle). */
-  static void cancelDownload() {
-    if (!DOWNLOAD.isBusy()) return;
+  /**
+   * v0.1.31: [다운로드 취소] — interrupts the download worker thread (no-op when idle or when the
+   * finished result is already being delivered). Returns true when the cancel was requested. The
+   * cancel state ({@link #isDownloadCancelling()}) stays true until the worker finishes so the
+   * card cannot slip back to a percentage ("취소하는 중…" stays frozen).
+   */
+  static boolean cancelDownload() {
+    if (!DOWNLOAD.isBusy() || DOWNLOAD.isDelivering()) return false;
+    if (!downloadCancelRequested) cancelRequestedNanos = System.nanoTime();
     // v0.1.30 audit: remember the cancel even before the worker thread has started.
     downloadCancelRequested = true;
+    downloadCanceling = true;
     final Thread t = downloadThread;
     if (t != null) t.interrupt();
+    return true;
+  }
+
+  /** v0.1.31: true from [다운로드 취소] until the worker finishes — progress stays frozen. */
+  static boolean isDownloadCancelling() {
+    return downloadCanceling;
+  }
+
+  /**
+   * v0.1.31: records how long the cancel took (monotonic clock, 0 for backwards/past an hour) in
+   * memory and in the "update" prefs (guarded — a damaged prefs store never throws).
+   */
+  static void recordCancelElapsed(Context app, long startNanos, long endNanos) {
+    long ms = UpdateHistory.elapsedSince(startNanos, endNanos);
+    lastCancelElapsedMs = ms;
+    lastCancelRecorded = true;
+    if (app == null) return;
+    try {
+      prefs(app).edit().putLong(KEY_LAST_CANCEL_MS, ms).apply();
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /** v0.1.31: the last cancel's elapsed ms — this process's record first, else the stored value. */
+  static long lastCancelMs(Context c) {
+    if (lastCancelRecorded) return UpdateHistory.cleanCancelMs(lastCancelElapsedMs);
+    return UpdateHistory.cleanCancelMs(state(c).getLong(KEY_LAST_CANCEL_MS, 0L));
   }
 
   /** True while a download+verify is running in this process (v1.1.5). */
@@ -276,14 +330,11 @@ final class UpdateCenter {
   }
 
   /** v0.1.30: true while the check-history detail lines are expanded (collapsed by default). */
-  static boolean historyExpanded(Context c) {
-    return state(c).getBoolean(KEY_HISTORY_OPEN, false);
-  }
-
-  /** v0.1.30: stores the check-history detail expand state; a prefs failure never throws. */
-  static void setHistoryExpanded(Context c, boolean open) {
-    putBool(c, KEY_HISTORY_OPEN, open);
-  }
+  /**
+   * v0.1.31: the check-history collapse toggle lives in the shared "ui" prefs
+   * ({@code open.update_history}, whitelisted in {@link AccordionPrefs}) — the v0.1.30 inline
+   * detail expand state in the "update" prefs is retired (dropped through LEGACY_TOGGLE_KEYS).
+   */
 
   /**
    * v0.1.30 (PadCTS v1.3.9 cross-patch): the check-history filter chip kept across rotation,
@@ -424,7 +475,6 @@ final class UpdateCenter {
   static void clearCheckHistory(Context c) {
     try {
       if (state(c).contains(KEY_CHECK_HISTORY)) prefs(c).edit().remove(KEY_CHECK_HISTORY).apply();
-      if (state(c).contains(KEY_HISTORY_OPEN)) prefs(c).edit().remove(KEY_HISTORY_OPEN).apply();
       if (state(c).contains(KEY_HISTORY_FILTER)) prefs(c).edit().remove(KEY_HISTORY_FILTER).apply();
     } catch (RuntimeException ignored) {
     }
@@ -907,6 +957,8 @@ final class UpdateCenter {
       return;
     }
     downloadCancelRequested = false;
+    downloadCanceling = false;
+    cancelRequestedNanos = 0L;
     try {
       NET.execute(
         new Runnable() {
@@ -920,6 +972,9 @@ final class UpdateCenter {
             // v0.1.30: the outer try/finally clears the interrupt flag ([다운로드 취소]) so the
             // pooled worker thread stays reusable, and forgets this thread reference unless a
             // newer download already took it over.
+            // v0.1.31: reasonKey is declared here so the finally block can record the cancel
+            // elapsed time when the download ended as a user cancel.
+            String reasonKey = null;
             try {
             // v1.1.6: the whole task is wrapped so EVERY exit path — including an unchecked
             // failure in asset selection, the SHA downloads or the store step — goes through
@@ -929,7 +984,6 @@ final class UpdateCenter {
             boolean ok = false;
             String outFile = null;
             String sha = null;
-            String reasonKey = null;
             String detail = null;
             try {
               final AppUpdater.Asset apk = AppUpdater.pickApkAsset(release, version);
@@ -982,7 +1036,11 @@ final class UpdateCenter {
                             : new AppUpdater.ProgressListener() {
                               @Override
                               public void onProgress(final long done, final long total) {
-                                long now = System.currentTimeMillis();
+                                // v0.1.31 audit (PayCal v0.5.8 parity): the 150 ms throttle uses the
+                                // monotonic clock (System.nanoTime) — a wall-clock step backwards
+                                // made now - last negative (< 150) and froze progress updates for
+                                // the whole same-percent stretch; a forward jump defeated it.
+                                long now = System.nanoTime();
                                 // v0.1.12: AppUpdater.progressPercent — done * 100 no longer overflows
                                 // for a huge done (Long.MAX_VALUE / 100) and the result stays 0..100.
                                 int pct = AppUpdater.progressPercent(done, total);
@@ -990,7 +1048,7 @@ final class UpdateCenter {
                                 // the 150 ms throttle used to drop the last 100% update when the
                                 // previous post happened just before the stream ended.
                                 boolean isLast = total > 0L && done >= total;
-                                if (!isLast && pct == lastPct[0] && now - lastTime[0] < 150L) return;
+                                if (!isLast && pct == lastPct[0] && now - lastTime[0] < 150000000L) return;
                                 lastPct[0] = pct;
                                 lastTime[0] = now;
                                 MAIN.post(
@@ -1114,6 +1172,11 @@ final class UpdateCenter {
             }
             deliver(cb, ok, outFile, sha, reasonKey, detail);
             } finally {
+              // v0.1.31: when the download ended as a user cancel, remember how long the cancel
+              // took (monotonic clock, from the [다운로드 취소] tap to the worker finishing).
+              if ("update_download_canceled".equals(reasonKey)) {
+                recordCancelElapsed(app, cancelRequestedNanos, System.nanoTime());
+              }
               // v0.1.30: clear the interrupt flag so the pooled worker thread stays reusable, and
               // forget this thread reference unless a newer download already took it over.
               // v0.1.30: the pending-cancel flag belongs to this download too — cleared only while
@@ -1122,6 +1185,8 @@ final class UpdateCenter {
               if (downloadThread == self) {
                 downloadThread = null;
                 downloadCancelRequested = false;
+                downloadCanceling = false;
+                cancelRequestedNanos = 0L;
               }
             }
           }
@@ -1131,6 +1196,8 @@ final class UpdateCenter {
       // leave DOWNLOAD busy forever (every later tap ignored) — reset the slot and report it.
       DOWNLOAD.reset();
       downloadCancelRequested = false;
+      downloadCanceling = false;
+      cancelRequestedNanos = 0L;
       final String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
       try {
         MAIN.post(

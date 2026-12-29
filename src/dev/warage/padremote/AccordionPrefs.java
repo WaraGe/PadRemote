@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.30 — accordion open.*/help.* preference whitelist, pure Java.
+// PadRemote v0.1.31 — accordion open.*/help.* preference whitelist, pure Java.
 package dev.warage.padremote;
 
 import java.util.ArrayList;
@@ -16,7 +16,8 @@ import java.util.Map;
  *
  * <ul>
  *   <li>{@link #KEYS} lists exactly the sections {@code Views.disclosure} renders today (6:
- *       pad_more · clip_more · key_more · key_letters · media_power · conn_more), and
+ *       pad_more · clip_more · key_more · key_letters · media_power · conn_more) plus the
+ *       v0.1.31 collapsible check history ({@code update_history}), and
  *       {@link #isKnownPref(String)} accepts only {@code open.<key>} / {@code help.<key>} for one
  *       of them;</li>
  *   <li>{@link #staleKeys(Map)} returns every stored key that starts with {@code open.} or
@@ -33,22 +34,31 @@ public final class AccordionPrefs {
   public static final String OPEN_PREFIX = "open.";
   public static final String HELP_PREFIX = "help.";
 
-  /** Every accordion section key rendered by MainActivity today (v0.1.30). */
+  /** v0.1.31: the collapsible check-history section (ui prefs key {@code open.update_history}). */
+  public static final String UPDATE_HISTORY = "update_history";
+
+  /** Every accordion section key rendered by MainActivity today (v0.1.31: 6 disclosures + history). */
   public static final String[] KEYS = {
     "pad_more",
     "clip_more",
     "key_more",
     "key_letters",
     "media_power",
-    "conn_more"
+    "conn_more",
+    UPDATE_HISTORY
   };
 
   private static final List<String> KEY_LIST =
       Collections.unmodifiableList(java.util.Arrays.asList(KEYS));
 
-  /** All known section keys (unmodifiable, 6 entries). */
+  /** All known section keys (unmodifiable, 7 entries). */
   public static List<String> keys() {
     return KEY_LIST;
+  }
+
+  /** v0.1.31: the stored preference name for one section — {@code open.<key>}. */
+  public static String openPref(String key) {
+    return OPEN_PREFIX + key;
   }
 
   /** True for a section key in the whitelist (case-sensitive, exact). */

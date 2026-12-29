@@ -62,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.30 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.31 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -116,8 +116,20 @@ public final class MainActivity extends Activity {
    * tone and the cancel title instead of the Done / Something went wrong ones.
    */
   private boolean updateNoticeInfo;
-  /** v0.1.30: the busy row's text view, so "다시 시도 1/2" and "다운로드를 취소하는 중…" update in place. */
+  /** v0.1.30: the busy row's text view, so "다시 시도 1/2" and "취소하는 중…" update in place. */
   private TextView updateBusyView;
+  /**
+   * v0.1.31: [다운로드 취소] was tapped for the in-flight download — the busy row and the cancel
+   * button stay on "취소하는 중…", late progress / retry callbacks are ignored (progress frozen)
+   * and a result that arrives after the cancel (CANCEL_TOO_LATE) does not open the install screen.
+   */
+  private boolean updateCancelRequested;
+  /**
+   * v0.1.31: accordion key of the collapsible check history — shared "ui" prefs
+   * {@code open.update_history} (whitelisted in AccordionPrefs), kept across rotation / restart.
+   */
+  private static final String KEY_HISTORY_OPEN =
+      AccordionPrefs.openPref(AccordionPrefs.UPDATE_HISTORY);
   // v0.1.10: streaming download progress text + one-tap retry of the last failed download.
   private String updateProgressText = "";
   private TextView updateProgressView;
@@ -427,8 +439,16 @@ public final class MainActivity extends Activity {
 
     if (UpdateCenter.isDownloadInFlight()) {
       updateBusy = true;
-      updateBusyText = Lang.t("update_downloading");
-      UpdateCenter.adoptDownload(this::handleUpdateDownloadResult);
+      // v0.1.31: a screen recreated after [다운로드 취소] restores the frozen canceling state
+      // (progress is not revived) instead of "업데이트 다운로드 중…".
+      updateCancelRequested = UpdateCenter.isDownloadCancelling();
+      updateBusyText =
+          updateCancelRequested ? UpdateHistory.cancelLine() : Lang.t("update_downloading");
+      if (!UpdateCenter.adoptDownload(this::handleUpdateDownloadResult)) {
+        updateBusy = false;
+        updateCancelRequested = false;
+        updateBusyText = "";
+      }
     } else if (UpdateCenter.isCheckInFlight()) {
       updateChecking = true;
       updateBusy = true;
@@ -4179,16 +4199,19 @@ public final class MainActivity extends Activity {
     final int screenWidthDp = getResources().getConfiguration().screenWidthDp;
     final boolean stacked = screenWidthDp < NarrowLayout.WIDE_MIN_DP;
     LinearLayout card = Views.card(page);
-    LinearLayout row = new LinearLayout(this);
-    row.setOrientation(LinearLayout.HORIZONTAL);
-    row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(Views.dp(this, UiScale.ACCORDION_ROW_MIN_DP));
+    // v0.1.31 (user UI fix): the whole header row — title, live status, the ▸/▾ cue and the
+    // space around / below the cue — is one 56 dp touch target. Views.MinHeightRow enforces the
+    // height, the texts are not clickable and the row owns the single click listener.
+    LinearLayout row = new Views.MinHeightRow(this, UiScale.ACCORDION_ROW_MIN_DP);
+    row.setPadding(0, Views.dp(this, UiSpec.ONE), 0, Views.dp(this, UiSpec.ONE));
     row.setClickable(true);
     row.setFocusable(true);
     row.setBackground(
         new android.graphics.drawable.RippleDrawable(
             ColorStateList.valueOf(ink(R.color.op_outline)), null, null));
     TextView name = new TextView(this);
+    name.setClickable(false);
+    name.setFocusable(false);
     name.setText(title);
     Views.cappedText(name, this, UiScale.ACCORDION_TITLE_SP, UiScale.BUTTON_MAX_FONT_SCALE);
     name.setTypeface(Views.medium());
@@ -4199,6 +4222,8 @@ public final class MainActivity extends Activity {
     name.setEllipsize(TextUtils.TruncateAt.END);
     final String subText = subtitle == null ? "" : subtitle;
     TextView sub = new TextView(this);
+    sub.setClickable(false);
+    sub.setFocusable(false);
     sub.setText(subText);
     Views.cappedText(sub, this, UiScale.ACCORDION_SUBTITLE_SP, UiScale.BUTTON_MAX_FONT_SCALE);
     sub.setTextColor(ink(open ? R.color.op_primary : R.color.op_text_secondary));
@@ -4211,6 +4236,10 @@ public final class MainActivity extends Activity {
     Views.cappedText(cue, this, UiScale.ACCORDION_CUE_SP, UiScale.BUTTON_MAX_FONT_SCALE);
     cue.setTextColor(ink(open ? R.color.op_primary : R.color.op_text_secondary));
     cue.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    // v0.1.31: the cue never takes the click itself — tapping the ▸/▾ or the area below it
+    // toggles the group through the row's listener exactly like tapping the title.
+    cue.setClickable(false);
+    cue.setFocusable(false);
     if (stacked) {
       // Narrow window: title (2 lines) + status under it; the cue stays at the right of both.
       LinearLayout words = new LinearLayout(this);
@@ -5814,22 +5843,42 @@ public final class MainActivity extends Activity {
         UpdateCenter.popupEnabled(this),
         (buttonView, isChecked) -> UpdateCenter.setPopupEnabled(this, isChecked));
 
+    // v0.1.31: while a cancel is in flight the busy row stays on "취소하는 중…" and the progress
+    // caption is not drawn (frozen) — a re-render (or a recreated screen) restores the same state.
+    final boolean histCancelingDownload =
+        updateBusy && (updateCancelRequested || UpdateCenter.isDownloadCancelling());
     if (updateChecking || updateBusy) {
-      addBusyRow(
-          card,
-          updateBusyText == null || updateBusyText.isEmpty() ? Lang.t("update_checking") : updateBusyText);
-      if (updateBusy && updateProgressText != null && !updateProgressText.isEmpty()) {
+      String busyShown =
+          updateBusyText == null || updateBusyText.isEmpty() ? Lang.t("update_checking") : updateBusyText;
+      if (histCancelingDownload) busyShown = UpdateHistory.cancelLine();
+      addBusyRow(card, busyShown);
+      if (updateBusy
+          && !histCancelingDownload
+          && updateProgressText != null
+          && !updateProgressText.isEmpty()) {
         // v0.1.10: "다운로드 중 42% · 0.4 / 1.0 MB" (indeterminate "0.4 MB" when Content-Length is unknown).
         updateProgressView = Views.caption(card, Lang.f("update_download_progress", updateProgressText));
       }
       if (updateBusy && UpdateCenter.isDownloadInFlight()) {
         // v0.1.30: [다운로드 취소] interrupts the download worker thread — the retry pause wakes at
         // once, the regular .part is removed and the previously verified APK stays intact.
+        // v0.1.31: while canceling the button reads "취소하는 중…", is disabled and tells TalkBack
+        // the current state (a disabled button must not still say "취소").
         LinearLayout cancelRow = Views.actions(card);
         Button cancelBtn =
             Views.button(
-                cancelRow, Lang.t("update_download_cancel_btn"), this::cancelUpdateDownload);
-        cancelBtn.setContentDescription(Lang.t("update_download_cancel_btn"));
+                cancelRow,
+                histCancelingDownload
+                    ? UpdateHistory.cancelLine()
+                    : Lang.t("update_download_cancel_btn"),
+                this::cancelUpdateDownload);
+        cancelBtn.setEnabled(!histCancelingDownload);
+        cancelBtn.setAlpha(histCancelingDownload ? 0.45f : 1f);
+        cancelBtn.setContentDescription(
+            Lang.t(
+                histCancelingDownload
+                    ? "update_download_cancel_a11y_canceling"
+                    : "update_download_cancel_a11y"));
       }
     }
     if (updateNotice != null && !updateNotice.isEmpty()) {
@@ -5895,12 +5944,9 @@ public final class MainActivity extends Activity {
     // card adds a failure-reason count summary, the last successful check time, a next-step
     // callout for the newest failure and [진단 복사]/[진단 공유] (ACTION_SEND, clipboard fallback).
     List<UpdateHistory.Record> checkHistory = UpdateCenter.checkHistory(this);
-    final boolean historyOpen = UpdateCenter.historyExpanded(this);
-    // v0.1.30: no history means no chips — drop the filter pref so the next check starts from 전체
-    // (the same reset [기록 비우기] does through UpdateCenter.clearCheckHistory).
-    if (checkHistory.isEmpty()) {
-      UpdateCenter.clearHistoryFilter(this);
-    }
+    // v0.1.31 cross-patch (PadCTS v1.3.13 · PayCal v0.5.8 · PadFont v1.3.10): an empty-history
+    // render no longer wipes the remembered filter chip — the choice survives until the next
+    // record arrives, and only the explicit [기록 비우기] resets it to 전체.
     if (!checkHistory.isEmpty()) {
       Views.caption(card, Lang.f("update_history_title", checkHistory.size()));
       // v0.1.30 (PadCTS v1.3.9 cross-patch): 전체/성공/실패 filter chips with counts — shown only
@@ -5929,29 +5975,50 @@ public final class MainActivity extends Activity {
       if (shownHistory.isEmpty()) {
         Views.caption(card, UpdateHistory.emptyFilterText(currentFilter));
       }
-      for (UpdateHistory.Record rec : shownHistory) {
-        String histLine =
-            (rec.ok ? Lang.t("update_hist_ok") : Lang.t("update_hist_fail"))
-                + " \u00b7 "
-                + formatCheckTime(rec.atMs);
-        // v0.1.30: the elapsed time (ms) of this check sits between the time and the reason.
-        String histElapsed = UpdateHistory.elapsedText(rec.elapsedMs);
-        if (!histElapsed.isEmpty()) histLine += " \u00b7 " + histElapsed;
-        if (rec.hasError()) {
-          String why = failureReasonText(rec.error);
-          histLine += " \u2014 " + (why.isEmpty() ? rec.error : why);
+      // v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.32 · PadCTS v1.3.11 parity): collapsible history —
+      // three or more shown rows collapse to the newest one and expand on request. The open state
+      // lives in ui prefs open.update_history (whitelisted in AccordionPrefs) and is kept across
+      // rotation / restart; it is dropped as soon as the history can no longer collapse.
+      if (!UpdateHistory.collapsible(checkHistory)) {
+        clearHistoryOpenPref();
+      }
+      final boolean historyCollapsible = UpdateHistory.collapsible(shownHistory);
+      final boolean histOpen =
+          historyCollapsible
+              && AccordionPrefs.bool(
+                  Views.prefSnapshot(historyUiPrefs()), KEY_HISTORY_OPEN, false);
+      // audit: a list shorter than the collapse threshold (e.g. a filter with 2 hits) is always
+      // shown in full — passing the collapsed flag there would hide the second row with no toggle.
+      List<UpdateHistory.Record> visibleHistory =
+          UpdateHistory.visibleRecords(shownHistory, !historyCollapsible || histOpen);
+      for (UpdateHistory.Record rec : visibleHistory) {
+        if (rec == null) continue;
+        final String recTime = formatCheckTime(rec.atMs);
+        final String recLine = "\u2022 " + UpdateHistory.line(rec, recTime);
+        if (!rec.ok) {
+          // v0.1.31: tapping a failed row opens the token-masked failure-detail dialog
+          // (48 dp touch target, focusable, TalkBack description via Views.tapCaption).
+          final UpdateHistory.Record detailRec = rec;
+          Views.tapCaption(
+              card,
+              recLine,
+              UpdateHistory.detailA11y(rec, recTime),
+              () -> showHistoryDetail(detailRec, recTime));
+        } else {
+          Views.caption(card, recLine);
         }
-        Views.caption(card, "\u2022 " + histLine);
-        if (historyOpen && rec.hasError()) {
-          String raw = UpdateHistory.redactDetail(rec.error);
-          if (!raw.isEmpty()) {
-            Views.caption(card, "  " + Lang.f("update_hist_detail_raw", raw));
-          }
-          String next = UpdateHistory.nextAction(rec.error);
-          if (!next.isEmpty()) {
-            Views.caption(card, "  " + Lang.f("update_hist_detail_next", next));
-          }
-        }
+      }
+      if (historyCollapsible) {
+        LinearLayout histToggleRow = Views.actions(card);
+        Button histToggle =
+            Views.button(
+                histToggleRow,
+                UpdateHistory.toggleLabel(histOpen),
+                () -> {
+                  setHistoryOpenPref(!histOpen);
+                  render();
+                });
+        histToggle.setContentDescription(UpdateHistory.toggleA11y(shownHistory, histOpen));
       }
       String summary = UpdateHistory.summaryLine(checkHistory);
       if (!summary.isEmpty()) Views.caption(card, summary);
@@ -5968,20 +6035,6 @@ public final class MainActivity extends Activity {
           lastSuccess > 0L
               ? Lang.f("update_last_success", formatCheckTime(lastSuccess))
               : Lang.t("update_last_success_none"));
-      LinearLayout detailRow = Views.actions(card);
-      Button detailBtn =
-          Views.button(
-              detailRow,
-              Lang.t(historyOpen ? "update_history_detail_hide" : "update_history_detail_show"),
-              () -> {
-                UpdateCenter.setHistoryExpanded(this, !historyOpen);
-                render();
-              });
-      detailBtn.setContentDescription(
-          Lang.t(
-              historyOpen
-                  ? "update_history_detail_a11y_hide"
-                  : "update_history_detail_a11y_show"));
       LinearLayout histRow = Views.actions(card);
       Button clearHistory =
           Views.button(histRow, Lang.t("update_history_clear_btn"), this::confirmClearCheckHistory);
@@ -6191,7 +6244,8 @@ public final class MainActivity extends Activity {
         UpdateCenter.lastCheckedMs(this),
         UpdateCenter.lastCheckOk(this),
         UpdateCenter.lastSuccessMs(this),
-        UpdateCenter.checkHistory(this));
+        UpdateCenter.checkHistory(this),
+        UpdateHistory.cancelElapsedText(UpdateCenter.lastCancelMs(this)));
   }
 
   /** v0.1.30: [진단 복사] — copies the update-check diagnostics; a failed copy shows the failure toast. */
@@ -6233,36 +6287,58 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.30 (NextStop v0.1.30 cross-patch): maps a cleaned check failure to its short 6-language
-   * label (오프라인 · 시간 초과 · HTTP 403 · HTTP code · 보안 연결 실패 · 응답 형식 오류 ·
-   * 리다이렉트 차단). "" when the reason is not classified.
+   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.32 parity): the failure-detail dialog for one failed
+   * check-history row — time, elapsed ms, result, the token-masked full failure reason (up to
+   * 400 chars), its class and the classified next step, with [복사] copying the same body to the
+   * clipboard and [닫기] closing. Uses the shared glass dialog (no new dialog builder); successful
+   * rows never open it.
    */
-  private String failureReasonText(final String rawError) {
-    switch (UpdateHistory.failureClass(rawError)) {
-      case UpdateHistory.FAIL_OFFLINE:
-        return Lang.t("update_fail_offline");
-      case UpdateHistory.FAIL_TIMEOUT:
-        // v0.1.30: names the whole-check time budget — "시간 초과 (16초 예산)".
-        return UpdateHistory.timeoutBudgetLabel();
-      case UpdateHistory.FAIL_HTTP_403:
-        return Lang.t("update_fail_http403");
-      case UpdateHistory.FAIL_HTTP:
-        return Lang.f("update_fail_http", String.valueOf(UpdateHistory.httpStatus(rawError)));
-      case UpdateHistory.FAIL_TLS:
-        return Lang.t("update_fail_tls");
-      case UpdateHistory.FAIL_FORMAT:
-        return Lang.t("update_fail_format");
-      case UpdateHistory.FAIL_REDIRECT:
-        return Lang.t("update_fail_redirect");
-      default:
-        return "";
+  private void showHistoryDetail(final UpdateHistory.Record rec, final String timeText) {
+    if (!alive() || rec == null || rec.ok) return;
+    final String message = UpdateHistory.detailMessage(rec, timeText);
+    showGlassDialog(
+        UpdateHistory.detailTitle(rec),
+        message,
+        UpdateHistory.detailCopyLabel(),
+        UpdateHistory.detailCloseLabel(),
+        () -> {
+          boolean copied = copyToClipboard(message);
+          toast(copied ? UpdateHistory.detailCopiedToast() : Lang.t("conn_copy_failed"));
+        },
+        null,
+        false);
+  }
+
+  /** v0.1.31: shared "ui" prefs that hold the check-history collapse state (open.update_history). */
+  private android.content.SharedPreferences historyUiPrefs() {
+    return getSharedPreferences("ui", MODE_PRIVATE);
+  }
+
+  /** v0.1.31: stores the check-history collapse state (open.update_history) inside a guard. */
+  private void setHistoryOpenPref(boolean open) {
+    try {
+      if (AccordionPrefs.isKnownPref(KEY_HISTORY_OPEN)) {
+        historyUiPrefs().edit().putBoolean(KEY_HISTORY_OPEN, open).apply();
+      }
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /** v0.1.31: forgets the check-history collapse state (no longer collapsible / cleared). */
+  private void clearHistoryOpenPref() {
+    try {
+      if (Views.prefSnapshot(historyUiPrefs()).containsKey(KEY_HISTORY_OPEN)) {
+        historyUiPrefs().edit().remove(KEY_HISTORY_OPEN).apply();
+      }
+    } catch (RuntimeException ignored) {
     }
   }
 
   /**
    * v0.1.30: [기록 비우기] — clears only the stored check history after a dialog that names the
    * count (the shared glass dialog, no new dialog builder). The last result and a pending APK
-   * stay.
+   * stay. v0.1.31: the collapse state (ui prefs open.update_history) is dropped too, so the next
+   * history starts collapsed.
    */
   private void confirmClearCheckHistory() {
     final int count = UpdateCenter.checkHistory(this).size();
@@ -6274,6 +6350,7 @@ public final class MainActivity extends Activity {
         Lang.t("power_cancel"),
         () -> {
           UpdateCenter.clearCheckHistory(this);
+          clearHistoryOpenPref();
           toast(Lang.t("update_history_cleared_toast"));
           render();
         },
@@ -6535,6 +6612,7 @@ public final class MainActivity extends Activity {
   private void startUpdateDownload(final AppUpdater.ReleaseInfo release) {
     if (updateBusy) return;
     updateBusy = true;
+    updateCancelRequested = false;
     updateBusyText = Lang.t("update_downloading");
     updateProgressText = "";
     updateNotice = null;
@@ -6547,14 +6625,17 @@ public final class MainActivity extends Activity {
         release.version,
         this::handleUpdateDownloadResult,
         (done, total) -> {
-          if (!alive()) return;
+          // v0.1.31: after [다운로드 취소] a late progress callback must not overwrite the frozen
+          // "취소하는 중…" state (the percentage stays frozen until the result arrives).
+          if (!alive() || updateCancelRequested || UpdateCenter.isDownloadCancelling()) return;
           updateProgressText = AppUpdater.progressText(done, total);
           if (updateProgressView != null) {
             updateProgressView.setText(Lang.f("update_download_progress", updateProgressText));
           }
         },
         (retry, totalRetries) -> {
-          if (!alive()) return;
+          // v0.1.31: a retry line must not overwrite "취소하는 중…" either.
+          if (!alive() || updateCancelRequested || UpdateCenter.isDownloadCancelling()) return;
           // v0.1.30: "다시 시도 1/2" goes into the busy line while the retry pause runs.
           updateBusyText = Lang.f("update_download_retry", retry, totalRetries);
           if (updateBusyView != null) updateBusyView.setText(updateBusyText);
@@ -6564,22 +6645,62 @@ public final class MainActivity extends Activity {
   /**
    * v0.1.30: [다운로드 취소] — interrupts the download worker thread. The retry pause wakes at
    * once with InterruptedException (and the hop/read loops stop at the next step), the regular
-   * .part is removed and the previously verified APK stays intact. The card shows the canceling
-   * line until the worker reports update_download_canceled.
+   * .part is removed and the previously verified APK stays intact.
+   * v0.1.31: the card re-renders with the frozen "취소하는 중…" state (busy row and a disabled
+   * cancel button) that late progress / retry callbacks cannot overwrite; when the worker rejects
+   * the request (result already being delivered) the flag is rolled back so the button never
+   * stays locked.
    */
   private void cancelUpdateDownload() {
-    if (!UpdateCenter.isDownloadInFlight()) return;
-    updateBusyText = Lang.t("update_download_canceling");
+    if (!UpdateCenter.isDownloadInFlight() || updateCancelRequested) return;
+    updateCancelRequested = true;
+    if (!UpdateCenter.cancelDownload()) {
+      updateCancelRequested = false;
+      render();
+      return;
+    }
+    updateBusyText = UpdateHistory.cancelLine();
     if (updateBusyView != null) updateBusyView.setText(updateBusyText);
-    UpdateCenter.cancelDownload();
+    render();
   }
 
   private void handleUpdateDownloadResult(
       boolean ok, String fileName, String sha, String reasonKey, String detail) {
     if (!alive()) return;
+    final boolean cancelRequested = updateCancelRequested;
+    final boolean interrupted =
+        !ok && ("update_download_canceled".equals(reasonKey) || AppUpdater.isInterruptError(detail));
     updateBusy = false;
+    updateCancelRequested = false;
     updateBusyText = "";
     updateProgressText = "";
+    // v0.1.31 (PayCal v0.5.8 parity): a cancel request decides the outcome — CANCEL_DONE when the
+    // download really stopped as interrupted (notice with the elapsed ms), CANCEL_TOO_LATE when
+    // it had already completed (the install screen is NOT opened by itself; the verified APK
+    // stays pending and can be installed from the card).
+    final int cancelOutcome =
+        UpdateHistory.cancelOutcome(cancelRequested || interrupted, ok, interrupted);
+    if (cancelOutcome == UpdateHistory.CANCEL_DONE) {
+      if (updateDownloadingRelease != null) {
+        updateRetryRelease = updateDownloadingRelease;
+        updateRetryVersion = updateDownloadingRelease.version;
+      }
+      updateNotice = UpdateHistory.cancelDoneLine(UpdateCenter.lastCancelMs(this));
+      updateNoticeError = false;
+      updateNoticeInfo = true;
+      render();
+      return;
+    }
+    if (cancelOutcome == UpdateHistory.CANCEL_TOO_LATE) {
+      updateRetryRelease = null;
+      updateRetryVersion = "";
+      updateDownloadingRelease = null;
+      updateNotice = UpdateHistory.cancelTooLateLine();
+      updateNoticeError = false;
+      updateNoticeInfo = true;
+      render();
+      return;
+    }
     if (!ok) {
       // v0.1.10: keep the failed release so the card shows 다시 시도; the previously verified
       // APK in cache/updates was never replaced (the .part file is verified before the rename).
@@ -6589,10 +6710,8 @@ public final class MainActivity extends Activity {
       }
       // v0.1.30: a user-cancelled download ([다운로드 취소]) is not an error — show the canceled
       // sentence with the INFO tone instead of the raw "interrupted" failure.
-      final boolean canceled =
-          "update_download_canceled".equals(reasonKey) || AppUpdater.isInterruptError(detail);
-      if (canceled) {
-        updateNotice = Lang.t("update_download_canceled");
+      if (interrupted) {
+        updateNotice = UpdateHistory.cancelDoneLine(UpdateCenter.lastCancelMs(this));
         updateNoticeError = false;
         updateNoticeInfo = true;
       } else {

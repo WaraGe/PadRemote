@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.30 — update-check results (success/failure, time, elapsed ms, classified
-// reason, token-masked text), the last five results, recent success rate, 전체/성공/실패 filter
-// chips with counts, per-failure next steps, the 16 s timeout-budget label, the check summary in
-// the diagnostics report, failure summary, the diagnostics report and the unified share template
-// (subject · filter/summary header · 공유 앱이 없어 복사했습니다), pure Java.
+// PadRemote v0.1.31 — update-check results (success/failure, time, elapsed ms, classified
+// reason, token-masked text, full 400-char failure detail), the last five results, recent success
+// rate, 전체/성공/실패 filter chips with counts, per-failure next steps, the 16 s timeout-budget
+// label, collapsible history (3+ rows → newest one + 자세히 보기/접기), the failure-detail dialog
+// (token-masked 400-char reason · elapsed ms · class · next step · 복사), download cancel state
+// (취소하는 중… · cancel outcome · elapsed ms), the check summary in the diagnostics report, the
+// diagnostics report and the unified share template, pure Java.
 package dev.warage.padremote;
 
 import java.text.SimpleDateFormat;
@@ -56,14 +58,27 @@ import java.util.regex.Pattern;
  *       put a header line (version · {@link #filterStateLine(String, List)} · {@link
  *       #summaryLine(List)}) above the report; {@link #shareFallbackMessage(boolean)} is the
  *       unified {@code 공유 앱이 없어 복사했습니다} toast.</li>
+ *   <li>v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.32 · PadCTS v1.3.11 parity): {@link Record#detail}
+ *       keeps the full, token-masked failure reason (JSON {@code "detail"}, up to {@link
+ *       #MAX_DETAIL_CHARS} 400 chars) next to the 120-char card line; {@link #sanitizeDetail(String)}
+ *       cleans and masks it (clean → mask → clip); {@link #collapsible(List)} / {@link
+ *       #visibleRecords(List, boolean)} collapse {@link #MIN_COLLAPSE_RECORDS} (3) or more shown
+ *       rows to the newest one with {@link #toggleLabel(boolean)} ({@code 자세히 보기} / {@code 접기})
+ *       and {@link #toggleA11y(List, boolean)}; {@link #detailTitle(Record)}, {@link
+ *       #detailMessage(Record, String)}, {@link #detailA11y(Record, String)}, {@link
+ *       #detailCopyLabel()} and {@link #detailCloseLabel()} drive the failure-detail dialog;
+ *       {@link #cancelLine()}, {@link #cancelOutcome(boolean, boolean, boolean)}, {@link
+ *       #cancelDoneLine(long)}, {@link #cancelTooLateLine()} and {@link #cancelElapsedText(long)}
+ *       freeze the canceling state and report the cancel outcome; {@link #MAX_RAW_CHARS} is 8,192
+ *       so five worst-case records still round-trip.</li>
  * </ul>
  */
 public final class UpdateHistory {
   private UpdateHistory() {}
 
   /**
-   * Entries kept for the card (v0.1.30: five lines — brief name 기록5건; a 4096-char stored value
-   * still holds the worst five-record JSON with margin).
+   * Entries kept for the card (v0.1.30: five lines — brief name 기록5건; v0.1.31: the stored value
+   * cap is 8,192 chars so five worst-case records with a 400-char detail still round-trip).
    */
   public static final int MAX_RECORDS = 5;
   /** v0.1.30 (PadCTS v1.3.9 cross-patch): update-check history filter values (전체 · 성공 · 실패). */
@@ -74,8 +89,21 @@ public final class UpdateHistory {
   public static final String[] FILTERS = {FILTER_ALL, FILTER_SUCCESS, FILTER_FAILURE};
   /** Longest failure reason on one line (surrogate-safe clip with an ellipsis). */
   public static final int MAX_ERROR_CHARS = 120;
-  /** Stored history text longer than this is treated as damaged and not read. */
-  public static final int MAX_RAW_CHARS = 4096;
+  /** v0.1.31: longest failure reason shown in the detail dialog (stored as JSON "detail"). */
+  public static final int MAX_DETAIL_CHARS = 400;
+  /** v0.1.31: the shown history collapses (newest row only) from this many valid rows up. */
+  public static final int MIN_COLLAPSE_RECORDS = 3;
+  /**
+   * Stored history text longer than this is treated as damaged and not read.
+   *
+   * <p>v0.1.31: raised from 4,096 to 8,192 so five worst-case records (120-char error + 400-char
+   * detail, each quote/backslash JSON-escaped to two characters) still round-trip; at 4,096 a
+   * hostile failure text could push the stored JSON over the limit and the next check would
+   * silently drop the four older records.
+   */
+  public static final int MAX_RAW_CHARS = 8192;
+  /** v0.1.31: sane upper bound for a recorded cancel elapsed time (one hour). */
+  public static final long MAX_CANCEL_MS = 3600000L;
   /** Longest raw failure text inspected before cleaning (guards against huge exception text). */
   static final int MAX_RAW_ERROR_CHARS = 4096;
   /** Sane upper bound for a stored check time (year 3000) — anything beyond is a damaged value. */
@@ -114,6 +142,12 @@ public final class UpdateHistory {
     public final String error;
     /** v0.1.30: how long the check took in milliseconds (0 = not recorded / damaged). */
     public final long elapsedMs;
+    /**
+     * v0.1.31: the full, token-masked failure reason for the detail dialog (up to {@link
+     * #MAX_DETAIL_CHARS}); equals {@link #error} for old records and direct constructions and ""
+     * for a successful check.
+     */
+    public final String detail;
 
     public Record(boolean ok, long atMs, String error) {
       this(ok, atMs, error, 0L);
@@ -121,10 +155,17 @@ public final class UpdateHistory {
 
     /** v0.1.30: a record with the check's elapsed time in milliseconds. */
     public Record(boolean ok, long atMs, String error, long elapsedMs) {
+      this(ok, atMs, error, elapsedMs, null);
+    }
+
+    /** v0.1.31: a record with the check's elapsed time and the full failure detail. */
+    public Record(boolean ok, long atMs, String error, long elapsedMs, String detail) {
       this.ok = ok;
       this.atMs = atMs;
       this.error = error == null ? "" : error;
       this.elapsedMs = cleanElapsed(elapsedMs);
+      String d = detail == null ? "" : detail;
+      this.detail = ok ? "" : (d.isEmpty() ? this.error : d);
     }
 
     /** True only for a failed check with a reason. */
@@ -174,15 +215,35 @@ public final class UpdateHistory {
    * an ellipsis). Never null.
    */
   public static String sanitizeError(String raw) {
+    return clipClean(sanitizeDetailBase(raw), MAX_ERROR_CHARS);
+  }
+
+  /**
+   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.32 parity): the full failure reason for the detail
+   * dialog — the same cleaning as {@link #sanitizeError(String)} (ANSI/control/FORMAT removed,
+   * whitespace folded, lone surrogates dropped) and the same token masking ({@link
+   * #maskTokens(String)}), capped at {@link #MAX_DETAIL_CHARS} (400, surrogate safe). Never null.
+   */
+  public static String sanitizeDetail(String raw) {
+    return clipClean(sanitizeDetailBase(raw), MAX_DETAIL_CHARS);
+  }
+
+  /** Cleaned + token-masked text capped at the raw-inspection limit; not yet clipped to a field. */
+  private static String sanitizeDetailBase(String raw) {
     if (raw == null) return "";
     String bounded = TextLimits.cut(raw, MAX_RAW_ERROR_CHARS);
     // v0.1.30 cross-patch (PadCTS v1.3.11 · PayCal v0.5.6 · PadFont v1.3.9): tokens and signatures
     // are masked before the card line, raw detail or diagnostics report can show them. Masking
     // runs on the cleaned text and before the field clip, so a token in the middle is masked as a
     // whole instead of being cut in half and left half-readable.
-    String clean = maskTokens(TextLimits.clean(bounded));
-    if (clean.length() > MAX_ERROR_CHARS) {
-      int end = MAX_ERROR_CHARS - 1;
+    return maskTokens(TextLimits.clean(bounded));
+  }
+
+  /** v0.1.31: surrogate-safe clip to {@code maxChars} with a trailing ellipsis (when cut). */
+  private static String clipClean(String clean, int maxChars) {
+    if (clean == null) return "";
+    if (clean.length() > maxChars) {
+      int end = maxChars - 1;
       if (end > 0 && Character.isHighSurrogate(clean.charAt(end - 1))) end--;
       clean = TextLimits.cut(clean, end).trim() + "\u2026";
     }
@@ -195,10 +256,17 @@ public final class UpdateHistory {
   private static final Pattern GITHUB_TOKEN =
       Pattern.compile("(?i)\\b(gh[pousr]_|github_pat_)[A-Za-z0-9_]{8,}");
   /** "Authorization: Bearer x" / "authorization=token x" / "X-Api-Key: x" header values. */
+  /**
+   * "Authorization: Bearer x" / "authorization=token x" / "X-Api-Key: x" header values.
+   * v0.1.31 cross-patch (PadFont v1.3.10 · PadCTS v1.3.13 · PayCal v0.5.8): the minimum value length
+   * is 1 ({@code {1,}}) — before, values shorter than 4 characters such as {@code X-Api-Key: ab}
+   * or {@code X-Auth-Token: z} slipped past the mask and reached the card, detail dialog and
+   * diagnostics. An already-masked {@code ***} is re-masked to the same shape (idempotent).
+   */
   private static final Pattern AUTH_HEADER =
       Pattern.compile(
           "(?i)\\b((?:proxy-)?authorization\\s*[:=]\\s*|(?:x-api-key|x-auth-token)\\s*[:=]\\s*)"
-              + "(?:(bearer|token|basic)\\s+)?(?:[A-Za-z0-9._~+/=-]{4,}|\\*{3})");
+              + "(?:(bearer|token|basic)\\s+)?(?:[A-Za-z0-9._~+/=-]{1,}|\\*{3})");
   /** A bare "Bearer <token>" anywhere in the text (an already-masked "Bearer ***" is left as is). */
   private static final Pattern BEARER =
       Pattern.compile("(?i)\\b(bearer)\\s+(?:[A-Za-z0-9._~+/=-]{8,}|\\*{3})");
@@ -491,6 +559,195 @@ public final class UpdateHistory {
     return nextAction(rec.error);
   }
 
+  // ---------------------------------------------------------------- v0.1.31 collapse · detail · cancel
+
+  /**
+   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.32 · PadCTS v1.3.11 parity): true when the shown
+   * history has at least {@link #MIN_COLLAPSE_RECORDS} (3) valid records and can be collapsed to
+   * the newest one. Null lists and null records are skipped.
+   */
+  public static boolean collapsible(List<Record> shown) {
+    if (shown == null) return false;
+    int n = 0;
+    for (Record r : shown) {
+      if (r != null && ++n >= MIN_COLLAPSE_RECORDS) return true;
+    }
+    return false;
+  }
+
+  /**
+   * v0.1.31: the rows to draw — collapsed ({@code expanded=false}) keeps only the newest valid
+   * record, expanded returns every valid record (at most {@link #MAX_RECORDS}). Null lists and
+   * null records are skipped. A list shorter than the collapse threshold is always drawn in full
+   * by the caller ({@code expanded=true}).
+   */
+  public static List<Record> visibleRecords(List<Record> shown, boolean expanded) {
+    List<Record> out = new ArrayList<>();
+    if (shown == null) return java.util.Collections.unmodifiableList(out);
+    for (Record r : shown) {
+      if (r == null) continue;
+      out.add(r);
+      if (!expanded || out.size() >= MAX_RECORDS) break;
+    }
+    return java.util.Collections.unmodifiableList(out);
+  }
+
+  /** v0.1.31: the collapse toggle label — 자세히 보기 when collapsed, 접기 when expanded. */
+  public static String toggleLabel(boolean expanded) {
+    return Lang.t(expanded ? "update_history_less" : "update_history_more");
+  }
+
+  /** v0.1.31: TalkBack description of the collapse toggle — 확인 기록 5건 자세히 보기. */
+  public static String toggleA11y(List<Record> shown, boolean expanded) {
+    int n = 0;
+    if (shown != null) {
+      for (Record r : shown) {
+        if (r != null) n++;
+      }
+    }
+    return Lang.f("update_history_toggle_a11y", n, toggleLabel(expanded));
+  }
+
+  /**
+   * v0.1.31: failure-detail dialog title — {@code 확인 실패 상세 · HTTP 403 (한도 초과·접근 거부)}
+   * when the reason is classified, otherwise the plain {@code 확인 실패 상세}. Never null.
+   */
+  public static String detailTitle(Record rec) {
+    if (rec == null || rec.ok) return Lang.t("update_detail_title_plain");
+    if (failureClass(rec.error) == FAIL_NONE) return Lang.t("update_detail_title_plain");
+    String label = reasonLabel(rec.error);
+    if (label.isEmpty()) return Lang.t("update_detail_title_plain");
+    return Lang.f("update_detail_title_fail", label);
+  }
+
+  /**
+   * v0.1.31: the failure-detail dialog body — time (+ elapsed ms), result, the token-masked full
+   * failure reason ({@link Record#detail}, fallback {@link Record#error}, up to 400 chars) and the
+   * classified next step (offline · HTTP 403 · timeout only). Never null.
+   */
+  public static String detailMessage(Record rec, String timeText) {
+    if (rec == null) return "";
+    String t = cleanLine(timeText);
+    StringBuilder sb = new StringBuilder();
+    sb.append(Lang.t("update_detail_time"))
+        .append(" \u00b7 ")
+        .append(t.isEmpty() ? Lang.t("update_detail_unknown_time") : t);
+    String elapsed = elapsedText(rec.elapsedMs);
+    if (!elapsed.isEmpty()) sb.append(" \u00b7 ").append(elapsed);
+    sb.append('\n')
+        .append(Lang.t("update_detail_result"))
+        .append(" \u00b7 ")
+        .append(Lang.t(rec.ok ? "update_hist_ok" : "update_hist_fail"));
+    if (!rec.ok) {
+      String reason = sanitizeDetail(rec.detail);
+      if (reason.isEmpty()) reason = sanitizeDetail(rec.error);
+      sb.append("\n\n")
+          .append(Lang.t("update_detail_reason"))
+          .append('\n')
+          .append(reason.isEmpty() ? Lang.t("update_detail_no_reason") : reason);
+      String cls = failureClass(rec.error) == FAIL_NONE ? "" : reasonLabel(rec.error);
+      if (!cls.isEmpty()) {
+        sb.append("\n\n").append(Lang.t("update_detail_class")).append(" \u00b7 ").append(cls);
+      }
+      String next = nextAction(rec);
+      if (!next.isEmpty()) {
+        sb.append("\n\n").append(Lang.t("update_next_title")).append('\n').append(next);
+      }
+    }
+    return sb.toString();
+  }
+
+  /**
+   * v0.1.31: TalkBack description of a history row — the visible line plus "tap to see the full
+   * error reason (and next step)". Empty for null; successful rows keep their plain line.
+   */
+  public static String detailA11y(Record rec, String timeText) {
+    if (rec == null) return "";
+    String line = line(rec, timeText);
+    if (rec.ok) return line;
+    String tail =
+        nextAction(rec).isEmpty()
+            ? Lang.t("update_detail_open_a11y")
+            : Lang.t("update_detail_open_a11y_next");
+    return line + ". " + tail;
+  }
+
+  /** v0.1.31: the detail dialog's copy button label. */
+  public static String detailCopyLabel() {
+    return Lang.t("update_detail_copy_btn");
+  }
+
+  /** v0.1.31: the detail dialog's close button label. */
+  public static String detailCloseLabel() {
+    return Lang.t("update_detail_close");
+  }
+
+  /** v0.1.31: toast after the detail dialog body was copied to the clipboard. */
+  public static String detailCopiedToast() {
+    return Lang.t("update_detail_copied_toast");
+  }
+
+  /**
+   * v0.1.31: elapsed milliseconds between two {@code System.nanoTime()} readings (a monotonic
+   * clock — never negative). A backwards step or a value past {@link #MAX_CANCEL_MS} reads as 0.
+   */
+  public static long elapsedSince(long startNanos, long endNanos) {
+    long ns = endNanos - startNanos;
+    if (ns <= 0L) return 0L;
+    long ms = ns / 1000000L;
+    return ms > 0L && ms <= MAX_CANCEL_MS ? ms : 0L;
+  }
+
+  /** v0.1.31: a plausible cancel elapsed time — strictly positive and at most MAX_CANCEL_MS, else 0. */
+  public static long cleanCancelMs(long ms) {
+    return ms > 0L && ms <= MAX_CANCEL_MS ? ms : 0L;
+  }
+
+  /** v0.1.31: the fresh cancel state line shown while the worker finishes — 취소하는 중… */
+  public static String cancelLine() {
+    return Lang.t("update_download_canceling_short");
+  }
+
+  /** v0.1.31: no cancel was requested (or the download failed for another reason). */
+  public static final int CANCEL_NONE = 0;
+  /** v0.1.31: the cancel reached the worker and the download ended as interrupted. */
+  public static final int CANCEL_DONE = 1;
+  /** v0.1.31: cancel was requested but the download had already completed — no install screen. */
+  public static final int CANCEL_TOO_LATE = 2;
+
+  /**
+   * v0.1.31 (PayCal v0.5.8 parity): the outcome of a cancel request and the download result —
+   * {@link #CANCEL_NONE} when no cancel was requested (or the download failed for another
+   * reason), {@link #CANCEL_TOO_LATE} when cancel was requested but the download still succeeded
+   * (the install screen must NOT open by itself), {@link #CANCEL_DONE} when the download ended as
+   * interrupted.
+   */
+  public static int cancelOutcome(boolean cancelRequested, boolean ok, boolean interrupted) {
+    if (!cancelRequested) return CANCEL_NONE;
+    if (ok) return CANCEL_TOO_LATE;
+    return interrupted ? CANCEL_DONE : CANCEL_NONE;
+  }
+
+  /**
+   * v0.1.31: the notice after a cancel actually stopped the download — {@code 업데이트 다운로드를
+   * 취소했어요 (124 ms)}; the elapsed part is omitted when unknown (0).
+   */
+  public static String cancelDoneLine(long cancelMs) {
+    long ms = cleanCancelMs(cancelMs);
+    return ms > 0L ? Lang.f("update_download_canceled_ms", ms) : Lang.t("update_download_canceled");
+  }
+
+  /** v0.1.31: notice when the cancel came too late and the verified APK was kept (no auto install). */
+  public static String cancelTooLateLine() {
+    return Lang.t("update_download_cancel_too_late");
+  }
+
+  /** v0.1.31: the last cancel's elapsed time for the diagnostics line — {@code 124ms}, or "" when unknown. */
+  public static String cancelElapsedText(long cancelMs) {
+    long ms = cleanCancelMs(cancelMs);
+    return ms > 0L ? ms + "ms" : "";
+  }
+
   /**
    * v0.1.30 (PadCTS v1.3.8 · PayCal v0.5.2 cross-patch): one localized summary line of the stored
    * records — success/failure counts plus how many times each failure reason occurred, e.g.
@@ -710,6 +967,21 @@ public final class UpdateHistory {
       boolean lastCheckOk,
       long lastSuccessMs,
       List<Record> records) {
+    return diagnosticText(appVersion, lastCheckMs, lastCheckOk, lastSuccessMs, records, "");
+  }
+
+  /**
+   * v0.1.31: the same report plus the last download cancel's elapsed time ({@link
+   * #cancelElapsedText(long)}) as a {@code 다운로드 취소: 124ms} line — an empty value (no cancel
+   * recorded) leaves the report identical to the 5-argument form.
+   */
+  public static String diagnosticText(
+      String appVersion,
+      long lastCheckMs,
+      boolean lastCheckOk,
+      long lastSuccessMs,
+      List<Record> records,
+      String cancelElapsed) {
     StringBuilder out = new StringBuilder(256);
     out.append(Lang.t("update_diag_title"));
     String ver = cleanLine(appVersion);
@@ -726,6 +998,10 @@ public final class UpdateHistory {
         .append(Lang.t("update_last_success_label"))
         .append(": ")
         .append(okAt > 0L ? formatTime(okAt) : Lang.t("update_diag_none"));
+    String cancelText = cleanLine(cancelElapsed);
+    if (!cancelText.isEmpty()) {
+      out.append('\n').append(Lang.t("update_diag_cancel")).append(": ").append(cancelText);
+    }
     // v0.1.30 cross-patch: the counted check summary (chips + recent success rate) as one line.
     String checkSummary = historySummary(records);
     if (!checkSummary.isEmpty()) {
@@ -872,7 +1148,11 @@ public final class UpdateHistory {
       // v0.1.30: optional elapsed ms — wrong types, non-positive, fractional or over-cap values
       // read as 0 (no elapsed shown); old records without "ms" stay valid.
       long elapsedMs = cleanElapsed(wholeNumber(m.get("ms")));
-      out.add(new Record(ok, at, err, elapsedMs));
+      // v0.1.31: the optional full failure detail (string only, cleaned + token-masked); an old
+      // record without "detail" or with a wrong-typed value falls back to the card error.
+      Object detailVal = m.get("detail");
+      String detail = !ok && detailVal instanceof String ? sanitizeDetail((String) detailVal) : "";
+      out.add(new Record(ok, at, err, elapsedMs, ok ? "" : detail));
     }
     return out;
   }
@@ -909,7 +1189,9 @@ public final class UpdateHistory {
     List<Record> prev = parse(raw);
     List<Record> all = new ArrayList<>(MAX_RECORDS);
     if (atMs > 0L && atMs <= MAX_TIME_MS) {
-      all.add(new Record(ok, atMs, ok ? "" : sanitizeError(error), elapsedMs));
+      all.add(
+          new Record(
+              ok, atMs, ok ? "" : sanitizeError(error), elapsedMs, ok ? "" : sanitizeDetail(error)));
     }
     for (Record r : prev) {
       if (all.size() >= MAX_RECORDS) break;
@@ -924,6 +1206,10 @@ public final class UpdateHistory {
           .append(",\"at\":").append(r.atMs)
           .append(",\"error\":").append(jsonString(r.error));
       if (r.elapsedMs > 0L) b.append(",\"ms\":").append(r.elapsedMs);
+      // v0.1.31: the full detail is stored only when it adds something over the card error.
+      if (!r.detail.isEmpty() && !r.detail.equals(r.error)) {
+        b.append(",\"detail\":").append(jsonString(r.detail));
+      }
       b.append('}');
     }
     return b.append(']').toString();

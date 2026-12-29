@@ -2,6 +2,70 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.31) — 확인 기록 접기/펼치기 · 실패 상세 다이얼로그 · 취소 중 상태 동결 · 아코디언 헤더 전체 터치 · 교차 패치 · 심층 감사 (41번째 릴리스)
+
+**확인 기록이 3건 이상이면 최신 1건만 보이고 `[자세히 보기]`/`[접기]`로 펼치며(공유 `ui` prefs `open.update_history` · `AccordionPrefs`, 재시작 보존), 실패 줄을 탭하면 토큰을 가린 원문 400자 사유·소요 `ms`·분류·다음 행동과 `[복사]`/`[닫기]`가 있는 공용 다이얼로그를 여는 릴리스입니다.** `[다운로드 취소]`를 누르면 결과가 올 때까지 `취소하는 중…`으로 동결되고(늦은 진행률/재시도 콜백 무시, 재생성 시 복원), 취소가 늦으면 설치 화면을 자동으로 열지 않습니다. 아코디언 헤더는 셰브론·그 주변/하단까지 헤더 행 전체(48/56 dp)를 탭하면 펼쳐집니다. 4개 권한·기존 서명키(v3-only)·`/api/*` 계약·순수 `#FFFFFF`/`#000000` 단색 배경·불투명 알약 없는 반투명 크리스탈 유리 하단바는 그대로입니다.
+
+- 기준: `v0.1.30` (`d35340e` / 문서 `7afbb07`, `versionCode 40`, JVM 8,969체크 · Python 408테스트) 위에 그대로 덮어쓰기 업데이트됩니다.
+- 버전: `versionName="0.1.31"` · `versionCode="41"` (versionCode 41) · `RemoteProtocol.VERSION 0.1.31` · User-Agent `PadRemote/0.1.31`
+- 서명: 기존 `/workspace/padremote-keystore/padremote-release.jks` (RSA 2048, v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`)
+- 권한: 정확히 4개(`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) — 추가 0, `CAMERA` 없음
+- APK: `PadRemote-0.1.31.apk` · 991,564 bytes (991.56 KB = 0.99 MB) · SHA-256 `4ab003ac4004d7226ad53f5d306f949d014929221419dbad10dd8b81ac8c819e`
+- PC 서버 zip: `PadRemote-pc-server.zip` · 232,000 bytes (232.00 KB = 0.23 MB) · SHA-256 `0a7349bc170f25804f6981bc925eb5dfac731c1fc81954291149d737f825a3d8`
+- 릴리스: https://github.com/WaraGe/PadRemote/releases/tag/v0.1.31
+
+### 1) 확인 기록 접기/펼치기 + 실패 상세 다이얼로그 (`UpdateHistory` · `Views` · `MainActivity`)
+
+- **`MAX_DETAIL_CHARS = 400` · `Record.detail`**: 카드용 120자 `error`와 별개로 토큰을 가린 원문 사유를 400자까지 보관(JSON `"detail"`, 카드 상한을 넘을 때만 저장). 옛 기록·타입 오류는 `error`로 대체, 성공 기록은 빈 문자열. `MAX_RAW_CHARS` 4,096 → 8,192.
+- **`sanitizeDetail`**: clean → mask → clip(400자, 서로게이트 안전, `…`). 120자 뒤 토큰도 가려집니다.
+- **`MIN_COLLAPSE_RECORDS = 3` · `collapsible` · `visibleRecords` · `toggleLabel` · `toggleA11y`**: 접힘 = 최신 1건, 펼침 = 전체(최대 5건), 토글 `자세히 보기`/`접기`, TalkBack `확인 기록 5건 자세히 보기`. 필터로 2건 이하면 토글 없이 전체 표시.
+- **`detailTitle` · `detailMessage` · `detailA11y` · `detailCopyLabel` · `detailCloseLabel` · `detailCopiedToast`**: 공용 `showGlassDialog` 제목 `확인 실패 상세 · <분류>`, 본문 `시각 · … · 2,500 ms` / `결과 · 실패` / `오류 사유`(토큰 가린 400자) / `분류` / `다음 행동`(오프라인·HTTP 403·시간 초과만), `[복사]` → `실패 상세를 복사했어요`, `[닫기]`. 실패 줄 TalkBack `탭하여 오류 사유(와 다음 행동)를 자세히 봅니다`.
+- **`Views.tapCaption`**: 실패 기록 한 줄(48 dp 최소 터치, 리플, 포커스, TalkBack 설명, 자유 줄바꿈).
+- **`AccordionPrefs.UPDATE_HISTORY = "update_history"` · `openPref`**: 허용 목록 7키. 접힘 상태는 `ui` prefs `open.update_history`, 3건 미만 또는 `[기록 비우기]` 시 삭제. 인라인 상세 펼침 `update_history_open`은 `LEGACY_TOGGLE_KEYS`로 정리.
+- **`MainActivity`**: 기록 줄은 `UpdateHistory.line(rec, recTime)`, 실패 줄 `Views.tapCaption` → `showHistoryDetail`, 토글 버튼은 별도 `Views.actions` 줄.
+
+### 2) 취소 중 상태 동결 · 늦은 취소 설치 미오픈 · 단조 시계 스로틀 (`UpdateCenter` · `MainActivity` · `UpdateHistory`)
+
+- **`cancelLine()`** = `취소하는 중…` · **`cancelOutcome`** `CANCEL_NONE`/`CANCEL_DONE`/`CANCEL_TOO_LATE` · **`cancelDoneLine(ms)`** `업데이트 다운로드를 취소했어요 (124 ms)` · **`cancelTooLateLine()`** · **`cancelElapsedText(ms)`** `124ms` · `elapsedSince` · `cleanCancelMs`(1시간 상한).
+- **`UpdateCenter`**: `downloadCanceling`, `cancelRequestedNanos`, `recordCancelElapsed`, `lastCancelMs`, `KEY_LAST_CANCEL_MS = "last_cancel_ms"`. `cancelDownload()` → `boolean`(결과 전달 중이면 false). 워커 `finally`가 취소 소요 ms 기록 + 소유 스레드일 때만 플래그 초기화. 새 다운로드/`NET.execute` 실패에서 초기화.
+- **`MainActivity`**: `updateCancelRequested` — 취소 중 busy 행·버튼 `취소하는 중…`, 버튼 비활성·alpha 0.45, TalkBack `업데이트 다운로드 취소하는 중`, 진행률 캡션 미표시, 늦은 진행률/`다시 시도 1/2` 콜백 무시, 재생성 시 `isDownloadCancelling()` 복원, 거절된 취소 플래그 되돌림, `CANCEL_TOO_LATE`는 설치 화면 미오픈.
+- **진행률 스로틀**: `System.currentTimeMillis()` → `System.nanoTime()`(150 ms = `150000000L` ns), 최종 바이트(100%)는 항상 전달.
+- **진단**: `diagnosticText(..., cancelElapsed)` 6인자 오버로드 → `다운로드 취소: 124ms` 줄(빈 값이면 5인자와 동일).
+
+### 3) 교차 패치 (PadCTS v1.3.13 · PayCal v0.5.8 · PadFont v1.3.10 · NextStop v0.1.32 · PadGuard v0.3.5)
+
+- **`AUTH_HEADER` `{1,}`**: `X-Api-Key: ab`·`X-Auth-Token: z`·`Authorization: q` 같은 4자 미만 헤더 값도 `***`로 가림(멱등, `sp`/`sv` 보존).
+- **빈 기록 렌더 필터 보존**: `buildUpdateCard`의 `clearHistoryFilter` 호출 제거 — 명시적 `[기록 비우기]`만 전체로 되돌립니다.
+- **`AppUpdater.isSymlink` fail-closed**: 예외 시 `true`(링크 간주). `isSymlink(null)`은 `false`.
+- **`.part` 정리·pending prefs 가드 재확인**(기존 테스트 통과).
+
+### 4) 사용자 즉시 UI 수정 — 아코디언/섹션 헤더 전체 행 터치 (`Views` · `MainActivity`)
+
+- **`Views.MinHeightRow`**: `onMeasure`가 최소 높이(48 dp / 56 dp)를 보장 — 제목 한 줄 높이로 줄어 셰브론 아래가 행 바깥이 되던 문제 수정.
+- **`Views.disclosure`**: 행 = `MinHeightRow(c, UiSpec.TOUCH_MIN)`, `row.setClickable(true)` + `row.setOnClickListener(...)`, 라벨/셰브론 `setClickable(false)`·`setFocusable(false)`(셰브론 `IMPORTANT_FOR_ACCESSIBILITY_NO`), 좌우 8 dp 패딩.
+- **`settingsGroupCard`**: 행 = `new Views.MinHeightRow(this, UiScale.ACCORDION_ROW_MIN_DP)`(56 dp), 제목·상태·`▸/▾` 큐 모두 non-clickable, 행 단일 리스너 `toggleSettingsGroup(id)`.
+- **맨 글자 `?` 도움말 토글**: PadRemote에는 `?` 글자 토글이 원래 없음(벡터 셰브론 `op_ic_expand_more`와 `▸/▾`뿐) — 교체 대상 없음, 공용 원형 `ⓘ` 벡터 `op_ic_info`는 정보 콜아웃에 유지. PWA `<summary>`는 이미 전체 너비 flex·`min-height: 48px`.
+
+### 5) 심층 감사 — 발견·수정
+
+1. **4자 미만 헤더 토큰 마스킹 누락** (`UpdateHistory.AUTH_HEADER`) → `{1,}`.
+2. **취소 뒤 진행률·재시도 콜백이 `취소하는 중…`을 덮음** (`MainActivity`) → 취소 중 콜백 무시·재렌더 고정.
+3. **늦은 취소인데 자동 설치 화면이 열림** (`MainActivity.handleUpdateDownloadResult`) → `CANCEL_TOO_LATE`는 설치 화면 미오픈.
+4. **재생성 시 취소 중 상태 상실** (`MainActivity.onCreate`·`UpdateCenter`) → `isDownloadCancelling()` 복원.
+5. **빈 기록 렌더가 기억한 필터를 지움** (`MainActivity.buildUpdateCard`) → 필터 보존.
+6. **벽시계 진행 스로틀** (`UpdateCenter`) → `System.nanoTime()`.
+7. **`AppUpdater.isSymlink` fail-open** → fail-closed(NUL 경로로 실제 예외 경로 테스트).
+8. **셰브론 아래/주변 터치 무반응** (`Views.disclosure`·`settingsGroupCard`) → `MinHeightRow` + non-clickable 자식 + 행 단일 리스너.
+9. **취소 중 TalkBack 설명** → `업데이트 다운로드 취소하는 중`.
+10. **접근성 예산**: `[자세히 보기]`/`[접기]` 360 dp 전체 버튼 1.15× 한 줄(최악 182 dp), 상세 본문 400자에서도 16줄·700자 이내.
+
+### 6) 버전·문서·검증
+
+- `RemoteProtocol.VERSION 0.1.31`, `AppUpdater.USER_AGENT PadRemote/0.1.31`, manifest `versionCode 41`/`versionName 0.1.31`, `padremote_core.py VERSION 0.1.31`, `sw.js` 캐시 `padremote-v0.1.31`, `APP_VERSION 0.1.31`. 권한 4개·기존 서명키(v3-only) 유지.
+- 6개 언어 README · `pc-server/README.md`(`## v0.1.31 additions`) · `docs/releases/v0.1.31.md` · 이 항목. Lang 키 22개 추가(6개 언어).
+- 테스트: JVM **9,231체크**(v0.1.30 8,969 대비 +262) + Python **전체 통과**. `apksigner verify`: v3-only(인증서 SHA-256 `f6f996…19d2`), `zipalign -c 4` OK, `aapt dump badging`: versionCode 41 / versionName 0.1.31 / 권한 4개.
+- 라이브 `AppUpdater`: `fetchLatest()` tag `v0.1.31`, `isNewer("0.1.30","0.1.31")=true`, 실제 GitHub 302 `Location`(~953자) `isAllowedDownloadUrl=true`, 다운로드 SHA-256 일치.
+
 ## 변경점 (v0.1.30) — 진단 공유 템플릿 통일 · 심링크 안전 `.part` 정리 · Error `finally` · pending prefs 가드 · 취소 유지 · PWA `?token=` 제거 · 심층 감사 (40번째 릴리스)
 
 **`[진단 공유]`를 PadCTS v1.3.12 · PayCal v0.5.7와 같은 템플릿으로 통일해 제목 `PadRemote v0.1.30 진단`과 머리말 한 줄(버전 · `필터 선택: 전체 5` · 요약)을 붙이고, 공유 앱이 없으면 클립보드로 복사한 뒤 정확히 `공유 앱이 없어 복사했습니다`(6개 언어)를 안내하는 릴리스입니다.** `.part` 정리는 캐시 디렉터리 심링크를 거부하고 `NOFOLLOW_LINKS`·일반 파일만 삭제하며 무관한 `*.part`를 보존하고, `Error`(OOM 등)에도 `finally`로 `.part`를 남기지 않습니다. 검증된 다운로드 뒤 pending prefs 쓰기는 `RuntimeException` 가드로 분리했고, 워커 스레드가 시작하기 전 누른 `[다운로드 취소]`를 기억해 self-interrupt로 적용합니다. 심층 감사에서 PWA가 `?token=`(토큰·6자리 코드)을 주소창·브라우저 기록에서 지우지 못하던 버그(로컬 클립보드 기록 배열 `var history`가 전역 `history`를 가려 `history.replaceState`가 예외를 던지고 `try/catch`에 삼켜짐 → `window.history.replaceState`로 수정)를 고쳤습니다. 4개 권한·기존 서명키(v3-only)·`/api/*` 계약·순수 `#FFFFFF`/`#000000` 단색 배경·불투명 알약 없는 반투명 크리스탈 유리 하단바는 그대로입니다.

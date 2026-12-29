@@ -40,11 +40,13 @@
  * with counts, 16 s update-check budget, strict .sha256 line parser, accordion pref cleanup).
  * v0.1.29: cache bumped for the server 0.1.29 build (5 check records, recent success rate,
  * check elapsed ms, download retries 3× / 800·1,600 ms + .part cleanup + ENOSPC stop).
+ * v0.1.31: cache bumped for the server 0.1.31 build (collapsible check history + failure-detail
+ * dialog in the app, cancel-state freeze, AUTH_HEADER short-value masking; PWA assets unchanged).
  * v0.1.30: cache bumped for the server 0.1.30 build (unified diagnostics share template
  * subject/header + 공유 앱이 없어 복사했습니다, symlink-safe .part cleanup, pending-prefs guard,
  * pre-worker download cancel, PWA strips the pairing token/code from the URL via window.history).
  */
-const CACHE = "padremote-v0.1.30";
+const CACHE = "padremote-v0.1.31";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

@@ -304,6 +304,37 @@ final class Views {
     return t;
   }
 
+  /**
+   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.32 parity): a tappable check-history row — the same
+   * caption look as {@link #caption}, with a 48 dp minimum touch height, ripple feedback, focus
+   * support and a TalkBack description. The whole row is one touch target; the label wraps freely
+   * (no singleLine) so a long reason stays readable at 360 dp × 1.15×.
+   */
+  static TextView tapCaption(LinearLayout parent, String value, String description, Runnable onClick) {
+    Context c = parent.getContext();
+    TextView t = new TextView(c);
+    t.setText(value);
+    t.setTextSize(CAPTION);
+    t.setTextColor(color(c, R.color.op_text_muted));
+    t.setLineSpacing(0, 1.18f);
+    t.setMinHeight(dp(c, UiSpec.TOUCH_MIN));
+    t.setGravity(Gravity.CENTER_VERTICAL);
+    t.setPadding(dp(c, 8), dp(c, 8), dp(c, 8), dp(c, 8));
+    t.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf(color(c, R.color.op_outline)),
+            null,
+            rounded(c, 0xffffffff, UiSpec.INNER_RADIUS)));
+    t.setClickable(true);
+    t.setFocusable(true);
+    if (description != null && !description.isEmpty()) t.setContentDescription(description);
+    t.setOnClickListener(v -> onClick.run());
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+    p.setMargins(0, 0, 0, dp(c, UiSpec.GROUP_GAP));
+    parent.addView(t, p);
+    return t;
+  }
+
   /** Small all-caps label above a heading. */
   static TextView overline(LinearLayout parent, String value) {
     TextView t = styled(parent, value, LABEL, R.color.op_primary, true);
@@ -1227,9 +1258,14 @@ final class Views {
     android.content.SharedPreferences prefs =
         c.getSharedPreferences("ui", Context.MODE_PRIVATE);
     String pref = "open." + key;
-    LinearLayout row = new LinearLayout(c);
-    row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(dp(c, UiSpec.TOUCH_MIN));
+    // v0.1.31 (user UI fix): the WHOLE header row — the title, the chevron and the space around
+    // and below the chevron — is one 48 dp touch target. MinHeightRow guarantees the measured
+    // height never shrinks to the title's line height (which left the lower half of the chevron
+    // outside the row, so only tapping the text expanded the section).
+    LinearLayout row = new MinHeightRow(c, UiSpec.TOUCH_MIN);
+    row.setPadding(dp(c, UiSpec.ONE), 0, dp(c, UiSpec.ONE), 0);
+    row.setClickable(true);
+    row.setFocusable(true);
     row.setBackground(
         new RippleDrawable(
             ColorStateList.valueOf(color(c, R.color.op_outline)),
@@ -1240,8 +1276,15 @@ final class Views {
     label.setTextSize(BODY);
     label.setTypeface(medium());
     label.setTextColor(color(c, R.color.op_primary));
+    label.setClickable(false);
+    label.setFocusable(false);
     row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
     ImageView chevron = icon(c, R.drawable.op_ic_expand_more, color(c, R.color.op_primary), UiSpec.ICON_BUTTON);
+    // v0.1.31: the chevron is decoration only — never clickable or focusable, so a tap on the
+    // arrow (or the space below it inside the row) falls through to the row's single listener.
+    chevron.setClickable(false);
+    chevron.setFocusable(false);
+    chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     row.addView(chevron);
     LinearLayout content = new LinearLayout(c);
     content.setOrientation(LinearLayout.VERTICAL);
@@ -1274,6 +1317,31 @@ final class Views {
     parent.addView(row, rp);
     parent.addView(content, new LinearLayout.LayoutParams(-1, -2));
     return content;
+  }
+
+  /**
+   * v0.1.31 (user UI fix): a horizontal header row whose measured height is never below a
+   * minimum (48 dp touch) — the chevron and the space around / below it stay inside the row's
+   * touch bounds, so tapping the arrow toggles the section exactly like tapping the title.
+   * A plain wrap_content LinearLayout could measure shorter than its minimum-height hint when
+   * the parent does not apply it, which left only the text area tappable.
+   */
+  static final class MinHeightRow extends LinearLayout {
+    private final int minPx;
+
+    MinHeightRow(Context c, int minDp) {
+      super(c);
+      this.minPx = dp(c, minDp);
+      setOrientation(LinearLayout.HORIZONTAL);
+      setGravity(Gravity.CENTER_VERTICAL);
+    }
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+      super.onMeasure(widthSpec, heightSpec);
+      int h = getMeasuredHeight();
+      if (h < minPx) setMeasuredDimension(getMeasuredWidth(), minPx);
+    }
   }
 
   /**
