@@ -398,7 +398,11 @@ final class LiquidGlassTabBar extends FrameLayout {
         suppressTap = false;
         downX = ev.getX();
         downY = ev.getY();
-        if (Float.isNaN(downX) || Float.isNaN(downY)) return true; // v0.1.20: NaN touch never grabs
+        if (Float.isNaN(downX) || Float.isNaN(downY)
+            || Float.isInfinite(downX) || Float.isInfinite(downY)) {
+          grabbing = false; // v0.1.20: NaN touch never grabs; v0.1.21: infinite too
+          return true;
+        }
         grabStartPos = pos;
         spring[0] = pos;
         spring[1] = 0f;
@@ -410,7 +414,11 @@ final class LiquidGlassTabBar extends FrameLayout {
         if (!grabbing) return true;
         float dx = ev.getX() - downX;
         float dy = ev.getY() - downY;
-        if (Float.isNaN(dx) || Float.isNaN(dy)) return true; // v0.1.20: NaN touch never drags
+        if (Float.isNaN(dx) || Float.isNaN(dy)
+            || Float.isInfinite(dx) || Float.isInfinite(dy)) {
+          return true; // v0.1.20: NaN touch never drags; v0.1.21: infinite too
+        }
+        boolean wasDragging = dragging;
         if (!dragging && Math.abs(dx) > touchSlop && Math.abs(dx) >= Math.abs(dy)) {
           dragging = true;
         }
@@ -424,13 +432,18 @@ final class LiquidGlassTabBar extends FrameLayout {
             applyPosition();
             // v0.1.20: a light tick only when the dragged pill crosses a tab boundary (never for
             // a move inside the same slot), throttled by BOUNDARY_HAPTIC_MIN_MS.
-            int crossed = LiquidGlassTabBarModel.crossedBoundary(prevPos, pos);
-            long now = SystemClock.uptimeMillis();
-            if (crossed >= 1
-                && (lastBoundaryTickMs == 0L
-                    || now - lastBoundaryTickMs >= LiquidGlassTabBarModel.BOUNDARY_HAPTIC_MIN_MS)) {
-              tick();
-              lastBoundaryTickMs = now;
+            // v0.1.21 (PadGuard v0.2.7 cross-patch): the move that starts the drag already
+            // ticked once on ACTION_DOWN, so the first jump to the finger never adds a second
+            // CLOCK_TICK in the same frame (double-tick fix).
+            if (wasDragging) {
+              int crossed = LiquidGlassTabBarModel.crossedBoundary(prevPos, pos);
+              long now = SystemClock.uptimeMillis();
+              if (crossed >= 1
+                  && (lastBoundaryTickMs == 0L
+                      || now - lastBoundaryTickMs >= LiquidGlassTabBarModel.BOUNDARY_HAPTIC_MIN_MS)) {
+                tick();
+                lastBoundaryTickMs = now;
+              }
             }
           }
         }

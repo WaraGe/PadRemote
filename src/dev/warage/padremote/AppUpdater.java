@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.20";
+  public static final String USER_AGENT = "PadRemote/0.1.21";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -57,6 +57,11 @@ public final class AppUpdater {
   public static final int TIMEOUT_MS = 8000;
   /** Download timeout for the APK (bytes can be slower than the JSON check). */
   public static final int DOWNLOAD_TIMEOUT_MS = 20000;
+  /**
+   * v0.1.21 (PadCTS v1.3.2 cross-patch): maximum redirect hops followed by a release check or
+   * download (every hop, including the first URL, is re-validated before it is opened).
+   */
+  public static final int MAX_REDIRECT_HOPS = 5;
   /** Maximum APK size accepted from the update asset (sanity cap). */
   public static final int MAX_APK_BYTES = 20 * 1024 * 1024;
   /**
@@ -2413,9 +2418,34 @@ public final class AppUpdater {
     // v0.1.20: a protocol-relative "//host/..." metadata URL is never a page-local link (it would
     // smuggle another host's /releases/tag/<tag> into the canonical/og scan). Refuse it.
     if (v.startsWith("//")) return null;
-    String tag = tagFromReleaseLocation(v);
-    if (tag == null && !v.startsWith("/")) tag = tagFromReleaseLocation("/" + v);
-    return tag;
+    String candidate;
+    if (v.startsWith("/")) {
+      candidate = v;
+    } else if (v.indexOf("://") >= 0
+        || v.regionMatches(true, 0, "http:", 0, 5)
+        || v.regionMatches(true, 0, "https:", 0, 6)) {
+      // v0.1.21 audit: an absolute metadata URL must be THIS repository's https github.com
+      // release tag (the v0.1.20 tag Location rule applied to the HTML head scan too). Before,
+      // https://github.com/Other/Repo/releases/tag/v9.9.9 or another host's /releases/tag/ was
+      // trusted as the latest tag.
+      return isAllowedTagLocation(v) ? tagFromReleaseLocation(v) : null;
+    } else {
+      candidate = "/" + v;
+    }
+    // v0.1.21 audit: a relative link must be the page-local /releases/tag/<tag> or THIS
+    // repository's /WaraGe/PadRemote/releases/tag/<tag>; any other path is refused.
+    String path = candidate;
+    int cut = path.length();
+    for (char stop : new char[] {'?', '#'}) {
+      int k = path.indexOf(stop);
+      if (k >= 0 && k < cut) cut = k;
+    }
+    path = path.substring(0, cut);
+    if (!hasSafePath(path)) return null;
+    if (!path.startsWith("/releases/tag/") && !path.startsWith("/" + REPO + "/releases/tag/")) {
+      return null;
+    }
+    return tagFromReleaseLocation(path);
   }
 
   /** Decodes the handful of HTML character references a URL attribute can carry. */
@@ -2980,22 +3010,48 @@ public final class AppUpdater {
     // v0.1.20: a protocol-relative "//host/..." link never points at this page's release — skip
     // it so a canonical/og/link like //evil.example/WaraGe/PadRemote/releases/tag/v9.9.9 is
     // not taken as the latest tag.
-    if (isProtocolRelativePrefix(data, start - RELEASE_TAG_MARKER.length)) return null;
+    // v0.1.21 audit: the URL prefix before /releases/tag/ must be empty (page-local), this
+    // repository's relative path (/WaraGe/PadRemote) or its https github.com URL. Before, an
+    // absolute link to another repository or host (https://evil.example/x/releases/tag/v9)
+    // passed the //-only check and was trusted as the latest tag.
+    if (!isAllowedTagUrlPrefix(data, start - RELEASE_TAG_MARKER.length)) return null;
     String tag = new String(data, start, p - start, java.nio.charset.StandardCharsets.US_ASCII);
     if (tagFromReleaseLocation("https://github.com/x/releases/tag/" + tag) == null) return null;
     return tag;
   }
 
   /**
-   * v0.1.20: true when the URL-like run ending just before {@code markerStart} begins with
-   * {@code //} (protocol-relative reference), e.g. inside {@code href="//evil/..."}.
+   * v0.1.21: true when the URL-like run ending just before {@code markerStart} is a page-local
+   * {@code /releases/tag/...} link, this repository's relative {@code /WaraGe/PadRemote} path or
+   * its {@code https://github.com/WaraGe/PadRemote} URL — never {@code //host}, another
+   * repository, plain http or another host.
    */
-  private static boolean isProtocolRelativePrefix(byte[] data, int markerStart) {
-    if (data == null || markerStart <= 1) return false;
-    int k = Math.min(markerStart, data.length - 1);
+  private static boolean isAllowedTagUrlPrefix(byte[] data, int markerStart) {
+    if (data == null || markerStart < 0) return false;
+    if (markerStart == 0) return true;
+    int k = markerStart;
     int min = Math.max(0, k - 512);
     while (k > min && isUrlRunByte(data[k - 1])) k--;
-    return k + 1 < data.length && data[k] == '/' && data[k + 1] == '/';
+    if (k + 1 < markerStart && data[k] == '/' && data[k + 1] == '/') return false;
+    int prefixLen = markerStart - k;
+    if (prefixLen <= 0) return true;
+    if (k + prefixLen > data.length) return false;
+    String prefix = new String(data, k, prefixLen, java.nio.charset.StandardCharsets.US_ASCII);
+    if (prefix.equals("/" + REPO)
+        || prefix.startsWith("/" + REPO + "/")
+        || prefix.equals("https://github.com/" + REPO)
+        || prefix.startsWith("https://github.com/" + REPO + "/")) {
+      return true;
+    }
+    // A bare relative segment with no path separator, scheme or dot ("foo/releases/tag/v1" on a
+    // page at /WaraGe/PadRemote/releases/latest) resolves inside this repository's path, so it is
+    // not another repository or host; a prefix containing '/', ':' or '.' (another repo/host,
+    // //host, scheme, dot segment) is refused.
+    for (int i = 0; i < prefix.length(); i++) {
+      char c = prefix.charAt(i);
+      if (c == '/' || c == ':' || c == '.') return false;
+    }
+    return true;
   }
 
   private static boolean isUrlRunByte(byte b) {
@@ -3089,6 +3145,17 @@ public final class AppUpdater {
       if (!hex) return false;
     }
     return true;
+  }
+
+  /**
+   * v0.1.21 (PadCTS v1.3.2 cross-patch): short signing-certificate fingerprint for the update
+   * card — the first 8 hex characters, an ellipsis and the last 6 hex characters of a SHA-256
+   * (e.g. "f6f996bc…9d19d2"). Anything that is not a 64-hex digest returns "".
+   */
+  public static String shortFingerprint(String sha256) {
+    if (!isSha256Hex(sha256)) return "";
+    String s = sha256.toLowerCase(Locale.ROOT);
+    return s.substring(0, 8) + "\u2026" + s.substring(s.length() - 6);
   }
 
   /** Lowercase hex SHA-256 of the given bytes. */
@@ -3357,28 +3424,46 @@ public final class AppUpdater {
     return out;
   }
 
+  /** v0.1.21: collapsed one-line release-note summary length on the update card. */
+  public static final int NOTES_SUMMARY_CHARS = 140;
+  /** v0.1.21: safety cap of the expanded release notes shown on the update card. */
+  public static final int NOTES_FULL_MAX_CHARS = 4000;
+
   /**
-   * v0.1.20: decimal size label using only B / KB / MB / GB / TB (1,000 B = 1 KB, 1,000,000 B =
+   * v0.1.21 (PadCTS v1.3.2 cross-patch): true when the cleaned release notes are longer than the
+   * collapsed summary, so the update card offers the 접기/펼치기 control. Short notes never show a
+   * toggle.
+   */
+  public static boolean notesCollapsible(String body) {
+    String full = summarizeBody(body, 0);
+    return !full.isEmpty() && full.length() > NOTES_SUMMARY_CHARS;
+  }
+
+  /**
+   * v0.1.21: the expanded release notes for the update card — the same cleaned, markdown-stripped
+   * multi-line text as the dialog, capped at {@link #NOTES_FULL_MAX_CHARS} (surrogate-safe).
+   */
+  public static String notesFull(String body) {
+    return summarizeBody(body, NOTES_FULL_MAX_CHARS);
+  }
+
+  /**
+   * v0.1.21: decimal size label using only B / KB / MB / GB / TB (1,000 B = 1 KB, 1,000,000 B =
    * 1 MB — the user's rule: decimal units only, never binary units). Negative input returns "".
+   * v0.1.21: promote the unit when the value ROUNDS to 1000.00 (999,999 B used to print
+   * "1000.00 KB" instead of "1.00 MB").
    */
   public static String formatBytes(long bytes) {
     if (bytes < 0L) return "";
     if (bytes < 1000L) return bytes + " B";
     double v = bytes / 1000.0;
-    String unit = "KB";
-    if (v >= 1000.0) {
+    String[] units = {"KB", "MB", "GB", "TB"};
+    int u = 0;
+    while (u < units.length - 1 && Math.round(v * 100.0) >= 100000L) {
       v /= 1000.0;
-      unit = "MB";
+      u++;
     }
-    if (v >= 1000.0) {
-      v /= 1000.0;
-      unit = "GB";
-    }
-    if (v >= 1000.0) {
-      v /= 1000.0;
-      unit = "TB";
-    }
-    return String.format(Locale.ROOT, "%.2f %s", v, unit);
+    return String.format(Locale.ROOT, "%.2f %s", v, units[u]);
   }
 
   /** v0.1.11: true for a line made only of a markdown horizontal rule / table divider ('---', '***', '|---|---|'). */
@@ -3454,7 +3539,7 @@ public final class AppUpdater {
       // follower (setInstanceFollowRedirects(true)) would silently chase a tampered Location
       // to any host/scheme and parse whatever JSON it returned as a release.
       String target = apiUrl;
-      for (int hop = 0; hop < 5; hop++) {
+      for (int hop = 0; hop < MAX_REDIRECT_HOPS; hop++) {
         conn = (HttpURLConnection) new URL(target).openConnection();
         conn.setConnectTimeout(TIMEOUT_MS);
         conn.setReadTimeout(TIMEOUT_MS);
@@ -3556,7 +3641,7 @@ public final class AppUpdater {
   public static boolean isAllowedCheckUrl(String url) {
     if (url == null) return false;
     String s = url.trim();
-    if (s.isEmpty() || s.length() > 2048 || !hasUrlSafeChars(s)) return false;
+    if (s.isEmpty() || s.length() > 2048 || !s.equals(url) || !hasUrlSafeChars(s)) return false;
     try {
       URL u = new URL(s);
       if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
@@ -3613,7 +3698,7 @@ public final class AppUpdater {
   static boolean isAllowedTagLocation(String location) {
     if (location == null) return false;
     String l = location.trim();
-    if (l.isEmpty() || l.length() > 2048 || !hasUrlSafeChars(l)) return false;
+    if (l.isEmpty() || l.length() > 2048 || !l.equals(location) || !hasUrlSafeChars(l)) return false;
     String prefix = "/" + REPO + "/releases/tag/";
     if (l.startsWith("/")) {
       if (l.startsWith("//")) return false;
@@ -3649,11 +3734,20 @@ public final class AppUpdater {
    * objects.githubusercontent.com, release-assets.githubusercontent.com and
    * *.githubusercontent.com — no user-info, unusual port, other scheme or host. The loopback
    * seam stays open only for the desktop JVM tests (the same exception downloadBytes always had).
+   *
+   * <p>v0.1.21 (PadCTS v1.3.2 / PadGuard v0.2.7 cross-patch): the URL is also held to the same
+   * literal-path and character rules as the check API — {@link #hasUrlSafeChars}, a 2048-character
+   * cap, no surrounding whitespace and {@link #hasSafePath} (no dot segments, no percent /
+   * backslash / space escapes) — and the github.com / api.github.com paths must belong to THIS
+   * repository ({@code /WaraGe/PadRemote/releases/download/...},
+   * {@code /repos/WaraGe/PadRemote/...}). The {@code .apk.sha256} companion asset goes through the
+   * same check. Signed githubusercontent asset URLs keep their query string (not part of the
+   * path) and a literal path only.
    */
   public static boolean isAllowedDownloadUrl(String url) {
     if (url == null) return false;
     String s = url.trim();
-    if (s.isEmpty() || s.length() > 2048 || !hasUrlSafeChars(s)) return false;
+    if (s.isEmpty() || s.length() > 2048 || !s.equals(url) || !hasUrlSafeChars(s)) return false;
     try {
       URL u = new URL(s);
       if (u.getUserInfo() != null) return false;
@@ -3661,20 +3755,51 @@ public final class AppUpdater {
       if (host == null || host.isEmpty()) return false;
       host = host.toLowerCase(Locale.ROOT);
       String proto = u.getProtocol();
+      String path = u.getPath();
+      if (!hasSafePath(path)) return false;
       if (isLoopbackHost(host)) {
         return "http".equalsIgnoreCase(proto) || "https".equalsIgnoreCase(proto);
       }
       if (!"https".equalsIgnoreCase(proto)) return false;
       int port = u.getPort();
       if (port != -1 && port != 443) return false;
-      return host.equals("github.com")
-          || host.equals("api.github.com")
-          || host.equals("objects.githubusercontent.com")
+      if (host.equals("github.com")) {
+        return path.startsWith("/" + REPO + "/releases/download/");
+      }
+      if (host.equals("api.github.com")) {
+        return path.equals("/repos/" + REPO) || path.startsWith("/repos/" + REPO + "/");
+      }
+      return host.equals("objects.githubusercontent.com")
           || host.equals("release-assets.githubusercontent.com")
           || host.endsWith(".githubusercontent.com");
     } catch (Exception e) {
       return false;
     }
+  }
+
+  /**
+   * v0.1.21 (PadCTS v1.3.1 cross-patch): the release page the update card's [릴리스 페이지 열기]
+   * button opens. The checked release's {@code html_url} is used only when it passes the same
+   * validation as the update metadata ({@link #isAllowedCheckUrl}) and is this repository's
+   * https release page ({@link #isAllowedReleasePageUrl}); otherwise the fixed https latest
+   * releases page of this repository. Never returns a non-https or off-GitHub URL.
+   */
+  public static String releasePageUrl(String checkedHtmlUrl) {
+    if (checkedHtmlUrl != null && isAllowedReleasePageUrl(checkedHtmlUrl)) return checkedHtmlUrl;
+    return RELEASES_LATEST;
+  }
+
+  /**
+   * v0.1.21: the release page must be an https github.com page of THIS repository's releases
+   * ({@code /WaraGe/PadRemote/releases/...}) — not an API URL, another repository or a path with
+   * dot segments.
+   */
+  public static boolean isAllowedReleasePageUrl(String url) {
+    if (url == null) return false;
+    String u = url.trim();
+    if (u.isEmpty() || u.length() > 2048 || !u.equals(url) || !hasUrlSafeChars(u)) return false;
+    if (!u.startsWith("https://github.com/" + REPO + "/releases/")) return false;
+    return isAllowedCheckUrl(u);
   }
 
   /** Rejects whitespace, C0/C1 controls, invisible FORMAT characters and backslashes in a URL. */
@@ -3689,14 +3814,32 @@ public final class AppUpdater {
     return true;
   }
 
-  /** Downloads a URL into memory (redirects followed, timeout, size cap). Never throws. */
+  /**
+   * Downloads a URL into memory (manual redirects up to {@link #MAX_REDIRECT_HOPS}, timeout, size
+   * cap), validating the default GitHub release-host policy on every hop. Never throws.
+   */
   public static byte[] downloadBytes(String url) {
+    return downloadBytes(url, new java.util.function.Predicate<String>() {
+      @Override
+      public boolean test(String target) {
+        return isAllowedDownloadUrl(target);
+      }
+    });
+  }
+
+  /**
+   * v0.1.21 test seam (PadCTS v1.3.2 cross-patch): {@link #downloadBytes(String)} with an
+   * injectable hop policy (the desktop tests run a local HTTP server and permit only their own
+   * 127.0.0.1 URLs, so every blocked hop can be observed). The policy is checked for the first URL
+   * and for every resolved Location before any connection to that hop is opened.
+   */
+  static byte[] downloadBytes(String url, java.util.function.Predicate<String> allowed) {
     HttpURLConnection conn = null;
     try {
       String target = url;
-      for (int hop = 0; hop < 5; hop++) {
-        // v0.1.19 audit: every hop (start URL and each redirect) must pass isAllowedDownloadUrl.
-        if (!isAllowedDownloadUrl(target)) return null;
+      for (int hop = 0; hop < MAX_REDIRECT_HOPS; hop++) {
+        // v0.1.19 audit: every hop (start URL and each redirect) must pass the hop policy.
+        if (allowed == null || !allowed.test(target)) return null;
         URL u = new URL(target);
         conn = (HttpURLConnection) u.openConnection();
         conn.setConnectTimeout(TIMEOUT_MS);
@@ -3707,6 +3850,7 @@ public final class AppUpdater {
         int code = conn.getResponseCode();
         if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
           String loc = conn.getHeaderField("Location");
+          if (loc == null) loc = conn.getHeaderField("location");
           conn.disconnect();
           conn = null;
           if (loc == null || loc.isEmpty()) return null;
@@ -3853,7 +3997,7 @@ public final class AppUpdater {
         return new DownloadOutcome(false, "unsafe_part", 0L, 0L, null);
       }
       String target = url;
-      for (int hop = 0; hop < 5; hop++) {
+      for (int hop = 0; hop < MAX_REDIRECT_HOPS; hop++) {
         // v0.1.19 audit: every hop must stay on the GitHub release hosts (https) — or loopback for
         // the desktop tests. Other https hosts, plain http and scheme tricks are refused.
         if (!isAllowedDownloadUrl(target)) {

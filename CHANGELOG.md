@@ -2,6 +2,36 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.21) — 다운로드 검증 · 서명 지문 · 릴리스 노트 접기 · 심층 감사 (31번째 릴리스)
+
+**업데이트 다운로드 URL·HTML 태그 경로 검증을 강화하고, 업데이트 카드에 긴 릴리스 노트 접기/펼치기 · 서명 키 지문 요약 · `[릴리스 페이지 열기]` · 십진 용량 경계 승격을 더했으며, 하단바 드래그 시작 이중 햅틱 · 숫자 초안 정리 · 위젯 대상/만료 상태 · 중복 탭 · `SINGLE_TOP` 위젯 Intent · PC 서버 `--host "[::1]"` 바인드 버그를 수정한 릴리스입니다.** 4개 권한·기존 서명키(v3-only)·프로토콜은 그대로입니다.
+
+### 1) `AppUpdater` 다운로드·HTML 태그 검증 강화 · 서명 지문 · 릴리스 노트 접기 (PadCTS v1.3.2 · PadGuard v0.2.7 교차 패치)
+- **`isAllowedDownloadUrl` 강화**: 앞뒤 공백 불일치·2,048자 초과 거부, `hasUrlSafeChars`(제어·공백·역슬래시·FORMAT 거부), `hasSafePath`(점 세그먼트 `..`/`.`, `%2e` 퍼센트 인코딩 거부). `github.com`은 `/WaraGe/PadRemote/releases/download/…`만, `api.github.com`은 `/repos/WaraGe/PadRemote…`만 허용하고 `*.githubusercontent.com` 자산 URL도 경로 리터럴을 검사합니다(`.apk.sha256` 포함).
+- **`downloadBytes(url, allowed)` + `MAX_REDIRECT_HOPS`(5홉)**: 주입한 홉 정책을 첫 URL과 모든 리다이렉트 `Location`에서 연결 전에 검사합니다. 로컬 HTTP 서버로 허용/상대 리다이렉트/금지 경로/`file://`/5홉 루프/무연결 차단을 검증합니다. `fetchLatestApi`·`downloadToPartFile`도 같은 상수를 사용합니다.
+- **HTML 태그 경로 변형 구멍 수정**: `tagFromMetaUrl`과 링크 스캐너(`isAllowedTagUrlPrefix`)가 이 저장소의 경로(`/releases/tag/…`, `/WaraGe/PadRemote/releases/tag/…`, `https://github.com/WaraGe/PadRemote/releases/tag/…`)만 채택합니다. 이전에는 다른 저장소·다른 호스트의 절대 URL이 `//`만 아니면 최신 태그로 채택될 수 있었습니다. `isAllowedCheckUrl`·`isAllowedTagLocation`은 앞뒤 공백 불일치도 거부합니다.
+- **`shortFingerprint`**: 64-hex SHA-256을 앞 8자리 `…` 뒤 6자리로 요약하고 아니면 `""`. 업데이트 카드에 설치된 앱·대기 APK의 서명 키 지문을 표시합니다(`UpdateCenter.installedSignerFingerprint`/`pendingSignerFingerprint`).
+- **`notesCollapsible`/`notesFull`**: 정제된 릴리스 노트가 140자 요약보다 길면 `더 보기`/`접기` 버튼을 표시하고 펼치면 여러 줄 노트(최대 4,000자)를 보여 줍니다. 펼침 상태는 `UpdateCenter.notesExpanded`에 저장합니다.
+- **`formatBytes` 경계 승격**: 999,999 B가 `1000.00 KB`로 보이던 문제를 고쳐 반올림이 1000.00이면 단위를 올립니다(`1.00 MB`). 십진 `B/KB/MB/GB/TB`만 사용합니다.
+- **`[릴리스 페이지 열기]`**: `AppUpdater.releasePageUrl`/`isAllowedReleasePageUrl`이 이 저장소의 https 릴리스 페이지만 허용하고, 열 수 없으면 주소를 클립보드에 복사합니다.
+
+### 2) 하단바 · 숫자 입력 교차 패치
+- **`LiquidGlassTabBar`**: 드래그를 시작하는 첫 `ACTION_MOVE`에서 `ACTION_DOWN` 햅틱 위에 경계 햅틱이 겹치던 이중 진동을 `wasDragging`으로 막았고, NaN뿐 아니라 무한대 좌표도 거부합니다.
+- **`NumberRules`**: 초안 글자를 `draftText`로 숫자·빼기·공백만 남기고 **공백을 제거한 뒤** 12자로 자릅니다. `MainActivity.NumField`도 정리된 글자를 저장합니다. `-0`/`-000` 같은 부호 있는 0은 `not_number`로 거부되어 0으로 적용되지 않습니다.
+
+### 3) 홈 화면 위젯 안정화 · 위젯 Intent
+- **`HomeWidget.targetIdentity`**: 프로필 id + 호스트 + 포트 + 토큰 다이제스트와 저장 시각을 기록해 위젯 PC 변경·주소/토큰 수정 뒤 이전 PC의 상태·핑이 남지 않고, 요청 도중 대상이 바뀌면 늦게 온 응답을 버립니다.
+- **만료 진행 상태**: 프로세스가 요청 도중 종료되어 `전송 중…`/`확인 중…`이 남는 문제를 `IN_FLIGHT_STALE_MS`(60초)로 해결했습니다.
+- **중복 탭 방어**: 미디어 위젯은 전송 중 두 번째 탭(예: 재생/일시정지 두 번)을 버립니다. 상태 위젯도 확인을 겹쳐 보내지 않습니다.
+- **위젯 Intent**: 상태 위젯 탭에 전용 action `HomeWidget.ACTION_OPEN_SETTINGS`과 `FLAG_ACTIVITY_SINGLE_TOP`을 넣어 앱이 열려 있으면 `onNewIntent`로 연결·설정 탭만 전환합니다. `MainActivity`는 action과 extra가 모두 맞을 때만 처리합니다. 미디어 위젯 앱 열기도 `SINGLE_TOP`을 씁니다. 새 권한 0.
+
+### 4) PC 서버(Python) `--host "[::1]"` 바인드 수정
+- `make_server`가 `core.canonical_bind_host(host)`(대괄호 제거, IPv6 압축)로 바인드해 `[::1]`이 `Name or service not known`으로 실패하던 문제를 고쳤습니다. AccessPlan·배너·`/setup`·QR 주소는 그대로입니다.
+
+### 5) 버전·문서
+- `RemoteProtocol.VERSION 0.1.21`, `AppUpdater.USER_AGENT PadRemote/0.1.21`, manifest `versionCode 31`/`versionName 0.1.21`, `padremote_core.py VERSION 0.1.21`, `sw.js` 캐시 `padremote-v0.1.21`, `APP_VERSION 0.1.21`. 권한 정확히 4개·기존 서명키(`f6f996…19d2`) v3-only·순수 단색 배경·접이식 설정·6개 언어 README·용량 표기 `KB`/`MB`/`GB` 유지.
+- 6개 언어 README · `pc-server/README.md`의 `## v0.1.21 additions` · 이 항목 · `docs/releases/v0.1.21.md` 갱신.
+
 ## 변경점 (v0.1.20) — 1×1 연결 상태 위젯 · 숫자 초안 보존 · 하단바 교차 패치 · 업데이트 카드 요약 (30번째 릴리스)
 
 **홈 화면 1×1 연결 상태 위젯(`/api/status` 핑 ms · `연결 확인 필요`, 탭하면 앱 연결·설정)을 추가하고, 입력 중/범위 밖 숫자 초안 보존, 하단바 탭·멀티터치·햅틱·NaN 교차 패치, 업데이트 카드 릴리스 노트 요약·APK 크기·대기 APK 메타, 짧은 6자리 페어링 코드 명시 오류를 반영한 릴리스입니다.** 4개 권한·기존 서명키(v3-only)·프로토콜은 그대로입니다.

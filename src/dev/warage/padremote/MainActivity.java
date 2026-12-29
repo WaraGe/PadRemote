@@ -62,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.20 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.21 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -437,6 +437,9 @@ public final class MainActivity extends Activity {
   private void handleWidgetTapIntent(Intent intent) {
     if (intent == null) return;
     try {
+      // v0.1.21: accept only the status widget's own action + extra (never a random launcher
+      // intent that happens to carry the boolean).
+      if (!HomeWidget.ACTION_OPEN_SETTINGS.equals(intent.getAction())) return;
       if (!intent.getBooleanExtra(HomeWidget.EXTRA_OPEN_SETTINGS, false)) return;
       intent.removeExtra(HomeWidget.EXTRA_OPEN_SETTINGS);
       if (!TAB_SETTINGS.equals(tab)) {
@@ -2665,7 +2668,8 @@ public final class MainActivity extends Activity {
       } else if (!key.isEmpty()) {
         // v0.1.20: blank / rejected text is kept as a draft (restored after onPause, recreation or
         // a language switch with its inline range error; never applied while invalid).
-        numDrafts.put(key, raw());
+        // v0.1.21: cleaned/capped by NumberRules.draftText (trim before length cap).
+        numDrafts.put(key, NumberRules.draftText(raw()));
       }
       return r.valid;
     }
@@ -3996,7 +4000,7 @@ public final class MainActivity extends Activity {
   }
 
   private void buildPowerCard(LinearLayout page) {
-    // v0.1.20: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
+    // v0.1.21: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
     // on the main remote surface.
     LinearLayout card = Views.disclosure(page, Lang.t("more_details"), "media_power", false);
     LinearLayout r1 = hrow(card, 0);
@@ -4094,7 +4098,7 @@ public final class MainActivity extends Activity {
     name.setTypeface(Views.medium());
     name.setTextColor(ink(R.color.op_text));
     name.setSingleLine(false);
-    // v0.1.20: 3 lines instead of clipping a long Thai/Russian title at large font scales.
+    // v0.1.21: 3 lines instead of clipping a long Thai/Russian title at large font scales.
     name.setMaxLines(3);
     name.setEllipsize(TextUtils.TruncateAt.END);
     final String subText = subtitle == null ? "" : subtitle;
@@ -4919,7 +4923,8 @@ public final class MainActivity extends Activity {
   private void pickWidgetProfile(final PcProfiles.Profile p) {
     if (p == null) return;
     RemotePrefs.setWidgetProfile(this, p.id);
-    RemotePrefs.setWidgetStatus(this, HomeWidget.STATUS_IDLE);
+    // v0.1.21: reset both widget results (status, identity and save time) for a new widget PC.
+    RemotePrefs.resetWidgetStatus(this);
     // v0.1.20: a new widget PC drops the 1×1 status widget's old ping / state (never shows the
     // previous PC's ms).
     RemotePrefs.resetStatusWidget(this);
@@ -5735,12 +5740,35 @@ public final class MainActivity extends Activity {
 
     // v0.1.20 (PadCTS v1.3.0 parity): latest release-notes summary (AppUpdater.summarizeLine) and
     // the APK asset size in decimal KB/MB/GB — only while a newer release is actually known.
+    // v0.1.21 (PadCTS v1.3.2 cross-patch): long release notes collapse to the one-line summary
+    // and expand on request through AppUpdater.notesCollapsible / notesFull; the open state is
+    // kept in the update prefs so a re-render or language switch keeps it. The installed
+    // signing-key fingerprint is shown as a short 8…6 hex summary.
     if (UpdateCenter.available(this) && !latest.isEmpty()) {
-      String notes = AppUpdater.summarizeLine(UpdateCenter.latestBody(this), UPDATE_NOTES_MAX_CHARS);
+      String body = UpdateCenter.latestBody(this);
+      boolean collapsible = AppUpdater.notesCollapsible(body);
+      boolean expanded = collapsible && UpdateCenter.notesExpanded(this);
+      String notes =
+          expanded
+              ? AppUpdater.notesFull(body)
+              : AppUpdater.summarizeLine(body, UPDATE_NOTES_MAX_CHARS);
       if (!notes.isEmpty()) Views.body(card, Lang.f("update_notes_summary", notes));
+      if (collapsible) {
+        Views.button(
+            Views.actions(card),
+            Lang.t(expanded ? "update_notes_less" : "update_notes_more"),
+            () -> {
+              UpdateCenter.setNotesExpanded(this, !expanded);
+              render();
+            });
+      }
       long apkSize = UpdateCenter.latestApkSize(this);
       if (apkSize > 0L) {
         Views.caption(card, Lang.f("update_apk_size", AppUpdater.formatBytes(apkSize)));
+      }
+      String signerFp = UpdateCenter.installedSignerFingerprint(this);
+      if (!signerFp.isEmpty()) {
+        Views.caption(card, Lang.f("update_signer_fingerprint", signerFp));
       }
     }
 
@@ -5766,6 +5794,11 @@ public final class MainActivity extends Activity {
                 codeText,
                 minText,
                 AppUpdater.formatBytes(meta.sizeBytes)));
+      }
+      // v0.1.21: short signer fingerprint of the verified pending APK (when it can be read).
+      String pendingFp = UpdateCenter.pendingSignerFingerprint(this, pending);
+      if (!pendingFp.isEmpty()) {
+        Views.caption(card, Lang.f("update_pending_signer_fingerprint", pendingFp));
       }
       int signer = UpdateCenter.signerState(this, pending);
       if (signer == UpdateCenter.SIGNER_MISMATCH) {
@@ -5799,8 +5832,33 @@ public final class MainActivity extends Activity {
     boolean enabled = !updateBusy && !updateChecking;
     checkBtn.setEnabled(enabled);
     checkBtn.setAlpha(enabled ? 1f : 0.45f);
+    // v0.1.21 (PadCTS v1.3.1 cross-patch): the verified release page — the checked release's
+    // html_url when it passes isAllowedReleasePageUrl, else the fixed latest-releases page.
+    final String releasePage = AppUpdater.releasePageUrl(UpdateCenter.latestUrl(this));
+    if (AppUpdater.isAllowedReleasePageUrl(releasePage)) {
+      LinearLayout rr = Views.actions(card);
+      Views.button(rr, Lang.t("update_release_page_btn"), () -> openReleasePage(releasePage));
+    }
     Views.caption(card, Lang.t("update_auto_caption"));
     Views.caption(card, Lang.t("update_perm_caption"));
+  }
+
+  /**
+   * v0.1.21 (PadCTS v1.2.9 / PayCal v0.4.7 cross-patch): opens the update card's release page in
+   * the external browser. Only this repository's https release page ({@link
+   * AppUpdater#isAllowedReleasePageUrl}, which also requires isAllowedCheckUrl) is opened; if no
+   * browser handles it, the address is copied to the clipboard with the guide-link toast.
+   */
+  private void openReleasePage(final String url) {
+    if (url == null || !AppUpdater.isAllowedReleasePageUrl(url)) return;
+    try {
+      Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      startActivity(i);
+    } catch (RuntimeException e) {
+      copyToClipboard(url);
+      toast(Lang.t("guide_link_unavailable_toast"));
+    }
   }
 
   private String formatCheckTime(long ms) {

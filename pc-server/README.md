@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.20.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.21.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,12 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback. Since v0.1.16 the console banner, `/setup`, the pairing QR and the browser auto-open all read one `AccessPlan`: a loopback-only bind (`127.0.0.1`, `::1`, `localhost`) says this PC only and hides the remote QR; a specified address (`--host 192.168.0.5`) is used as-is instead of the auto-detected LAN IP; `0.0.0.0` / `::` picks the route-preferred LAN address and lists every adapter with its name.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.21 additions
+
+- **Bind host (`padremote_server.make_server`)**: a bracketed IPv6 `--host` (for example `--host "[::1]"`) passed validation and resolution but `socket.getaddrinfo("[::1]", …)` failed with "Name or service not known". The server now binds the canonical host (`core.canonical_bind_host(host)`: brackets stripped, IPv6 compressed) while the AccessPlan and `resolve_for_bind` still receive the typed value. `AccessPlan`, banner, `/setup`, QR and browser auto-open are unchanged.
+- **Server version 0.1.21** (`GET /api/status` → `version: "0.1.21"`, `GET /api/ping` → `serverVersion: "0.1.21"`). Service worker cache `padremote-v0.1.21`, `APP_VERSION = "0.1.21"`. The Android APK for this release is `PadRemote-0.1.21.apk` (versionCode 31). No `/api/*` route, token format, `/?token=` pairing URL or Android client contract changed.
+- **Android-only changes in this release** (the PC server needs no configuration change): update download URL / HTML tag validation, update card notes collapse/expand + signer fingerprint + release page button + decimal size boundary, tab bar double-haptic fix, numeric draft text trim/cap and `-0`/`-000` rejection checks, widget target identity / stale state / duplicate-tap guard / `SINGLE_TOP` widget intents.
 
 ## v0.1.20 additions
 

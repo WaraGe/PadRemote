@@ -40,15 +40,29 @@ public final class MediaWidgetProvider extends AppWidgetProvider {
     final String media = intent.getStringExtra(HomeWidget.EXTRA_MEDIA);
     final Context app = context.getApplicationContext();
     final PendingResult pending = goAsync();
+    synchronized (SEND_LOCK) {
+      if (sending) {
+        // v0.1.21: a second tap while the first request is still being sent is a duplicate
+        // press (play/pause twice would toggle straight back). It is dropped, never queued.
+        try {
+          pending.finish();
+        } catch (RuntimeException ignored) {
+        }
+        return;
+      }
+      sending = true;
+    }
     final AppWidgetManager manager = AppWidgetManager.getInstance(app);
-    final int[] ids = appWidgetIds(app, manager);
     new Thread(
             () -> {
               try {
-                handleMedia(app, manager, ids, media);
+                handleMedia(app, manager, media);
               } catch (RuntimeException ignored) {
                 // A widget tap must never crash the launcher process.
               } finally {
+                synchronized (SEND_LOCK) {
+                  sending = false;
+                }
                 try {
                   pending.finish();
                 } catch (RuntimeException ignored) {
@@ -59,22 +73,26 @@ public final class MediaWidgetProvider extends AppWidgetProvider {
         .start();
   }
 
+  private static final Object SEND_LOCK = new Object();
+  private static boolean sending;
+
   /**
    * One tap = one attempt. The target PC is resolved from its own saved profile id — never the
    * app's currently active connection — and an unusable target only updates the status line (no
    * request is sent, nothing falls back to another PC).
    */
-  private static void handleMedia(
-      Context app, AppWidgetManager manager, int[] ids, String media) {
+  private static void handleMedia(Context app, AppWidgetManager manager, String media) {
+    int[] ids = appWidgetIds(app, manager);
     HomeWidget.Target target =
         HomeWidget.resolve(RemotePrefs.widgetProfile(app), RemotePrefs.profiles(app));
     if (!target.usable() || !HomeWidget.isAllowedMedia(media)) {
       int status = HomeWidget.statusForUnusable(target);
-      RemotePrefs.setWidgetStatus(app, status);
+      RemotePrefs.setWidgetStatus(app, status, "");
       renderAll(app, manager, ids);
       return;
     }
-    RemotePrefs.setWidgetStatus(app, HomeWidget.STATUS_SENDING);
+    final String identity = HomeWidget.targetIdentity(target);
+    RemotePrefs.setWidgetStatus(app, HomeWidget.STATUS_SENDING, identity);
     renderAll(app, manager, ids);
     RemoteProtocol.Request req = HomeWidget.requestFor(media);
     RemoteProtocol.Reply reply = null;
@@ -83,10 +101,19 @@ public final class MediaWidgetProvider extends AppWidgetProvider {
           new RemoteClient(target.profile.host, target.profile.port, target.profile.token);
       reply = client.execute(req);
     }
+    // v0.1.21: the chosen widget PC (or its address / token) may have changed while the request
+    // was in flight — this result belongs to the old PC, so drop it.
+    HomeWidget.Target current =
+        HomeWidget.resolve(RemotePrefs.widgetProfile(app), RemotePrefs.profiles(app));
+    if (!identity.equals(HomeWidget.targetIdentity(current))) {
+      RemotePrefs.resetWidgetStatus(app);
+      renderAll(app, manager, appWidgetIds(app, manager));
+      return;
+    }
     // Single attempt: ok → 전송됨, everything else (timeout / refused / 401 / …) → 연결 확인 필요.
     // No retry is scheduled and the failed action is dropped, so it is never sent later.
-    RemotePrefs.setWidgetStatus(app, HomeWidget.statusAfter(reply));
-    renderAll(app, manager, ids);
+    RemotePrefs.setWidgetStatus(app, HomeWidget.statusAfter(reply), identity);
+    renderAll(app, manager, appWidgetIds(app, manager));
   }
 
   private static int[] appWidgetIds(Context app, AppWidgetManager manager) {
@@ -115,7 +142,13 @@ public final class MediaWidgetProvider extends AppWidgetProvider {
     Context app = context.getApplicationContext();
     HomeWidget.Target target =
         HomeWidget.resolve(RemotePrefs.widgetProfile(app), RemotePrefs.profiles(app));
-    int status = HomeWidget.initialStatus(target, RemotePrefs.widgetStatus(app));
+    int status =
+        HomeWidget.initialStatus(
+            target,
+            RemotePrefs.widgetStatus(app),
+            RemotePrefs.widgetStatusId(app),
+            RemotePrefs.widgetStatusAt(app),
+            System.currentTimeMillis());
 
     RemoteViews rv = new RemoteViews(app.getPackageName(), R.layout.padremote_widget);
     rv.setTextViewText(R.id.widgetTarget, HomeWidget.targetLabel(target));
@@ -146,7 +179,11 @@ public final class MediaWidgetProvider extends AppWidgetProvider {
 
   private static PendingIntent openAppIntent(Context app) {
     Intent i = new Intent(app, MainActivity.class);
-    i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    // v0.1.21: SINGLE_TOP keeps the open app's state (onNewIntent) instead of recreating it.
+    i.setFlags(
+        Intent.FLAG_ACTIVITY_NEW_TASK
+            | Intent.FLAG_ACTIVITY_CLEAR_TOP
+            | Intent.FLAG_ACTIVITY_SINGLE_TOP);
     int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
     return PendingIntent.getActivity(app, REQ_OPEN, i, flags);
   }

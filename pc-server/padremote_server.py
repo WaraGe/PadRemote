@@ -1296,8 +1296,13 @@ def make_server(host, port, token, backend=None, web_dir=WEB_DIR):
     if backend is None:
         backend = win.make_backend()
     plan = resolve_for_bind(host)
-    cls = server_class_for(host)
-    srv = cls((host, port), Handler, token, backend, web_dir, port, plan)
+    # v0.1.21 audit: --host accepts bracketed IPv6 such as "[::1]" (is_valid_bind_host strips
+    # the brackets), but socket.getaddrinfo("[::1]", …) fails with "Name or service not known".
+    # Bind the canonical host (brackets stripped, IPv6 compressed) that the AccessPlan already
+    # advertises — resolve_for_bind still receives the raw value so a host name is kept as typed.
+    bind_host = core.canonical_bind_host(host)
+    cls = server_class_for(bind_host)
+    srv = cls((bind_host, port), Handler, token, backend, web_dir, port, plan)
     return srv
 
 

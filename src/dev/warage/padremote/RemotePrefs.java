@@ -43,6 +43,15 @@ final class RemotePrefs {
   /** v0.1.20: 1×1 status widget last code (HomeWidget.PING_*) and measured ping (ms). */
   static final String KEY_STATUS_WIDGET_STATUS = "status_widget_status";
   static final String KEY_STATUS_WIDGET_PING = "status_widget_ping";
+  /**
+   * v0.1.21: which widget PC a stored status/ping belongs to (HomeWidget.targetIdentity) and when
+   * it was saved. A result left by another PC / changed address or token is dropped, and a stuck
+   * SENDING / CHECKING state is treated as stale after HomeWidget.IN_FLIGHT_STALE_MS.
+   */
+  static final String KEY_WIDGET_STATUS_ID = "widget_status_id";
+  static final String KEY_WIDGET_STATUS_AT = "widget_status_at";
+  static final String KEY_STATUS_WIDGET_ID = "status_widget_id";
+  static final String KEY_STATUS_WIDGET_AT = "status_widget_at";
 
   private RemotePrefs() {}
 
@@ -302,6 +311,27 @@ final class RemotePrefs {
     p(c).edit().putInt(KEY_WIDGET_STATUS, status).apply();
   }
 
+  /** v0.1.21: stores the status together with the target identity and save time. */
+  static void setWidgetStatus(Context c, int status, String identity) {
+    p(c).edit()
+        .putInt(KEY_WIDGET_STATUS, status)
+        .putString(KEY_WIDGET_STATUS_ID, identity == null ? "" : identity)
+        .putLong(KEY_WIDGET_STATUS_AT, System.currentTimeMillis())
+        .apply();
+  }
+
+  /** v0.1.21: identity of the PC the stored media-widget status belongs to (empty = legacy/unknown). */
+  static String widgetStatusId(Context c) {
+    String s = getString(c, KEY_WIDGET_STATUS_ID, "");
+    return s == null ? "" : s;
+  }
+
+  /** v0.1.21: when the stored media-widget status was saved (ms since epoch, 0 = unknown). */
+  static long widgetStatusAt(Context c) {
+    long v = getLong(c, KEY_WIDGET_STATUS_AT, 0L);
+    return v < 0L ? 0L : v;
+  }
+
   // ---- v0.1.20: 1×1 connection status widget last result ----
 
   static int statusWidgetStatus(Context c) {
@@ -311,6 +341,27 @@ final class RemotePrefs {
 
   static void setStatusWidgetStatus(Context c, int status) {
     p(c).edit().putInt(KEY_STATUS_WIDGET_STATUS, status).apply();
+  }
+
+  /** v0.1.21: stores the status-widget state together with the target identity and save time. */
+  static void setStatusWidgetStatus(Context c, int status, String identity) {
+    p(c).edit()
+        .putInt(KEY_STATUS_WIDGET_STATUS, status)
+        .putString(KEY_STATUS_WIDGET_ID, identity == null ? "" : identity)
+        .putLong(KEY_STATUS_WIDGET_AT, System.currentTimeMillis())
+        .apply();
+  }
+
+  /** v0.1.21: identity of the PC the stored status-widget result belongs to (empty = legacy/unknown). */
+  static String statusWidgetId(Context c) {
+    String s = getString(c, KEY_STATUS_WIDGET_ID, "");
+    return s == null ? "" : s;
+  }
+
+  /** v0.1.21: when the stored status-widget result was saved (ms since epoch, 0 = unknown). */
+  static long statusWidgetAt(Context c) {
+    long v = getLong(c, KEY_STATUS_WIDGET_AT, 0L);
+    return v < 0L ? 0L : v;
   }
 
   static int statusWidgetPing(Context c) {
@@ -325,11 +376,29 @@ final class RemotePrefs {
 
   /** Clears the stored status-widget result (e.g. when the chosen widget PC changes). */
   static void resetStatusWidget(Context c) {
-    p(c).edit().putInt(KEY_STATUS_WIDGET_STATUS, HomeWidget.PING_IDLE).putInt(KEY_STATUS_WIDGET_PING, -1).apply();
+    p(c).edit()
+        .putInt(KEY_STATUS_WIDGET_STATUS, HomeWidget.PING_IDLE)
+        .putInt(KEY_STATUS_WIDGET_PING, -1)
+        .putString(KEY_STATUS_WIDGET_ID, "")
+        .putLong(KEY_STATUS_WIDGET_AT, 0L)
+        .apply();
+  }
+
+  /** v0.1.21: clears the stored media-widget result (target identity / time included). */
+  static void resetWidgetStatus(Context c) {
+    p(c).edit()
+        .putInt(KEY_WIDGET_STATUS, HomeWidget.STATUS_IDLE)
+        .putString(KEY_WIDGET_STATUS_ID, "")
+        .putLong(KEY_WIDGET_STATUS_AT, 0L)
+        .apply();
   }
 
   private static int getInt(Context c, String key, int def) {
     return snap(c).getInt(key, def);
+  }
+
+  private static long getLong(Context c, String key, long def) {
+    return snap(c).getLong(key, def);
   }
 
   private static String getString(Context c, String key, String def) {

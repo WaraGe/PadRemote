@@ -33,6 +33,19 @@ public final class HomeWidget {
    * the connection/settings tab and asks for one fresh status check.
    */
   public static final String EXTRA_OPEN_SETTINGS = "open_settings_from_widget";
+  /**
+   * v0.1.21: action carried by the 1×1 status widget's settings PendingIntent so MainActivity only
+   * treats its own widget tap as the settings shortcut (not any launcher intent that happens to
+   * carry the extra).
+   */
+  public static final String ACTION_OPEN_SETTINGS =
+      "dev.warage.padremote.action.WIDGET_OPEN_SETTINGS";
+  /**
+   * v0.1.21: a stored SENDING / CHECKING state older than this is stale (the widget check can
+   * take at most the 8 s connect/read timeout). If the app process was killed mid-request, the
+   * widget would otherwise show "확인 중…" / "전송 중…" forever.
+   */
+  public static final long IN_FLIGHT_STALE_MS = 60_000L;
 
   /**
    * v0.1.20 status widget codes (stored in prefs as a small int). Same target rules as the media
@@ -150,12 +163,58 @@ public final class HomeWidget {
    * the PC; otherwise the last stored result (sent / 연결 확인 필요) is kept so the widget state
    * survives a launcher restart.
    */
+  /**
+   * v0.1.21: identity of the resolved widget PC (profile id + host + port + token digest). A
+   * stored widget result is shown only while it still belongs to this exact target; editing the
+   * PC's address/token or choosing another PC drops the old "전송됨"/"연결 확인 필요" state.
+   */
+  public static String targetIdentity(Target t) {
+    if (t == null || !t.usable()) return "";
+    PcProfiles.Profile p = t.profile;
+    String tokenPrint =
+        AppUpdater.sha256Hex(
+            p.token == null
+                ? new byte[0]
+                : p.token.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    if (tokenPrint.length() > 12) tokenPrint = tokenPrint.substring(0, 12);
+    return p.id + "|" + p.host + "|" + p.port + "|" + tokenPrint;
+  }
+
+  /** True when a stored in-flight state is stale (no timestamp, clock moved back, or too old). */
+  private static boolean staleInFlight(
+      int savedStatus, int inFlightStatus, long savedAtMs, long nowMs) {
+    if (savedStatus != inFlightStatus) return false;
+    if (savedAtMs <= 0L || nowMs <= 0L) return true;
+    if (nowMs < savedAtMs) return true;
+    return nowMs - savedAtMs > IN_FLIGHT_STALE_MS;
+  }
+
   public static int initialStatus(Target t, int savedStatus) {
+    return initialStatus(t, savedStatus, "", 0L, 0L);
+  }
+
+  /**
+   * v0.1.21: {@link #initialStatus(Target, int)} with the saved target identity and save time.
+   * A result saved for a different PC (or a different address/token of it) is dropped to IDLE,
+   * and an in-flight SENDING state that is older than {@link #IN_FLIGHT_STALE_MS} (process killed
+   * mid-request) is never shown forever.
+   */
+  public static int initialStatus(
+      Target t, int savedStatus, String savedIdentity, long savedAtMs, long nowMs) {
     if (t == null || !t.usable()) {
       if (t != null && ("missing".equals(t.reason) || "token".equals(t.reason))) {
         return STATUS_MISSING;
       }
       return STATUS_UNSET;
+    }
+    if (savedIdentity != null
+        && !savedIdentity.isEmpty()
+        && !savedIdentity.equals(targetIdentity(t))) {
+      return STATUS_IDLE;
+    }
+    if (savedStatus == STATUS_SENDING
+        && staleInFlight(savedStatus, STATUS_SENDING, savedAtMs, nowMs)) {
+      return STATUS_IDLE;
     }
     if (savedStatus == STATUS_SENDING
         || savedStatus == STATUS_SENT
@@ -237,11 +296,31 @@ public final class HomeWidget {
    * is kept so the state survives a launcher restart.
    */
   public static int initialPingStatus(Target t, int saved) {
+    return initialPingStatus(t, saved, "", 0L, 0L);
+  }
+
+  /**
+   * v0.1.21: {@link #initialPingStatus(Target, int)} with the saved target identity and save
+   * time. A ping/state saved for another PC or for a changed address/token is dropped to IDLE
+   * (never shows the previous PC's ms), and a CHECKING state left by a killed process is dropped
+   * after {@link #IN_FLIGHT_STALE_MS} instead of staying "확인 중…" forever.
+   */
+  public static int initialPingStatus(
+      Target t, int saved, String savedIdentity, long savedAtMs, long nowMs) {
     if (t == null || !t.usable()) {
       if (t != null && ("missing".equals(t.reason) || "token".equals(t.reason))) {
         return PING_MISSING;
       }
       return PING_UNSET;
+    }
+    if (savedIdentity != null
+        && !savedIdentity.isEmpty()
+        && !savedIdentity.equals(targetIdentity(t))) {
+      return PING_IDLE;
+    }
+    if (saved == PING_CHECKING
+        && staleInFlight(saved, PING_CHECKING, savedAtMs, nowMs)) {
+      return PING_IDLE;
     }
     if (saved == PING_CHECKING || saved == PING_OK || saved == PING_NEED_CHECK) return saved;
     return PING_IDLE;

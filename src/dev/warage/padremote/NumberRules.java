@@ -62,6 +62,8 @@ public final class NumberRules {
    * Parses typed text strictly: ASCII digits only (surrounding whitespace trimmed). Full-width /
    * Arabic-Indic digits, signs, decimals and anything else are {@link #ERR_NOT_NUMBER}; a number
    * outside {@code [min, max]} — or wider than 9 digits — is {@link #ERR_RANGE}; never clamped.
+   * v0.1.21: a signed zero such as "-0" / "-000" is a sign, not a whole number, so it stays
+   * {@link #ERR_NOT_NUMBER} and can never be applied as 0.
    */
   public static Result parse(String raw, int min, int max) {
     if (raw == null) return BAD_EMPTY;
@@ -115,12 +117,33 @@ public final class NumberRules {
     return errorMessage(parse(raw, min, max), min, max);
   }
 
+  /** v0.1.21: longest draft text kept per field (sign + digits + spaces). */
+  public static final int MAX_DRAFT_CHARS = 12;
+
+  /**
+   * v0.1.21 (PadGuard v0.2.7 cross-patch): keeps only what an integer entry can carry — ASCII
+   * digits, a minus sign and spaces — collects first and trims before the length cap, so leading
+   * spaces can never push the digits past {@value #MAX_DRAFT_CHARS} (a padded "        42" is
+   * still "42"). Any other character (letters, ANSI escapes, bidi controls) is dropped.
+   */
+  public static String draftText(String raw) {
+    if (raw == null) return "";
+    StringBuilder b = new StringBuilder();
+    for (int i = 0; i < raw.length() && b.length() < MAX_DRAFT_CHARS * 2; i++) {
+      char c = raw.charAt(i);
+      if ((c >= '0' && c <= '9') || c == '-' || c == ' ') b.append(c);
+    }
+    String t = b.toString().trim();
+    return t.length() > MAX_DRAFT_CHARS ? t.substring(0, MAX_DRAFT_CHARS) : t;
+  }
+
   /**
    * v0.1.20 (PadCTS v1.3.0 draft parity): typed text of a numeric field that is not applied yet
    * (blank mid-edit or rejected out of range). Carrying this draft across onPause, a recreation
-   * and a language switch restores the exact text and its inline range error instead of the last
-   * saved value; it can never be applied while invalid because only {@link Result#valid} values
-   * reach the field's callback. A valid value drops the draft.
+   * and a language switch restores the text and its inline range error instead of the last saved
+   * value; it can never be applied while invalid because only {@link Result#valid} values reach
+   * the field's callback. A valid value drops the draft. v0.1.21: the text is cleaned and capped
+   * by {@link #draftText(String)} (trimmed before the length cap).
    */
   public static final class Draft {
     public final String text;
@@ -132,7 +155,7 @@ public final class NumberRules {
     }
 
     public static Draft of(String raw, int min, int max) {
-      String t = raw == null ? "" : raw;
+      String t = draftText(raw);
       return new Draft(t, parse(t, min, max));
     }
 

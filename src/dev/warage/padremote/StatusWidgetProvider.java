@@ -59,8 +59,7 @@ public final class StatusWidgetProvider extends AppWidgetProvider {
       checking = true;
     }
     final AppWidgetManager manager = AppWidgetManager.getInstance(app);
-    final int[] ids = appWidgetIds(app, manager);
-    if (ids.length == 0) {
+    if (appWidgetIds(app, manager).length == 0) {
       synchronized (LOCK) {
         checking = false;
       }
@@ -69,7 +68,7 @@ public final class StatusWidgetProvider extends AppWidgetProvider {
     new Thread(
             () -> {
               try {
-                runCheck(app, manager, ids);
+                runCheck(app, manager);
               } catch (RuntimeException ignored) {
                 // A widget check must never crash the launcher process.
               } finally {
@@ -85,16 +84,18 @@ public final class StatusWidgetProvider extends AppWidgetProvider {
   private static final Object LOCK = new Object();
   private static boolean checking;
 
-  private static void runCheck(Context app, AppWidgetManager manager, int[] ids) {
+  private static void runCheck(Context app, AppWidgetManager manager) {
+    int[] ids = appWidgetIds(app, manager);
     HomeWidget.Target target =
         HomeWidget.resolve(RemotePrefs.widgetProfile(app), RemotePrefs.profiles(app));
     if (!target.usable()) {
-      RemotePrefs.setStatusWidgetStatus(app, HomeWidget.pingStatusForUnusable(target));
+      RemotePrefs.setStatusWidgetStatus(app, HomeWidget.pingStatusForUnusable(target), "");
       RemotePrefs.setStatusWidgetPing(app, -1);
       renderAll(app, manager, ids);
       return;
     }
-    RemotePrefs.setStatusWidgetStatus(app, HomeWidget.PING_CHECKING);
+    final String identity = HomeWidget.targetIdentity(target);
+    RemotePrefs.setStatusWidgetStatus(app, HomeWidget.PING_CHECKING, identity);
     renderAll(app, manager, ids);
     RemoteClient client =
         new RemoteClient(target.profile.host, target.profile.port, target.profile.token);
@@ -107,11 +108,20 @@ public final class StatusWidgetProvider extends AppWidgetProvider {
     } catch (RuntimeException ignored) {
       reply = null;
     }
+    // v0.1.21: if the chosen widget PC (or its address / token) changed while the request was in
+    // flight, this result belongs to the old PC — drop it instead of storing it for the new one.
+    HomeWidget.Target current =
+        HomeWidget.resolve(RemotePrefs.widgetProfile(app), RemotePrefs.profiles(app));
+    if (!identity.equals(HomeWidget.targetIdentity(current))) {
+      RemotePrefs.resetStatusWidget(app);
+      renderAll(app, manager, appWidgetIds(app, manager));
+      return;
+    }
     int status = HomeWidget.pingStatusAfter(reply);
-    RemotePrefs.setStatusWidgetStatus(app, status);
+    RemotePrefs.setStatusWidgetStatus(app, status, identity);
     RemotePrefs.setStatusWidgetPing(
         app, status == HomeWidget.PING_OK ? HomeWidget.pingMs(elapsed) : -1);
-    renderAll(app, manager, ids);
+    renderAll(app, manager, appWidgetIds(app, manager));
   }
 
   private static int[] appWidgetIds(Context app, AppWidgetManager manager) {
@@ -129,7 +139,13 @@ public final class StatusWidgetProvider extends AppWidgetProvider {
     Context app = context.getApplicationContext();
     HomeWidget.Target target =
         HomeWidget.resolve(RemotePrefs.widgetProfile(app), RemotePrefs.profiles(app));
-    int status = HomeWidget.initialPingStatus(target, RemotePrefs.statusWidgetStatus(app));
+    int status =
+        HomeWidget.initialPingStatus(
+            target,
+            RemotePrefs.statusWidgetStatus(app),
+            RemotePrefs.statusWidgetId(app),
+            RemotePrefs.statusWidgetAt(app),
+            System.currentTimeMillis());
     int ping = RemotePrefs.statusWidgetPing(app);
 
     RemoteViews rv = new RemoteViews(app.getPackageName(), R.layout.padremote_status_widget);
@@ -151,7 +167,14 @@ public final class StatusWidgetProvider extends AppWidgetProvider {
 
   private static PendingIntent openSettingsIntent(Context app) {
     Intent i = new Intent(app, MainActivity.class);
-    i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    i.setAction(HomeWidget.ACTION_OPEN_SETTINGS);
+    // v0.1.21: SINGLE_TOP delivers the tap to the existing activity (onNewIntent) instead of
+    // recreating it and resetting its state; the action lets MainActivity accept only its own
+    // widget intent for the settings shortcut.
+    i.setFlags(
+        Intent.FLAG_ACTIVITY_NEW_TASK
+            | Intent.FLAG_ACTIVITY_CLEAR_TOP
+            | Intent.FLAG_ACTIVITY_SINGLE_TOP);
     i.putExtra(HomeWidget.EXTRA_OPEN_SETTINGS, true);
     int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
     return PendingIntent.getActivity(app, REQ_OPEN, i, flags);
