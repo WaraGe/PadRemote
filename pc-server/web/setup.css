@@ -32,6 +32,11 @@ body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-sys
 .setup-addresses ul { margin:8px 0 0; padding-left:20px; }
 .setup-addresses li { margin:8px 0; }
 .setup-addr-note { display:block; margin-top:2px; color:var(--text2); font-size:12.5px; overflow-wrap:anywhere; }
+/* v0.1.22: short one-time 6-digit pairing code (2 min · single use · 5 attempts). */
+.setup-pair { margin-top:18px; padding:16px 20px 18px; border-radius:18px; background:var(--card); border:1px solid var(--border); }
+.setup-code { margin:6px 0 4px; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:40px; font-weight:700; line-height:1.1; letter-spacing:.22em; font-variant-numeric:tabular-nums; color:var(--text); user-select:all; word-break:break-all; }
+.setup-pair .setup-note { margin:8px 0 0; }
+.setup-pair #pairNew { min-height:48px; }
 @media (max-width: 560px) {
   .setup-addresses { padding:12px 14px 14px; }
 }
@@ -42,6 +47,7 @@ body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-sys
   .setup h1 { font-size: 20px; }
   .setup-card { padding: 14px; gap: 14px; }
   .setup-qr { width: 180px; height: 180px; }
+  .setup-code { font-size: 32px; }
   .setup-help { padding: 12px 14px 14px; }
 }
 @media (max-height: 500px) {

@@ -400,6 +400,9 @@ class PadRemoteServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.started = time.time()
         # v0.0.4: per-client failed-token limiter (10 wrong tokens / 60 s → 429 + lockout).
         self.auth_throttle = throttle if throttle is not None else core.AuthThrottle()
+        # v0.1.22: one-time 6-digit pairing codes (120 s · single use · 5 attempts), issued only
+        # from this PC's /setup page and redeemed at POST /api/pair.
+        self.pairing = core.PairingCodes()
         # v0.1.4: bounded concurrency (see process_request / shutdown_request below).
         self.max_connections = MAX_CONCURRENT_CONNECTIONS
         self._conn_lock = threading.Lock()
@@ -806,7 +809,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # ---- /setup (PC screen only) -------------------------------------------
 
-    def _setup_html(self):
+    def _setup_html(self, issue_code=True):
         srv = self.server
         plan = _server_plan(srv)
         port = srv.port
@@ -836,6 +839,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     '<p class="setup-warn" id="qrTooLong">주소가 너무 길어 QR 코드를 만들지 '
                     "못했어요 — 위 PAIRING URL을 직접 입력하세요.</p>"
                 )
+
+        # v0.1.22: a phone that can reach this server also gets a short one-time 6-digit pairing
+        # code (120 s, single use, 5 wrong attempts burn it). The GET of /setup issues a fresh
+        # code; HEAD (and servers without a code store) keep the same layout with a placeholder
+        # (same length, no state change) so Content-Length still matches the GET response.
+        pair_block = ""
+        pairing_codes = getattr(srv, "pairing", None)
+        if remote_url and pairing_codes is not None:
+            code = pairing_codes.issue() if issue_code else "000000"
+            pair_block = """<section class="setup-pair" id="pairCodePanel">
+    <p class="setup-label">6자리 페어링 코드 · 2분·1회용</p>
+    <p class="setup-code" id="pairCode" aria-label="6자리 페어링 코드">%(code)s</p>
+    <p class="setup-note">Android 앱 <b>연결 · 설정 → PC 연결</b>의 토큰 칸에 이 6자리 코드를 입력하고 <b>연결</b>을 누르면 자동으로 페어링돼요. 2분이 지나거나 한 번 쓰면 만료되고, 5회 틀리면 새 코드가 필요해요.</p>
+    <p class="setup-note" id="pairTimer" role="timer" aria-live="off">남은 시간 2:00</p>
+    <button class="setup-copy" type="button" id="pairNew">새 6자리 코드 받기</button>
+  </section>""" % {"code": esc(code)}
 
         backend_note = ""
         if srv.backend.platform_name != "windows":
@@ -895,7 +914,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             url_label = "PAIRING URL"
             copy_label = "페어링 URL 복사"
             usage_note = (
-                "Android 앱 <b>연결 · 설정 → PC 연결</b>에 주소(페어링 URL 통째로 가능)와 토큰을 입력하세요.\n"
+                "Android 앱 <b>연결 · 설정 → PC 연결</b>에 주소(페어링 URL 통째로 가능)와 토큰을 입력하거나,\n"
+                "      위 6자리 코드를 토큰 칸에 넣고 <b>연결</b>을 누르세요(2분·1회용).\n"
                 "      iPhone은 Safari로 위 QR/URL을 열고 <b>공유 → 홈 화면에 추가</b>하면 앱처럼 열립니다."
             )
             if plan.mode == "specific":
@@ -969,6 +989,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     </div>
   </section>
   %(address_html)s
+  %(pair_block)s
   %(backend_note)s
   %(help_block)s
   <p class="setup-warn">신뢰하는 집 Wi-Fi에서만 쓰세요. 공유기 포트 포워딩 등으로 인터넷에 열지 마세요.
@@ -988,6 +1009,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "token": esc(token),
             "usage_note": usage_note,
             "address_html": address_html,
+            "pair_block": pair_block,
             "backend_note": backend_note,
             "help_block": help_block,
         }
@@ -1093,13 +1115,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         try:
             code, obj = core.dispatch(
-                self.server.backend, method, path, self.headers, body, self.server.token
+                self.server.backend,
+                method,
+                path,
+                self.headers,
+                body,
+                self.server.token,
+                pairing=getattr(self.server, "pairing", None),
             )
         except Exception:
             # An unexpected error is neither a wrong token nor a success: free the slot only.
             throttle.cancel(who)
             raise
-        throttle.finish(who, code == 401)
+        # v0.1.22: a refused 6-digit pairing attempt (/api/pair → 403) is a failed auth as well,
+        # so the 10-failures / 60 s lockout also stops code guessing across re-issued codes.
+        failed_auth = code == 401 or (path == "/api/pair" and code == 403)
+        throttle.finish(who, failed_auth)
         self._json(code, obj, head=head)
 
     def _handle(self, method):
@@ -1114,7 +1145,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not self._is_setup_allowed():
                     self._send(403, "loopback only", "text/plain; charset=utf-8", head=head)
                     return
-                self._send(200, self._setup_html(), "text/html; charset=utf-8", head=head)
+                # A GET issues a fresh 6-digit pairing code; HEAD does not change state.
+                self._send(200, self._setup_html(issue_code=not head), "text/html; charset=utf-8", head=head)
                 return
             if path == "/setup.css":
                 self._serve_static("setup.css", head=head)
@@ -1248,9 +1280,10 @@ def print_banner(target, port, token, backend, show_qr=True):
         "    1. If Windows Firewall asks, allow Python on Private networks (home Wi-Fi).",
         "       If the phone cannot connect, allow TCP %d in Windows Defender Firewall for Private." % port,
         "       (or run  powershell -ExecutionPolicy Bypass -File setup-windows.ps1 -Firewall  as admin).",
-        "    2. This PC's setup page: %s  (QR, token and this URL again)" % plan.setup_url(port),
+        "    2. This PC's setup page: %s  (QR, 6-digit pairing code, token and this URL again)" % plan.setup_url(port),
         "    3. Phone and PC must be on the same Wi-Fi; guest Wi-Fi often blocks device-to-device traffic.",
-        "    4. Android app: 연결 · 설정 → PC 연결 (paste the Pairing URL) / iPhone: scan the QR",
+        "    4. Android app: 연결 · 설정 → PC 연결 (paste the Pairing URL, or enter the 6-digit code",
+        "       from the setup page — valid 2 min, single use) / iPhone: scan the QR",
         "       or open the Pairing URL in Safari, then 공유 → 홈 화면에 추가.",
         "",
     ]
@@ -1315,7 +1348,7 @@ def _env_port():
 # v0.1.20: explicit guidance for a rejected --token override (see core.token_problem).
 TOKEN_ERROR_TEXT = {
     "empty": "--token is empty: %(token)r. Pass the 32-character pairing token, or omit --token to use the saved one.",
-    "short_code": "Short numeric pairing codes are not supported yet (%(token)r): a 6-digit pairing code is not part of the PadRemote protocol. Use the 32-character pairing token from the PC server screen / config.json, or omit --token.",
+    "short_code": "Short numeric pairing codes are not accepted as --token (%(token)r): a 6-digit code is issued on the PC /setup page and exchanged at POST /api/pair. Use the 32-character pairing token from the PC server screen / config.json, or omit --token.",
     "too_short": "Pairing token is too short: %(token)r (use 16-128 characters; generated tokens are 32 hex characters).",
     "too_long": "Pairing token is too long (max 128 characters).",
     "chars": "Pairing token may only use letters, digits and - _ . ~ (no spaces or symbols).",

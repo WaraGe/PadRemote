@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.21";
+  public static final String USER_AGENT = "PadRemote/0.1.22";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -62,6 +62,13 @@ public final class AppUpdater {
    * download (every hop, including the first URL, is re-validated before it is opened).
    */
   public static final int MAX_REDIRECT_HOPS = 5;
+  /**
+   * v0.1.22 (PadCTS v1.3.3 cross-patch): longest update URL (check, tag Location, release page,
+   * download and every redirect hop) accepted, in characters. A real GitHub release-asset
+   * redirect Location with its signed query string is ~945 characters, so 2,048 leaves room for
+   * longer signatures while still bounding what the validator has to scan.
+   */
+  public static final int DOWNLOAD_URL_MAX = 2048;
   /** Maximum APK size accepted from the update asset (sanity cap). */
   public static final int MAX_APK_BYTES = 20 * 1024 * 1024;
   /**
@@ -3641,7 +3648,7 @@ public final class AppUpdater {
   public static boolean isAllowedCheckUrl(String url) {
     if (url == null) return false;
     String s = url.trim();
-    if (s.isEmpty() || s.length() > 2048 || !s.equals(url) || !hasUrlSafeChars(s)) return false;
+    if (s.isEmpty() || s.length() > DOWNLOAD_URL_MAX || !s.equals(url) || !hasUrlSafeChars(s)) return false;
     try {
       URL u = new URL(s);
       if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
@@ -3698,7 +3705,7 @@ public final class AppUpdater {
   static boolean isAllowedTagLocation(String location) {
     if (location == null) return false;
     String l = location.trim();
-    if (l.isEmpty() || l.length() > 2048 || !l.equals(location) || !hasUrlSafeChars(l)) return false;
+    if (l.isEmpty() || l.length() > DOWNLOAD_URL_MAX || !l.equals(location) || !hasUrlSafeChars(l)) return false;
     String prefix = "/" + REPO + "/releases/tag/";
     if (l.startsWith("/")) {
       if (l.startsWith("//")) return false;
@@ -3731,23 +3738,29 @@ public final class AppUpdater {
   /**
    * v0.1.19 audit (PadCTS v1.2.7 / PadFont v1.2.8 parity): update downloads (and every redirect
    * hop) must be https on GitHub's release hosts only: github.com, api.github.com,
-   * objects.githubusercontent.com, release-assets.githubusercontent.com and
-   * *.githubusercontent.com — no user-info, unusual port, other scheme or host. The loopback
-   * seam stays open only for the desktop JVM tests (the same exception downloadBytes always had).
+   * objects.githubusercontent.com and release-assets.githubusercontent.com — no user-info,
+   * unusual port, other scheme or host. The loopback seam stays open only for the desktop JVM
+   * tests (the same exception downloadBytes always had).
    *
    * <p>v0.1.21 (PadCTS v1.3.2 / PadGuard v0.2.7 cross-patch): the URL is also held to the same
-   * literal-path and character rules as the check API — {@link #hasUrlSafeChars}, a 2048-character
-   * cap, no surrounding whitespace and {@link #hasSafePath} (no dot segments, no percent /
-   * backslash / space escapes) — and the github.com / api.github.com paths must belong to THIS
-   * repository ({@code /WaraGe/PadRemote/releases/download/...},
-   * {@code /repos/WaraGe/PadRemote/...}). The {@code .apk.sha256} companion asset goes through the
-   * same check. Signed githubusercontent asset URLs keep their query string (not part of the
-   * path) and a literal path only.
+   * literal-path and character rules as the check API — {@link #hasUrlSafeChars}, a
+   * {@link #DOWNLOAD_URL_MAX} (2,048-character) cap, no surrounding whitespace and
+   * {@link #hasSafePath} (no dot segments, no percent / backslash / space escapes) — and the
+   * github.com / api.github.com paths must belong to THIS repository
+   * ({@code /WaraGe/PadRemote/releases/download/...}, {@code /repos/WaraGe/PadRemote/...}). The
+   * {@code .apk.sha256} companion asset goes through the same check. Signed githubusercontent
+   * asset URLs keep their query string (not part of the path) and a literal path only.
+   *
+   * <p>v0.1.22 (PadCTS v1.3.3 / PayCal v0.4.8 cross-patch): the {@code *.githubusercontent.com}
+   * wildcard is gone. Only the two hosts GitHub actually redirects release assets to —
+   * {@code objects.githubusercontent.com} and {@code release-assets.githubusercontent.com} —
+   * are accepted exactly; raw/user-images/GitHub Pages style hosts (raw.githubusercontent.com,
+   * camo.githubusercontent.com, ...) are refused.
    */
   public static boolean isAllowedDownloadUrl(String url) {
     if (url == null) return false;
     String s = url.trim();
-    if (s.isEmpty() || s.length() > 2048 || !s.equals(url) || !hasUrlSafeChars(s)) return false;
+    if (s.isEmpty() || s.length() > DOWNLOAD_URL_MAX || !s.equals(url) || !hasUrlSafeChars(s)) return false;
     try {
       URL u = new URL(s);
       if (u.getUserInfo() != null) return false;
@@ -3770,8 +3783,7 @@ public final class AppUpdater {
         return path.equals("/repos/" + REPO) || path.startsWith("/repos/" + REPO + "/");
       }
       return host.equals("objects.githubusercontent.com")
-          || host.equals("release-assets.githubusercontent.com")
-          || host.endsWith(".githubusercontent.com");
+          || host.equals("release-assets.githubusercontent.com");
     } catch (Exception e) {
       return false;
     }
@@ -3797,7 +3809,7 @@ public final class AppUpdater {
   public static boolean isAllowedReleasePageUrl(String url) {
     if (url == null) return false;
     String u = url.trim();
-    if (u.isEmpty() || u.length() > 2048 || !u.equals(url) || !hasUrlSafeChars(u)) return false;
+    if (u.isEmpty() || u.length() > DOWNLOAD_URL_MAX || !u.equals(url) || !hasUrlSafeChars(u)) return false;
     if (!u.startsWith("https://github.com/" + REPO + "/releases/")) return false;
     return isAllowedCheckUrl(u);
   }

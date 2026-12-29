@@ -51,6 +51,8 @@ final class UpdateCenter {
   static final String KEY_WAIT_INSTALL = "waiting_install_permission";
   /** v0.1.21: whether the update card's long release notes are expanded (kept across re-render). */
   static final String KEY_NOTES_OPEN = "notes_open";
+  /** v0.1.22: whether the pending APK's full SHA-256 is expanded (default shows the short 8…6 form). */
+  static final String KEY_SHA_OPEN = "sha_open";
 
   /** Result of comparing the installed app's signer with a downloaded APK (v1.1.1). */
   static final int SIGNER_UNKNOWN = 0;
@@ -193,6 +195,16 @@ final class UpdateCenter {
   /** v0.1.21: stores the release-notes expand state for the next render. */
   static void setNotesExpanded(Context c, boolean open) {
     prefs(c).edit().putBoolean(KEY_NOTES_OPEN, open).apply();
+  }
+
+  /** v0.1.22 (PayCal v0.4.8 / PadCTS v1.3.3 cross-patch): pending APK full SHA-256 collapsed by default. */
+  static boolean shaExpanded(Context c) {
+    return state(c).getBoolean(KEY_SHA_OPEN, false);
+  }
+
+  /** v0.1.22: stores the pending APK SHA-256 expand state (kept across re-render / language change). */
+  static void setShaExpanded(Context c, boolean open) {
+    prefs(c).edit().putBoolean(KEY_SHA_OPEN, open).apply();
   }
 
   /** v0.1.20: metadata read from the verified pending APK on disk (no network, no install). */
@@ -466,6 +478,16 @@ final class UpdateCenter {
               }
             } catch (Throwable t) {
               error = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+              // v0.1.22 audit (PadCTS v1.3.3 parity): a runtime failure inside the check also has
+              // to record WHEN it failed and that it failed. Before, only the error message
+              // reached the callback and the stored last_check/last_ok stayed at the previous
+              // success, so the retry interval never started and every launch re-ran the check.
+              prefs(app)
+                  .edit()
+                  .putLong(KEY_LAST_CHECK, System.currentTimeMillis())
+                  .putBoolean(KEY_LAST_OK, false)
+                  .putString(KEY_LAST_ERROR, error)
+                  .apply();
             }
             // v1.1.7: the flight stays adoptable (DELIVERING) until the main-thread take, so a
             // screen recreated between the end of the fetch and this delivery still gets it.

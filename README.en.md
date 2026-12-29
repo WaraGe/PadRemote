@@ -8,10 +8,10 @@ Turn your Android device or iPhone into a trackpad and media remote for a Window
 
 <div align="left">
 
-- Latest version: **v0.1.21** (`versionCode 31`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.21.apk`, `PadRemote-0.1.21.apk.sha256`, `PadRemote-pc-server.zip`
+- Latest version: **v0.1.22** (`versionCode 32`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.22.apk`, `PadRemote-0.1.22.apk.sha256`, `PadRemote-pc-server.zip`
 - Signer fingerprint (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- What's new in v0.1.21: **hardened update download and HTML tag validation** (`isAllowedDownloadUrl` limited to this repository's path with `hasSafePath`, a 2,048-character cap and `..`/`%2e`/`\\`/space refused, `downloadBytes` hop-by-hop blocking for 5 hops, other-repo / other-host links in the release page body refused) · **update card long-notes collapse/expand (`notesCollapsible`/`notesFull`), signing-key fingerprint summary (`shortFingerprint`), decimal size boundary `999,999 B → 1.00 MB` and [Open release page]** · **tab bar drag-start double-haptic fix (`wasDragging`) and infinite-coordinate guards** · **numeric draft `draftText` trim-before-cap and `-0`/`-000` rejection checks** · **widget target identity / stale-state invalidation (`targetIdentity`, save time), media widget duplicate-tap guard and `SINGLE_TOP` + widget-only action** · **PC server `--host "[::1]"` bracketed IPv6 bind fix** — [CHANGELOG.md](CHANGELOG.md)
+- What's new in v0.1.22: **6-digit one-time pairing code on the PC `/setup` page (expires in 2 minutes, single use, 5 attempts) and automatic pairing from the Android token field (POST `/api/pair`, leading zeros kept, inline errors, rate limits)** · **`AppUpdater` download asset hosts narrowed to exact `objects.githubusercontent.com` / `release-assets.githubusercontent.com` matches with `DOWNLOAD_URL_MAX = 2048` (verified against a real GitHub 302 `Location`)** · **`UpdateCenter.startCheck` records the failed time, `last_ok=false` and reason on a runtime exception** · **update card [Copy address] · [Share] buttons and a collapsible full SHA-256 for the pending APK** — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@ Turn your Android device or iPhone into a trackpad and media remote for a Window
 Open the QR/URL (`http://<PC IP>:8765/?token=...`) in Safari → **Share → Add to Home Screen**.
 
 ### 3) Android (OPD2515 etc.)
-Install `PadRemote-0.1.21.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
+Install `PadRemote-0.1.22.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
 
 ### 1. Trackpad
 <div align="left">
@@ -85,7 +85,7 @@ Install `PadRemote-0.1.21.apk` → **Connect · Settings → PC connection**: pa
 
 - Every `/api/*` call requires the **pairing token** (random once per install, `%APPDATA%\PadRemote\config.json`) in the `X-PadRemote-Token` header, checked with a **constant-time comparison**. Missing or wrong → 401.
 - Binds to the LAN by default (`0.0.0.0:8765`). **Use it only on a trusted home Wi‑Fi** and never open it to the internet with router port forwarding.
-- The `/setup` page that shows the QR code and token is served to **this computer only** — loopback IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1` (checked with `ipaddress`) plus this PC's own bound/adapter addresses (`AccessPlan.is_same_pc`, v0.1.21).
+- The `/setup` page that shows the QR code and token is served to **this computer only** — loopback IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1` (checked with `ipaddress`) plus this PC's own bound/adapter addresses (`AccessPlan.is_same_pc`, v0.1.22).
 
 </div>
 
@@ -106,7 +106,7 @@ Install `PadRemote-0.1.21.apk` → **Connect · Settings → PC connection**: pa
 |---|---|---|
 | Windows PC server | `pc-server/` | Python 3.9+ standard library only (zero third-party packages). Real mouse move/click/scroll, keyboard, volume & media keys, clipboard read/write, open URL, screen lock/off/sleep/restart/shutdown through Win32 `ctypes`. Shows the QR code and LAN IP in the console and setup page. One-click `start-windows.bat` / `setup-windows.ps1`. |
 | iPhone web app (PWA) | `pc-server/web/` | Served by the PC server itself. `manifest.webmanifest`, Add to Home Screen on iOS, three tabs (Trackpad · Media/Share · Connect/Settings), pure neutral light/dark. |
-| Android tablet app | `src/` → `PadRemote-0.1.21.apk` | PadFont/PadCTS v1.2.2+ Liquid Glass frame (3-tab floating dock, 5 launcher icons, in-app updater). |
+| Android tablet app | `src/` → `PadRemote-0.1.22.apk` | PadFont/PadCTS v1.2.2+ Liquid Glass frame (3-tab floating dock, 5 launcher icons, in-app updater). |
 
 ## PC server API (all require the `X-PadRemote-Token` header)
 

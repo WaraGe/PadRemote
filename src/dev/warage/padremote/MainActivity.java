@@ -62,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.21 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.22 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -154,6 +154,11 @@ public final class MainActivity extends Activity {
   // v0.1.10: token masking (hidden by default), last-connected stamp and one-tap recovery state.
   private boolean tokenRevealed;
   private TextView tokenPreviewView;
+  // v0.1.22: short 6-digit one-time pairing code — inline result message under the token field
+  // (empty = none) and a guard so a second 연결 tap cannot start a parallel exchange.
+  private String pairError = "";
+  private TextView pairErrorView;
+  private boolean pairingBusy;
   private TextView connLastConnectedView;
   private int recoveryStep = ConnectionRecovery.STEP_NONE;
   private boolean recoveryBusy;
@@ -376,6 +381,8 @@ public final class MainActivity extends Activity {
       serverCompatVersion = state.getString("serverCompatVersion", "");
       // v0.1.10: token reveal state, recovery outcome and the failed-download retry target.
       tokenRevealed = state.getBoolean("tokenRevealed", false);
+      pairError = state.getString("pairError", "");
+      if (pairError == null) pairError = "";
       recoveryStep = state.getInt("recoveryStep", ConnectionRecovery.STEP_NONE);
       recoveryAttempted = state.getBoolean("recoveryAttempted", false);
       // v0.1.15: chip edit mode survives a recreate (rotation while unpinning).
@@ -462,6 +469,7 @@ public final class MainActivity extends Activity {
     out.putString("hostText", hostText);
     out.putString("portText", portText);
     out.putString("tokenText", tokenText);
+    out.putString("pairError", pairError == null ? "" : pairError);
     if (wolNotice != null) out.putString("wolNotice", wolNotice);
     out.putBoolean("wolNoticeError", wolNoticeError);
     out.putString("clipText", clipText);
@@ -769,7 +777,11 @@ public final class MainActivity extends Activity {
   // ---------------------------------------------------------------- connection helpers
 
   private boolean configured() {
-    return RemoteLink.isValidHost(hostText) && !tokenText.trim().isEmpty();
+    return RemoteLink.isValidHost(hostText)
+        && !tokenText.trim().isEmpty()
+        // v0.1.22: a 6-digit pairing code is exchanged at POST /api/pair first; it is never
+        // used as the token for /api/status or control calls.
+        && !RemoteLink.isPairCode(tokenText);
   }
 
   private RemoteClient currentClient() {
@@ -1059,6 +1071,11 @@ public final class MainActivity extends Activity {
     }
     if (!RemoteLink.isValidHost(hostText)) {
       toast(Lang.t("conn_err_host"));
+      return;
+    }
+    if (RemoteLink.isPairCode(tokenText)) {
+      // v0.1.22: exchange the 6-digit code for the token, then continue the recovery probe.
+      pairAndThen(true, this::runOneTapRecovery, null);
       return;
     }
     String tokenMsg = tokenError();
@@ -1426,13 +1443,73 @@ public final class MainActivity extends Activity {
 
   /**
    * v0.1.20 (short 6-digit pairing code review): explicit message for a pairing token problem
-   * (6-digit numeric code → not supported yet, too short / too long / bad characters), or ""
-   * when the token is usable. The token stays text only — leading zeros are kept.
+   * (1–5 / 7–8 digit numeric code → short_code guidance, too short / too long / bad characters),
+   * or "" when the token is usable. v0.1.22: an exact 6-digit code is a valid one-time pairing
+   * code ({@link RemoteLink#isPairCode}) and is exchanged at POST /api/pair, so it is not an
+   * error here. The token stays text only — leading zeros are kept.
    */
   private String tokenError() {
     String problem = RemoteLink.tokenProblem(tokenText);
     if (RemoteLink.TOKEN_OK.equals(problem)) return "";
     return Lang.t(RemoteLink.tokenErrorKey(problem));
+  }
+
+  /** Refreshes the inline 6-digit pairing message in place (no full render while typing). */
+  private void refreshPairError() {
+    if (pairErrorView == null) return;
+    String msg = pairError == null ? "" : pairError;
+    pairErrorView.setText(msg);
+    pairErrorView.setVisibility(msg.isEmpty() ? View.GONE : View.VISIBLE);
+  }
+
+  /**
+   * v0.1.22: exchanges the one-time 6-digit pairing code in the token field for the pairing
+   * token (POST /api/pair) on the worker lane. On success the returned token replaces the code
+   * in the (masked) token field and {@code after} continues the normal connection flow; on
+   * failure the localized reason is shown inline under the token field (live region polite),
+   * toasted when {@code manual}, and {@code fail} (when given) receives it. The code is left in
+   * the field so the user can correct it, and nothing is saved as the token.
+   */
+  private void pairAndThen(
+      final boolean manual, final Runnable after, final VerifyDone fail) {
+    if (pairingBusy) return;
+    final String code = PairingCode.clean(tokenText);
+    if (!RemoteLink.isPairCode(code)) {
+      if (after != null) after.run();
+      return;
+    }
+    final String host = RemoteLink.cleanHost(hostText);
+    final int port = RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT);
+    pairingBusy = true;
+    pairError = "";
+    refreshPairError();
+    if (manual) toast(Lang.t("pair_busy"));
+    final RemoteClient client = new RemoteClient(host, port, "");
+    runInWorker(
+        () -> {
+          final PairingCode.Result result = PairingCode.parse(client.pair(code));
+          deliver(
+              () -> {
+                pairingBusy = false;
+                if (!alive()) return;
+                if (result.ok) {
+                  tokenText = result.token;
+                  pairError = "";
+                  tokenRevealed = false;
+                  if (tokenField != null) tokenField.setText(tokenText);
+                  applyTokenFieldMask();
+                  toast(Lang.t("pair_ok_toast"));
+                  if (after != null) after.run();
+                } else {
+                  String msg = PairingCode.errorMessage(result.error, result.attemptsLeft);
+                  pairError = msg;
+                  refreshPairError();
+                  if (manual) toast(msg);
+                  if (fail != null) fail.done(false, msg);
+                  render();
+                }
+              });
+        });
   }
 
   private void verifyConnection(final boolean manual, final VerifyDone done) {
@@ -1453,6 +1530,12 @@ public final class MainActivity extends Activity {
         render();
       }
       if (done != null) done.done(false, Lang.t("conn_err_host"));
+      return;
+    }
+    if (RemoteLink.isPairCode(tokenText)) {
+      // v0.1.22: a 6-digit code is exchanged for the real token first; the normal verify runs
+      // again once tokenText holds the pairing token.
+      pairAndThen(manual, () -> verifyConnection(manual, done), done);
       return;
     }
     if (!RemoteLink.isValidToken(tokenText)) {
@@ -4000,7 +4083,7 @@ public final class MainActivity extends Activity {
   }
 
   private void buildPowerCard(LinearLayout page) {
-    // v0.1.21: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
+    // v0.1.22: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
     // on the main remote surface.
     LinearLayout card = Views.disclosure(page, Lang.t("more_details"), "media_power", false);
     LinearLayout r1 = hrow(card, 0);
@@ -4098,7 +4181,7 @@ public final class MainActivity extends Activity {
     name.setTypeface(Views.medium());
     name.setTextColor(ink(R.color.op_text));
     name.setSingleLine(false);
-    // v0.1.21: 3 lines instead of clipping a long Thai/Russian title at large font scales.
+    // v0.1.22: 3 lines instead of clipping a long Thai/Russian title at large font scales.
     name.setMaxLines(3);
     name.setEllipsize(TextUtils.TruncateAt.END);
     final String subText = subtitle == null ? "" : subtitle;
@@ -4302,6 +4385,11 @@ public final class MainActivity extends Activity {
           public void afterTextChanged(Editable s) {
             tokenText = s == null ? "" : s.toString();
             refreshTokenPreview();
+            // v0.1.22: editing the code clears the previous pairing error right away.
+            if (!pairError.isEmpty()) {
+              pairError = "";
+              refreshPairError();
+            }
           }
         });
     LinearLayout tokenRow = Views.actions(card);
@@ -4315,6 +4403,17 @@ public final class MainActivity extends Activity {
     tokenButtons[1] =
         Views.button(tokenRow, Lang.t("token_copy_btn"), () -> copyTokenFromButton(tokenButtons[1]));
     tokenPreviewView = Views.caption(card, tokenPreviewText());
+    // v0.1.22: inline 6-digit pairing result right under the token field (live region polite so
+    // TalkBack reads a wrong/expired code message when it appears).
+    pairErrorView = new TextView(this);
+    Views.cappedText(pairErrorView, this, Views.CAPTION, UiScale.BUTTON_MAX_FONT_SCALE);
+    pairErrorView.setTextColor(ink(R.color.op_danger));
+    pairErrorView.setText(pairError == null ? "" : pairError);
+    pairErrorView.setVisibility(pairError == null || pairError.isEmpty() ? View.GONE : View.VISIBLE);
+    pairErrorView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    LinearLayout.LayoutParams pairErrLp = new LinearLayout.LayoutParams(-1, -2);
+    pairErrLp.setMargins(0, 0, 0, Views.dp(this, UiSpec.GROUP_GAP));
+    card.addView(pairErrorView, pairErrLp);
 
     LinearLayout mainRow = Views.actions(card);
     Views.primaryButton(mainRow, Lang.t("conn_connect"), this::connectFromInputs);
@@ -5777,7 +5876,24 @@ public final class MainActivity extends Activity {
       Views.caption(card, Lang.f("update_ready_caption", pending));
       String sha = UpdateCenter.pendingSha(this);
       if (sha != null && !sha.isEmpty()) {
-        Views.caption(card, Lang.f("update_sha_ok_caption", sha));
+        // v0.1.22 (PayCal v0.4.8 / PadCTS v1.3.3 cross-patch): the full 64-hex SHA-256 is
+        // collapsed by default — the caption shows the short 8…6 form and a
+        // [SHA-256 전문 보기]/[SHA-256 접기] toggle reveals the whole digest (state kept in
+        // UpdateCenter so a re-render or language switch keeps it). A non-digest value is shown
+        // as is with no toggle.
+        boolean shaOpen = UpdateCenter.shaExpanded(this);
+        String shortSha = AppUpdater.shortFingerprint(sha);
+        if (shortSha.isEmpty()) shortSha = sha;
+        Views.caption(card, Lang.f("update_sha_ok_caption", shaOpen ? sha : shortSha));
+        if (!shortSha.equals(sha)) {
+          Views.button(
+              Views.actions(card),
+              Lang.t(shaOpen ? "update_sha_hide_btn" : "update_sha_show_btn"),
+              () -> {
+                UpdateCenter.setShaExpanded(this, !shaOpen);
+                render();
+              });
+        }
       }
       // v0.1.20: pending APK metadata read from the verified file itself — version, version code,
       // minSdk and decimal size (KB/MB/GB). Fields the platform could not parse show "?".
@@ -5838,6 +5954,10 @@ public final class MainActivity extends Activity {
     if (AppUpdater.isAllowedReleasePageUrl(releasePage)) {
       LinearLayout rr = Views.actions(card);
       Views.button(rr, Lang.t("update_release_page_btn"), () -> openReleasePage(releasePage));
+      // v0.1.22 (PayCal v0.4.8 cross-patch): copy or share the verified release page address;
+      // both re-check isAllowedReleasePageUrl right before using it.
+      Views.button(rr, Lang.t("update_copy_url_btn"), () -> copyReleasePage(releasePage));
+      Views.button(rr, Lang.t("update_share_btn"), () -> shareReleasePage(releasePage));
     }
     Views.caption(card, Lang.t("update_auto_caption"));
     Views.caption(card, Lang.t("update_perm_caption"));
@@ -5858,6 +5978,35 @@ public final class MainActivity extends Activity {
     } catch (RuntimeException e) {
       copyToClipboard(url);
       toast(Lang.t("guide_link_unavailable_toast"));
+    }
+  }
+
+  /**
+   * v0.1.22 (PayCal v0.4.8 cross-patch): copies the update card's verified release page address.
+   * The URL is re-validated ({@link AppUpdater#isAllowedReleasePageUrl}) right before the copy,
+   * so nothing outside this repository's https release pages can reach the clipboard.
+   */
+  private void copyReleasePage(final String url) {
+    if (url == null || !AppUpdater.isAllowedReleasePageUrl(url)) return;
+    boolean copied = copyToClipboard(url);
+    copyText(copied, Lang.t("update_url_copied_toast"));
+  }
+
+  /**
+   * v0.1.22: shares the verified release page address through the system share sheet. When no
+   * share target is available, the address is copied to the clipboard instead.
+   */
+  private void shareReleasePage(final String url) {
+    if (url == null || !AppUpdater.isAllowedReleasePageUrl(url)) return;
+    try {
+      Intent send = new Intent(Intent.ACTION_SEND);
+      send.setType("text/plain");
+      send.putExtra(Intent.EXTRA_SUBJECT, Lang.t("update_share_subject"));
+      send.putExtra(Intent.EXTRA_TEXT, url);
+      startActivity(Intent.createChooser(send, Lang.t("update_share_btn")));
+    } catch (RuntimeException e) {
+      boolean copied = copyToClipboard(url);
+      copyText(copied, Lang.t("update_url_copied_toast"));
     }
   }
 

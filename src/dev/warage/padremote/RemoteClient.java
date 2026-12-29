@@ -95,6 +95,17 @@ public final class RemoteClient {
     return execute(RemoteProtocol.ping());
   }
 
+  /**
+   * v0.1.22: exchanges a one-time 6-digit pairing code for the pairing token
+   * ({@code POST /api/pair}). No token header is needed for this call; the code goes in the JSON
+   * body as text so a leading zero is kept. Invalid code text is refused before any connection.
+   */
+  public RemoteProtocol.Reply pair(String code) {
+    RemoteProtocol.Request req = RemoteProtocol.pair(code);
+    if (req == null) return new RemoteProtocol.Reply(0, "", "invalid_code_format", true);
+    return execute(req);
+  }
+
   private static String formatHost(String host) {
     String h = host.trim();
     if (h.indexOf(':') >= 0 && !h.startsWith("[")) return "[" + h + "]"; // raw IPv6

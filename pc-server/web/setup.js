@@ -61,6 +61,33 @@
   document.addEventListener("visibilitychange", function () { if (document.hidden) restoreAll(); });
   window.addEventListener("pagehide", restoreAll);
 
+  // v0.1.22: 6-digit one-time pairing code countdown (120 s). The page issued a fresh code on
+  // load; "새 6자리 코드 받기" reloads /setup for another one. Only the remaining time is shown
+  // here — the code itself stays in the element the server rendered.
+  var PAIR_TTL_MS = 120000;
+  var pairTimer = document.getElementById("pairTimer");
+  var pairNew = document.getElementById("pairNew");
+  if (pairTimer) {
+    var pairLeftFrom = Date.now();
+    var pairTick = function () {
+      var left = PAIR_TTL_MS - (Date.now() - pairLeftFrom);
+      if (left <= 0) {
+        pairTimer.textContent = "코드가 만료됐어요 — 새 6자리 코드 받기를 누르세요.";
+        clearInterval(pairTimerId);
+        return;
+      }
+      var sec = Math.ceil(left / 1000);
+      var mm = Math.floor(sec / 60);
+      var ss = sec % 60;
+      pairTimer.textContent = "남은 시간 " + mm + ":" + (ss < 10 ? "0" : "") + ss;
+    };
+    var pairTimerId = setInterval(pairTick, 250);
+    pairTick();
+  }
+  if (pairNew) {
+    pairNew.addEventListener("click", function () { window.location.reload(); });
+  }
+
   var buttons = document.querySelectorAll("[data-copy]");
   Array.prototype.forEach.call(buttons, function (btn) {
     btn.addEventListener("click", function () {

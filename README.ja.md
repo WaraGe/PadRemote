@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 最新バージョン: **v0.1.21**（`versionCode 31`）· パッケージ `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- ダウンロード: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.21.apk`、`PadRemote-0.1.21.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新バージョン: **v0.1.22**（`versionCode 32`）· パッケージ `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- ダウンロード: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.22.apk`、`PadRemote-0.1.22.apk.sha256`、`PadRemote-pc-server.zip`
 - 署名証明書の指紋 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release、RSA 2048、v3 のみ）
-- v0.1.21 の変更点：**アップデートダウンロードと HTML タグ検証の強化**（`isAllowedDownloadUrl` を本リポジトリのパスに限定し `hasSafePath`、2,048 文字上限、`..`/`%2e`/`\\`/空白を拒否、`downloadBytes` は最大 5 ホップを段階的に遮断、リリースページ本文の別リポジトリ・別ホストのリンクを拒否） · **更新カードの長いリリースノート折りたたみ/展開（`notesCollapsible`/`notesFull`）、署名キー指紋の要約（`shortFingerprint`）、10 進容量の境界 `999,999 B → 1.00 MB`、[リリースページを開く]** · **タブバーのドラッグ開始時の二重ハプティクス修正（`wasDragging`）と無限大座標の防御** · **数値ドラフト `draftText` の空白トリム後の長さ上限・`-0`/`-000` 拒否確認** · **ウィジェット対象の識別・期限切れ状態の無効化（`targetIdentity`・保存時刻）、メディアウィジェットの連打防御、`SINGLE_TOP`+専用 action** · **PC サーバーの `--host "[::1]"` 角括弧 IPv6 バインド修正** — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.22 の変更点：**PC の `/setup` ページで 6 桁のワンタイム ペアリングコードを発行（有効期限 2 分・1 回限り・5 回試行制限）し、Android のトークン欄から自動ペアリング（POST `/api/pair`・先頭の 0 を保持・インラインエラー・レート制限）** · **`AppUpdater` のダウンロードアセットホストを `objects.githubusercontent.com` / `release-assets.githubusercontent.com` の完全一致に絞り、`DOWNLOAD_URL_MAX = 2048` を定数化（実際の GitHub 302 `Location` を通過）** · **`UpdateCenter.startCheck` の実行時例外で失敗時刻・`last_ok=false`・理由を記録** · **更新カードの [アドレスをコピー] · [共有] ボタンと待機中 APK の SHA-256 全文の折りたたみ表示** — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 Safari で QR/URL（`http://<PC IP>:8765/?token=...`）を開き、**共有 → ホーム画面に追加**。
 
 ### 3) Android（OPD2515 など）
-`PadRemote-0.1.21.apk` をインストール → **接続 · 設定 → PC 接続** でペアリング URL を丸ごと貼るか、IP · ポート · トークンを入力 → **接続**。
+`PadRemote-0.1.22.apk` をインストール → **接続 · 設定 → PC 接続** でペアリング URL を丸ごと貼るか、IP · ポート · トークンを入力 → **接続**。
 
 ### 1. トラックパッド
 <div align="left">
@@ -106,7 +106,7 @@ Safari で QR/URL（`http://<PC IP>:8765/?token=...`）を開き、**共有 → 
 |---|---|---|
 | Windows PC サーバー | `pc-server/` | Python 3.9+ 標準ライブラリのみ（サードパーティ 0）。Win32 `ctypes` で実際のマウス移動/クリック/スクロール、キーボード、音量・メディアキー、クリップボード読み書き、URL を開く、画面ロック/オフ/スリープ/再起動/シャットダウン。コンソールと設定ページに QR コードと LAN IP を表示。`start-windows.bat` / `setup-windows.ps1` でワンクリック起動。 |
 | iPhone ウェブアプリ（PWA） | `pc-server/web/` | PC サーバーがそのまま配信。`manifest.webmanifest`、iOS のホーム画面に追加、3 タブ（トラックパッド · メディア/送信 · 接続/設定）、純中立のライト/ダーク。 |
-| Android タブレットアプリ | `src/` → `PadRemote-0.1.21.apk` | PadFont/PadCTS v1.2.2+ のリキッドグラス枠（3 タブのフローティングドック、アイコン 5 種、アプリ内更新）。 |
+| Android タブレットアプリ | `src/` → `PadRemote-0.1.22.apk` | PadFont/PadCTS v1.2.2+ のリキッドグラス枠（3 タブのフローティングドック、アイコン 5 種、アプリ内更新）。 |
 
 ## PC サーバー API（すべて `X-PadRemote-Token` ヘッダーが必要）
 

@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- เวอร์ชันล่าสุด: **v0.1.21** (`versionCode 31`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.21.apk`, `PadRemote-0.1.21.apk.sha256`, `PadRemote-pc-server.zip`
+- เวอร์ชันล่าสุด: **v0.1.22** (`versionCode 32`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.22.apk`, `PadRemote-0.1.22.apk.sha256`, `PadRemote-pc-server.zip`
 - ลายนิ้วมือใบรับรองที่ใช้ลงนาม (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3 เท่านั้น)
-- การเปลี่ยนแปลง v0.1.21: **เสริมการตรวจสอบ URL ดาวน์โหลดและแท็ก HTML ของการอัปเดต** (`isAllowedDownloadUrl` จำกัดพาธของรีโปนี้ ตรวจ `hasSafePath` จำกัด 2,048 ตัวอักษร ปฏิเสธ `..`/`%2e`/`\\`/ช่องว่าง, `downloadBytes` บล็อกทีละ hop สูงสุด 5 hop และปฏิเสธลิงก์รีโป/โฮสต์อื่นในเนื้อหาเพจรีลีส) · **การ์ดอัปเดตพับ/ขยายบันทึกรีลีสยาว (`notesCollapsible`/`notesFull`) สรุปลายนิ้วมือคีย์ลงนาม (`shortFingerprint`) ขอบเขตขนาดฐานสิบ `999,999 B → 1.00 MB` และ [เปิดหน้ารีลีส]** · **แก้การสั่นซ้ำเมื่อเริ่มลากแถบล่าง (`wasDragging`) และกันพิกัดอนันต์** · **ฉบับร่างตัวเลข `draftText` ตัดช่องว่างก่อนจำกัดความยาวและตรวจปฏิเสธ `-0`/`-000`** · **ทำให้สถานะวิดเจ็ตหมดอายุ/เปลี่ยนเป้าหมาย (`targetIdentity` เวลาบันทึก) กันแตะซ้ำวิดเจ็ตมีเดีย และ `SINGLE_TOP`+action เฉพาะวิดเจ็ต** · **แก้ PC เซิร์ฟเวอร์ `--host "[::1]"` ผูก IPv6 ในวงเล็บเหลี่ยม** — [CHANGELOG.md](CHANGELOG.md)
+- การเปลี่ยนแปลง v0.1.22: **หน้า `/setup` ของ PC ออกรหัสจับคู่ 6 หลักแบบใช้ครั้งเดียว (หมดอายุ 2 นาที ใช้ได้ครั้งเดียว ลองได้ 5 ครั้ง) และแอป Android จับคู่อัตโนมัติจากช่องโทเคน (POST `/api/pair` คงเลข 0 นำหน้า แสดงข้อผิดพลาดในบรรทัด จำกัดอัตราการลอง)** · **`AppUpdater` จำกัดโฮสต์ดาวน์โหลดเป็น `objects.githubusercontent.com` / `release-assets.githubusercontent.com` แบบตรงตัว พร้อมค่าคงที่ `DOWNLOAD_URL_MAX = 2048` (ผ่าน GitHub 302 `Location` จริง)** · **`UpdateCenter.startCheck` บันทึกเวลาที่ล้มเหลว `last_ok=false` และเหตุผลเมื่อเกิด runtime exception** · **การ์ดอัปเดตปุ่ม [คัดลอกที่อยู่] · [แชร์] และ SHA-256 เต็มของ APK ที่รอติดตั้งแบบพับเก็บ** — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 เปิด QR/URL (`http://<PC IP>:8765/?token=...`) ใน Safari → **แชร์ → เพิ่มไปยังหน้าจอโฮม**
 
 ### 3) Android (OPD2515 ฯลฯ)
-ติดตั้ง `PadRemote-0.1.21.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
+ติดตั้ง `PadRemote-0.1.22.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
 
 ### 1. แทร็กแพด
 <div align="left">

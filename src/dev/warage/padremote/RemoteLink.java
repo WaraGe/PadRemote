@@ -166,15 +166,25 @@ public final class RemoteLink {
   public static final String TOKEN_ERR_CHARS = "chars";
 
   /**
+   * v0.1.22: true when the text is a short 6-digit one-time pairing code (issued on the PC
+   * /setup page). The connection screen then exchanges it for the real token at POST /api/pair
+   * instead of using it as the token.
+   */
+  public static boolean isPairCode(String token) {
+    return PairingCode.isCode(token);
+  }
+
+  /**
    * v0.1.20 (short 6-digit pairing code review): validates a hand-typed pairing token against the
    * same rule the PC server uses for its saved token — 16..128 characters from {@code A-Za-z0-9
    * -._~} (the server generates 32 lowercase hex characters).
    *
    * <ul>
-   *   <li>A short numeric code (all digits, 8 or fewer — e.g. a 6-digit pairing code) returns
-   *       {@link #TOKEN_ERR_SHORT_CODE}: a short-code pairing exchange is not part of the
-   *       PadRemote protocol yet, so the UI names it explicitly instead of silently failing
-   *       with HTTP 401.</li>
+   *   <li>v0.1.22: an exact 6-digit code is accepted as a <b>pairing code</b> ({@link #TOKEN_OK};
+   *       the connection flow exchanges it at POST /api/pair and never saves it as the token).
+   *       Any other short numeric value (1–5 or 7–8 digits) still returns
+   *       {@link #TOKEN_ERR_SHORT_CODE} with guidance to enter the 6-digit code or the 32-char
+   *       token.</li>
    *   <li>The token is handled strictly as text: "012345" keeps its leading zero and is never
    *       parsed as a number.</li>
    * </ul>
@@ -190,6 +200,7 @@ public final class RemoteLink {
       if (c < '0' || c > '9') digitsOnly = false;
       if (c < 0x21 || c > 0x7e) ascii = false;
     }
+    if (digitsOnly && t.length() == PairingCode.LENGTH) return TOKEN_OK;
     if (digitsOnly && t.length() <= 8) return TOKEN_ERR_SHORT_CODE;
     if (!ascii) return TOKEN_ERR_CHARS;
     for (int i = 0; i < t.length(); i++) {

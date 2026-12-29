@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 最新版本：**v0.1.21**（`versionCode 31`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.21.apk`、`PadRemote-0.1.21.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.1.22**（`versionCode 32`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.22.apk`、`PadRemote-0.1.22.apk.sha256`、`PadRemote-pc-server.zip`
 - 签名证书指纹（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，仅 v3）
-- v0.1.21 变更：**加强更新下载与 HTML 标签校验**（`isAllowedDownloadUrl` 限定本仓库路径并检查 `hasSafePath`、2,048 字符上限、拒绝 `..`/`%2e`/`\\`/空格，`downloadBytes` 最多 5 跳逐跳拦截，拒绝发布页正文中的其他仓库/其他主机链接） · **更新卡片长发布说明折叠/展开（`notesCollapsible`/`notesFull`）、签名密钥指纹摘要（`shortFingerprint`）、十进制容量边界 `999,999 B → 1.00 MB` 与 [打开发布页面]** · **底栏拖动起始重复震动修复（`wasDragging`）与无穷坐标防护** · **数字草稿 `draftText` 去空白后再限长、`-0`/`-000` 拒绝检查** · **小部件目标身份/过期状态失效（`targetIdentity`、保存时间）、媒体小部件重复点击防护与 `SINGLE_TOP`+专用 action** · **PC 服务器 `--host "[::1]"` 方括号 IPv6 绑定修复** — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.22 变更：**PC `/setup` 页面发放 6 位一次性配对码（2 分钟过期、仅限一次、5 次尝试上限），Android 令牌栏自动配对（POST `/api/pair`、保留前导 0、内联错误、限流）** · **`AppUpdater` 下载资产主机缩小为精确匹配 `objects.githubusercontent.com` / `release-assets.githubusercontent.com`，并常量化为 `DOWNLOAD_URL_MAX = 2048`（通过真实 GitHub 302 `Location` 验证）** · **`UpdateCenter.startCheck` 运行时异常时记录失败时间、`last_ok=false` 与原因** · **更新卡片 [复制地址] · [分享] 按钮与待安装 APK 完整 SHA-256 折叠显示** — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 在 Safari 打开二维码/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 添加到主屏幕**。
 
 ### 3) Android（OPD2515 等）
-安装 `PadRemote-0.1.21.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
+安装 `PadRemote-0.1.22.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
 
 ### 1. 触控板
 <div align="left">
@@ -106,7 +106,7 @@
 |---|---|---|
 | Windows PC 服务器 | `pc-server/` | 仅 Python 3.9+ 标准库（零第三方依赖）。通过 Win32 `ctypes` 实现真实的鼠标移动/点击/滚动、键盘、音量与媒体键、剪贴板读写、打开 URL、屏幕锁定/关闭/睡眠/重启/关机。在控制台与设置页面显示二维码和局域网 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一键启动。 |
 | iPhone 网页应用（PWA） | `pc-server/web/` | 直接由 PC 服务器托管。包含 `manifest.webmanifest`、iOS 添加到主屏幕、三个标签页（触控板 · 媒体/传输 · 连接/设置）、纯中性浅色/深色。 |
-| Android 平板应用 | `src/` → `PadRemote-0.1.21.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
+| Android 平板应用 | `src/` → `PadRemote-0.1.22.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
 
 ## PC 服务器 API（均需 `X-PadRemote-Token` 请求头）
 

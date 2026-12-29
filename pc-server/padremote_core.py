@@ -19,7 +19,7 @@ import time
 import unicodedata
 import urllib.parse
 
-VERSION = "0.1.21"
+VERSION = "0.1.22"
 # v0.0.6: wire API level reported by GET /api/ping and GET /api/status. An older PC server
 # (0.0.5 and earlier) answers /api/ping with 405 and has no serverVersion/capabilities fields,
 # so the Android app and the PWA can tell the user to update the PC server.
@@ -52,13 +52,14 @@ POWER_ACTIONS = {"lock", "screen_off", "sleep", "restart", "shutdown"}
 DESTRUCTIVE_POWER = {"restart", "shutdown"}
 FEATURES = [
     "mouse", "keyboard", "media", "volume", "clipboard", "openurl", "power", "zoom",
-    "shortcuts", "combos", "release_modifiers",
+    "shortcuts", "combos", "release_modifiers", "pair_code",
 ]
 # v0.0.6 capability flags for GET /api/ping (and /api/status). The Android client requires
 # "ping" + serverVersion >= 0.0.6; a 0.0.5 server has neither.
 CAPABILITIES = [
     "ping", "server_version", "status", "mouse", "keyboard", "media", "volume", "clipboard",
     "openurl", "power", "zoom", "shortcuts", "combos", "release_modifiers", "backup_v1",
+    "pair_code",
 ]
 # A capability that an older Android/PWA client can require before offering a feature.
 REQUIRED_CAPABILITY_PING = "ping"
@@ -880,15 +881,180 @@ class AuthThrottle:
             self._inflight.pop(victim, None)
 
 
+# ---- v0.1.22 short 6-digit one-time pairing code -------------------------------------------
+
+PAIR_CODE_LEN = 6
+PAIR_CODE_TTL_S = 120.0
+PAIR_CODE_MAX_ATTEMPTS = 5
+PAIR_OK = "ok"
+PAIR_INVALID = "invalid_code"
+PAIR_EXPIRED = "code_expired"
+PAIR_USED = "code_used"
+PAIR_TOO_MANY = "code_attempts_exceeded"
+PAIR_BAD_FORMAT = "invalid_code_format"
+
+
+def is_pair_code(code):
+    """True only for a 6-character ASCII-digit string (``"012345"`` keeps its leading zero).
+
+    Anything else — None, a JSON number (which cannot carry a leading zero), fullwidth digits, a
+    longer/shorter code or a 32-character token — is not a pairing code.
+    """
+    return (
+        isinstance(code, str)
+        and len(code) == PAIR_CODE_LEN
+        and all("0" <= ch <= "9" for ch in code)
+    )
+
+
+def _pair_code_text(value):
+    return "%0*d" % (PAIR_CODE_LEN, value)
+
+
+class PairingCodes:
+    """v0.1.22: one-time 6-digit pairing codes issued from the PC-only ``/setup`` page.
+
+    A code is valid for :data:`PAIR_CODE_TTL_S` (120 s), can be redeemed exactly once and is
+    burned after :data:`PAIR_CODE_MAX_ATTEMPTS` (5) wrong guesses. Issuing a new code replaces
+    the previous one, so at most one code is ever live. Codes are handled strictly as text: the
+    leading zeros of ``"012345"`` are part of the code and are never parsed as a number.
+
+    State changes happen under one lock (two concurrent redemptions of the correct code cannot
+    both succeed — the second sees ``code_used``) and the clock is injectable for the tests.
+    """
+
+    def __init__(
+        self,
+        ttl_s=PAIR_CODE_TTL_S,
+        max_attempts=PAIR_CODE_MAX_ATTEMPTS,
+        clock=None,
+        randbelow=None,
+    ):
+        self.ttl_s = float(ttl_s)
+        self.max_attempts = max(1, int(max_attempts))
+        self._clock = clock or time.monotonic
+        self._randbelow = randbelow or secrets.randbelow
+        self._lock = threading.Lock()
+        self._code = ""
+        self._issued_at = 0.0
+        self._attempts = 0
+        self._used = False
+
+    def _now(self, now=None):
+        if now is not None:
+            value = float(now)
+        else:
+            value = float(self._clock())
+        return value if math.isfinite(value) else 0.0
+
+    def issue(self, now=None):
+        """Issues a new 6-digit code (replacing any previous one) and returns it as text."""
+        with self._lock:
+            t = self._now(now)
+            code = self._generate_locked()
+            self._code = code
+            self._issued_at = t
+            self._attempts = 0
+            self._used = False
+            return code
+
+    def _generate_locked(self):
+        limit = 10 ** PAIR_CODE_LEN
+        prev = self._code
+        code = ""
+        for _ in range(8):
+            value = int(self._randbelow(limit))
+            if value < 0 or value >= limit:
+                value = abs(value) % limit
+            code = _pair_code_text(value)
+            # Never hand out the code that was just used / burned again.
+            if code != prev:
+                break
+        return code
+
+    def _elapsed_locked(self, t):
+        elapsed = t - self._issued_at
+        if not math.isfinite(elapsed) or elapsed < 0.0:
+            return 0.0
+        return elapsed
+
+    def _usable_locked(self, t):
+        return (
+            bool(self._code)
+            and not self._used
+            and self._attempts < self.max_attempts
+            and self._elapsed_locked(t) < self.ttl_s
+        )
+
+    def active(self, now=None):
+        """The live code, or "" when none is issued / it is expired, used or burned."""
+        with self._lock:
+            return self._code if self._usable_locked(self._now(now)) else ""
+
+    def remaining_s(self, now=None):
+        """Seconds left on the live code (0.0 when there is none)."""
+        with self._lock:
+            t = self._now(now)
+            if not self._usable_locked(t):
+                return 0.0
+            return max(0.0, self.ttl_s - self._elapsed_locked(t))
+
+    def attempts_left(self, now=None):
+        """Wrong guesses still allowed for the live code (0 when there is none)."""
+        with self._lock:
+            t = self._now(now)
+            if not self._usable_locked(t):
+                return 0
+            return self.max_attempts - self._attempts
+
+    def redeem(self, code, now=None):
+        """Redeems one code guess. Returns ``(result, attempts_left)``.
+
+        ``result`` is ``PAIR_OK`` (code consumed), ``PAIR_INVALID`` (wrong code;
+        ``attempts_left`` remaining), ``PAIR_TOO_MANY`` (the 5th miss burned the code),
+        ``PAIR_EXPIRED`` (past 120 s, or no code was issued), ``PAIR_USED`` (already redeemed)
+        or ``PAIR_BAD_FORMAT`` (not a 6-digit text code — no attempt is spent).
+        """
+        if not is_pair_code(code):
+            return PAIR_BAD_FORMAT, 0
+        with self._lock:
+            t = self._now(now)
+            if not self._code:
+                return PAIR_EXPIRED, 0
+            if self._used:
+                return PAIR_USED, 0
+            if self._attempts >= self.max_attempts:
+                return PAIR_TOO_MANY, 0
+            if self._elapsed_locked(t) >= self.ttl_s:
+                return PAIR_EXPIRED, 0
+            if hmac.compare_digest(self._code, code):
+                self._used = True
+                self._attempts = 0
+                return PAIR_OK, 0
+            self._attempts += 1
+            left = max(0, self.max_attempts - self._attempts)
+            if left == 0:
+                return PAIR_TOO_MANY, 0
+            return PAIR_INVALID, left
+
+    def reset(self):
+        with self._lock:
+            self._code = ""
+            self._issued_at = 0.0
+            self._attempts = 0
+            self._used = False
+
+
 def token_problem(value):
     """v0.1.20: validation code for a user-supplied / configured pairing token.
 
     Returns "" when the token is usable: 16..128 characters from the URL/header-safe set
     ``A-Za-z0-9-._~`` (generated tokens are 32 lowercase hex). Otherwise one of:
-    ``"empty"`` (missing), ``"short_code"`` (a short numeric code such as a 6-digit pairing code
-    — a short-code pairing exchange is not part of the PadRemote protocol yet, so it is named
-    explicitly instead of being accepted as a weak token), ``"too_short"`` / ``"too_long"``
-    (length outside 16..128) or ``"chars"`` (anything outside the safe set).
+    ``"empty"`` (missing), ``"short_code"`` (a short numeric value such as a 6-digit pairing code
+    — v0.1.22 issues short codes only from the PC-only /setup page and exchanges them at
+    /api/pair, so a short numeric string is still never accepted as the saved token),
+    ``"too_short"`` / ``"too_long"`` (length outside 16..128) or ``"chars"`` (anything outside
+    the safe set).
 
     The value is handled strictly as text: a token like ``"012345"`` keeps its leading zero and
     is never parsed as a number.
@@ -1239,16 +1405,26 @@ def _error(code, error):
     return code, {"ok": False, "error": error}
 
 
-def dispatch(backend, method, path, headers, body, token, query=None):
+def dispatch(backend, method, path, headers, body, token, query=None, pairing=None):
     """Handles one API request.
 
     ``headers`` is a mapping with case-insensitive lookup helpers provided by the caller via
     ``header_value(headers, name)``; here it may be a plain dict (case-insensitive handled below).
     Returns ``(http_status, response_dict)``.
+
+    v0.1.22: ``/api/pair`` exchanges a short one-time 6-digit code (issued on the PC-only /setup
+    page, held in ``pairing``) for the pairing token, so it is the one route that does not carry
+    the token header. Every other /api/* route still requires the pairing token.
     """
     route = path
     if route != "/api/status" and not route.startswith("/api/"):
         return _error(404, "not_found")
+
+    if route == "/api/pair":
+        try:
+            return _dispatch_pair(backend, method, body, token, pairing)
+        except Exception:  # never leak a traceback to the client
+            return _error(500, "server_error")
 
     # ---- auth: every API endpoint, including /api/status, requires the pairing token.
     provided = header_get(headers, TOKEN_HEADER)
@@ -1308,6 +1484,43 @@ def dispatch(backend, method, path, headers, body, token, query=None):
         return _error(500, "backend_error")
     except Exception:  # never leak a traceback to the client
         return _error(500, "server_error")
+
+
+def _dispatch_pair(backend, method, body, token, pairing):
+    """v0.1.22: exchanges a one-time 6-digit pairing code for the pairing token.
+
+    The code is issued only on the PC-only /setup page; knowing the live code is the credential,
+    so no token header is required here. A refused code answers 403 (not 401): the desktop JVM
+    HttpURLConnection drops the body of a 401 reply to a POST, so the app could not read which
+    error it was; the server's AuthThrottle counts a /api/pair 403 as a failed auth too, so a
+    client that keeps guessing is locked out with 429. A malformed code (not a 6-digit text
+    string) answers 400 and spends no attempt on the live code. On success the code is consumed
+    (single use) and the reply carries the pairing token.
+    """
+    if method != "POST":
+        return _error(405, "method_not_allowed")
+    if pairing is None:
+        return _error(404, "pairing_unavailable")
+    data = parse_json_body(body)
+    if not isinstance(data, dict):
+        return _error(400, "invalid_json")
+    code = data.get("code")
+    if not is_pair_code(code):
+        return _error(400, PAIR_BAD_FORMAT)
+    result, left = pairing.redeem(code)
+    if result == PAIR_OK:
+        if not token:
+            return _error(500, "server_error")
+        return 200, {
+            "ok": True,
+            "token": token,
+            "version": VERSION,
+            "server": getattr(backend, "name", "PC"),
+        }
+    obj = {"ok": False, "error": result}
+    if result == PAIR_INVALID:
+        obj["attemptsLeft"] = left
+    return 403, obj
 
 
 def _dispatch_post(backend, route, data):

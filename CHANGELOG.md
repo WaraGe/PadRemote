@@ -2,6 +2,32 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.22) — 6자리 일회용 페어링 코드 · 자산 호스트 축소 · 302 검증 · 심층 감사 (32번째 릴리스)
+
+**PC `/setup` 페이지에서 6자리 일회용 페어링 코드(만료 2분 · 1회용 · 시도 제한 5회)를 발급해 Android 앱 토큰 칸에서 자동으로 페어링(`POST /api/pair`)하고, `AppUpdater` 다운로드 자산 호스트를 `objects.githubusercontent.com` · `release-assets.githubusercontent.com` 정확 일치로 축소(`DOWNLOAD_URL_MAX = 2048`, 실제 GitHub 302 `Location` 통과)하며, `UpdateCenter.startCheck` 런타임 예외 시 실패 시각·`last_ok=false`·사유를 기록하고 업데이트 카드에 `[주소 복사]`·`[공유]`·대기 APK SHA-256 전문 접이식을 더한 릴리스입니다.** 4개 권한·기존 서명키(v3-only)·기존 `/api/*` 계약은 그대로입니다.
+
+### 1) 짧은 6자리 일회용 페어링 코드 (PC `/setup` · `POST /api/pair` · Android 토큰 칸)
+- **`core.PairingCodes`**: `/setup` GET마다 새 6자리 코드 발급(`"%06d"`, 앞자리 0 유지). 만료 120초(`PAIR_CODE_TTL_S`) · 1회용(`code_used`) · 시도 제한 5회(`code_attempts_exceeded`). 새 코드는 이전 코드를 즉시 무효화하고 방금 쓴/소진한 코드는 다시 발급하지 않습니다. `hmac.compare_digest` 비교, 한 잠금 안 상태 변경으로 동시 2회 성공 불가.
+- **`POST /api/pair`**: `{"code":"012345"}`(문자열만; JSON 숫자는 400 `invalid_code_format`). 성공 200 `{"ok":true,"token":…,"version":"0.1.22","server":…}`. 틀림 403 `invalid_code` + `attemptsLeft`, 만료/사용/소진 403 `code_expired` / `code_used` / `code_attempts_exceeded`. (JVM `HttpURLConnection`이 POST 401 응답 본문을 버리는 문제를 피해 403.) `/api/pair`의 403이 `AuthThrottle` 실패로 집계(10회/60초 → 429 `too_many_attempts` + `Retry-After`). `features`/`capabilities`에 `pair_code`.
+- **`/setup` 페이지**: 6자리 코드 패널 · 2분 카운트다운 · `[새 6자리 코드 받기]`. HEAD는 상태를 바꾸지 않으며 GET과 Content-Length가 같습니다. 루프백/`no_lan`에서는 QR처럼 숨김.
+- **Android 앱**: 토큰 칸에 6자리 숫자를 넣고 연결하면 `POST /api/pair`로 교환 후 받은 토큰을 마스킹된 토큰 칸에 채워 정상 연결로 진행. 6자리 코드는 토큰으로 저장하지 않으며 실패는 토큰 칸 아래 인라인 오류(`ACCESSIBILITY_LIVE_REGION_POLITE`)로 표시(틀림+남은 횟수·만료·사용·소진·형식·구버전 서버·레이트 리밋·네트워크). `PairingCode` 순수 Java 규칙 추가, `RemoteLink.tokenProblem`은 정확히 6자리만 페어링 코드로 허용, `configured()`는 6자리 코드를 연결된 토큰으로 보지 않음.
+
+### 2) `AppUpdater` 자산 호스트 축소 · `DOWNLOAD_URL_MAX = 2048` (PadCTS v1.3.3 · PayCal v0.4.8 · PadGuard v0.2.8 교차 패치)
+- `*.githubusercontent.com` 와일드카드 제거 → `objects.githubusercontent.com` · `release-assets.githubusercontent.com` 정확 일치만 허용(`raw.githubusercontent.com`·`camo.githubusercontent.com` 등 거부).
+- 체크 URL·태그 `Location`·릴리스 페이지·다운로드 홉 길이 상한을 `DOWNLOAD_URL_MAX = 2048` 상수로 통일. 실제 GitHub 302 `Location`(약 945자) 통과를 라이브 검증.
+
+### 3) `UpdateCenter.startCheck` 실패 기록 · 업데이트 카드 마무리
+- 체크 중 런타임 `Throwable`에도 `last_check_ms`·`last_ok=false`·`last_error` 저장(재시도 간격 보호).
+- 업데이트 카드 `[주소 복사]`·`[공유]`(사용 직전 `isAllowedReleasePageUrl` 재검증) · 대기 APK SHA-256을 짧은 8…6 요약과 `[SHA-256 전문 보기]/[SHA-256 접기]` 토글(`UpdateCenter.shaExpanded`)로 정리.
+
+### 4) `Lang`/포맷 단일 패스 점검 · 심층 감사
+- `Lang.format` 단일 패스 확인 및 새 `pair_err_*` 문구 `{1}` 치환 테스트. PC 서버·PWA 포맷 경로도 순차 재치환 없음 확인.
+- 6자리 코드 응답이 코드일 때 무한 교환 루프를 막도록 `PairingCode.parse`가 실제 토큰만 채택. `--token` 6자리 거부 안내 문구 정리.
+
+### 5) 버전·문서
+- `RemoteProtocol.VERSION 0.1.22`, `AppUpdater.USER_AGENT PadRemote/0.1.22`, manifest `versionCode 32`/`versionName 0.1.22`, `padremote_core.py VERSION 0.1.22`, `sw.js` 캐시 `padremote-v0.1.22`, `APP_VERSION 0.1.22`. 권한 정확히 4개·기존 서명키(`f6f996…19d2`) v3-only·순수 단색 배경·접이식 설정·6개 언어 README·용량 표기 `KB`/`MB`/`GB` 유지.
+- 6개 언어 README · `pc-server/README.md`의 `## v0.1.22 additions` · 이 항목 · `docs/releases/v0.1.22.md` 갱신.
+
 ## 변경점 (v0.1.21) — 다운로드 검증 · 서명 지문 · 릴리스 노트 접기 · 심층 감사 (31번째 릴리스)
 
 **업데이트 다운로드 URL·HTML 태그 경로 검증을 강화하고, 업데이트 카드에 긴 릴리스 노트 접기/펼치기 · 서명 키 지문 요약 · `[릴리스 페이지 열기]` · 십진 용량 경계 승격을 더했으며, 하단바 드래그 시작 이중 햅틱 · 숫자 초안 정리 · 위젯 대상/만료 상태 · 중복 탭 · `SINGLE_TOP` 위젯 Intent · PC 서버 `--host "[::1]"` 바인드 버그를 수정한 릴리스입니다.** 4개 권한·기존 서명키(v3-only)·프로토콜은 그대로입니다.

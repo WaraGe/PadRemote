@@ -27,13 +27,17 @@ public final class RemoteProtocol {
   /** Default PC server port. */
   public static final int DEFAULT_PORT = 8765;
   /** Current server/app protocol version. */
-  public static final String VERSION = "0.1.21";
+  public static final String VERSION = "0.1.22";
   /** v0.0.7: maximum JSON nesting depth accepted when parsing a server reply (objects + arrays). */
   public static final int MAX_JSON_DEPTH = 64;
   /** v0.0.6: oldest PC server release that answers GET /api/ping with serverVersion/capabilities. */
   public static final String MIN_SERVER_COMPAT = "0.0.6";
   /** Capability flag reported by GET /api/ping on a 0.0.6+ PC server. */
   public static final String CAP_PING = "ping";
+  /** v0.1.22: capability / feature flag for POST /api/pair (short 6-digit one-time pairing code). */
+  public static final String CAP_PAIR_CODE = "pair_code";
+  /** v0.1.22: one-time 6-digit pairing code exchange route (no token header needed). */
+  public static final String PAIR_PATH = "/api/pair";
   /** Compatibility verdicts returned by {@link #serverCompatibility(Map)}. */
   public static final String COMPAT_OK = "ok";
   public static final String COMPAT_OUTDATED = "outdated";
@@ -210,6 +214,17 @@ public final class RemoteProtocol {
     return post(
         "/api/power",
         "{\"action\":\"" + action + "\",\"confirm\":" + (confirm ? "true" : "false") + "}");
+  }
+
+  /**
+   * v0.1.22: exchanges a one-time 6-digit pairing code for the pairing token
+   * ({@code POST /api/pair}). The code travels as a JSON string so "012345" keeps its leading
+   * zero; anything that is not exactly 6 ASCII digits returns null.
+   */
+  public static Request pair(String code) {
+    String c = PairingCode.clean(code);
+    if (!PairingCode.isCode(c)) return null;
+    return post(PAIR_PATH, "{\"code\":" + quote(c) + "}");
   }
 
   private static Request post(String path, String body) {
