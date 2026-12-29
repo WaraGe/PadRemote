@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.23";
+  var APP_VERSION = "0.1.24";
   // v0.1.23: length of the short one-time pairing code shown on the PC-only /setup page.
   var PAIR_CODE_LEN = 6;
   var $ = function (id) { return document.getElementById(id); };
@@ -2494,6 +2494,324 @@
     });
   }
 
+  // ------------------------------------------------------------------ pairing QR scan (v0.1.24)
+  // The PC-only /setup page renders a QR holding the pairing URL
+  // (http://<PC-IP>:<port>/?token=<pairing-token>). On browsers that expose the Shape Detection
+  // API (BarcodeDetector) and a camera (getUserMedia — secure context only), the PWA scans it
+  // and fills host / port / token. Safari and plain-http LAN pages keep the manual 6-digit code
+  // field above with a guide caption; nothing is stored unless the scanned token passes the
+  // same pairing-token rule (a 6-digit code goes through POST /api/pair and is never saved).
+
+  var QR_SCAN_INTERVAL_MS = 250;
+  var QR_SCAN_MAX_TICKS = 360; // about 90 seconds, then the camera is released
+  var QR_SCAN_UNSUPPORTED_TEXT = "이 브라우저는 QR 스캔을 지원하지 않아요 — 아래 6자리 코드를 입력하세요.";
+  var QR_SCAN_READY_TEXT = "PC /setup 화면의 QR을 비추거나, 아래에 6자리 코드를 입력하세요.";
+  var qrScanSeq = 0;
+  var qrScanStream = null;
+  var qrScanTimer = null;
+  var qrScanBusy = false;
+
+  /** True only when this browser has BarcodeDetector and a camera stream API (secure context). */
+  function qrScanSupported() {
+    try {
+      if (typeof window.BarcodeDetector !== "function") return false;
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") return false;
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /** A scanned host must be a plain hostname / IPv4 or a bracketed IPv6 literal — nothing else. */
+  function isScannablePairHost(host) {
+    var h = String(host === null || host === undefined ? "" : host).trim();
+    if (!h || h.length > 255) return false;
+    for (var i = 0; i < h.length; i++) {
+      var c = h.charAt(i);
+      var code = c.charCodeAt(0);
+      if (code <= 0x20 || code === 0x7f || c === "/" || c === "\\" || c === "?" || c === "#" || c === "@" || c === "\"" || c === "'") return false;
+    }
+    if (h.charAt(0) === "[") {
+      if (h.charAt(h.length - 1) !== "]") return false;
+      var inner = h.slice(1, -1);
+      if (!inner) return false;
+      for (var j = 0; j < inner.length; j++) {
+        var ch = inner.charAt(j);
+        var ok6 = (ch >= "0" && ch <= "9") || (ch >= "a" && ch <= "f") || (ch >= "A" && ch <= "F") || ch === ":" || ch === "." || ch === "%";
+        if (!ok6) return false;
+      }
+      return true;
+    }
+    for (var k = 0; k < h.length; k++) {
+      var hc = h.charAt(k);
+      var okh = (hc >= "a" && hc <= "z") || (hc >= "A" && hc <= "Z") || (hc >= "0" && hc <= "9") || hc === "." || hc === "-";
+      if (!okh) return false;
+    }
+    return true;
+  }
+
+  /**
+   * v0.1.24: turns raw QR text into a pairing target {host, port, token, code}, or null. Only an
+   * http/https pairing URL with a valid pairing token (or a 6-digit one-time code) and a safe
+   * host is accepted — a random QR code (a web link, plain text, another app's login) is refused.
+   */
+  function parseScannedPairing(raw) {
+    var s = String(raw === null || raw === undefined ? "" : raw).trim();
+    if (!s || s.length > 2048) return null;
+    var lower = s.toLowerCase();
+    if (lower.indexOf("http://") !== 0 && lower.indexOf("https://") !== 0) return null;
+    var parsed = parsePairingLink(s);
+    if (!parsed || !isScannablePairHost(parsed.host)) return null;
+    var token = String(parsed.token || "").trim();
+    if (!isPairCode(token) && !isUsablePairToken(token)) return null;
+    var port = parsed.port;
+    if (!(port >= 1 && port <= 65535)) port = conn.port >= 1 && conn.port <= 65535 ? conn.port : 8765;
+    return { host: parsed.host.trim(), port: port, token: token, code: isPairCode(token) };
+  }
+
+  function setQrScanStatus(text) {
+    var st = $("qrScanStatus");
+    if (st) st.textContent = text || "";
+  }
+
+  /** Releases the camera tracks / timer and bumps the sequence so late callbacks are ignored. */
+  function stopQrScan(hidePanel) {
+    qrScanSeq++;
+    if (qrScanTimer) { clearTimeout(qrScanTimer); qrScanTimer = null; }
+    qrScanBusy = false;
+    if (qrScanStream) {
+      try {
+        var tracks = qrScanStream.getTracks ? qrScanStream.getTracks() : [];
+        for (var i = 0; i < tracks.length; i++) { try { tracks[i].stop(); } catch (e) {} }
+      } catch (e) {}
+      qrScanStream = null;
+    }
+    var video = $("qrScanVideo");
+    if (video) {
+      try { video.pause(); } catch (e) {}
+      try { video.srcObject = null; } catch (e) {}
+    }
+    var btn = $("qrScanBtn");
+    if (btn) btn.disabled = false;
+    if (hidePanel !== false) {
+      var p = $("qrScanPanel");
+      if (p) p.hidden = true;
+    }
+  }
+
+  function qrScanErrorMessage(err) {
+    var name = err && err.name ? String(err.name) : "";
+    if (name === "NotAllowedError" || name === "SecurityError") {
+      return "카메라 권한이 거부됐어요 — 브라우저 설정에서 카메라를 허용하거나 아래 6자리 코드를 입력하세요.";
+    }
+    if (name === "NotFoundError" || name === "OverconstrainedError") {
+      return "카메라를 찾지 못했어요 — 아래 6자리 코드를 입력하세요.";
+    }
+    if (name === "NotReadableError") {
+      return "카메라를 열 수 없어요(다른 앱이 쓰는 중) — 아래 6자리 코드를 입력하세요.";
+    }
+    return "QR 스캔을 시작하지 못했어요 — 아래 6자리 코드를 입력하세요.";
+  }
+
+  function qrScanFail(seq, text) {
+    if (seq !== qrScanSeq) return;
+    stopQrScan(false);
+    setQrScanStatus(text || "");
+  }
+
+  /**
+   * v0.1.24: applies one scanned pairing QR. Returns true when accepted (the scanner closes);
+   * false leaves the scan running with a guide line when the QR is not a PadRemote pairing QR.
+   */
+  function applyScannedPairing(raw, seq) {
+    var target = parseScannedPairing(raw);
+    if (!target) {
+      setQrScanStatus("PadRemote 페어링 QR이 아니에요 — PC /setup 화면의 QR을 비춰 주세요.");
+      return false;
+    }
+    if (seq !== undefined) stopQrScan(true);
+    setPairCodeError("");
+    $("hostInput").value = target.host;
+    $("portInput").value = String(target.port);
+    if (typeof portNumCtl !== "undefined" && portNumCtl) {
+      portNumCtl.sync(target.port);
+      portNumCtl.showError("");
+    }
+    if (target.code) {
+      // Same one-time code flow as the manual field: POST /api/pair, never saved as a token.
+      $("tokenInput").value = "";
+      var pcIn = $("pairCodeInput");
+      if (pcIn) pcIn.value = target.token;
+      tokenRevealed = false;
+      renderTokenField();
+      pairLastFailed = "";
+      pairLastInput = target.token;
+      pairWithCode(true);
+      return true;
+    }
+    $("pairCodeInput").value = "";
+    $("tokenInput").value = target.token;
+    conn.host = target.host;
+    conn.port = target.port;
+    conn.token = target.token;
+    conn.connected = true;
+    conn.error = "";
+    recoveryStep = REC_STEP_NONE;
+    rttMs = -1;
+    hadConnection = false;
+    saveConn();
+    fillConnInputs();
+    renderConnUI();
+    updateSettingsSubtitles();
+    api("/api/status").then(function (s) {
+      if (s.ok) {
+        noteServerVersion(s.data);
+        probeServerCompat();
+        rttMs = Math.max(0, Math.round(Number(s.ms) || 0));
+        recordRttSample(rttMs);
+        toast("QR로 연결됐어요: " + (conn.pcName || conn.host));
+        renderConnUI();
+        updateSettingsSubtitles();
+      } else {
+        toast("QR로 페어링됐어요 — 연결 확인은 연결 테스트를 눌러 주세요");
+      }
+    });
+    return true;
+  }
+
+  /** Detects QR codes from the live video until one is read, the user stops it, or ~90 s pass. */
+  function startQrDetector(seq) {
+    if (seq !== qrScanSeq) return;
+    if (typeof window.BarcodeDetector !== "function") {
+      qrScanFail(seq, QR_SCAN_UNSUPPORTED_TEXT);
+      return;
+    }
+    var detector;
+    try {
+      detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+    } catch (e) {
+      try {
+        detector = new window.BarcodeDetector();
+      } catch (e2) {
+        qrScanFail(seq, QR_SCAN_UNSUPPORTED_TEXT);
+        return;
+      }
+    }
+    setQrScanStatus("QR 코드를 찾는 중…");
+    var ticks = 0;
+    var errors = 0;
+    function tick() {
+      if (seq !== qrScanSeq) return;
+      if (++ticks > QR_SCAN_MAX_TICKS) {
+        stopQrScan(true);
+        setPairCodeError("QR 스캔 시간이 끝났어요 — 다시 시도하거나 6자리 코드를 입력하세요.");
+        return;
+      }
+      var video = $("qrScanVideo");
+      var pending;
+      try {
+        pending = detector.detect(video);
+      } catch (e) {
+        pending = Promise.reject(e);
+      }
+      Promise.resolve(pending).then(function (codes) {
+        if (seq !== qrScanSeq) return;
+        errors = 0;
+        var list = codes || [];
+        for (var i = 0; i < list.length; i++) {
+          var raw = list[i] && list[i].rawValue ? String(list[i].rawValue) : "";
+          if (!raw) continue;
+          if (applyScannedPairing(raw, seq)) return;
+        }
+        qrScanTimer = setTimeout(tick, QR_SCAN_INTERVAL_MS);
+      }, function () {
+        if (seq !== qrScanSeq) return;
+        if (++errors >= 8) {
+          qrScanFail(seq, "QR 스캔 중 오류가 났어요 — 아래 6자리 코드를 입력하세요.");
+          return;
+        }
+        qrScanTimer = setTimeout(tick, QR_SCAN_INTERVAL_MS);
+      });
+    }
+    tick();
+  }
+
+  function startQrScan() {
+    if (qrScanBusy) return;
+    if (!qrScanSupported()) {
+      setPairCodeError(QR_SCAN_UNSUPPORTED_TEXT);
+      return;
+    }
+    var panel = $("qrScanPanel");
+    var video = $("qrScanVideo");
+    var btn = $("qrScanBtn");
+    if (!panel || !video) return;
+    qrScanBusy = true;
+    if (btn) btn.disabled = true;
+    panel.hidden = false;
+    setQrScanStatus("카메라를 준비하는 중…");
+    var seq = ++qrScanSeq;
+    var got;
+    try {
+      got = navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" } } });
+    } catch (e) {
+      qrScanBusy = false;
+      if (btn) btn.disabled = false;
+      setQrScanStatus(qrScanErrorMessage(e));
+      return;
+    }
+    Promise.resolve(got).then(function (stream) {
+      if (seq !== qrScanSeq) {
+        // The user closed the scanner while the camera permission prompt was open.
+        try {
+          var ts = stream && stream.getTracks ? stream.getTracks() : [];
+          for (var i = 0; i < ts.length; i++) { try { ts[i].stop(); } catch (e) {} }
+        } catch (e) {}
+        return;
+      }
+      qrScanStream = stream;
+      try { video.srcObject = stream; } catch (e) {}
+      var played;
+      try { played = video.play(); } catch (e) { played = Promise.resolve(); }
+      Promise.resolve(played).then(function () { startQrDetector(seq); }, function () { startQrDetector(seq); });
+    }, function (err) {
+      if (seq !== qrScanSeq) return;
+      qrScanBusy = false;
+      if (btn) btn.disabled = false;
+      setQrScanStatus(qrScanErrorMessage(err));
+    });
+  }
+
+  /** Shows the scan button only in browsers with BarcodeDetector + camera; otherwise the guide. */
+  function initQrScanSupport() {
+    var btn = $("qrScanBtn");
+    var hint = $("qrScanHint");
+    if (!btn) return;
+    if (!qrScanSupported()) {
+      btn.hidden = true;
+      if (hint) hint.textContent = QR_SCAN_UNSUPPORTED_TEXT;
+      return;
+    }
+    btn.hidden = false;
+    if (hint) hint.textContent = QR_SCAN_READY_TEXT;
+    var formats = null;
+    try {
+      if (typeof window.BarcodeDetector.getSupportedFormats === "function") {
+        formats = window.BarcodeDetector.getSupportedFormats();
+      }
+    } catch (e) {
+      formats = null;
+    }
+    if (formats && typeof formats.then === "function") {
+      formats.then(function (list) {
+        if (!list || list.indexOf("qr_code") < 0) {
+          btn.hidden = true;
+          if (hint) hint.textContent = QR_SCAN_UNSUPPORTED_TEXT;
+        }
+      }, function () {});
+    }
+  }
+
   /** v0.1.23: a 6-digit code typed into the token field is routed to the pairing field instead. */
   function routeTokenFieldPairCode(t) {
     if (!t || !isPairCode(t.token)) return false;
@@ -2633,6 +2951,22 @@
   if ($("pairCodeBtn")) {
     $("pairCodeBtn").addEventListener("click", function () { pairWithCode(true); });
   }
+  // v0.1.24: pairing QR scan button + close; stop the camera when the page is hidden or left.
+  if ($("qrScanBtn")) {
+    $("qrScanBtn").addEventListener("click", function () { startQrScan(); });
+  }
+  if ($("qrScanStop")) {
+    $("qrScanStop").addEventListener("click", function () {
+      stopQrScan(true);
+      setPairCodeError("");
+    });
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden && qrScanBusy) stopQrScan(true);
+  });
+  window.addEventListener("pagehide", function () {
+    if (qrScanBusy) stopQrScan(true);
+  });
   if ($("hostInput")) {
     $("hostInput").addEventListener("blur", adoptPairingFromHostInput);
     $("hostInput").addEventListener("change", adoptPairingFromHostInput);
@@ -3811,6 +4145,7 @@
     applyTheme();
     applyGlass();
     fillConnInputs();
+    initQrScanSupport();
     renderConnUI();
     renderHistory();
     renderMods();

@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.23";
+  public static final String USER_AGENT = "PadRemote/0.1.24";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -109,6 +109,8 @@ public final class AppUpdater {
   public static final String APK_PREFIX = "PadRemote-";
   public static final String APK_SUFFIX = ".apk";
   public static final String SHA_SUFFIX = ".apk.sha256";
+  /** v0.1.24: the only non-APK asset this repository publishes on a release (PC server zip). */
+  public static final String PC_SERVER_ZIP = "PadRemote-pc-server.zip";
   /** Authority of the app-private ContentProvider that serves only cache/updates/*.apk. */
   public static final String PROVIDER_AUTHORITY = "dev.warage.padremote.updates";
   public static final String APK_MIME = "application/vnd.android.package-archive";
@@ -798,6 +800,22 @@ public final class AppUpdater {
         Collections.unmodifiableList(assets),
         prerelease,
         draft);
+  }
+
+  /**
+   * v0.1.24: strict JSON document parse shared with {@link UpdateHistory} (trailing data,
+   * duplicate keys and depth over {@link #MAX_JSON_DEPTH} are refused). Returns null when the
+   * text is not one valid JSON value; never throws.
+   */
+  static Object parseJsonDocument(String json) {
+    if (json == null) return null;
+    try {
+      return new JsonParser(json).parseDocument();
+    } catch (RuntimeException e) {
+      return null;
+    } catch (StackOverflowError e) {
+      return null;
+    }
   }
 
   private static boolean isOptionalString(Object o) {
@@ -3160,6 +3178,18 @@ public final class AppUpdater {
         false);
   }
 
+  /**
+   * v0.1.24 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): whether the update card's saved
+   * expand states (notes_open / sha_open) must be cleared — when the latest release is not
+   * newer than the installed app, or when the latest version changed to a different one (a
+   * stale open state of an older release must not carry over to the next one).
+   */
+  public static boolean resetUpdateToggles(String oldVersion, String newVersion, boolean newer) {
+    if (!newer) return true;
+    if (oldVersion == null || newVersion == null) return true;
+    return !oldVersion.equals(newVersion);
+  }
+
   public static boolean isSha256Hex(String s) {
     if (s == null || s.length() != 64) return false;
     for (int i = 0; i < 64; i++) {
@@ -3777,6 +3807,32 @@ public final class AppUpdater {
   }
 
   /**
+   * v0.1.24 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): the github.com release-download path
+   * after {@code /WaraGe/PadRemote/releases/download/} must be exactly {@code tag/asset} for one
+   * of this project's own release assets: {@code v<ver>/PadRemote-<ver>.apk},
+   * {@code v<ver>/PadRemote-<ver>.apk.sha256} or {@code v<ver>/PadRemote-pc-server.zip}
+   * (ver = the same version token as the tag, lowercase {@code v} only). Any other tag, asset
+   * name, version mismatch, extra path segment, upper-case {@code V} or dot segment is false.
+   */
+  static boolean releaseDownloadPath(String path) {
+    String prefix = "/" + REPO + "/releases/download/";
+    if (path == null || !path.startsWith(prefix)) return false;
+    String rest = path.substring(prefix.length());
+    int slash = rest.indexOf('/');
+    if (slash <= 0 || slash == rest.length() - 1 || rest.indexOf('/', slash + 1) >= 0) return false;
+    String tag = rest.substring(0, slash);
+    String asset = rest.substring(slash + 1);
+    if (!tag.startsWith("v")) return false;
+    if (!isVersionToken(tag)) return false;
+    String ver = normalizeVersion(tag);
+    // Only the canonical lowercase "v<ver>" tag (no "V0.1.24", no stray "v v0.1.24").
+    if (!("v" + ver).equals(tag)) return false;
+    return asset.equals(APK_PREFIX + ver + APK_SUFFIX)
+        || asset.equals(APK_PREFIX + ver + SHA_SUFFIX)
+        || asset.equals(PC_SERVER_ZIP);
+  }
+
+  /**
    * v0.1.19 audit (PadCTS v1.2.7 / PadFont v1.2.8 parity): update downloads (and every redirect
    * hop) must be https on GitHub's release hosts only: github.com, api.github.com,
    * objects.githubusercontent.com and release-assets.githubusercontent.com — no user-info,
@@ -3818,10 +3874,16 @@ public final class AppUpdater {
       int port = u.getPort();
       if (port != -1 && port != 443) return false;
       if (host.equals("github.com")) {
-        return path.startsWith("/" + REPO + "/releases/download/");
+        // v0.1.24 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): bind the release path to exactly
+        // <tag>/<asset> for this project's own assets — PadRemote-<ver>.apk, its .apk.sha256 and
+        // PadRemote-pc-server.zip. The old prefix-only check admitted any file of any release.
+        return releaseDownloadPath(path);
       }
       if (host.equals("api.github.com")) {
-        return path.equals("/repos/" + REPO) || path.startsWith("/repos/" + REPO + "/");
+        // v0.1.24 audit: only this repository's releases endpoints (e.g. releases/assets/<id>) —
+        // issues / other API paths are not update downloads.
+        return (path.equals("/repos/" + REPO) || path.startsWith("/repos/" + REPO + "/"))
+            && (path.equals("/repos/" + REPO + "/releases") || path.startsWith("/repos/" + REPO + "/releases/"));
       }
       return host.equals("objects.githubusercontent.com")
           || host.equals("release-assets.githubusercontent.com");
@@ -3994,7 +4056,9 @@ public final class AppUpdater {
   }
 
   private static String megabytes(long bytes) {
-    return String.format(Locale.ROOT, "%.1f", bytes / 1048576.0);
+    // v0.1.24 audit: decimal MB (1,000,000 bytes) like formatBytes — the old 1,048,576 divisor
+    // printed binary-unit values under a "MB" label, against the user's decimal-only size rule.
+    return String.format(Locale.ROOT, "%.1f", bytes / 1000000.0);
   }
 
   private static String hexOf(byte[] digest) {

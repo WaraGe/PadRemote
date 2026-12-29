@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 최신 버전: **v0.1.23** (`versionCode 33`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.23.apk`, `PadRemote-0.1.23.apk.sha256`, `PadRemote-pc-server.zip`
+- 최신 버전: **v0.1.24** (`versionCode 34`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.24.apk`, `PadRemote-0.1.24.apk.sha256`, `PadRemote-pc-server.zip`
 - 서명 지문 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- v0.1.23 변경점: **iPhone Safari PWA에 6자리 일회용 페어링 코드 입력 칸(PC `/setup`의 코드를 `POST /api/pair`로 자동 교환·인라인 오류/남은 횟수/만료/재입력 해제, 6자리 코드를 토큰으로 저장하지 않음)** · **업데이트 카드 [릴리스 페이지 열기] 단독 줄 + [주소 복사]·[공유] 둘째 줄(600dp/360dp 잘림 방지)** · **`AppUpdater` 자산 `size` 상한 검증(0·음수·거대값 거부)·`summarizeBody` 마커 제거 O(n) 선형화 · `UpdateCenter.pendingSha` 64-hex 검증·설치 서명 지문 프로세스 캐시 · `boundaryHapticDue` 시계 역행 방어** — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.24 변경점: **PWA 페어링 QR 스캔(BarcodeDetector + 카메라 지원 브라우저, 미지원 Safari·http 페이지는 6자리 코드 입력 유지 + 안내)** · **업데이트 카드 확인 기록 3줄(`UpdateHistory` — 성공/실패·시각·정제된 사유)** · **GitHub 릴리스 경로 자산 바인딩(정확히 `<tag>/<asset>` — `PadRemote-<ver>.apk`·`.apk.sha256`·`PadRemote-pc-server.zip`만 허용) · 다운로드 진행률 십진 MB · 재시도 성공 뒤 남던 오류 문구 정리 · 접힘 상태 pref 위생** — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -34,7 +34,7 @@
 Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 화면에 추가**.
 
 ### 3) Android (OPD2515 등)
-`PadRemote-0.1.23.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
+`PadRemote-0.1.24.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
 
 ## 주요 기능
 
@@ -75,7 +75,7 @@ PC 프로필과 단축키, 트랙패드 설정은 JSON으로 백업해 Android�
 |---|---|---|
 | Windows PC 서버 | `pc-server/` | Python 3.9+ 표준 라이브러리만 사용(서드파티 패키지 0). Win32 `ctypes`로 실제 마우스 이동/클릭/스크롤, 키보드, 볼륨·미디어 키, 클립보드 읽기/쓰기, URL 열기, 화면 잠금/끄기/절전/재시작/종료. 콘솔과 설정 페이지에 QR 코드·LAN IP 표시. `start-windows.bat` / `setup-windows.ps1` 원클릭 실행. |
 | iPhone 웹 앱 (PWA) | `pc-server/web/` | PC 서버가 그대로 서빙. `manifest.webmanifest`, 홈 화면 추가(iOS), 트랙패드·미디어·전송·설정 3탭, 순수 뉴트럴 라이트/다크. |
-| Android 태블릿 앱 | `src/` → `PadRemote-0.1.23.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
+| Android 태블릿 앱 | `src/` → `PadRemote-0.1.24.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
 
 ## PC 서버 API (모두 `X-PadRemote-Token` 헤더 필요)
 
@@ -103,7 +103,7 @@ PC 프로필과 단축키, 트랙패드 설정은 JSON으로 백업해 Android�
 # Android (JDK 17 + Android SDK 35 build-tools 35.0.0, Gradle 없음)
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# 테스트 (JVM 7,860체크 + Python 382테스트)
+# 테스트 (JVM 7,965체크 + Python 396테스트)
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # PC 서버 단독 실행 (개발용, 비 Windows에서는 입력 제어가 501로 응답)

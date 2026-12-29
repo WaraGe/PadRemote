@@ -2,6 +2,35 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.24) — PWA 페어링 QR 스캔 · 확인 기록 3줄 · 릴리스 경로 자산 바인딩 · 십진 MB 진행률 · 심층 감사 (34번째 릴리스)
+
+**PWA PC 연결 카드에 페어링 QR 스캔(`BarcodeDetector` + 카메라 지원 브라우저, 미지원 Safari·http 페이지는 6자리 코드 입력 유지 + 안내)을 더하고, 업데이트 카드에 최근 확인 기록 3줄(`UpdateHistory`: 성공/실패·시각·정제 사유)을 표시하며, `AppUpdater.isAllowedDownloadUrl`의 GitHub 릴리스 경로를 정확히 `<tag>/<asset>` 2세그먼트의 `PadRemote-<ver>.apk`·`.apk.sha256`·`PadRemote-pc-server.zip`만 허용하도록 바인딩하고, 진행률 MiB 표기를 십진 MB로 고치고 재시도 성공 뒤 남던 오류 문구를 정리한 릴리스입니다.** 4개 권한·기존 서명키(v3-only)·`/api/*` 계약은 그대로입니다.
+
+### 1) PWA 페어링 QR 스캔 · 6자리 코드 입력 마감 (`pc-server/web/`)
+- `#qrScanBtn` · `#qrScanPanel` · `#qrScanVideo` · `#qrScanStatus` · `#qrScanHint` 추가. `BarcodeDetector` + `navigator.mediaDevices.getUserMedia`가 있을 때만 버튼을 보여 주고 250 ms 간격으로 스캔(약 90초 자동 종료). 미지원 Safari·평문 HTTP 페이지는 버튼을 숨기고 `이 브라우저는 QR 스캔을 지원하지 않아요 — 아래 6자리 코드를 입력하세요.` 안내와 기존 6자리 코드 입력 칸을 유지.
+- `parseScannedPairing`/`isScannablePairHost`/`applyScannedPairing`: http/https 페어링 URL, 안전한 호스트(호스트명·IPv4·대괄호 IPv6), `isUsablePairToken` 또는 6자리 코드만 수용. 토큰은 저장 후 `/api/status` 확인, 6자리 코드는 `POST /api/pair`로 교환(토큰으로 저장 안 함). 권한 거부·카메라 없음·열 수 없음 안내, `[스캔 닫기]`·탭 숨김·`pagehide`에서 트랙 정지(시퀀스 번호로 늦은 스트림도 정지).
+- `/setup` 6자리 코드 안내에 PWA 코드 입력·QR 스캔 문장 추가. `/api/*` 계약 변경 없음.
+
+### 2) 업데이트 확인 기록 3줄 · 접힘 상태 위생 (SmoothOS v0.4.5 · PayCal v0.4.9·v0.5.0 교차 패치)
+- `UpdateHistory` 순수 Java 신규: `MAX_RECORDS 3`·`MAX_ERROR_CHARS 120`·`MAX_RAW_CHARS 4096`, `sanitizeError`(ANSI·제어/FORMAT·고립 서로게이트 제거, 줄바꿈 접기, 120자 서로게이트 안전 자르기), `parse`(손상 값 무시), `append`(최신 우선 3건, 0 이하·연도 3000 초과 시각 거부).
+- `UpdateCenter.startCheck` 성공·실패·런타임 예외 catch 세 경로가 `check_history`에 기록하고 `last_error`는 정제해 저장. `checkHistory()`가 카드 목록을 반환, 업데이트 카드가 `확인 기록 (최근 N건)` + `• 성공/실패 · 시각 — 사유` 최대 3줄 표시(6개 언어 키 3개).
+- `AppUpdater.resetUpdateToggles(oldVersion, newVersion, newer)` + `UpdateCenter.syncNotesToggle`/`syncShaToggle`/`clearNotesOpen`: 새 버전 없음·버전 변경·대기 APK 변경·접을 수 없는 노트일 때 `notes_open`·`notes_version`·`sha_open`·`sha_apk` 정리. 다운로드 성공 시 다른 대기 APK면 `sha_open`·`sha_apk` 제거.
+
+### 3) GitHub 릴리스 경로 자산 바인딩 · 십진 MB · 재시도 문구 정리 (SmoothOS v0.4.5 · PayCal v0.5.0 교차 패치)
+- `AppUpdater.releaseDownloadPath`: `/WaraGe/PadRemote/releases/download/<tag>/<asset>` 정확히 2세그먼트, 태그는 소문자 `v<ver>`, 자산은 `PadRemote-<ver>.apk`·`PadRemote-<ver>.apk.sha256`·`PadRemote-pc-server.zip`만 허용. api.github.com은 `/repos/WaraGe/PadRemote/releases…`만 허용.
+- `AppUpdater.progressText` → 십진 MB(`1048576.0` → `1000000.0`, 1,500,000 bytes = `1.5 MB`).
+- `MainActivity.clearUpdateFailureAfterCheck`: 자동·인계·수동 확인과 설치 버튼 성공 경로에서 이전 실패 경고(`updateNotice`/`updateNoticeError`)를 지우고, 최신이 아니게 된 다운로드 재시도 대상(`updateRetryRelease`)을 정리.
+- `UpdateCenter.lastError`는 `sanitizeError`로 정제, `latestApkSize`는 `MAX_ASSET_BYTES` 초과·0·음수를 0으로 거부.
+
+### 4) 심층 감사 — 발견·수정
+- `progressText`가 MiB를 MB로 표시하던 문제, 재시도 성공 뒤 남던 오류 경고, 구버전을 가리키던 다운로드 재시도 버튼, 무정제 `last_error`, 손상 `latest_apk_size` 표시, api.github.com 다운로드 경로 과허용, QR 스캔 권한 대기 중 취소 경합을 수정하고 회귀 테스트를 추가.
+- 기존 UI/감사 회귀(8·16·24dp, 48dp 터치, 순수 단색 배경, `wasDragging`, `targetIdentity`, `SINGLE_TOP`, `isVersionToken`, `AccessPlan`, `ConnectionQuality`, `chipEditMode`, `CAMEL_SECRET_PAIR`·`token2`·`accesstoken`, `PairingCodes`·`/api/pair`, `startCheck`, `canonical_bind_host`, `999,999 B`, `is_virtual_adapter`, `_api_guard`, `qrTooLong`, Screen Wake Lock `a0b714e0`) 유지.
+
+### 5) 버전·문서
+- `RemoteProtocol.VERSION 0.1.24`, `AppUpdater.USER_AGENT PadRemote/0.1.24`, manifest `versionCode 34`/`versionName 0.1.24`, `padremote_core.py VERSION 0.1.24`, `sw.js` 캐시 `padremote-v0.1.24`, `APP_VERSION 0.1.24`. 권한 정확히 4개·기존 서명키(v3-only) 유지.
+- 6개 언어 README · `pc-server/README.md`의 `## v0.1.24 additions` · 이 항목 · `docs/releases/v0.1.24.md` 갱신.
+- 테스트: JVM 7,965체크(+105) + Python 396테스트(+14) PASS. APK 966,988 bytes (966.99 KB) · SHA-256 `e681d8fe8856541969d5a132c52bb62554b8a02cbc493d6f23c1efec87f23a58` · PC 서버 zip 226,139 bytes (226.14 KB) · SHA-256 `838af5fca3bed0f747ed18fb602ae3d673a354d97bf24e65be0f12575cafb95a`.
+
 ## 변경점 (v0.1.23) — PWA 6자리 일회용 페어링 코드 · 업데이트 카드 2줄 버튼 · 자산 크기·마커 선형화 교차 패치 · 심층 감사 (33번째 릴리스)
 
 **iPhone Safari PWA에 6자리 일회용 페어링 코드 입력 칸(PC `/setup` 코드를 기존 `POST /api/pair`로 자동 교환·인라인 오류/남은 횟수/만료/재입력 해제·6자리 코드는 토큰으로 저장하지 않음)을 더하고, 업데이트 카드 `[릴리스 페이지 열기]` 단독 줄 + `[주소 복사]`·`[공유]` 둘째 줄 분리, `AppUpdater` 자산 `size` 상한 검증·`summarizeBody` 선형화·`UpdateCenter.pendingSha` 64-hex 검증·설치 서명 지문 프로세스 캐시·`boundaryHapticDue` 시계 역행 방어를 PadCTS v1.3.4 · PayCal v0.4.9 · SmoothOS v0.4.4와 맞춘 릴리스입니다.**

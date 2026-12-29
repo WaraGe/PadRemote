@@ -14,6 +14,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import java.io.File;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -54,6 +55,12 @@ final class UpdateCenter {
   static final String KEY_NOTES_OPEN = "notes_open";
   /** v0.1.22: whether the pending APK's full SHA-256 is expanded (default shows the short 8…6 form). */
   static final String KEY_SHA_OPEN = "sha_open";
+  /** v0.1.24: the last three update-check results (success/failure, time, reason) as JSON. */
+  static final String KEY_CHECK_HISTORY = "check_history";
+  /** v0.1.24: the version whose release-notes expand state belongs to (pref hygiene). */
+  static final String KEY_NOTES_VERSION = "notes_version";
+  /** v0.1.24: the pending APK file the SHA-256 expand state belongs to (pref hygiene). */
+  static final String KEY_SHA_APK = "sha_apk";
 
   /** Result of comparing the installed app's signer with a downloaded APK (v1.1.1). */
   static final int SIGNER_UNKNOWN = 0;
@@ -185,7 +192,8 @@ final class UpdateCenter {
   /** v0.1.20: APK asset size recorded by the last successful check, or 0 when unknown. */
   static long latestApkSize(Context c) {
     long v = state(c).getLong(KEY_LATEST_SIZE, 0L);
-    return v < 0L ? 0L : v;
+    // v0.1.24 audit: a damaged / absurd stored size is not shown on the card (same cap as assets).
+    return (v <= 0L || v > AppUpdater.MAX_ASSET_BYTES) ? 0L : v;
   }
 
   /** v0.1.21: true while the update card's long release notes are expanded. */
@@ -284,7 +292,68 @@ final class UpdateCenter {
   }
 
   static String lastError(Context c) {
-    return state(c).getString(KEY_LAST_ERROR, "");
+    // v0.1.24 audit: exception / remote text is cleaned before it reaches the card or TalkBack
+    // (ANSI escapes, control/FORMAT characters, newlines and absurd length are stripped).
+    return UpdateHistory.sanitizeError(state(c).getString(KEY_LAST_ERROR, ""));
+  }
+
+  /** v0.1.24: the last three update-check results (newest first, at most 3); damaged = empty. */
+  static List<UpdateHistory.Record> checkHistory(Context c) {
+    return UpdateHistory.parse(state(c).getString(KEY_CHECK_HISTORY, ""));
+  }
+
+  /** v0.1.24: appends one finished check to the stored history; a prefs failure never throws. */
+  private static String historyWith(Context app, boolean ok, long at, String error) {
+    try {
+      String old = state(app).getString(KEY_CHECK_HISTORY, "");
+      return UpdateHistory.append(old, ok, at, error);
+    } catch (RuntimeException e) {
+      return state(app).getString(KEY_CHECK_HISTORY, "");
+    }
+  }
+
+  /**
+   * v0.1.24 pref hygiene (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): the release-notes
+   * expand state belongs to one newer version only. When there is no newer release it is
+   * cleared; when the latest version changed, the state from the previous version is cleared
+   * and the new version is recorded so new notes never open by themselves.
+   */
+  static void syncNotesToggle(Context c, String latest) {
+    boolean hasNewer =
+        latest != null && !latest.isEmpty() && AppUpdater.isNewer(currentVersion(c), latest);
+    if (!hasNewer) {
+      SafePrefs st = state(c);
+      if (st.contains(KEY_NOTES_OPEN) || st.contains(KEY_NOTES_VERSION)) {
+        prefs(c).edit().remove(KEY_NOTES_OPEN).remove(KEY_NOTES_VERSION).apply();
+      }
+      return;
+    }
+    if (!latest.equals(state(c).getString(KEY_NOTES_VERSION, ""))) {
+      prefs(c).edit().remove(KEY_NOTES_OPEN).putString(KEY_NOTES_VERSION, latest).apply();
+    }
+  }
+
+  /** v0.1.24: notes that are no longer collapsible (or an unverified body) forget the expand state. */
+  static void clearNotesOpen(Context c) {
+    if (state(c).contains(KEY_NOTES_OPEN)) prefs(c).edit().remove(KEY_NOTES_OPEN).apply();
+  }
+
+  /**
+   * v0.1.24 pref hygiene: the pending APK's full SHA-256 expand state belongs to one file only.
+   * With no pending APK (or no verified digest) it is cleared; when the pending file changed
+   * the previous file's state is cleared and the new file is recorded.
+   */
+  static void syncShaToggle(Context c, String pending, boolean hasSha) {
+    if (pending == null || pending.isEmpty() || !hasSha) {
+      SafePrefs st = state(c);
+      if (st.contains(KEY_SHA_OPEN) || st.contains(KEY_SHA_APK)) {
+        prefs(c).edit().remove(KEY_SHA_OPEN).remove(KEY_SHA_APK).apply();
+      }
+      return;
+    }
+    if (!pending.equals(state(c).getString(KEY_SHA_APK, ""))) {
+      prefs(c).edit().remove(KEY_SHA_OPEN).putString(KEY_SHA_APK, pending).apply();
+    }
   }
 
   static String snoozedVersion(Context c) {
@@ -354,7 +423,8 @@ final class UpdateCenter {
     // A linked directory is treated like a missing one: the pending entry is forgotten.
     File dir = UpdateProvider.safeUpdatesDir(c);
     if (dir == null) {
-      prefs(c).edit().remove(KEY_PENDING_APK).remove(KEY_PENDING_SHA).apply();
+      prefs(c).edit().remove(KEY_PENDING_APK).remove(KEY_PENDING_SHA)
+          .remove(KEY_SHA_OPEN).remove(KEY_SHA_APK).apply();
       return "";
     }
     File file = UpdateProvider.isSafeName(name) ? new File(dir, name) : null;
@@ -366,7 +436,8 @@ final class UpdateCenter {
     String current = currentVersion(c);
     int state = AppUpdater.pendingState(name, safe, exists, intact, current);
     if (state == AppUpdater.PENDING_CLEAR) {
-      prefs(c).edit().remove(KEY_PENDING_APK).remove(KEY_PENDING_SHA).apply();
+      prefs(c).edit().remove(KEY_PENDING_APK).remove(KEY_PENDING_SHA)
+          .remove(KEY_SHA_OPEN).remove(KEY_SHA_APK).apply();
       AppUpdater.cleanupStaleApks(dir, "", current);
       return "";
     }
@@ -450,11 +521,13 @@ final class UpdateCenter {
               final long now = System.currentTimeMillis();
               if (!r.ok) {
                 error = r.error;
+                String safeError = UpdateHistory.sanitizeError(r.error);
                 prefs(app)
                     .edit()
                     .putLong(KEY_LAST_CHECK, now)
                     .putBoolean(KEY_LAST_OK, false)
-                    .putString(KEY_LAST_ERROR, r.error)
+                    .putString(KEY_LAST_ERROR, safeError)
+                    .putString(KEY_CHECK_HISTORY, historyWith(app, false, now, safeError))
                     .apply();
               } else {
                 final String current = currentVersion(app);
@@ -468,18 +541,29 @@ final class UpdateCenter {
                   if (apk != null && apk.size > 0L) apkSize = apk.size;
                 } catch (RuntimeException ignored) {
                 }
-                prefs(app)
-                    .edit()
-                    .putLong(KEY_LAST_CHECK, now)
-                    .putString(KEY_LATEST_VERSION, r.release.version)
-                    .putString(KEY_LATEST_NAME, r.release.name)
-                    .putString(KEY_LATEST_BODY, r.release.body)
-                    .putString(KEY_LATEST_URL, r.release.htmlUrl)
-                    .putLong(KEY_LATEST_SIZE, apkSize)
-                    .putBoolean(KEY_AVAILABLE, newer)
-                    .putBoolean(KEY_LAST_OK, true)
-                    .putString(KEY_LAST_ERROR, "")
-                    .apply();
+                String oldVersion = state(app).getString(KEY_LATEST_VERSION, "");
+                SharedPreferences.Editor ed =
+                    prefs(app)
+                        .edit()
+                        .putLong(KEY_LAST_CHECK, now)
+                        .putString(KEY_LATEST_VERSION, r.release.version)
+                        .putString(KEY_LATEST_NAME, r.release.name)
+                        .putString(KEY_LATEST_BODY, r.release.body)
+                        .putString(KEY_LATEST_URL, r.release.htmlUrl)
+                        .putLong(KEY_LATEST_SIZE, apkSize)
+                        .putBoolean(KEY_AVAILABLE, newer)
+                        .putBoolean(KEY_LAST_OK, true)
+                        .putString(KEY_LAST_ERROR, "")
+                        .putString(KEY_CHECK_HISTORY, historyWith(app, true, now, ""));
+                // v0.1.24 pref hygiene: a new / no-longer-newer release forgets the previous
+                // version's notes / SHA-256 expand states.
+                if (AppUpdater.resetUpdateToggles(oldVersion, r.release.version, newer)) {
+                  ed.remove(KEY_NOTES_OPEN)
+                      .remove(KEY_NOTES_VERSION)
+                      .remove(KEY_SHA_OPEN)
+                      .remove(KEY_SHA_APK);
+                }
+                ed.apply();
               }
             } catch (Throwable t) {
               error = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
@@ -487,11 +571,15 @@ final class UpdateCenter {
               // to record WHEN it failed and that it failed. Before, only the error message
               // reached the callback and the stored last_check/last_ok stayed at the previous
               // success, so the retry interval never started and every launch re-ran the check.
+              // v0.1.24: the cleaned reason is also kept in the three-line check history.
+              long failNow = System.currentTimeMillis();
+              String safeError = UpdateHistory.sanitizeError(error);
               prefs(app)
                   .edit()
-                  .putLong(KEY_LAST_CHECK, System.currentTimeMillis())
+                  .putLong(KEY_LAST_CHECK, failNow)
                   .putBoolean(KEY_LAST_OK, false)
-                  .putString(KEY_LAST_ERROR, error)
+                  .putString(KEY_LAST_ERROR, safeError)
+                  .putString(KEY_CHECK_HISTORY, historyWith(app, false, failNow, safeError))
                   .apply();
             }
             // v1.1.7: the flight stays adoptable (DELIVERING) until the main-thread take, so a
@@ -671,11 +759,17 @@ final class UpdateCenter {
                             detail = commitError;
                           }
                         } else {
-                          prefs(app)
-                              .edit()
-                              .putString(KEY_PENDING_APK, fileName)
-                              .putString(KEY_PENDING_SHA, expected)
-                              .apply();
+                          // v0.1.24 pref hygiene: a different pending APK forgets the old
+                          // file's SHA-256 expand state.
+                          SharedPreferences.Editor ed =
+                              prefs(app)
+                                  .edit()
+                                  .putString(KEY_PENDING_APK, fileName)
+                                  .putString(KEY_PENDING_SHA, expected);
+                          if (!fileName.equals(state(app).getString(KEY_PENDING_APK, ""))) {
+                            ed.remove(KEY_SHA_OPEN).remove(KEY_SHA_APK);
+                          }
+                          ed.apply();
                           ok = true;
                           outFile = fileName;
                           sha = expected;

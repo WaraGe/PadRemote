@@ -62,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.23 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.24 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -4083,7 +4083,7 @@ public final class MainActivity extends Activity {
   }
 
   private void buildPowerCard(LinearLayout page) {
-    // v0.1.23: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
+    // v0.1.24: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
     // on the main remote surface.
     LinearLayout card = Views.disclosure(page, Lang.t("more_details"), "media_power", false);
     LinearLayout r1 = hrow(card, 0);
@@ -4181,7 +4181,7 @@ public final class MainActivity extends Activity {
     name.setTypeface(Views.medium());
     name.setTextColor(ink(R.color.op_text));
     name.setSingleLine(false);
-    // v0.1.23: 3 lines instead of clipping a long Thai/Russian title at large font scales.
+    // v0.1.24: 3 lines instead of clipping a long Thai/Russian title at large font scales.
     name.setMaxLines(3);
     name.setEllipsize(TextUtils.TruncateAt.END);
     final String subText = subtitle == null ? "" : subtitle;
@@ -5824,6 +5824,9 @@ public final class MainActivity extends Activity {
     long last = UpdateCenter.lastCheckedMs(this);
     String latest = UpdateCenter.latestVersion(this);
     String err = UpdateCenter.lastError(this);
+    // v0.1.24 pref hygiene: notes / SHA-256 expand states belong to one version / pending APK.
+    UpdateCenter.syncNotesToggle(
+        this, (UpdateCenter.available(this) && !latest.isEmpty()) ? latest : "");
     if (last <= 0L) {
       Views.body(card, Lang.t("update_never_checked"));
     } else {
@@ -5836,6 +5839,20 @@ public final class MainActivity extends Activity {
       }
       Views.caption(card, Lang.f("update_last_checked", formatCheckTime(last)));
     }
+    // v0.1.24 (SmoothOS v0.4.5 · PayCal v0.4.9 cross-patch): the last three check results —
+    // success/failure, time and a cleaned failure reason — so a flaky connection is visible.
+    List<UpdateHistory.Record> checkHistory = UpdateCenter.checkHistory(this);
+    if (!checkHistory.isEmpty()) {
+      Views.caption(card, Lang.f("update_history_title", checkHistory.size()));
+      for (UpdateHistory.Record rec : checkHistory) {
+        String histLine =
+            (rec.ok ? Lang.t("update_hist_ok") : Lang.t("update_hist_fail"))
+                + " \u00b7 "
+                + formatCheckTime(rec.atMs);
+        if (rec.hasError()) histLine += " \u2014 " + rec.error;
+        Views.caption(card, "\u2022 " + histLine);
+      }
+    }
 
     // v0.1.20 (PadCTS v1.3.0 parity): latest release-notes summary (AppUpdater.summarizeLine) and
     // the APK asset size in decimal KB/MB/GB — only while a newer release is actually known.
@@ -5846,6 +5863,7 @@ public final class MainActivity extends Activity {
     if (UpdateCenter.available(this) && !latest.isEmpty()) {
       String body = UpdateCenter.latestBody(this);
       boolean collapsible = AppUpdater.notesCollapsible(body);
+      if (!collapsible) UpdateCenter.clearNotesOpen(this);
       boolean expanded = collapsible && UpdateCenter.notesExpanded(this);
       String notes =
           expanded
@@ -5872,6 +5890,10 @@ public final class MainActivity extends Activity {
     }
 
     String pending = UpdateCenter.pendingApk(this);
+    // v0.1.24 pref hygiene: the pending APK's SHA-256 expand state is cleared when the file is
+    // gone / changed or its stored digest is not a verified 64-hex value.
+    UpdateCenter.syncShaToggle(
+        this, pending, !pending.isEmpty() && !UpdateCenter.pendingSha(this).isEmpty());
     if (!pending.isEmpty()) {
       Views.caption(card, Lang.f("update_ready_caption", pending));
       String sha = UpdateCenter.pendingSha(this);
@@ -6024,6 +6046,21 @@ public final class MainActivity extends Activity {
     }
   }
 
+  /**
+   * v0.1.24 audit: a successful check clears a previous failure callout (a quiet automatic retry
+   * used to leave "업데이트를 확인하지 못했어요" on the update card) and forgets a retry target
+   * whose version is no longer the latest.
+   */
+  private void clearUpdateFailureAfterCheck(final AppUpdater.ReleaseInfo release, final boolean newer) {
+    updateNotice = null;
+    updateNoticeError = false;
+    if (updateRetryRelease != null
+        && (!newer || release == null || !updateRetryVersion.equals(release.version))) {
+      updateRetryRelease = null;
+      updateRetryVersion = "";
+    }
+  }
+
   private void maybeAutoUpdateCheck() {
     if (updateBusy || updateChecking) return;
     if (!UpdatePopup.shouldCheckOnLaunch(
@@ -6036,6 +6073,7 @@ public final class MainActivity extends Activity {
         (ok, release, newer, error) -> {
           if (!alive()) return;
           if (!ok || release == null) return;
+          clearUpdateFailureAfterCheck(release, newer);
           if (TAB_SETTINGS.equals(tab)) render();
           if (UpdateCenter.popupEnabled(this)
               && UpdatePopup.shouldShowDialog(
@@ -6063,13 +6101,16 @@ public final class MainActivity extends Activity {
             updateNotice = Lang.f("update_failed", error == null ? "" : error);
             updateNoticeError = true;
             render();
-          } else if (newer && release != null) {
-            render();
-            showUpdateDialog(release);
           } else {
-            updateNotice = Lang.f("update_up_to_date", "v" + UpdateCenter.currentVersion(this));
-            updateNoticeError = false;
-            render();
+            clearUpdateFailureAfterCheck(release, newer);
+            if (newer && release != null) {
+              render();
+              showUpdateDialog(release);
+            } else {
+              updateNotice = Lang.f("update_up_to_date", "v" + UpdateCenter.currentVersion(this));
+              updateNoticeError = false;
+              render();
+            }
           }
         });
   }
@@ -6097,12 +6138,15 @@ public final class MainActivity extends Activity {
             updateNotice = Lang.f("update_failed", error == null ? "" : error);
             updateNoticeError = true;
             render();
-          } else if (newer) {
-            startUpdateDownload(release);
           } else {
-            updateNotice = Lang.f("update_up_to_date", "v" + UpdateCenter.currentVersion(this));
-            updateNoticeError = false;
-            render();
+            clearUpdateFailureAfterCheck(release, newer);
+            if (newer) {
+              startUpdateDownload(release);
+            } else {
+              updateNotice = Lang.f("update_up_to_date", "v" + UpdateCenter.currentVersion(this));
+              updateNoticeError = false;
+              render();
+            }
           }
         });
   }
@@ -6196,13 +6240,16 @@ public final class MainActivity extends Activity {
       updateNotice = Lang.f("update_failed", error == null ? "" : error);
       updateNoticeError = true;
       render();
-    } else if (newer && release != null) {
-      render();
-      showUpdateDialog(release);
     } else {
-      updateNotice = Lang.f("update_up_to_date", "v" + UpdateCenter.currentVersion(this));
-      updateNoticeError = false;
-      render();
+      clearUpdateFailureAfterCheck(release, newer);
+      if (newer && release != null) {
+        render();
+        showUpdateDialog(release);
+      } else {
+        updateNotice = Lang.f("update_up_to_date", "v" + UpdateCenter.currentVersion(this));
+        updateNoticeError = false;
+        render();
+      }
     }
   }
 

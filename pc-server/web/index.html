@@ -268,6 +268,17 @@
         </div>
         <p class="caption" id="pairCodeHint">PC <b>/setup</b> 화면에 표시되는 6자리 코드를 넣으면 자동으로 페어링돼요. 코드는 토큰으로 저장되지 않고 한 번만 쓰입니다.</p>
         <p class="num-error" id="pairCodeErr" role="status" aria-live="polite" hidden></p>
+        <!-- v0.1.24: pairing QR scan (BarcodeDetector + camera in supporting browsers; Safari and
+             plain-http pages keep the manual 6-digit code field above with a guide caption). -->
+        <div class="qr-scan-row">
+          <button class="btn" id="qrScanBtn" type="button" hidden>QR 스캔으로 연결</button>
+          <p class="caption" id="qrScanHint">PC <b>/setup</b> 화면의 QR을 찍거나 아래에 6자리 코드를 입력하세요.</p>
+        </div>
+        <div class="qr-scan" id="qrScanPanel" hidden>
+          <video id="qrScanVideo" playsinline muted aria-label="페어링 QR 카메라 화면"></video>
+          <p class="caption" id="qrScanStatus" role="status" aria-live="polite"></p>
+          <button class="btn" id="qrScanStop" type="button">스캔 닫기</button>
+        </div>
         <label class="field-label" for="tokenInput">페어링 토큰</label>
         <input class="field" id="tokenInput" type="password" placeholder="페어링 토큰" autocomplete="off" autocapitalize="off" spellcheck="false">
         <div class="token-row">
