@@ -64,7 +64,7 @@ PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [READM
 - `RemoteProtocol.VERSION 0.1.31`, `AppUpdater.USER_AGENT PadRemote/0.1.31`, manifest `versionCode 41`/`versionName 0.1.31`, `padremote_core.py VERSION 0.1.31`, `sw.js` 캐시 `padremote-v0.1.31`, `APP_VERSION 0.1.31`. 권한 4개·기존 서명키(v3-only) 유지.
 - 6개 언어 README · `pc-server/README.md`(`## v0.1.31 additions`) · `docs/releases/v0.1.31.md` · 이 항목. Lang 키 22개 추가(6개 언어).
 - 테스트: JVM **9,231체크**(v0.1.30 8,969 대비 +262) + Python **전체 통과**. `apksigner verify`: v3-only(인증서 SHA-256 `f6f996…19d2`), `zipalign -c 4` OK, `aapt dump badging`: versionCode 41 / versionName 0.1.31 / 권한 4개.
-- 라이브 `AppUpdater`: `fetchLatest()` tag `v0.1.31`, `isNewer("0.1.30","0.1.31")=true`, 실제 GitHub 302 `Location`(~953자) `isAllowedDownloadUrl=true`, 다운로드 SHA-256 일치.
+- 라이브 `AppUpdater`(실제 GitHub): `fetchLatest()` ok=true 772 ms · tag `v0.1.31` · `isNewer("0.1.30","0.1.31")=true` · 실제 GitHub 302 `Location` **951자**(`release-assets.githubusercontent.com`) `isAllowedDownloadUrl=true` · `downloadBytes` 991,564 B 151 ms SHA-256 일치 · `downloadToPartFile` attempts=1/retryCalls=0/61 이벤트/136 ms · commit dest 991,564 B partLeft=false · `releases/latest` → `v0.1.31`. 커밋 `c611d48`, annotated tag `v0.1.31`(`d499b84`).
 
 ## 변경점 (v0.1.30) — 진단 공유 템플릿 통일 · 심링크 안전 `.part` 정리 · Error `finally` · pending prefs 가드 · 취소 유지 · PWA `?token=` 제거 · 심층 감사 (40번째 릴리스)
 
