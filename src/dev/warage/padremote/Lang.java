@@ -1015,6 +1015,8 @@ public final class Lang {
     row("update_signer_fingerprint", "서명 키 지문: {1}", "Signing key fingerprint: {1}", "签名密钥指纹：{1}", "署名キーの指紋: {1}", "Отпечаток ключа подписи: {1}", "ลายนิ้วมือคีย์ลงนาม: {1}");
     row("update_pending_signer_fingerprint", "대기 APK 서명 키 지문: {1}", "Pending APK signing key: {1}", "待安装 APK 签名密钥指纹：{1}", "待機 APK の署名キー指紋: {1}", "Отпечаток ключа ожидающего APK: {1}", "ลายนิ้วมือคีย์ลงนามของ APK ที่รอติดตั้ง: {1}");
     row("update_release_page_btn", "릴리스 페이지 열기", "Open release page", "打开发布页面", "リリースページを開く", "Открыть страницу релиза", "เปิดหน้ารีลีส");
+    // ---- v0.1.23 (PadCTS v1.3.4 · PayCal v0.4.9 cross-patch): verified release page caption ----
+    row("update_release_url", "릴리스 페이지: {1}", "Release page: {1}", "发布页面：{1}", "リリースページ: {1}", "Страница релиза: {1}", "หน้ารีลีส: {1}");
     // ---- v0.1.22: update card [주소 복사]/[공유] + pending SHA-256 full toggle ----
     row("update_copy_url_btn", "주소 복사", "Copy address", "复制地址", "アドレスをコピー", "Копировать адрес", "คัดลอกที่อยู่");
     row("update_share_btn", "공유", "Share", "分享", "共有", "Поделиться", "แชร์");

@@ -261,6 +261,13 @@
           <button class="btn tonal num-step num-pick" id="portPick" type="button" aria-label="숫자 선택기 열기">선택</button>
         </div>
         <p class="num-error" id="portError" role="alert" hidden></p>
+        <label class="field-label" for="pairCodeInput">6자리 페어링 코드 (2분 · 1회용)</label>
+        <div class="pair-row" role="group" aria-label="6자리 페어링 코드">
+          <input class="field pair-code-input" id="pairCodeInput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="PC 화면의 6자리 코드" aria-describedby="pairCodeHint pairCodeErr" autocapitalize="off" spellcheck="false">
+          <button class="btn" id="pairCodeBtn" type="button">코드로 연결</button>
+        </div>
+        <p class="caption" id="pairCodeHint">PC <b>/setup</b> 화면에 표시되는 6자리 코드를 넣으면 자동으로 페어링돼요. 코드는 토큰으로 저장되지 않고 한 번만 쓰입니다.</p>
+        <p class="num-error" id="pairCodeErr" role="status" aria-live="polite" hidden></p>
         <label class="field-label" for="tokenInput">페어링 토큰</label>
         <input class="field" id="tokenInput" type="password" placeholder="페어링 토큰" autocomplete="off" autocapitalize="off" spellcheck="false">
         <div class="token-row">

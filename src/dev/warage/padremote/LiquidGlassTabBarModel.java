@@ -47,6 +47,19 @@ public final class LiquidGlassTabBarModel {
   /** v0.1.20: minimum gap between drag boundary tick haptics (ms) so fast drags stay light. */
   public static final long BOUNDARY_HAPTIC_MIN_MS = 45L;
 
+  /**
+   * v0.1.23 (SmoothOS v0.4.3 · PadCTS v1.3.4 · PayCal v0.4.9 cross-patch): true when the drag
+   * boundary tick is due — a {@link #BOUNDARY_HAPTIC_MIN_MS} throttle. {@code lastTickMs < 0}
+   * means "never ticked yet". A backwards clock ({@code nowMs < lastTickMs}, e.g. a wrapped or
+   * reset uptime clock) is refused BEFORE subtracting, so the difference can never overflow into
+   * a positive number and fire a spurious tick (nor starve ticks forever after the jump).
+   */
+  public static boolean boundaryHapticDue(long lastTickMs, long nowMs) {
+    if (lastTickMs < 0L) return true;
+    if (nowMs < lastTickMs) return false;
+    return nowMs - lastTickMs >= BOUNDARY_HAPTIC_MIN_MS;
+  }
+
   /** Extra scale a tab icon gains while the pill passes over its centre (ripple deformation). */
   public static final float EMPHASIS_SCALE = 0.06f;
 

@@ -2,6 +2,39 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.23) — PWA 6자리 일회용 페어링 코드 · 업데이트 카드 2줄 버튼 · 자산 크기·마커 선형화 교차 패치 · 심층 감사 (33번째 릴리스)
+
+**iPhone Safari PWA에 6자리 일회용 페어링 코드 입력 칸(PC `/setup` 코드를 기존 `POST /api/pair`로 자동 교환·인라인 오류/남은 횟수/만료/재입력 해제·6자리 코드는 토큰으로 저장하지 않음)을 더하고, 업데이트 카드 `[릴리스 페이지 열기]` 단독 줄 + `[주소 복사]`·`[공유]` 둘째 줄 분리, `AppUpdater` 자산 `size` 상한 검증·`summarizeBody` 선형화·`UpdateCenter.pendingSha` 64-hex 검증·설치 서명 지문 프로세스 캐시·`boundaryHapticDue` 시계 역행 방어를 PadCTS v1.3.4 · PayCal v0.4.9 · SmoothOS v0.4.4와 맞춘 릴리스입니다.**
+
+### 1) PWA 6자리 일회용 페어링 코드 입력 칸 (`pc-server/web/`)
+- `PC 연결` 카드에 `6자리 페어링 코드 (2분 · 1회용)` 입력 칸(`#pairCodeInput`, `inputmode="numeric"` `pattern="[0-9]*"` `maxlength="6"` `autocomplete="one-time-code"`)과 `[코드로 연결]`(`#pairCodeBtn`) 추가. `.pair-row` 48dp `[입력][버튼]` 한 줄.
+- 6번째 숫자 입력 시 기존 `POST /api/pair`로 `{"code":"012345"}` 자동 교환(같은 오리진, 토큰 헤더 없음). 숫자만 최대 6자리로 정리(앞자리 0 유지). 성공하면 받은 페어링 토큰만 `conn.token`에 저장하고 `/api/status`로 연결 확인. **6자리 코드는 토큰으로 저장하지 않음** — `configured()`·`saveConn()`·`adoptStoredConnection()` 거부, 부팅 시 6자리 `conn.token` 청소, 토큰 칸의 6자리 코드는 코드 칸으로 옮겨 교환, 응답 토큰이 6자리 코드이거나 토큰 규칙 밖이면 거부.
+- 인라인 오류 `#pairCodeErr`(`role="status" aria-live="polite"`): 틀림+남은 횟수(`attemptsLeft`) · 만료 · 이미 사용 · 시도 초과 · 형식 · 429 레이트 리밋 · 구버전 서버(404/405) · 주소 거부 · 네트워크. 입력값이 바뀌면 즉시 지워지고(재입력), 방금 실패한 같은 코드는 자동 재전송하지 않음(`[코드로 연결]`/Enter로 수동 재시도).
+- `/?token=012345`처럼 URL에 6자리 코드가 오면 토큰으로 저장하지 않고 코드 칸에서 부팅 시 한 번 교환. 서버 계약(`core.PairingCodes` · `POST /api/pair` · `/setup`)은 v0.1.22 그대로.
+
+### 2) 업데이트 카드 2줄 버튼 · 클립보드 안전 (PadCTS v1.3.4 · PayCal v0.4.9 교차 패치)
+- `[릴리스 페이지 열기]`는 `Views.actions(card)` 단독 줄, `[주소 복사]`·`[공유]`는 둘째 줄 두 칸 + 검증된 주소 `update_release_url` 캡션(6개 언어). 600dp 420dp 버튼 줄 3개 나눔으로 러시아어/태국어 라벨이 1.15× 글꼴에서 잘리던 문제 해결. 두 버튼 모두 사용 직전 `isAllowedReleasePageUrl` 재검증.
+- `copyToClipboard` null(클립보드·문자열)/`RuntimeException` 안전, `copyReleasePage`/`shareReleasePage` null·미검증 주소 거부, 공유 시트 실패 시 클립보드 복사 폴백.
+
+### 3) `AppUpdater` 자산 `size` 상한 · `summarizeBody` 선형화 · `boundaryHapticDue` (SmoothOS v0.4.4 · PadCTS v1.3.4 · PayCal v0.4.9 교차 패치)
+- `MAX_ASSET_BYTES = 20 * 1024 * 1024`: `sizeOf()`가 0·음수·비정수·NaN/Infinity·상한 초과·64비트 초과 거대값을 -1로 거부(해당 자산 건너뜀). 경계값 `MAX_ASSET_BYTES`·1은 허용.
+- `summarizeBody`의 `while (line.startsWith("#")) line = line.substring(1).trim();`를 `stripLeadingMarker(line, '#')` 선형 인덱스 스캔으로 교체(300,000개 `#` 회귀 테스트).
+- `LiquidGlassTabBarModel.boundaryHapticDue(lastTickMs, nowMs)`: `lastTickMs < 0`(센티널 -1) 즉시 허용, `nowMs < lastTickMs` 시계 역행은 빼기 전에 거부(오버플로 방지), 45 ms 스로틀. `LiquidGlassTabBar` 센티널 0 → -1.
+
+### 4) `UpdateCenter` 64-hex 검증 · 설치 서명 지문 프로세스 캐시
+- `pendingSha()`: `AppUpdater.isSha256Hex`(정확히 64 hex)일 때만 소문자로 반환, 손상 값은 빈 문자열.
+- `installedSignerFingerprint()`: 성공한 비어 있지 않은 지문만 `volatile` 프로세스 캐시(실패·빈 읽기는 재시도).
+
+### 5) 심층 감사 — 발견·수정
+- PWA `adoptStoredConnection`이 6자리 토큰을 빈 문자열로 덮어써 지금 탭의 진짜 토큰을 지울 수 있던 문제 수정.
+- PWA 입력 이벤트마다 실패 기록을 지워 같은 6자리 코드를 자동 재전송하던 문제 수정(값이 실제로 바뀐 경우에만 오류 해제·자동 교환 재무장).
+- PWA 부팅 시 저장된 6자리 `conn.token` 청소. `AppUpdater` 자산 크기 0/거대값 통과, `summarizeBody` O(n²), `boundaryHapticDue` 시계 역행, `pendingSha` 무검증, 설치 지문 매 렌더 재조회, 업데이트 카드 3버튼 잘림 수정 및 회귀 테스트 추가.
+
+### 6) 버전·문서
+- `RemoteProtocol.VERSION 0.1.23`, `AppUpdater.USER_AGENT PadRemote/0.1.23`, manifest `versionCode 33`/`versionName 0.1.23`, `padremote_core.py VERSION 0.1.23`, `sw.js` 캐시 `padremote-v0.1.23`, `APP_VERSION 0.1.23`. 권한 4개·기존 서명키(v3-only) 유지.
+- 6개 언어 README · `pc-server/README.md`의 `## v0.1.23 additions` · 이 항목 · `docs/releases/v0.1.23.md` 갱신.
+- 테스트: JVM 7,860체크(+50) + Python 382테스트(+8) PASS.
+
 ## 변경점 (v0.1.22) — 6자리 일회용 페어링 코드 · 자산 호스트 축소 · 302 검증 · 심층 감사 (32번째 릴리스)
 
 **PC `/setup` 페이지에서 6자리 일회용 페어링 코드(만료 2분 · 1회용 · 시도 제한 5회)를 발급해 Android 앱 토큰 칸에서 자동으로 페어링(`POST /api/pair`)하고, `AppUpdater` 다운로드 자산 호스트를 `objects.githubusercontent.com` · `release-assets.githubusercontent.com` 정확 일치로 축소(`DOWNLOAD_URL_MAX = 2048`, 실제 GitHub 302 `Location` 통과)하며, `UpdateCenter.startCheck` 런타임 예외 시 실패 시각·`last_ok=false`·사유를 기록하고 업데이트 카드에 `[주소 복사]`·`[공유]`·대기 APK SHA-256 전문 접이식을 더한 릴리스입니다.** 4개 권한·기존 서명키(v3-only)·기존 `/api/*` 계약은 그대로입니다.

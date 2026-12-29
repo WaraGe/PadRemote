@@ -190,6 +190,14 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
 }
 /* v0.1.10: token mask controls, last-connection line and one-tap recovery box. */
 .token-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px; }
+/* v0.1.23: 6-digit one-time pairing code — [code field][코드로 연결] in one 48px row; the code
+   itself is large tabular digits, never masked and never stored as the pairing token. */
+.pair-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 8px; align-items: stretch; }
+.pair-row .field { margin: 0; min-width: 0; }
+.pair-row .btn { min-height: 48px; min-width: 48px; white-space: nowrap; }
+.pair-code-input { text-align: center; letter-spacing: 0.28em; font-variant-numeric: tabular-nums; }
+.pair-code-input.is-invalid { border-color: var(--danger); color: var(--danger); }
+#pairCodeErr[hidden] { display: none; }
 .recovery-box {
   margin: 16px 0 8px;
   padding: 16px 16px;
@@ -736,7 +744,7 @@ html[data-theme="dark"] .dock-tab.is-selected { color: #FFFFFF; }
   .topbar-inner { padding-left: max(24px, env(safe-area-inset-left, 0)); padding-right: max(24px, env(safe-area-inset-right, 0)); }
 }
 
-/* ---------- v0.1.22 minimal remote layout (Apple TV Remote · Things 3 · Raycast feel) ---------- */
+/* ---------- v0.1.23 minimal remote layout (Apple TV Remote · Things 3 · Raycast feel) ---------- */
 /* First screen: one status line (dot + state + PC name · latency) directly above a single wide
    glass touch surface; everything else sits in collapsible 자세히 보기 disclosures. */
 .page .status-card {

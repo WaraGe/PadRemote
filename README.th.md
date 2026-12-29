@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- เวอร์ชันล่าสุด: **v0.1.22** (`versionCode 32`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.22.apk`, `PadRemote-0.1.22.apk.sha256`, `PadRemote-pc-server.zip`
+- เวอร์ชันล่าสุด: **v0.1.23** (`versionCode 33`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.23.apk`, `PadRemote-0.1.23.apk.sha256`, `PadRemote-pc-server.zip`
 - ลายนิ้วมือใบรับรองที่ใช้ลงนาม (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3 เท่านั้น)
-- การเปลี่ยนแปลง v0.1.22: **หน้า `/setup` ของ PC ออกรหัสจับคู่ 6 หลักแบบใช้ครั้งเดียว (หมดอายุ 2 นาที ใช้ได้ครั้งเดียว ลองได้ 5 ครั้ง) และแอป Android จับคู่อัตโนมัติจากช่องโทเคน (POST `/api/pair` คงเลข 0 นำหน้า แสดงข้อผิดพลาดในบรรทัด จำกัดอัตราการลอง)** · **`AppUpdater` จำกัดโฮสต์ดาวน์โหลดเป็น `objects.githubusercontent.com` / `release-assets.githubusercontent.com` แบบตรงตัว พร้อมค่าคงที่ `DOWNLOAD_URL_MAX = 2048` (ผ่าน GitHub 302 `Location` จริง)** · **`UpdateCenter.startCheck` บันทึกเวลาที่ล้มเหลว `last_ok=false` และเหตุผลเมื่อเกิด runtime exception** · **การ์ดอัปเดตปุ่ม [คัดลอกที่อยู่] · [แชร์] และ SHA-256 เต็มของ APK ที่รอติดตั้งแบบพับเก็บ** — [CHANGELOG.md](CHANGELOG.md)
+- การเปลี่ยนแปลง v0.1.23: **ช่องกรอกรหัสจับคู่ 6 หลักแบบใช้ครั้งเดียวใน iPhone Safari PWA (รหัสจาก `/setup` ของ PC ถูกแลกอัตโนมัติที่ `POST /api/pair` พร้อมข้อผิดพลาดในบรรทัด จำนวนครั้งที่เหลือ การหมดอายุ และล้างเมื่อแก้ไข ไม่บันทึกรหัส 6 หลักเป็นโทเคน)** · **การ์ดอัปเดต [เปิดหน้ารีลีส] แยกบรรทัดเดี่ยว [คัดลอกที่อยู่] · [แชร์] อยู่บรรทัดที่สอง (ไม่ถูกตัดที่ 600dp/360dp)** · **ตรวจขอบเขต `size` ของแอสเซ็ตใน `AppUpdater` (ปฏิเสธ 0 ค่าลบ และค่ามากเกิน) · ลบเครื่องหมายใน `summarizeBody` แบบ O(n) · ตรวจ `UpdateCenter.pendingSha` เป็น hex 64 ตัว · แคชลายนิ้วมือคีย์ที่ติดตั้งในโปรเซส · กันนาฬิกาย้อนหลังใน `boundaryHapticDue`** — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 เปิด QR/URL (`http://<PC IP>:8765/?token=...`) ใน Safari → **แชร์ → เพิ่มไปยังหน้าจอโฮม**
 
 ### 3) Android (OPD2515 ฯลฯ)
-ติดตั้ง `PadRemote-0.1.22.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
+ติดตั้ง `PadRemote-0.1.23.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
 
 ### 1. แทร็กแพด
 <div align="left">
@@ -134,7 +134,7 @@
 # Android (JDK 17 + Android SDK 35 build-tools 35.0.0 ไม่ใช้ Gradle)
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# ทดสอบ (JVM 6,215 รายการ + Python 274 ชุดทดสอบ)
+# ทดสอบ (JVM 7,860 รายการ + Python 382 ชุดทดสอบ)
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # รันเซิร์ฟเวอร์ PC อย่างเดียว (สำหรับพัฒนา; บนเครื่องที่ไม่ใช่ Windows การควบคุมจะตอบ 501)

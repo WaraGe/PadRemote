@@ -7,7 +7,9 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.22";
+  var APP_VERSION = "0.1.23";
+  // v0.1.23: length of the short one-time pairing code shown on the PC-only /setup page.
+  var PAIR_CODE_LEN = 6;
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -157,7 +159,39 @@
   var REC_STEP_NONE = 0, REC_STEP_TOKEN = 1, REC_STEP_NETWORK = 2, REC_STEP_RETRY = 3, REC_STEP_OK = 4;
 
   function saveSettings() { saveJSON("settings", settings); renderBackupLast(); }
-  function saveConn() { saveJSON("conn", conn); }
+
+  /**
+   * v0.1.23: a 6-digit one-time pairing code is a credential only for POST /api/pair — it is
+   * never the pairing token. It must never be saved as conn.token (localStorage, backup,
+   * diagnostics), so configured() / saveConn() refuse a 6-digit token outright. Codes stay text
+   * ("012345" keeps its leading zero; never parsed as a number).
+   */
+  function isPairCode(raw) {
+    var s = String(raw === null || raw === undefined ? "" : raw).trim();
+    if (s.length !== PAIR_CODE_LEN) return false;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charAt(i);
+      if (c < "0" || c > "9") return false;
+    }
+    return true;
+  }
+
+  /** Digits only, at most PAIR_CODE_LEN (a pasted "012 345" becomes "012345"). */
+  function cleanPairCode(raw) {
+    var s = String(raw === null || raw === undefined ? "" : raw);
+    var out = "";
+    for (var i = 0; i < s.length && out.length < PAIR_CODE_LEN; i++) {
+      var c = s.charAt(i);
+      if (c >= "0" && c <= "9") out += c;
+    }
+    return out;
+  }
+
+  function saveConn() {
+    // v0.1.23: a 6-digit pairing code is never stored as the saved pairing token.
+    if (isPairCode(conn.token)) { conn.token = ""; conn.connected = false; }
+    saveJSON("conn", conn);
+  }
 
   // Pairing URL from the PC: http://192.168.x.x:8765/?token=...
   (function takeTokenFromUrl() {
@@ -166,7 +200,15 @@
       var t = params.get("token");
       var lh = location.hostname || "";
       var lp = Number(location.port) || 8765;
-      if (t) {
+      if (t && isPairCode(t)) {
+        // v0.1.23: a 6-digit code in the URL is a one-time pairing code, not a pairing token —
+        // route it to the code field (boot() exchanges it at POST /api/pair) and never save it
+        // as conn.token.
+        if (lh) { conn.host = lh; conn.port = lp; }
+        var pairField = $("pairCodeInput");
+        if (pairField) pairField.value = cleanPairCode(t);
+        history.replaceState(null, "", location.pathname);
+      } else if (t) {
         conn.token = t.trim();
         // The PWA is served by the PC itself: its origin is the PC address. Without this the
         // first scan on an iPhone saved the token but left host empty, so every tap asked for
@@ -196,6 +238,9 @@
       var stored = JSON.parse(raw);
       if (!stored || typeof stored !== "object") return;
       var t = typeof stored.token === "string" ? stored.token : conn.token;
+      // v0.1.23: a 6-digit pairing code is never adopted as the saved token — keep the token this
+      // tab already holds instead of wiping it with a value that can only be a code.
+      if (isPairCode(t)) t = conn.token;
       var h = typeof stored.host === "string" ? stored.host : conn.host;
       var p = Number(stored.port);
       if (!(p >= 1 && p <= 65535)) p = conn.port;
@@ -847,7 +892,8 @@
   }
 
   function configured() {
-    return !!(conn.host && conn.token);
+    // v0.1.23: a 6-digit pairing code is not a configured token (it is exchanged at /api/pair).
+    return !!(conn.host && conn.token && !isPairCode(conn.token));
   }
 
   function api(path, body, silent) {
@@ -2224,6 +2270,8 @@
   function tokenPreviewValue(raw) {
     var t = String(raw === null || raw === undefined ? "" : raw).trim();
     if (!t) return "토큰 없음";
+    // v0.1.23: a 6-digit pairing code typed in the token field is exchanged, never saved.
+    if (isPairCode(t)) return "6자리 페어링 코드 — 연결을 누르면 한 번만 교환돼요 (토큰으로 저장되지 않음)";
     return "토큰 미리보기: " + (tokenRevealed ? t : maskToken(t));
   }
 
@@ -2300,10 +2348,168 @@
     return { host: host, port: port, token: token };
   }
 
+  // ------------------------------------------------------------------ 6-digit one-time pairing code (v0.1.23)
+  // The PC-only /setup page shows a 6-digit code (2 min · single use · 5 wrong guesses burn it).
+  // The PWA sends the code as text to POST /api/pair (same origin, no token header needed — knowing
+  // the live code is the credential) and stores only the pairing token the server answers.
+  // The 6-digit code itself is never saved as conn.token / localStorage.
+
+  var pairBusy = false;
+  var pairLastFailed = "";
+  var pairLastInput = "";
+
+  function pairCodeErrorText(status, data) {
+    var e = data && data.error ? String(data.error) : "";
+    if (e === "invalid_code") {
+      var left = data && typeof data.attemptsLeft === "number" && isFinite(data.attemptsLeft) ? data.attemptsLeft : -1;
+      return left >= 0
+        ? "6자리 코드가 올바르지 않아요 (남은 시도 " + left + "회)."
+        : "6자리 코드가 올바르지 않아요.";
+    }
+    if (e === "code_expired") return "코드가 만료됐어요 — PC 화면에서 새 6자리 코드를 받으세요.";
+    if (e === "code_used") return "이미 사용한 코드예요 — PC 화면에서 새 6자리 코드를 받으세요.";
+    if (e === "code_attempts_exceeded") return "시도 횟수를 초과했어요 — PC 화면에서 새 6자리 코드를 받으세요.";
+    if (e === "invalid_code_format") return "6자리 숫자 코드를 입력하세요 (앞자리 0 포함).";
+    if (e === "too_many_attempts" || status === 429) return "시도가 너무 많아요 — 잠시 후 다시 시도하세요.";
+    if (e === "pairing_unavailable" || status === 404 || status === 405) {
+      return "이 PC 서버는 6자리 코드를 지원하지 않아요 — PC 서버를 최신 버전으로 업데이트하세요.";
+    }
+    if (e === "forbidden_host" || e === "forbidden_origin") {
+      return "이 주소로는 PC 서버가 요청을 거부했어요 — PC 화면에 표시된 주소로 다시 여세요.";
+    }
+    if (e === "network" || e === "timeout") return "PC에 연결하지 못해 6자리 코드를 확인할 수 없어요.";
+    if (status >= 500) return "PC 서버 오류로 6자리 코드를 확인하지 못했어요. 다시 시도하세요.";
+    return "6자리 코드를 확인하지 못했어요. 다시 시도하세요.";
+  }
+
+  function setPairCodeError(text) {
+    var err = $("pairCodeErr");
+    if (err) {
+      err.textContent = text || "";
+      err.hidden = !text;
+    }
+    var input = $("pairCodeInput");
+    if (input && input.classList) input.classList.toggle("is-invalid", !!text);
+  }
+
+  /** The reply token must satisfy the pairing-token rule and never be another 6-digit code. */
+  function isUsablePairToken(raw) {
+    var t = String(raw === null || raw === undefined ? "" : raw).trim();
+    if (t.length < 16 || t.length > 128 || isPairCode(t)) return false;
+    for (var i = 0; i < t.length; i++) {
+      var c = t.charAt(i);
+      var ok = (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9")
+        || c === "-" || c === "." || c === "_" || c === "~";
+      if (!ok) return false;
+    }
+    return true;
+  }
+
+  function postPairCode(code) {
+    var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 3500) : null;
+    return fetch("/api/pair", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: code }),
+      cache: "no-store",
+      signal: ctrl ? ctrl.signal : undefined
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (timer) clearTimeout(timer);
+        return { status: res.status, ok: !!res.ok, data: data || {} };
+      });
+    }).catch(function (err) {
+      if (timer) clearTimeout(timer);
+      var tag = err && err.name === "AbortError" ? "timeout" : "network";
+      return { status: 0, ok: false, data: { ok: false, error: tag } };
+    });
+  }
+
+  /**
+   * v0.1.23: exchanges the 6-digit code in #pairCodeInput at POST /api/pair and, only on success,
+   * saves the returned pairing token (never the code) and connects. The inline error under the
+   * field names the reason (wrong code + tries left / expired / used / attempts exceeded / rate
+   * limit / old server / network) and any edit of the field clears it right away (재입력).
+   * `manual` ([코드로 연결] / Enter) retries the same code; the automatic call from the 6th digit
+   * does not re-send a code that just failed.
+   */
+  function pairWithCode(manual) {
+    if (pairBusy) return;
+    var input = $("pairCodeInput");
+    var code = input ? cleanPairCode(input.value) : "";
+    if (input && input.value !== code) input.value = code;
+    if (!isPairCode(code)) {
+      setPairCodeError("6자리 숫자 코드를 입력하세요 (앞자리 0 포함).");
+      return;
+    }
+    if (!manual && code === pairLastFailed) return;
+    var t = readConnInputs();
+    if (!t) { setPairCodeError(portInputErrorText()); return; }
+    if (!t.host) { setPairCodeError("PC IP 주소를 확인하세요."); return; }
+    pairBusy = true;
+    var btn = $("pairCodeBtn");
+    if (btn) btn.disabled = true;
+    setPairCodeError("");
+    postPairCode(code).then(function (r) {
+      pairBusy = false;
+      if (btn) btn.disabled = false;
+      var data = r.data || {};
+      if (r.ok && data.ok === true && isUsablePairToken(data.token)) {
+        pairLastFailed = "";
+        pairLastInput = "";
+        if (input) input.value = "";
+        recoveryStep = REC_STEP_NONE;
+        conn.host = t.host;
+        conn.port = t.port;
+        conn.token = String(data.token).trim();
+        conn.connected = true;
+        conn.error = "";
+        rttMs = -1;
+        hadConnection = false;
+        saveConn();
+        fillConnInputs();
+        $("hostInput").value = conn.host;
+        $("portInput").value = String(conn.port);
+        renderConnUI();
+        updateSettingsSubtitles();
+        api("/api/status").then(function (s) {
+          if (s.ok) {
+            noteServerVersion(s.data);
+            probeServerCompat();
+            rttMs = Math.max(0, Math.round(Number(s.ms) || 0));
+            recordRttSample(rttMs);
+            toast("6자리 코드로 연결됐어요: " + (conn.pcName || conn.host));
+            renderConnUI();
+            updateSettingsSubtitles();
+          } else {
+            toast("6자리 코드로 페어링됐어요 — 연결 확인은 연결 테스트를 눌러 주세요");
+          }
+        });
+        return;
+      }
+      pairLastFailed = code;
+      setPairCodeError(pairCodeErrorText(r.status, data));
+      if (input) { try { input.focus(); input.select(); } catch (e) {} }
+    });
+  }
+
+  /** v0.1.23: a 6-digit code typed into the token field is routed to the pairing field instead. */
+  function routeTokenFieldPairCode(t) {
+    if (!t || !isPairCode(t.token)) return false;
+    var pcIn = $("pairCodeInput");
+    if (pcIn) pcIn.value = cleanPairCode(t.token);
+    $("tokenInput").value = "";
+    renderTokenField();
+    pairWithCode(true);
+    return true;
+  }
+
   function testConnection(manual) {
     var t = readConnInputs();
     if (!t) { toast(portInputErrorText()); return; }
     if (!t.host) { toast("PC IP 주소를 확인하세요."); return; }
+    if (routeTokenFieldPairCode(t)) return;
     if (!t.token) { toast("페어링 토큰을 입력하세요. PC 서버 화면에서 확인할 수 있어요."); return; }
     recoveryStep = REC_STEP_NONE;
     conn.host = t.host; conn.port = t.port; conn.token = t.token;
@@ -2336,6 +2542,7 @@
     var t = readConnInputs();
     if (!t) { toast(portInputErrorText()); return; }
     if (!t.host) { toast("PC IP 주소를 확인하세요."); return; }
+    if (routeTokenFieldPairCode(t)) return;
     if (!t.token) { toast("페어링 토큰을 입력하세요. PC 서버 화면에서 확인할 수 있어요."); return; }
     recoveryStep = REC_STEP_NONE;
     conn.host = t.host; conn.port = t.port; conn.token = t.token;
@@ -2375,6 +2582,8 @@
     hadConnection = false;
     saveConn();
     renderConnUI();
+    if ($("pairCodeInput")) $("pairCodeInput").value = "";
+    setPairCodeError("");
     toast("연결을 해제했어요.");
   });
 
@@ -2396,6 +2605,33 @@
   }
   if ($("tokenInput")) {
     $("tokenInput").addEventListener("input", function () { renderTokenField(); });
+  }
+  // v0.1.23: 6-digit pairing code field — digits only, automatic exchange on the 6th digit, any
+  // edit clears the previous inline error (재입력), Enter or [코드로 연결] retries the same code.
+  if ($("pairCodeInput")) {
+    $("pairCodeInput").addEventListener("input", function () {
+      var input = $("pairCodeInput");
+      var clean = cleanPairCode(input.value);
+      if (input.value !== clean) input.value = clean;
+      // A real edit (the digit string changed) clears the previous inline error at once (재입력)
+      // and re-arms the automatic exchange; an input event with the same code (repeated
+      // keystroke, IME) does not resend a code that just failed.
+      if (clean !== pairLastInput) {
+        pairLastInput = clean;
+        pairLastFailed = "";
+        setPairCodeError("");
+      }
+      if (isPairCode(clean)) pairWithCode(false);
+    });
+    $("pairCodeInput").addEventListener("keydown", function (ev) {
+      if (ev && ev.key === "Enter") {
+        if (ev.preventDefault) ev.preventDefault();
+        pairWithCode(true);
+      }
+    });
+  }
+  if ($("pairCodeBtn")) {
+    $("pairCodeBtn").addEventListener("click", function () { pairWithCode(true); });
   }
   if ($("hostInput")) {
     $("hostInput").addEventListener("blur", adoptPairingFromHostInput);
@@ -3569,6 +3805,9 @@
   // ------------------------------------------------------------------ boot
 
   function boot() {
+    // v0.1.23: a saved conn that carries a 6-digit pairing code as its token (an old or damaged
+    // write) is cleaned at launch — a code is never a saved token.
+    if (isPairCode(conn.token)) { conn.token = ""; conn.connected = false; conn.error = ""; saveConn(); }
     applyTheme();
     applyGlass();
     fillConnInputs();
@@ -3581,6 +3820,9 @@
     updateSettingsSubtitles();
     wireShortcutPresets();
     selectTab("pad");
+    // v0.1.23: a 6-digit code handed over in the page URL was placed in #pairCodeInput by
+    // takeTokenFromUrl() — exchange it once now that the DOM and listeners are wired.
+    if ($("pairCodeInput") && isPairCode($("pairCodeInput").value)) pairWithCode(false);
     // Quietly confirm a saved connection on launch, like the Android app, then poll RTT.
     if (configured()) {
       conn.connected = true;

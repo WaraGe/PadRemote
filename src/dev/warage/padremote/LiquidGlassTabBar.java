@@ -82,8 +82,11 @@ final class LiquidGlassTabBar extends FrameLayout {
   private float grabStartPos;
   /** v0.1.20: a multi-touch pointer-up cancels the current press (never becomes a tab tap). */
   private boolean suppressTap;
-  /** v0.1.20: last drag boundary tick (ms) — throttled by BOUNDARY_HAPTIC_MIN_MS. */
-  private long lastBoundaryTickMs;
+  /**
+   * v0.1.20: last drag boundary tick (ms) — throttled by BOUNDARY_HAPTIC_MIN_MS.
+   * v0.1.23: -1 means "no tick yet" (see {@link LiquidGlassTabBarModel#boundaryHapticDue}).
+   */
+  private long lastBoundaryTickMs = -1L;
   /** Current magnify scale of the selection pill (1.0 at rest, 1.07 while grabbed). */
   private float indicatorScale = 1f;
   private android.animation.ValueAnimator scaleAnim;
@@ -406,7 +409,7 @@ final class LiquidGlassTabBar extends FrameLayout {
         grabStartPos = pos;
         spring[0] = pos;
         spring[1] = 0f;
-        lastBoundaryTickMs = 0L;
+        lastBoundaryTickMs = -1L;
         animateGrabScale(true);
         tick();
         return true;
@@ -438,9 +441,10 @@ final class LiquidGlassTabBar extends FrameLayout {
             if (wasDragging) {
               int crossed = LiquidGlassTabBarModel.crossedBoundary(prevPos, pos);
               long now = SystemClock.uptimeMillis();
-              if (crossed >= 1
-                  && (lastBoundaryTickMs == 0L
-                      || now - lastBoundaryTickMs >= LiquidGlassTabBarModel.BOUNDARY_HAPTIC_MIN_MS)) {
+              // v0.1.23 (SmoothOS v0.4.3 · PadCTS v1.3.4 · PayCal v0.4.9 cross-patch): the 45 ms
+              // throttle is boundaryHapticDue() — a backwards clock (now < last) is refused
+              // before subtracting so it can never overflow into a due tick.
+              if (crossed >= 1 && LiquidGlassTabBarModel.boundaryHapticDue(lastBoundaryTickMs, now)) {
                 tick();
                 lastBoundaryTickMs = now;
               }

@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.22";
+  public static final String USER_AGENT = "PadRemote/0.1.23";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -71,6 +71,13 @@ public final class AppUpdater {
   public static final int DOWNLOAD_URL_MAX = 2048;
   /** Maximum APK size accepted from the update asset (sanity cap). */
   public static final int MAX_APK_BYTES = 20 * 1024 * 1024;
+  /**
+   * v0.1.23 (SmoothOS v0.4.4 · PadCTS v1.3.4 · PayCal v0.4.9 cross-patch): upper bound of a
+   * release asset {@code size} field in the GitHub JSON. A size of 0, a negative value, a value
+   * over this cap (the same limit as {@link #MAX_APK_BYTES}) or an overflowing number rejects
+   * the asset instead of letting an absurd "size" flow into the update card / apkProblem.
+   */
+  public static final long MAX_ASSET_BYTES = MAX_APK_BYTES;
   /**
    * v0.0.6: cap for the 200-response HTML release page scan ({@link #readHtmlTag}). The tag is
    * read incrementally and the scan stops at the first complete tag, so a real release page
@@ -771,7 +778,9 @@ public final class AppUpdater {
         Object sizeRaw = m.get("size");
         if (sizeRaw != null && !(sizeRaw instanceof Number)) continue;
         long size = sizeRaw instanceof Number ? sizeOf((Number) sizeRaw) : 0L;
-        if (size < 0L) continue;
+        // v0.1.23: a missing, zero, negative, non-integral, overflowing or over-cap size rejects
+        // the asset (sizeOf returns -1 for all of those).
+        if (size <= 0L) continue;
         assets.add(
             new Asset(
                 assetName,
@@ -799,18 +808,25 @@ public final class AppUpdater {
     return o == null || o instanceof Boolean;
   }
 
-  /** v0.1.14: a JSON asset size — non-negative integral finite number, otherwise -1 (rejected). */
+  /**
+   * v0.1.14: a JSON asset size — positive integral finite number within
+   * {@link #MAX_ASSET_BYTES}, otherwise -1 (rejected). v0.1.23: zero and absurdly large values
+   * (over the cap / overflowing double) are rejected too.
+   */
   private static long sizeOf(Number n) {
     if (n instanceof Long || n instanceof Integer || n instanceof Short || n instanceof Byte) {
-      return n.longValue() < 0 ? -1L : n.longValue();
+      long v = n.longValue();
+      return (v <= 0L || v > MAX_ASSET_BYTES) ? -1L : v;
     }
     double d = n.doubleValue();
-    if (Double.isNaN(d) || Double.isInfinite(d) || d < 0 || d != Math.rint(d)) {
+    if (Double.isNaN(d) || Double.isInfinite(d) || d <= 0 || d != Math.rint(d)) {
       return -1L;
     }
-    // A valid JSON integer wider than 64 bits was kept as a double before; keep accepting it
-    // and clamp to Long.MAX_VALUE (apkProblem treats any positive size as a sanity check).
-    return d > Long.MAX_VALUE ? Long.MAX_VALUE : (long) d;
+    // A valid JSON integer wider than 64 bits is kept as a double — anything over the cap (even
+    // one that would overflow a long) is refused instead of being clamped.
+    if (d > (double) MAX_ASSET_BYTES) return -1L;
+    long v = (long) d;
+    return v <= 0L ? -1L : v;
   }
 
   private static boolean bool(Object o) {
@@ -3386,7 +3402,11 @@ public final class AppUpdater {
       // v0.1.11: skip markdown table dividers (|:--|--:|) and horizontal rules (---, ***) so they
       // no longer show up as garbage lines inside the update popup.
       if (isMarkdownRule(line)) continue;
-      while (line.startsWith("#")) line = line.substring(1).trim();
+      // v0.1.23 (SmoothOS v0.4.3 · PadCTS v1.3.4 · PayCal v0.4.9 cross-patch): strip the leading
+      // markdown heading markers in one linear index scan. The old loop of startsWith("#") +
+      // substring(1).trim() copied the rest of the line on every '#', so a hostile release note
+      // of 200k markers cost O(n²) on the UI thread that builds the update card / dialog.
+      line = stripLeadingMarker(line, '#');
       if (line.startsWith("- ") || line.startsWith("* ")) line = "• " + line.substring(2).trim();
       // v0.1.11: fold a table row `| a | b |` into `a · b` (pipes and separator columns broke
       // lines in the enlarged popup).
@@ -3406,6 +3426,27 @@ public final class AppUpdater {
       out = TextLimits.cut(out, Math.max(0, maxChars - 1)).trim() + "…";
     }
     return out;
+  }
+
+  /**
+   * v0.1.23 (SmoothOS v0.4.3 · PadCTS v1.3.4 · PayCal v0.4.9 cross-patch): removes a leading run
+   * of {@code marker} characters (and spaces/tabs between them) in one O(n) pass. Returns the
+   * same cleaned text the old repeated startsWith + substring + trim loop produced, without
+   * copying the rest of the line once per marker.
+   */
+  static String stripLeadingMarker(String line, char marker) {
+    if (line == null || line.isEmpty()) return "";
+    int i = 0;
+    int n = line.length();
+    while (i < n) {
+      char c = line.charAt(i);
+      if (c == marker || c == ' ' || c == '\t') {
+        i++;
+        continue;
+      }
+      break;
+    }
+    return i == 0 ? line : line.substring(i).trim();
   }
 
   /**

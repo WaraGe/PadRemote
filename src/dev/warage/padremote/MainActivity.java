@@ -62,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.22 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.23 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -4083,7 +4083,7 @@ public final class MainActivity extends Activity {
   }
 
   private void buildPowerCard(LinearLayout page) {
-    // v0.1.22: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
+    // v0.1.23: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
     // on the main remote surface.
     LinearLayout card = Views.disclosure(page, Lang.t("more_details"), "media_power", false);
     LinearLayout r1 = hrow(card, 0);
@@ -4181,7 +4181,7 @@ public final class MainActivity extends Activity {
     name.setTypeface(Views.medium());
     name.setTextColor(ink(R.color.op_text));
     name.setSingleLine(false);
-    // v0.1.22: 3 lines instead of clipping a long Thai/Russian title at large font scales.
+    // v0.1.23: 3 lines instead of clipping a long Thai/Russian title at large font scales.
     name.setMaxLines(3);
     name.setEllipsize(TextUtils.TruncateAt.END);
     final String subText = subtitle == null ? "" : subtitle;
@@ -5956,8 +5956,14 @@ public final class MainActivity extends Activity {
       Views.button(rr, Lang.t("update_release_page_btn"), () -> openReleasePage(releasePage));
       // v0.1.22 (PayCal v0.4.8 cross-patch): copy or share the verified release page address;
       // both re-check isAllowedReleasePageUrl right before using it.
-      Views.button(rr, Lang.t("update_copy_url_btn"), () -> copyReleasePage(releasePage));
-      Views.button(rr, Lang.t("update_share_btn"), () -> shareReleasePage(releasePage));
+      // v0.1.23 (PadCTS v1.3.4 · PayCal v0.4.9 cross-patch): [주소 복사] · [공유] sit in their own
+      // actions row below. Three buttons in one 600 dp tablet row (~420 dp cap) left ~130 dp of
+      // text per button and cut the long Russian / Thai label at 1.15× font; two-up on the second
+      // row keeps ~216 dp each. The verified address is also shown as a caption.
+      LinearLayout rl = Views.actions(card);
+      Views.button(rl, Lang.t("update_copy_url_btn"), () -> copyReleasePage(releasePage));
+      Views.button(rl, Lang.t("update_share_btn"), () -> shareReleasePage(releasePage));
+      Views.caption(card, Lang.f("update_release_url", releasePage));
     }
     Views.caption(card, Lang.t("update_auto_caption"));
     Views.caption(card, Lang.t("update_perm_caption"));
