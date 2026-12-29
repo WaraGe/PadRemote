@@ -2,6 +2,32 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.27) — 확인 기록 전체/성공/실패 필터 칩(건수) · 업데이트 확인 16초 총 시간 예산 · 엄격 .sha256 줄 파서 · 아코디언 고아 pref 정리 · 묵은 latest 오표시 수정 · 심층 감사 (37번째 릴리스)
+
+**업데이트 카드 확인 기록에 건수 배지가 붙은 전체/성공/실패 필터 칩(기록 0건이면 숨김, [기록 비우기] 시 전체 초기화, 회전 유지)을 더하고, 업데이트 확인 한 번(API + 웹 폴백)을 `UpdateCheck.TOTAL_MS = 16000` 예산 하나로 묶어 홉마다 남은 예산만큼만 기다리게 하며(setConnectTimeout(0) 무한 대기 차단, drip 본문 절단), `AppUpdater.parseSha256File`을 엄격한 줄 파서로 바꿔 다른 해시 2개·파일명 내장 해시·65-hex를 거부하고, 아코디언 고아/손상 open.*·help.* pref를 시작 시 정리(AccordionPrefs, 6개 키 화이트리스트)하며, 마지막 확인 실패 뒤 묵은 latest로 "최신 버전입니다"를 오표시하던 버그를 고친 릴리스입니다.** 4개 권한·기존 서명키(v3-only)·/api/* 계약은 그대로입니다.
+
+### 1) 확인 기록 전체/성공/실패 필터 칩 + 건수 배지 (v0.1.26 다음 후보 3)
+- `UpdateHistory`: `FILTER_ALL`/`FILTER_SUCCESS`/`FILTER_FAILURE`/`FILTERS`, `normalizeFilter`, `filter`, `okCount`, `failCount`, `countFor`, `filterLabel`, `filterChipLabel`(전체 3·성공 1·실패 2), `emptyFilterText`. Lang `update_filter_*` 6개 키.
+- `Views.filterChip`: 48 dp 터치·8 dp 간격·2 dp 선택 테두리·리플·TalkBack `a11y_chip_selected`, `Views.chipFlow` 줄바꿈. `MainActivity.buildUpdateCard`가 기록 1건 이상일 때만 칩을 그리고, 기록 0건이면 `UpdateCenter.clearHistoryFilter`. 선택은 `update_history_filter`에 저장([기록 비우기]가 `전체`로 초기화).
+
+### 2) 업데이트 확인 16초 총 시간 예산 (SmoothOS v0.4.8 · PayCal v0.5.4)
+- `UpdateCheck`(순수 Java 신규): `TOTAL_MS = 16000`, `MAX_QUEUED_CALLBACKS = 1`, `deadline`, `remainingMs`, `expired`, `hopTimeoutMs`(남은 예산 0이면 0 - setConnectTimeout(0) 금지).
+- `AppUpdater.fetchLatest()` → `fetchLatestFromUrls(api, web, deadline)`: API·웹 폴백 전체를 한 예산으로 묶고 홉마다 `min(8000, 남은 예산)`, 본문 읽기 전 read 제한 재설정, `readText(in, deadline)`·`readHtmlTagWithin`(DeadlineInputStream)로 drip 응답 절단. 예산이 다 떨어지면 폴백 첫 홉이 연결 전에 `timeout`.
+
+### 3) 교차 패치 (PadCTS v1.3.9 · PayCal v0.5.4 · PadFont v1.3.7)
+- `AppUpdater.parseSha256File`: 서로 다른 해시 2개 → null, 파일명 내장 64-hex(BSD 괄호 포함) → null, 65-hex 깨진 줄·URL/JSON 내 해시 런은 파일 전체 거부(`containsSha256HexRun`), 잡문 줄은 기존대로 건너뜀. `strictSha256Digest` 128자 상한.
+- `AccordionPrefs`(순수 Java 신규): `KEYS` 6개(`pad_more`, `clip_more`, `key_more`, `key_letters`, `media_power`, `conn_more`), `staleKeys`(화이트리스트 밖 open.*/help.* + 비-Boolean open.*), `bool`. `MainActivity.cleanOrphanAccordionPrefs()`를 `onCreate`에서 1회, `Views.disclosure`는 `prefSnapshot` + `AccordionPrefs.bool` + 아는 키만 가드 저장.
+- 묵은 latest 오표시 수정: `buildUpdateCard`가 `UpdateCenter.lastCheckOk`를 먼저 보고 실패면 `update_failed` + `cleanUpdateError`(빈 값은 `update_error_unknown`), 설정 묶음 요약 `grp_update_failed`. `UpdateCenter.latestVersion`은 `isVersionToken`+`normalizeVersion`으로 검증.
+
+### 4) 심층 감사 — 발견·수정
+- 실패 확인 뒤 "최신 버전입니다" 오표시, 설정 요약 실패 미반영, 빈 오류의 "()" 안내, 손상 latest_version 노출, 기록 0건에도 남는 필터 pref, FlowLayout RTL 미러링 누락, Views.disclosure 무가드 저장, .sha256 내장/충돌 해시 통과, strictSha256Digest 무길이 상한 → 수정 + 회귀 테스트.
+- 접근성: 칩 라벨 6개 언어 360 dp(288 dp) × 1.15×에서 최악 142 dp(러시아어)로 한 줄, 세 칩 최악 436 dp로 chipFlow 줄바꿈 확인.
+
+### 5) 버전·문서
+- `RemoteProtocol.VERSION 0.1.27`, `AppUpdater.USER_AGENT PadRemote/0.1.27`, manifest `versionCode 37`/`versionName 0.1.27`, `padremote_core.py VERSION 0.1.27`, `sw.js` 캐시 `padremote-v0.1.27`, `APP_VERSION 0.1.27`. 권한 정확히 4개·기존 서명키(v3-only) 유지.
+- 6개 언어 README · `pc-server/README.md`의 `## v0.1.27 additions` · `docs/releases/v0.1.27.md` 갱신.
+- 테스트: JVM 8,677체크(+205) + Python 404테스트 PASS. APK 979,276 bytes (979.28 KB) · SHA-256 `fa3c4a90b81c437e075c73483565cdd91fc8063527cdf00c53b88ea11eccf574` · PC 서버 zip 228,241 bytes (228.24 KB) · SHA-256 `39dc9045af86b28552ffb151ff98a0ffe476e551cb4686cc39da96fa1db2dfef`.
+
 ## 변경점 (v0.1.26) — 확인 기록 상세 펼침 · 마지막 성공 시각 · 실패별 다음 행동 · 진단 복사/공유 · 파서 보안 교차 패치 · 심층 감사 (36번째 릴리스)
 
 **업데이트 카드의 확인 기록에 `[상세 보기]`/`[접기]` 펼침(가린 실패 사유 원문·다음 행동 안내), 실패 사유 개수 요약 한 줄, 마지막 성공 확인 시각, 최신 실패의 다음 행동 콜아웃, `[진단 복사]`/`[진단 공유]`(`ACTION_SEND`, 새 권한 0개, 실패 시 클립보드 폴백 토스트)를 더하고, `AppUpdater`의 `digest`를 `sha256:` 또는 순수 64-hex만 인정하도록 엄격 검증하며(`strictSha256Digest`), JSON 파서 중첩 깊이 상한(`MAX_JSON_DEPTH = 64`)을 회귀 테스트로 고정하고, `fallbackRelease`·`releaseDownloadPath`가 정규 소문자 `v<버전>` 태그만 수용(`canonicalReleaseTag`)하게 맞춘 릴리스입니다.** 4개 권한·기존 서명키(v3-only)·`/api/*` 계약은 그대로입니다.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.26 — last three update-check results (success/failure, time, classified reason),
-// per-failure next-step guidance, a failure-reason count summary and the diagnostics report, pure Java.
+// PadRemote v0.1.27 — update-check results (success/failure, time, classified reason),
+// 전체/성공/실패 filter chips with counts, per-failure next steps, failure summary and the
+// diagnostics report, pure Java.
 package dev.warage.padremote;
 
 import java.text.SimpleDateFormat;
@@ -12,7 +13,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * v0.1.25–v0.1.26 (SmoothOS v0.4.5 · PayCal v0.4.9/v0.5.2 · PadCTS v1.3.8 · PadFont v1.3.6
+ * v0.1.25–v0.1.27 (SmoothOS v0.4.5 · PayCal v0.4.9/v0.5.2 · PadCTS v1.3.8 · PadFont v1.3.6
  * cross-patch): the last three update-check results shown on the update card — success or
  * failure, the check time, a classified failure reason and a one-line next step — plus the
  * summary line and the diagnostics report copied or shared from the card. Pure Java (only the
@@ -34,7 +35,7 @@ import java.util.Map;
  *       {@code "실패 · 12-29 17:40 — HTTP 403 (한도 초과·접근 거부)"} built from {@link
  *       #failureClass(String)} and {@link #httpStatus(String)}. The labels live in {@code Lang}
  *       (six languages); HTTP is checked before offline/timeout;</li>
- *   <li>v0.1.26: {@link #nextAction(Record)} gives the one-line next step for offline · HTTP 403 ·
+ *   <li>v0.1.27: {@link #nextAction(Record)} gives the one-line next step for offline · HTTP 403 ·
  *       timed out; {@link #summaryLine(List)} summarises success/failure counts and each failure
  *       reason count; {@link #redactDetail(String)} cleans and redacts the raw failure text for
  *       the expanded detail; {@link #diagnosticText(String, long, boolean, long, List)} builds the
@@ -46,6 +47,12 @@ public final class UpdateHistory {
 
   /** Entries kept for the card (three lines). */
   public static final int MAX_RECORDS = 3;
+  /** v0.1.27 (PadCTS v1.3.9 cross-patch): update-check history filter values (전체 · 성공 · 실패). */
+  public static final String FILTER_ALL = "all";
+  public static final String FILTER_SUCCESS = "success";
+  public static final String FILTER_FAILURE = "failure";
+  /** The three filter chips in display order. */
+  public static final String[] FILTERS = {FILTER_ALL, FILTER_SUCCESS, FILTER_FAILURE};
   /** Longest failure reason on one line (surrogate-safe clip with an ellipsis). */
   public static final int MAX_ERROR_CHARS = 120;
   /** Stored history text longer than this is treated as damaged and not read. */
@@ -55,7 +62,7 @@ public final class UpdateHistory {
   /** Sane upper bound for a stored check time (year 3000) — anything beyond is a damaged value. */
   static final long MAX_TIME_MS = 32503680000000L;
   /**
-   * v0.1.26 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): public alias of the same
+   * v0.1.27 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): public alias of the same
    * upper bound, so a crafted {@code "at":1e300} or a far-future stored time is refused by
    * {@link #parse(String)} / {@link #append(String, boolean, long, String)} and by
    * {@link #cleanAt(long)} instead of being shown as a bogus date.
@@ -66,7 +73,7 @@ public final class UpdateHistory {
   /** Longest whole diagnostics report shared or copied (surrogate-safe clip with an ellipsis). */
   public static final int MAX_REPORT_CHARS = 2000;
 
-  // ---- v0.1.26: failure classes (0 = not classified) ----
+  // ---- v0.1.27: failure classes (0 = not classified) ----
   public static final int FAIL_NONE = 0;
   public static final int FAIL_OFFLINE = 1;
   public static final int FAIL_TIMEOUT = 2;
@@ -94,13 +101,13 @@ public final class UpdateHistory {
     }
   }
 
-  /** v0.1.26: a sane stored/derived check time — 0 or below and anything past MAX_AT_MS → 0. */
+  /** v0.1.27: a sane stored/derived check time — 0 or below and anything past MAX_AT_MS → 0. */
   public static long cleanAt(long atMs) {
     return atMs > 0L && atMs <= MAX_AT_MS ? atMs : 0L;
   }
 
   /**
-   * v0.1.26: time of the newest successful check in the list (0 when there is none). A damaged
+   * v0.1.27: time of the newest successful check in the list (0 when there is none). A damaged
    * entry (null, zero / negative / far-future time) is skipped.
    */
   public static long lastSuccessMs(List<Record> records) {
@@ -132,14 +139,14 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.26 (NextStop v0.1.26 cross-patch): classifies a failure reason into one short category
+   * v0.1.27 (NextStop v0.1.27 cross-patch): classifies a failure reason into one short category
    * so the card can show a readable label instead of the raw error text. The reason is cleaned
    * with {@link #sanitizeError(String)} first; the checks run in this order:
    *
    * <ol>
    *   <li>HTTP — the first {@code HTTP <3-digit>} code (400–599, at a word start): 403 is its own
    *       class, any other code {@link #FAIL_HTTP}; {@link #httpStatus(String)} returns the code.
-   *       Checked before everything else (v0.1.26): the checker joins the API error and the
+   *       Checked before everything else (v0.1.27): the checker joins the API error and the
    *       web-fallback error with " / ", so {@code HTTP 403 / timed out} is a rate-limited API
    *       first;</li>
    *   <li>offline — DNS failure ("unable to resolve host", "unknownhost", "no address
@@ -161,7 +168,7 @@ public final class UpdateHistory {
     String error = sanitizeError(rawError);
     if (error.isEmpty()) return FAIL_NONE;
     String lower = error.toLowerCase(Locale.ROOT);
-    // v0.1.26 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8): the HTTP status is checked before
+    // v0.1.27 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8): the HTTP status is checked before
     // every other rule. The checker joins the API error and the web-fallback error with " / ",
     // so "HTTP 403 / timed out" is a rate-limited API first (and an HTTP 503 keeps its status).
     int code = httpStatus(error);
@@ -192,7 +199,7 @@ public final class UpdateHistory {
    * message is only the host name on a desktop JVM ({@code UnknownHostException: api.github.com}).
    */
   private static boolean isHostOnlyOffline(String lower) {
-    // v0.1.26 audit: at least one GitHub host must actually be present. Before, any error made
+    // v0.1.27 audit: at least one GitHub host must actually be present. Before, any error made
     // only of separators ("/", ",", spaces) was left empty by the strip below and misreported
     // as offline.
     boolean anyHost = false;
@@ -210,7 +217,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.26: the first {@code HTTP <3-digit>} status code (400–599) in the cleaned reason — also
+   * v0.1.27: the first {@code HTTP <3-digit>} status code (400–599) in the cleaned reason — also
    * matches the checker's {@code redirect HTTP 404} wording — or 0 when there is none.
    */
   public static int httpStatus(String rawError) {
@@ -219,7 +226,7 @@ public final class UpdateHistory {
     while (from < lower.length()) {
       int i = lower.indexOf("http ", from);
       if (i < 0) return 0;
-      // v0.1.26 audit: "http " inside a longer word ("myhttp 500") is not an HTTP status.
+      // v0.1.27 audit: "http " inside a longer word ("myhttp 500") is not an HTTP status.
       boolean wordStart = i == 0 || !isWordChar(lower.charAt(i - 1));
       if (!wordStart) {
         from = i + 5;
@@ -254,7 +261,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.26: localized short label for a failure class ("오프라인" · "HTTP 403 (한도 초과·접근
+   * v0.1.27: localized short label for a failure class ("오프라인" · "HTTP 403 (한도 초과·접근
    * 거부)" · "시간 초과" …), or "" for {@link #FAIL_NONE}.
    */
   public static String failureClassLabel(int failureClass) {
@@ -279,7 +286,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.26: localized reason for the card / summary — the classified label (with the HTTP code
+   * v0.1.27: localized reason for the card / summary — the classified label (with the HTTP code
    * for another status) when one matches, otherwise the cleaned error text itself. Never null.
    */
   public static String reasonLabel(String rawError) {
@@ -291,7 +298,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.26: one localized card line — {@code 성공 · 12-29 17:40} or {@code 실패 · 12-29 17:40 —
+   * v0.1.27: one localized card line — {@code 성공 · 12-29 17:40} or {@code 실패 · 12-29 17:40 —
    * HTTP 403 (한도 초과·접근 거부)}. When {@code timeText} is empty the time is omitted.
    */
   public static String line(Record rec, String timeText) {
@@ -308,7 +315,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.26 (PadCTS v1.3.8 cross-patch): Lang key of the one-line next step for a failure reason —
+   * v0.1.27 (PadCTS v1.3.8 cross-patch): Lang key of the one-line next step for a failure reason —
    * the three failures a user can act on (offline · HTTP 403 · timed out), or "" for anything
    * else.
    */
@@ -325,20 +332,20 @@ public final class UpdateHistory {
     }
   }
 
-  /** v0.1.26: localized one-line next step for a raw failure reason, or "" when none applies. */
+  /** v0.1.27: localized one-line next step for a raw failure reason, or "" when none applies. */
   public static String nextAction(String rawError) {
     String key = nextActionKey(rawError);
     return key.isEmpty() ? "" : Lang.t(key);
   }
 
-  /** v0.1.26: next step for a failed record only (null / successful records give ""). */
+  /** v0.1.27: next step for a failed record only (null / successful records give ""). */
   public static String nextAction(Record rec) {
     if (rec == null || rec.ok) return "";
     return nextAction(rec.error);
   }
 
   /**
-   * v0.1.26 (PadCTS v1.3.8 · PayCal v0.5.2 cross-patch): one localized summary line of the stored
+   * v0.1.27 (PadCTS v1.3.8 · PayCal v0.5.2 cross-patch): one localized summary line of the stored
    * records — success/failure counts plus how many times each failure reason occurred, e.g.
    * {@code 성공 1 · 실패 2 · HTTP 403 (한도 초과·접근 거부) ×1, 오프라인 ×1}. Reasons keep their
    * first-seen order. Empty when there is no valid record. Never null.
@@ -375,6 +382,91 @@ public final class UpdateHistory {
     return sb.toString();
   }
 
+  // ---------------------------------------------------------------- v0.1.27 filter chips
+
+  /** v0.1.27: an unknown filter value (null included) is treated as 전체. */
+  public static String normalizeFilter(String filter) {
+    if (FILTER_SUCCESS.equals(filter)) return FILTER_SUCCESS;
+    if (FILTER_FAILURE.equals(filter)) return FILTER_FAILURE;
+    return FILTER_ALL;
+  }
+
+  /** v0.1.27: localized filter name only — 전체 · 성공 · 실패. */
+  public static String filterLabel(String filter) {
+    String f = normalizeFilter(filter);
+    if (FILTER_SUCCESS.equals(f)) return Lang.t("update_hist_ok");
+    if (FILTER_FAILURE.equals(f)) return Lang.t("update_hist_fail");
+    return Lang.t("update_filter_all");
+  }
+
+  /** v0.1.27: number of successful records (null entries skipped). */
+  public static int okCount(List<Record> source) {
+    int n = 0;
+    if (source == null) return n;
+    for (Record r : source) {
+      if (r != null && r.ok) n++;
+    }
+    return n;
+  }
+
+  /** v0.1.27: number of failed records (null entries skipped). */
+  public static int failCount(List<Record> source) {
+    int n = 0;
+    if (source == null) return n;
+    for (Record r : source) {
+      if (r != null && !r.ok) n++;
+    }
+    return n;
+  }
+
+  /** v0.1.27: record count for one filter — 전체 = success + failure, 성공 / 실패 respectively. */
+  public static int countFor(String filter, List<Record> source) {
+    String f = normalizeFilter(filter);
+    if (FILTER_SUCCESS.equals(f)) return okCount(source);
+    if (FILTER_FAILURE.equals(f)) return failCount(source);
+    return okCount(source) + failCount(source);
+  }
+
+  /**
+   * v0.1.27: chip label with its count — {@code 전체 3 · 성공 1 · 실패 2} (six languages). The
+   * count is the number of stored records the chip would show.
+   */
+  public static String filterChipLabel(String filter, List<Record> source) {
+    String f = normalizeFilter(filter);
+    int n = countFor(f, source);
+    if (FILTER_SUCCESS.equals(f)) return Lang.f("update_filter_ok_count", n);
+    if (FILTER_FAILURE.equals(f)) return Lang.f("update_filter_fail_count", n);
+    return Lang.f("update_filter_all_count", n);
+  }
+
+  /**
+   * v0.1.27: the records matching the selected filter in their original newest-first order. Null
+   * lists and null records are skipped, and an unknown filter is treated as 전체.
+   */
+  public static List<Record> filter(List<Record> source, String filter) {
+    List<Record> out = new ArrayList<>();
+    if (source == null) return java.util.Collections.unmodifiableList(out);
+    String f = normalizeFilter(filter);
+    for (Record r : source) {
+      if (r == null) continue;
+      if (FILTER_SUCCESS.equals(f) && !r.ok) continue;
+      if (FILTER_FAILURE.equals(f) && r.ok) continue;
+      out.add(r);
+    }
+    return java.util.Collections.unmodifiableList(out);
+  }
+
+  /**
+   * v0.1.27: one localized line shown when the selected filter has no matching record (성공/실패);
+   * 전체 returns "" because the card draws nothing extra when there is no history.
+   */
+  public static String emptyFilterText(String filter) {
+    String f = normalizeFilter(filter);
+    if (FILTER_SUCCESS.equals(f)) return Lang.t("update_filter_empty_ok");
+    if (FILTER_FAILURE.equals(f)) return Lang.t("update_filter_empty_fail");
+    return "";
+  }
+
   /** One safe value line for the card detail / diagnostics (capped first, cleaned, clipped to 200). */
   public static String cleanLine(String raw) {
     if (raw == null) return "";
@@ -389,7 +481,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.26 audit: the raw failure text shown in the expanded detail and the diagnostics report —
+   * v0.1.27 audit: the raw failure text shown in the expanded detail and the diagnostics report —
    * cleaned to one safe line and then passed through {@link DiagnosticReport#redactSecrets} so a
    * URL token, auth header or long hex run that slipped into an exception message never reaches
    * the screen, clipboard or a shared message.
@@ -416,7 +508,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.26 (PayCal v0.5.2 · PadFont v1.3.6 cross-patch): the [진단 복사]/[진단 공유] report — a
+   * v0.1.27 (PayCal v0.5.2 · PadFont v1.3.6 cross-patch): the [진단 복사]/[진단 공유] report — a
    * title line, the app version, the last check, the last successful check and the up to three
    * history lines (with the next step and the redacted raw reason of each failure). Every value
    * goes through {@link #cleanLine} / {@link #redactDetail}, no token or PC address is a

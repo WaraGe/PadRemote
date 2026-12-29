@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.26";
+  public static final String USER_AGENT = "PadRemote/0.1.27";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -109,7 +109,7 @@ public final class AppUpdater {
   public static final String APK_PREFIX = "PadRemote-";
   public static final String APK_SUFFIX = ".apk";
   public static final String SHA_SUFFIX = ".apk.sha256";
-  /** v0.1.26: the only non-APK asset this repository publishes on a release (PC server zip). */
+  /** v0.1.27: the only non-APK asset this repository publishes on a release (PC server zip). */
   public static final String PC_SERVER_ZIP = "PadRemote-pc-server.zip";
   /** Authority of the app-private ContentProvider that serves only cache/updates/*.apk. */
   public static final String PROVIDER_AUTHORITY = "dev.warage.padremote.updates";
@@ -237,12 +237,12 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.26 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): true only for a
+   * v0.1.27 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): true only for a
    * canonical release tag — lower-case {@code v} followed by the exact normalized version
    * ({@code "v" + normalizeVersion(tag) == tag}) that {@link #isVersionToken(String)} accepts.
    * {@link #fallbackRelease(String)} and {@link #releaseDownloadPath(String)} share this one
    * rule, so every URL a fallback release builds passes {@link #isAllowedDownloadUrl(String)}.
-   * Before, a tag such as {@code "0.1.26"} (no v) or {@code "V0.1.26"} (upper-case) still built a
+   * Before, a tag such as {@code "0.1.27"} (no v) or {@code "V0.1.27"} (upper-case) still built a
    * fallback release whose asset download policy then refused.
    */
   public static boolean canonicalReleaseTag(String tag) {
@@ -801,7 +801,7 @@ public final class AppUpdater {
         // v0.1.23: a missing, zero, negative, non-integral, overflowing or over-cap size rejects
         // the asset (sizeOf returns -1 for all of those).
         if (size <= 0L) continue;
-        // v0.1.26 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): only a sha256:
+        // v0.1.27 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): only a sha256:
         // digest (any case) or a bare 64-hex value is a SHA-256; sha512:, md5: and any other
         // algorithm or malformed value is dropped (null) instead of being read later as one.
         String digestHex = strictSha256Digest(digestRaw == null ? null : (String) digestRaw);
@@ -825,7 +825,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.26: strict JSON document parse shared with {@link UpdateHistory} (trailing data,
+   * v0.1.27: strict JSON document parse shared with {@link UpdateHistory} (trailing data,
    * duplicate keys and depth over {@link #MAX_JSON_DEPTH} are refused). Returns null when the
    * text is not one valid JSON value; never throws.
    */
@@ -1232,7 +1232,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.26 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): strict SHA-256 hex from
+   * v0.1.27 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): strict SHA-256 hex from
    * a GitHub API {@code digest} value. Only {@code sha256:<64 hex>} (algorithm case-insensitive)
    * or a bare 64-hex string is accepted and returned lower-cased; {@code sha512:…}, {@code md5:…}
    * and any other algorithm or malformed value return null — another algorithm is never misread
@@ -1241,7 +1241,7 @@ public final class AppUpdater {
   public static String strictSha256Digest(String raw) {
     if (raw == null) return null;
     String d = raw.trim();
-    if (d.isEmpty()) return null;
+    if (d.isEmpty() || d.length() > 128) return null;
     int colon = d.indexOf(':');
     if (colon >= 0) {
       String algo = d.substring(0, colon).trim().toLowerCase(Locale.ROOT);
@@ -1269,10 +1269,10 @@ public final class AppUpdater {
 
   /** One strict sha256sum line: the 64-hex digest first, optionally followed by a file name. */
   private static final Pattern SHA256SUM_LINE =
-      Pattern.compile("^([0-9A-Fa-f]{64})(?:[ \\t]+\\*?\\S.*)?$");
+      Pattern.compile("^([0-9A-Fa-f]{64})(?:[ \\t]+\\*?(\\S.*))?$");
   /** BSD style: {@code SHA256 (file.apk) = <64 hex>}. */
   private static final Pattern SHA256_BSD_LINE =
-      Pattern.compile("(?i)^sha256[ \\t]*\\([^)]*\\)[ \\t]*=[ \\t]*([0-9A-Fa-f]{64})$");
+      Pattern.compile("(?i)^sha256[ \\t]*\\(([^)]*)\\)[ \\t]*=[ \\t]*([0-9A-Fa-f]{64})$");
   /** OpenSSL style digest value: {@code sha256:<64 hex>}. */
   private static final Pattern SHA256_PREFIX_LINE =
       Pattern.compile("(?i)^sha256[ \\t]*:[ \\t]*([0-9A-Fa-f]{64})$");
@@ -1287,6 +1287,13 @@ public final class AppUpdater {
    * marker), (b) the BSD form {@code SHA256 (file) = <64 hex>} or (c) {@code sha256:<64 hex>}.
    * A 64-hex run buried in a longer token, a URL, a quoted JSON value or any other prose is
    * refused instead of being picked out of arbitrary text; 65+ hex runs (SHA-512) never match.
+   *
+   * <p>v0.1.27 (PadCTS v1.3.9 · PayCal v0.5.4 · PadFont v1.3.7 cross-patch): strict whole-file rule.
+   * A line that carries a 64-hex run but is malformed (65-hex, embedded in a URL / JSON / token)
+   * rejects the <b>whole file</b> instead of being skipped, a file with two different digests is
+   * refused (null), and a filename that itself embeds another 64-hex run rejects the line (so a
+   * crafted {@code <hex>  file-<other hex>.apk} line cannot choose a different digest than the one
+   * the file is about). A plain junk line with no hex run is still ignored (v0.0.8).
    */
   public static String parseSha256File(String content) {
     if (content == null) return null;
@@ -1295,15 +1302,22 @@ public final class AppUpdater {
     // Notepad / PowerShell can carry one, or a re-saved copy can carry it twice). A BOM anywhere
     // else — mid-line, or before a later line — is not a BOM and makes that line invalid.
     while (text.startsWith("\uFEFF")) text = text.substring(1);
+    String found = null;
     for (String rawLine : text.split("\r?\n|\r", -1)) {
       // v0.1.4: trim only plain spaces and tabs. String.trim() also strips NUL, ESC and other
       // C0 controls, so a line holding a control character at either end was silently accepted.
       String line = trimAsciiSpaceTab(rawLine);
       if (line.isEmpty()) continue;
-      String hex = sha256LineDigest(line);
-      if (hex != null) return hex.toLowerCase(Locale.ROOT);
+      boolean[] poisoned = {false};
+      String hex = sha256LineDigest(line, poisoned);
+      if (poisoned[0]) return null;
+      if (hex == null) continue;
+      hex = hex.toLowerCase(Locale.ROOT);
+      // v0.1.27: two different digests in one file is a contradiction — refuse the whole file.
+      if (found != null && !found.equals(hex)) return null;
+      found = hex;
     }
-    return null;
+    return found;
   }
 
   private static String trimAsciiSpaceTab(String s) {
@@ -1332,16 +1346,53 @@ public final class AppUpdater {
     return false;
   }
 
-  /** Digest hex when {@code line} (trimmed) is exactly one of the accepted sha256 sum formats. */
-  private static String sha256LineDigest(String line) {
-    if (hasControlOrSeparator(line)) return null;
+  /**
+   * Digest hex when {@code line} (trimmed) is exactly one of the accepted sha256 sum formats.
+   * v0.1.27: {@code poisoned[0]} is set when the line is malformed <b>and</b> carries a 64-hex
+   * run (65-hex, URL/JSON/token embedding, a second hex run in the filename, a control/separator
+   * character beside a hash) — the caller then rejects the whole file.
+   */
+  private static String sha256LineDigest(String line, boolean[] poisoned) {
+    if (hasControlOrSeparator(line)) {
+      if (containsSha256HexRun(line)) poisoned[0] = true;
+      return null;
+    }
     Matcher m = SHA256SUM_LINE.matcher(line);
-    if (m.matches()) return m.group(1);
+    if (m.matches()) {
+      // v0.1.27: a second 64-hex run inside the file name part rejects the line (and the file).
+      if (m.group(2) != null && containsSha256HexRun(m.group(2))) {
+        poisoned[0] = true;
+        return null;
+      }
+      return m.group(1);
+    }
     m = SHA256_BSD_LINE.matcher(line);
-    if (m.matches()) return m.group(1);
+    if (m.matches()) {
+      if (m.group(1) != null && containsSha256HexRun(m.group(1))) {
+        poisoned[0] = true;
+        return null;
+      }
+      return m.group(2);
+    }
     m = SHA256_PREFIX_LINE.matcher(line);
     if (m.matches()) return m.group(1);
+    // No accepted format: any 64-hex run anywhere in this line poisons the whole file.
+    if (containsSha256HexRun(line)) poisoned[0] = true;
     return null;
+  }
+
+  /** True when 64 consecutive ASCII hex characters appear anywhere in {@code s} (v0.1.27). */
+  private static boolean containsSha256HexRun(String s) {
+    if (s == null || s.length() < 64) return false;
+    int run = 0;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      boolean hex =
+          (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+      run = hex ? run + 1 : 0;
+      if (run >= 64) return true;
+    }
+    return false;
   }
 
   /**
@@ -3199,9 +3250,9 @@ public final class AppUpdater {
   public static ReleaseInfo fallbackRelease(String tag) {
     if (tag == null || tag.trim().isEmpty()) return null;
     String t = tag.trim();
-    // v0.1.26 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): the fallback
+    // v0.1.27 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): the fallback
     // release must produce exactly the URLs the download policy accepts. Only the canonical
-    // lower-case v<version> tag is accepted now ("0.1.26" without v, "V0.1.26" or "vv0.1.26"
+    // lower-case v<version> tag is accepted now ("0.1.27" without v, "V0.1.27" or "vv0.1.27"
     // are refused), the same rule releaseDownloadPath and the release page URL follow.
     if (!canonicalReleaseTag(t)) return null;
     String version = normalizeVersion(t);
@@ -3223,7 +3274,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.26 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): whether the update card's saved
+   * v0.1.27 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): whether the update card's saved
    * expand states (notes_open / sha_open) must be cleared — when the latest release is not
    * newer than the installed app, or when the latest version changed to a different one (a
    * stale open state of an older release must not carry over to the next one).
@@ -3235,7 +3286,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.26 (NextStop v0.1.26 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch): which remembered
+   * v0.1.27 (NextStop v0.1.27 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch): which remembered
    * expand/collapse toggles on the update card belong to an outdated state and must be cleared.
    *
    * <ul>
@@ -3266,7 +3317,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.26: decides which update-card expansion prefs must be cleared when the newer version or
+   * v0.1.27: decides which update-card expansion prefs must be cleared when the newer version or
    * the pending APK changed (or disappeared). Pure so the JVM tests pin every transition.
    */
   public static ToggleHygiene toggleHygiene(
@@ -3704,16 +3755,29 @@ public final class AppUpdater {
    * with PadFont v1.1.1).
    */
   public static CheckResult fetchLatest() {
-    return fetchLatestFromUrls(API_LATEST, RELEASES_LATEST);
+    // v0.1.27 (SmoothOS v0.4.8 · PayCal v0.5.4 cross-patch): one check = one 16 s budget
+    // (UpdateCheck.deadline) shared by the API attempt and the web fallback.
+    return fetchLatestFromUrls(API_LATEST, RELEASES_LATEST, UpdateCheck.deadline(System.nanoTime()));
   }
 
   /** Test seam for {@link #fetchLatest()}: the API URL and web redirect URL are injectable. */
   static CheckResult fetchLatestFromUrls(final String apiUrl, final String webLatestUrl) {
-    CheckResult api = fetchLatestApi(apiUrl);
+    return fetchLatestFromUrls(apiUrl, webLatestUrl, UpdateCheck.deadline(System.nanoTime()));
+  }
+
+  /**
+   * v0.1.27 (SmoothOS v0.4.8 · PayCal v0.5.4 cross-patch): one deadline ({@code deadlineNanos},
+   * System.nanoTime base) bounds the API attempt and the web fallback together to one total budget
+   * ({@link UpdateCheck#TOTAL_MS} = 16 s). If the API path used the whole budget, the first web
+   * fallback hop stops with {@code timeout} before any connection is opened.
+   */
+  static CheckResult fetchLatestFromUrls(
+      final String apiUrl, final String webLatestUrl, final long deadlineNanos) {
+    CheckResult api = fetchLatestApi(apiUrl, deadlineNanos);
     if (api.ok && api.release != null && !api.release.version.isEmpty()) return api;
     String apiError = api.error == null || api.error.isEmpty() ? "API failed" : api.error;
     try {
-      String tag = fetchLatestTag(webLatestUrl);
+      String tag = fetchLatestTag(webLatestUrl, deadlineNanos);
       ReleaseInfo rel = fallbackRelease(tag);
       if (rel == null) throw new IOException("bad release tag");
       return CheckResult.ok(rel);
@@ -3726,7 +3790,7 @@ public final class AppUpdater {
     }
   }
 
-  private static CheckResult fetchLatestApi(String apiUrl) {
+  private static CheckResult fetchLatestApi(String apiUrl, long deadlineNanos) {
     HttpURLConnection conn = null;
     try {
       // v0.1.19 audit (PadCTS v1.2.8 parity): follow redirects manually (at most 5 hops) and
@@ -3735,9 +3799,14 @@ public final class AppUpdater {
       // to any host/scheme and parse whatever JSON it returned as a release.
       String target = apiUrl;
       for (int hop = 0; hop < MAX_REDIRECT_HOPS; hop++) {
+        // v0.1.27: every hop waits only for the remaining budget — when none is left, stop
+        // before opening a connection (setConnectTimeout(0) means wait forever).
+        int hopTimeout =
+            UpdateCheck.hopTimeoutMs(TIMEOUT_MS, UpdateCheck.remainingMs(deadlineNanos, System.nanoTime()));
+        if (hopTimeout <= 0) return CheckResult.error("timeout");
         conn = (HttpURLConnection) new URL(target).openConnection();
-        conn.setConnectTimeout(TIMEOUT_MS);
-        conn.setReadTimeout(TIMEOUT_MS);
+        conn.setConnectTimeout(hopTimeout);
+        conn.setReadTimeout(hopTimeout);
         conn.setRequestMethod("GET");
         conn.setRequestProperty("User-Agent", USER_AGENT);
         conn.setRequestProperty("Accept", "application/vnd.github+json");
@@ -3758,7 +3827,13 @@ public final class AppUpdater {
         if (code != HttpURLConnection.HTTP_OK) {
           return CheckResult.error("HTTP " + code);
         }
-        String body = readText(conn.getInputStream());
+        // v0.1.27: re-fit the read limit to the remaining budget right before reading the body
+        // (waiting for the headers may have spent part of it).
+        int bodyTimeout =
+            UpdateCheck.hopTimeoutMs(TIMEOUT_MS, UpdateCheck.remainingMs(deadlineNanos, System.nanoTime()));
+        if (bodyTimeout <= 0) return CheckResult.error("timeout");
+        conn.setReadTimeout(bodyTimeout);
+        String body = readText(conn.getInputStream(), deadlineNanos);
         ReleaseInfo info = parseReleaseJson(body);
         if (info == null || info.version.isEmpty()) return CheckResult.error("invalid release JSON");
         // v0.0.6: /releases/latest never returns a draft/prerelease normally; if a proxy or a
@@ -3782,11 +3857,19 @@ public final class AppUpdater {
    * it. GitHub answers 302 with {@code Location: https://github.com/WaraGe/PadRemote/releases/tag/v1.1.2}.
    */
   static String fetchLatestTag(String webLatestUrl) throws IOException {
+    return fetchLatestTag(webLatestUrl, UpdateCheck.deadline(System.nanoTime()));
+  }
+
+  /** v0.1.27: reads the tag only while the shared check deadline has budget left. */
+  static String fetchLatestTag(String webLatestUrl, long deadlineNanos) throws IOException {
     HttpURLConnection c = null;
     try {
+      int hopTimeout =
+          UpdateCheck.hopTimeoutMs(TIMEOUT_MS, UpdateCheck.remainingMs(deadlineNanos, System.nanoTime()));
+      if (hopTimeout <= 0) throw new IOException("timeout");
       c = (HttpURLConnection) new URL(webLatestUrl).openConnection();
-      c.setConnectTimeout(TIMEOUT_MS);
-      c.setReadTimeout(TIMEOUT_MS);
+      c.setConnectTimeout(hopTimeout);
+      c.setReadTimeout(hopTimeout);
       c.setRequestMethod("GET");
       c.setInstanceFollowRedirects(false);
       c.setRequestProperty("User-Agent", USER_AGENT);
@@ -3807,10 +3890,16 @@ public final class AppUpdater {
         // body. v0.0.6: scan incrementally with readHtmlTag so a 200 HTML release page larger
         // than 512 KB still yields the tag (the canonical link sits in <head>), without buffering
         // the whole page first.
+        // v0.1.27: re-fit the read limit to the remaining budget and check the deadline between
+        // reads so a slow drip page cannot run past the 16 s total check budget.
+        int bodyTimeout =
+            UpdateCheck.hopTimeoutMs(TIMEOUT_MS, UpdateCheck.remainingMs(deadlineNanos, System.nanoTime()));
+        if (bodyTimeout <= 0) throw new IOException("timeout");
+        c.setReadTimeout(bodyTimeout);
         InputStream in = c.getInputStream();
         String t;
         try {
-          t = readHtmlTag(in, MAX_HTML_BYTES);
+          t = readHtmlTagWithin(in, MAX_HTML_BYTES, deadlineNanos);
         } finally {
           in.close();
         }
@@ -3820,6 +3909,56 @@ public final class AppUpdater {
       throw new IOException("redirect HTTP " + code);
     } finally {
       if (c != null) c.disconnect();
+    }
+  }
+
+  /**
+   * v0.1.27 (SmoothOS v0.4.8 · PayCal v0.5.4 cross-patch): {@link #readHtmlTag(InputStream, int)}
+   * with the check deadline enforced between reads — a drip response that keeps trickling bytes
+   * is cut with {@code IOException("timeout")} once the budget is gone.
+   */
+  static String readHtmlTagWithin(InputStream in, int maxBytes, long deadlineNanos)
+      throws IOException {
+    if (in == null) return null;
+    return readHtmlTag(new DeadlineInputStream(in, deadlineNanos), maxBytes);
+  }
+
+  /** Wraps a response stream and throws {@code IOException("timeout")} once the deadline passed. */
+  private static final class DeadlineInputStream extends InputStream {
+    private final InputStream in;
+    private final long deadlineNanos;
+
+    DeadlineInputStream(InputStream in, long deadlineNanos) {
+      this.in = in;
+      this.deadlineNanos = deadlineNanos;
+    }
+
+    private void check() throws IOException {
+      if (UpdateCheck.expired(deadlineNanos, System.nanoTime())) {
+        throw new IOException("timeout");
+      }
+    }
+
+    @Override
+    public int read() throws IOException {
+      check();
+      return in.read();
+    }
+
+    @Override
+    public int read(byte[] b, int off, int len) throws IOException {
+      check();
+      return in.read(b, off, len);
+    }
+
+    @Override
+    public int available() throws IOException {
+      return in.available();
+    }
+
+    @Override
+    public void close() throws IOException {
+      in.close();
     }
   }
 
@@ -3924,7 +4063,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.26 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): the github.com release-download path
+   * v0.1.27 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): the github.com release-download path
    * after {@code /WaraGe/PadRemote/releases/download/} must be exactly {@code tag/asset} for one
    * of this project's own release assets: {@code v<ver>/PadRemote-<ver>.apk},
    * {@code v<ver>/PadRemote-<ver>.apk.sha256} or {@code v<ver>/PadRemote-pc-server.zip}
@@ -3939,7 +4078,7 @@ public final class AppUpdater {
     if (slash <= 0 || slash == rest.length() - 1 || rest.indexOf('/', slash + 1) >= 0) return false;
     String tag = rest.substring(0, slash);
     String asset = rest.substring(slash + 1);
-    // v0.1.26: same canonical v<ver> rule as fallbackRelease (no "V0.1.26", no stray spaces).
+    // v0.1.27: same canonical v<ver> rule as fallbackRelease (no "V0.1.27", no stray spaces).
     if (!canonicalReleaseTag(tag)) return false;
     String ver = normalizeVersion(tag);
     return asset.equals(APK_PREFIX + ver + APK_SUFFIX)
@@ -3989,13 +4128,13 @@ public final class AppUpdater {
       int port = u.getPort();
       if (port != -1 && port != 443) return false;
       if (host.equals("github.com")) {
-        // v0.1.26 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): bind the release path to exactly
+        // v0.1.27 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): bind the release path to exactly
         // <tag>/<asset> for this project's own assets — PadRemote-<ver>.apk, its .apk.sha256 and
         // PadRemote-pc-server.zip. The old prefix-only check admitted any file of any release.
         return releaseDownloadPath(path);
       }
       if (host.equals("api.github.com")) {
-        // v0.1.26 audit: only this repository's releases endpoints (e.g. releases/assets/<id>) —
+        // v0.1.27 audit: only this repository's releases endpoints (e.g. releases/assets/<id>) —
         // issues / other API paths are not update downloads.
         return (path.equals("/repos/" + REPO) || path.startsWith("/repos/" + REPO + "/"))
             && (path.equals("/repos/" + REPO + "/releases") || path.startsWith("/repos/" + REPO + "/releases/"));
@@ -4171,7 +4310,7 @@ public final class AppUpdater {
   }
 
   private static String megabytes(long bytes) {
-    // v0.1.26 audit: decimal MB (1,000,000 bytes) like formatBytes — the old 1,048,576 divisor
+    // v0.1.27 audit: decimal MB (1,000,000 bytes) like formatBytes — the old 1,048,576 divisor
     // printed binary-unit values under a "MB" label, against the user's decimal-only size rule.
     return String.format(Locale.ROOT, "%.1f", bytes / 1000000.0);
   }
@@ -4489,12 +4628,24 @@ public final class AppUpdater {
    * then fails with IOException("empty read") instead of silently returning a truncated body.
    */
   static String readText(InputStream in) throws IOException {
+    return readText(in, Long.MAX_VALUE);
+  }
+
+  /**
+   * v0.1.27 (SmoothOS v0.4.8 · PayCal v0.5.4 cross-patch): reads a response body while checking
+   * the check deadline between reads — once the budget is gone a slow drip response is cut with
+   * {@code IOException("timeout")}. {@link Long#MAX_VALUE} means no limit (the old behaviour).
+   */
+  static String readText(InputStream in, long deadlineNanos) throws IOException {
     try {
       ByteArrayOutputStream out = new ByteArrayOutputStream();
       byte[] buf = new byte[8 * 1024];
       int n;
       int zeroReads = 0;
-      while ((n = in.read(buf)) >= 0) {
+      while (true) {
+        if (UpdateCheck.expired(deadlineNanos, System.nanoTime())) throw new IOException("timeout");
+        n = in.read(buf);
+        if (n < 0) break;
         if (n == 0) {
           if (++zeroReads >= MAX_ZERO_READS) throw new IOException("empty read");
           continue;

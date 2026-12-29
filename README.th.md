@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- เวอร์ชันล่าสุด: **v0.1.26** (`versionCode 36`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.26.apk`, `PadRemote-0.1.26.apk.sha256`, `PadRemote-pc-server.zip`
+- เวอร์ชันล่าสุด: **v0.1.27** (`versionCode 37`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.27.apk`, `PadRemote-0.1.27.apk.sha256`, `PadRemote-pc-server.zip`
 - ลายนิ้วมือใบรับรองที่ใช้ลงนาม (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3 เท่านั้น)
-- การเปลี่ยนแปลง v0.1.26: **ขยายประวัติการตรวจสอบ [รายละเอียด]/[ย่อ] (ข้อความสาเหตุที่มาสก์แล้ว·ขั้นตอนถัดไป)** · **สรุปจำนวนสาเหตุที่ล้มเหลวหนึ่งบรรทัด · เวลาตรวจสอบสำเร็จล่าสุด** · **คำแนะนำขั้นตอนถัดไปสำหรับออฟไลน์·HTTP 403·หมดเวลา** · **[คัดลอก]/[แชร์] ข้อมูลวินิจฉัย (ACTION_SEND, fallback คลิปบอร์ด, ไม่มีสิทธิ์ใหม่)** · **ตรวจ digest เฉพาะ sha256: หรือ 64-hex · JSON ลึก 64 · cross-patch แท็ก v มาตรฐาน** — [CHANGELOG.md](CHANGELOG.md) · ยังคงช่องรหัสจับคู่ 6 หลัก
+- การเปลี่ยนแปลง v0.1.27: **ชิปตัวกรองประวัติการตรวจสอบ ทั้งหมด/สำเร็จ/ล้มเหลว พร้อมจำนวน (ซ่อนเมื่อ 0 รายการ รีเซ็ตเป็นทั้งหมดเมื่อล้าง คงอยู่หลังหมุนจอ)** · **งบเวลารวม 16 วินาทีสำหรับการตรวจสอบอัปเดต (`UpdateCheck.TOTAL_MS = 16000`) · ลดงบเวลาที่เหลือต่อฮอป · บล็อก `setConnectTimeout(0)`** · **ตัวแยกบรรทัด `.sha256` แบบเข้มงวด (ปฏิเสธแฮชต่างกัน 2 ตัว·แฮชฝังในชื่อไฟล์·65-hex)** · **ล้าง `open.*`/`help.*` pref ที่กำพร้า/เสียหายของแอกคอร์เดียน** · **แก้การแสดง "เวอร์ชันล่าสุด" ผิดจาก latest ค้างหลังตรวจล้มเหลว** — [CHANGELOG.md](CHANGELOG.md) · ยังคงช่องรหัสจับคู่ 6 หลัก
 
 </div>
 
@@ -30,7 +30,7 @@
 เปิด QR/URL (`http://<PC IP>:8765/?token=...`) ใน Safari → **แชร์ → เพิ่มไปยังหน้าจอโฮม**
 
 ### 3) Android (OPD2515 ฯลฯ)
-ติดตั้ง `PadRemote-0.1.26.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
+ติดตั้ง `PadRemote-0.1.27.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
 
 ### 1. แทร็กแพด
 <div align="left">
@@ -134,7 +134,7 @@
 # Android (JDK 17 + Android SDK 35 build-tools 35.0.0 ไม่ใช้ Gradle)
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# ทดสอบ (JVM 8,472 รายการ + Python 404 ชุดทดสอบ)
+# ทดสอบ (JVM 8,677 รายการ + Python 404 ชุดทดสอบ)
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # รันเซิร์ฟเวอร์ PC อย่างเดียว (สำหรับพัฒนา; บนเครื่องที่ไม่ใช่ Windows การควบคุมจะตอบ 501)

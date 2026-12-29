@@ -1009,6 +1009,49 @@ final class Views {
     return t;
   }
 
+  /**
+   * v0.1.27 (PadCTS v1.3.9 cross-patch): selectable capsule filter chip — 48 dp touch target, 8 dp
+   * gap, selected state filled with op_primary_container + 2 dp op_primary stroke, unselected the
+   * choice fill/stroke. TalkBack reads a selected chip as "{label}, 선택됨" (a11y_chip_selected).
+   */
+  static TextView filterChip(Context c, String label, boolean selected, Runnable onClick) {
+    TextView t = new TextView(c);
+    t.setText(label);
+    t.setTextSize(CAPTION);
+    t.setTypeface(medium());
+    t.setTextColor(color(c, selected ? R.color.op_primary : R.color.op_text));
+    GradientDrawable bg = new GradientDrawable();
+    bg.setCornerRadius(dp(c, 999));
+    int stroke2 = Math.max(1, dp(c, UiSpec.BAR_PADDING) / 2);
+    if (selected) {
+      bg.setColor(color(c, R.color.op_primary_container));
+      bg.setStroke(stroke2, color(c, R.color.op_primary));
+    } else {
+      bg.setColor(color(c, R.color.op_choice_fill));
+      bg.setStroke(Math.max(1, dp(c, 1)), color(c, R.color.op_choice_stroke));
+    }
+    t.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf(color(c, R.color.op_outline)),
+            bg,
+            rounded(c, 0xffffffff, 999)));
+    t.setPadding(dp(c, 16), dp(c, 8), dp(c, 16), dp(c, 8));
+    t.setMinHeight(dp(c, UiSpec.TOUCH_MIN));
+    t.setMinimumHeight(dp(c, UiSpec.TOUCH_MIN));
+    t.setMinWidth(dp(c, UiSpec.TOUCH_MIN));
+    t.setGravity(Gravity.CENTER);
+    t.setClickable(true);
+    t.setFocusable(true);
+    t.setSelected(selected);
+    t.setContentDescription(
+        selected ? Lang.f("a11y_chip_selected", label) : label);
+    t.setOnClickListener(v -> onClick.run());
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+    p.setMargins(0, dp(c, UiSpec.GROUP_GAP) / 2, dp(c, 8), 0);
+    t.setLayoutParams(p);
+    return t;
+  }
+
   /** v0.1.0: chip container that wraps its children onto new rows at the available width. */
   static ViewGroup chipFlow(Context c) {
     return new FlowLayout(c);
@@ -1060,6 +1103,9 @@ final class Views {
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
       int available = Math.max(0, r - l - getPaddingLeft() - getPaddingRight());
+      // v0.1.27 audit (PadCTS v1.3.9 parity): mirror the chip flow in RTL so Arabic/Hebrew style
+      // layout directions do not draw chips from the wrong edge.
+      boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
       int x = 0;
       int y = getPaddingTop();
       int rowHeight = 0;
@@ -1074,7 +1120,8 @@ final class Views {
           y += rowHeight;
           rowHeight = 0;
         }
-        int left = getPaddingLeft() + x + lp.leftMargin;
+        int left = rtl ? r - getPaddingRight() - x - lp.rightMargin - child.getMeasuredWidth()
+            : getPaddingLeft() + x + lp.leftMargin;
         int top = y + lp.topMargin;
         child.layout(left, top, left + child.getMeasuredWidth(), top + child.getMeasuredHeight());
         x += cw;
@@ -1163,6 +1210,16 @@ final class Views {
     return box;
   }
 
+  /** v0.1.27: guarded getAll() snapshot — a damaged prefs file that makes getAll() throw falls back to an empty snapshot. */
+  static java.util.Map<String, ?> prefSnapshot(android.content.SharedPreferences prefs) {
+    if (prefs == null) return java.util.Collections.emptyMap();
+    try {
+      return prefs.getAll();
+    } catch (RuntimeException e) {
+      return java.util.Collections.emptyMap();
+    }
+  }
+
   /** Collapsible section; its open/closed state is remembered under the given key. */
   static LinearLayout disclosure(
       LinearLayout parent, String title, String key, boolean openByDefault) {
@@ -1188,13 +1245,10 @@ final class Views {
     row.addView(chevron);
     LinearLayout content = new LinearLayout(c);
     content.setOrientation(LinearLayout.VERTICAL);
-    // v0.1.2: read through getAll() + SafePrefs so a wrong-typed stored value falls back to
-    // the default instead of throwing ClassCastException while building the page.
-    boolean open = openByDefault;
-    try {
-      open = SafePrefs.of(prefs.getAll()).getBoolean(pref, openByDefault);
-    } catch (RuntimeException ignored) {
-    }
+    // v0.1.2/v0.1.27: read through getAll() + AccordionPrefs.bool so a wrong-typed stored value
+    // falls back to the default instead of throwing ClassCastException while building the page.
+    boolean open =
+        AccordionPrefs.bool(prefSnapshot(prefs), pref, openByDefault);
     content.setVisibility(open ? View.VISIBLE : View.GONE);
     chevron.setRotation(open ? 180 : 0);
     row.setContentDescription(
@@ -1206,7 +1260,14 @@ final class Views {
           chevron.animate().rotation(show ? 180 : 0).setDuration(150).start();
           row.setContentDescription(
               show ? Lang.f("a11y_expanded", title) : Lang.f("a11y_collapsed", title));
-          prefs.edit().putBoolean(pref, show).apply();
+          // v0.1.27: only the known section keys are persisted, inside a RuntimeException guard so
+          // a broken prefs store cannot crash the tap.
+          if (AccordionPrefs.isKnownPref(pref)) {
+            try {
+              prefs.edit().putBoolean(pref, show).apply();
+            } catch (RuntimeException ignored) {
+            }
+          }
         });
     LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
     rp.setMargins(0, dp(c, UiSpec.GROUP_GAP), 0, 0);

@@ -62,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.26 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.27 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -310,6 +310,9 @@ public final class MainActivity extends Activity {
   protected void onCreate(Bundle state) {
     super.onCreate(state);
     Languages.apply(this);
+    // v0.1.27 (PadFont v1.3.7 · PadCTS v1.3.9 cross-patch): drop orphan / damaged open.*/help.*
+    // accordion prefs once at start — lang, theme, update and other ui prefs stay untouched.
+    cleanOrphanAccordionPrefs();
     lastFontScale = getResources().getConfiguration().fontScale;
     lastDensity = getResources().getDisplayMetrics().density;
     if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
@@ -4083,7 +4086,7 @@ public final class MainActivity extends Activity {
   }
 
   private void buildPowerCard(LinearLayout page) {
-    // v0.1.26: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
+    // v0.1.27: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
     // on the main remote surface.
     LinearLayout card = Views.disclosure(page, Lang.t("more_details"), "media_power", false);
     LinearLayout r1 = hrow(card, 0);
@@ -4181,7 +4184,7 @@ public final class MainActivity extends Activity {
     name.setTypeface(Views.medium());
     name.setTextColor(ink(R.color.op_text));
     name.setSingleLine(false);
-    // v0.1.26: 3 lines instead of clipping a long Thai/Russian title at large font scales.
+    // v0.1.27: 3 lines instead of clipping a long Thai/Russian title at large font scales.
     name.setMaxLines(3);
     name.setEllipsize(TextUtils.TruncateAt.END);
     final String subText = subtitle == null ? "" : subtitle;
@@ -4286,6 +4289,11 @@ public final class MainActivity extends Activity {
       String latest = UpdateCenter.latestVersion(this);
       if (UpdateCenter.available(this) && !latest.isEmpty()) {
         return Lang.f("grp_update_new", "v" + latest);
+      }
+      // v0.1.27: after a failed check the subtitle says so instead of pretending the current
+      // version is the latest state.
+      if (UpdateCenter.lastCheckedMs(this) > 0L && !UpdateCenter.lastCheckOk(this)) {
+        return Lang.f("grp_update_failed", UpdateCenter.currentVersion(this));
       }
       return "v" + UpdateCenter.currentVersion(this);
     }
@@ -5827,9 +5835,9 @@ public final class MainActivity extends Activity {
     final boolean hasNewer = UpdateCenter.available(this) && !latest.isEmpty();
     final String pending = UpdateCenter.pendingApk(this);
     final String pendingSha = pending.isEmpty() ? "" : UpdateCenter.pendingSha(this);
-    // v0.1.26 pref hygiene (NextStop v0.1.26 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch):
+    // v0.1.27 pref hygiene (NextStop v0.1.27 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch):
     // update_notes_open / update_sha_open belong to one newer version / one pending APK file.
-    // The pure AppUpdater.toggleHygiene decides; legacy v0.1.21–v0.1.26 key names are dropped.
+    // The pure AppUpdater.toggleHygiene decides; legacy v0.1.21–v0.1.27 key names are dropped.
     UpdateCenter.hygieneUpdatePrefs(
         this,
         hasNewer,
@@ -5840,27 +5848,64 @@ public final class MainActivity extends Activity {
     if (last <= 0L) {
       Views.body(card, Lang.t("update_never_checked"));
     } else {
+      // v0.1.27 (PayCal v0.5.4 · PadFont v1.3.7 · PadCTS v1.3.8 cross-patch): when the last check
+      // failed, never print "최신 버전입니다" from a latest version left over by an earlier
+      // successful check — the failure and its classified reason come first.
+      final boolean lastOk = UpdateCenter.lastCheckOk(this);
       if (hasNewer) {
         Views.body(card, Lang.f("update_available", "v" + latest, cur));
+      } else if (lastOk && !latest.isEmpty()) {
+        Views.body(card, Lang.f("update_up_to_date", cur));
+      } else if (!lastOk || !err.isEmpty()) {
+        Views.body(card, Lang.f("update_failed", cleanUpdateError(err)));
       } else if (!latest.isEmpty()) {
         Views.body(card, Lang.f("update_up_to_date", cur));
-      } else if (!err.isEmpty()) {
-        Views.body(card, Lang.f("update_failed", err));
       }
       Views.caption(card, Lang.f("update_last_checked", formatCheckTime(last)));
     }
-    // v0.1.26 (SmoothOS v0.4.5 · PayCal v0.4.9 cross-patch): the last three check results —
+    // v0.1.27 (SmoothOS v0.4.5 · PayCal v0.4.9 cross-patch): the last three check results —
     // success/failure, time and a cleaned failure reason — so a flaky connection is visible.
-    // v0.1.26 (NextStop v0.1.26 cross-patch): the reason is classified (오프라인 · 시간 초과 ·
+    // v0.1.27 (NextStop v0.1.27 cross-patch): the reason is classified (오프라인 · 시간 초과 ·
     // HTTP 403 …) and a [기록 비우기] button clears the stored history after a count confirm.
-    // v0.1.26: [상세 보기] expands each failure to its redacted raw reason and next step, the
+    // v0.1.27: [상세 보기] expands each failure to its redacted raw reason and next step, the
     // card adds a failure-reason count summary, the last successful check time, a next-step
     // callout for the newest failure and [진단 복사]/[진단 공유] (ACTION_SEND, clipboard fallback).
     List<UpdateHistory.Record> checkHistory = UpdateCenter.checkHistory(this);
     final boolean historyOpen = UpdateCenter.historyExpanded(this);
+    // v0.1.27: no history means no chips — drop the filter pref so the next check starts from 전체
+    // (the same reset [기록 비우기] does through UpdateCenter.clearCheckHistory).
+    if (checkHistory.isEmpty()) {
+      UpdateCenter.clearHistoryFilter(this);
+    }
     if (!checkHistory.isEmpty()) {
       Views.caption(card, Lang.f("update_history_title", checkHistory.size()));
-      for (UpdateHistory.Record rec : checkHistory) {
+      // v0.1.27 (PadCTS v1.3.9 cross-patch): 전체/성공/실패 filter chips with counts — shown only
+      // while there is history, kept in the update prefs across rotation / theme / language
+      // changes and reset to 전체 when the history is cleared. They wrap onto a second line in a
+      // 360 dp window through Views.chipFlow (48 dp touch, 8 dp gap).
+      final String currentFilter = UpdateCenter.historyFilter(this);
+      ViewGroup filterRow = Views.chipFlow(this);
+      for (String f : UpdateHistory.FILTERS) {
+        filterRow.addView(
+            Views.filterChip(
+                this,
+                UpdateHistory.filterChipLabel(f, checkHistory),
+                f.equals(currentFilter),
+                () -> {
+                  if (f.equals(UpdateCenter.historyFilter(this))) return;
+                  UpdateCenter.setHistoryFilter(this, f);
+                  render();
+                }));
+      }
+      LinearLayout.LayoutParams filterParams = new LinearLayout.LayoutParams(-1, -2);
+      filterParams.setMargins(0, Views.dp(this, UiSpec.GROUP_GAP), 0, 0);
+      card.addView(filterRow, filterParams);
+      List<UpdateHistory.Record> shownHistory =
+          UpdateHistory.filter(checkHistory, currentFilter);
+      if (shownHistory.isEmpty()) {
+        Views.caption(card, UpdateHistory.emptyFilterText(currentFilter));
+      }
+      for (UpdateHistory.Record rec : shownHistory) {
         String histLine =
             (rec.ok ? Lang.t("update_hist_ok") : Lang.t("update_hist_fail"))
                 + " \u00b7 "
@@ -6106,7 +6151,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.26: the [진단 복사]/[진단 공유] report body — app version, last check, last successful
+   * v0.1.27: the [진단 복사]/[진단 공유] report body — app version, last check, last successful
    * check and the up to three history lines (redacted raw reasons + next steps). No token or PC
    * address is passed to the builder.
    */
@@ -6119,13 +6164,13 @@ public final class MainActivity extends Activity {
         UpdateCenter.checkHistory(this));
   }
 
-  /** v0.1.26: [진단 복사] — copies the update-check diagnostics; a failed copy shows the failure toast. */
+  /** v0.1.27: [진단 복사] — copies the update-check diagnostics; a failed copy shows the failure toast. */
   private void copyUpdateDiagnostics(Button b) {
     copyFromButton(b, updateDiagnosticText(), Lang.t("update_diag_copied_toast"));
   }
 
   /**
-   * v0.1.26 (PayCal v0.5.2 cross-patch): [진단 공유] — shares the same text through the system
+   * v0.1.27 (PayCal v0.5.2 cross-patch): [진단 공유] — shares the same text through the system
    * share sheet (ACTION_SEND, text/plain, no new permission). When the share sheet cannot be
    * opened, the text is copied to the clipboard instead and the toast says which happened
    * ({@link UpdateHistory#shareFallbackMessage(boolean)}).
@@ -6146,7 +6191,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.26 (NextStop v0.1.26 cross-patch): maps a cleaned check failure to its short 6-language
+   * v0.1.27 (NextStop v0.1.27 cross-patch): maps a cleaned check failure to its short 6-language
    * label (오프라인 · 시간 초과 · HTTP 403 · HTTP code · 보안 연결 실패 · 응답 형식 오류 ·
    * 리다이렉트 차단). "" when the reason is not classified.
    */
@@ -6172,7 +6217,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.26: [기록 비우기] — clears only the stored check history after a dialog that names the
+   * v0.1.27: [기록 비우기] — clears only the stored check history after a dialog that names the
    * count (the shared glass dialog, no new dialog builder). The last result and a pending APK
    * stay.
    */
@@ -6202,7 +6247,34 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.26 audit: a successful check clears a previous failure callout (a quiet automatic retry
+   * v0.1.27 (PadFont v1.3.7 cross-patch): classified, never-empty failure text for the card status
+   * line and the update_failed notices — the failure class label (오프라인 · 시간 초과 · HTTP 403 …)
+   * or the cleaned reason, and "알 수 없는 오류" (update_error_unknown) when even that is empty.
+   */
+  private String cleanUpdateError(final String rawError) {
+    String reason = UpdateHistory.reasonLabel(rawError);
+    return reason.isEmpty() ? Lang.t("update_error_unknown") : reason;
+  }
+
+  /**
+   * v0.1.27 (PadFont v1.3.7 · PadCTS v1.3.9 cross-patch): removes accordion state left over from
+   * removed sections (or a damaged non-Boolean value under a real key) — only open.* / help.* keys
+   * outside the AccordionPrefs.KEYS whitelist; lang, theme, update and other prefs are untouched.
+   */
+  private void cleanOrphanAccordionPrefs() {
+    try {
+      android.content.SharedPreferences p = getSharedPreferences("ui", MODE_PRIVATE);
+      java.util.List<String> stale = AccordionPrefs.staleKeys(Views.prefSnapshot(p));
+      if (stale.isEmpty()) return;
+      android.content.SharedPreferences.Editor ed = p.edit();
+      for (String k : stale) ed.remove(k);
+      ed.apply();
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /**
+   * v0.1.27 audit: a successful check clears a previous failure callout (a quiet automatic retry
    * used to leave "업데이트를 확인하지 못했어요" on the update card) and forgets a retry target
    * whose version is no longer the latest.
    */
@@ -6253,7 +6325,7 @@ public final class MainActivity extends Activity {
           updateBusy = false;
           updateBusyText = "";
           if (!ok) {
-            updateNotice = Lang.f("update_failed", UpdateHistory.sanitizeError(error));
+            updateNotice = Lang.f("update_failed", cleanUpdateError(error));
             updateNoticeError = true;
             render();
           } else {
@@ -6290,7 +6362,7 @@ public final class MainActivity extends Activity {
           updateBusy = false;
           updateBusyText = "";
           if (!ok || release == null) {
-            updateNotice = Lang.f("update_failed", UpdateHistory.sanitizeError(error));
+            updateNotice = Lang.f("update_failed", cleanUpdateError(error));
             updateNoticeError = true;
             render();
           } else {
@@ -6392,7 +6464,7 @@ public final class MainActivity extends Activity {
     updateBusy = false;
     updateBusyText = "";
     if (!ok) {
-      updateNotice = Lang.f("update_failed", UpdateHistory.sanitizeError(error));
+      updateNotice = Lang.f("update_failed", cleanUpdateError(error));
       updateNoticeError = true;
       render();
     } else {
