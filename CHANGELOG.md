@@ -10,7 +10,7 @@ PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [READM
 - 버전: `versionName="0.1.33"` · `versionCode="43"` (versionCode 43) · `RemoteProtocol.VERSION 0.1.33` · User-Agent `PadRemote/0.1.33`
 - 서명: 기존 `/workspace/padremote-keystore/padremote-release.jks` (RSA 2048, v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`)
 - 권한: 정확히 4개(`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) — 추가 0, `CAMERA` 없음
-- APK: `PadRemote-0.1.33.apk` · 1,003,852 bytes (1,003.85 KB = 1.00 MB) · SHA-256 `18ab0d66d9d109693a87f8d35732a2a32da1bc026dd2b7644d4187c5c9bff025`
+- APK: `PadRemote-0.1.33.apk` · 1,003,852 bytes (1,003.85 KB = 1.00 MB) · SHA-256 `0747d88fe14a9942f966165719224ce1b5437cab92a691042b89a6324f53a466`
 - PC 서버 zip: `PadRemote-pc-server.zip` · 233,164 bytes (233.16 KB = 0.23 MB) · SHA-256 `238f2314e873abaf754ca53437d013177c93dd5317bc22a39d7b5dada6907c25`
 - 릴리스: https://github.com/WaraGe/PadRemote/releases/tag/v0.1.33
 
@@ -51,7 +51,7 @@ PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [READM
 - `RemoteProtocol.VERSION 0.1.33`, `AppUpdater.USER_AGENT PadRemote/0.1.33`, manifest `versionCode 43`/`versionName 0.1.33`, `padremote_core.py VERSION 0.1.33`, `sw.js` 캐시 `padremote-v0.1.33`, `APP_VERSION 0.1.33`. 권한 4개·기존 서명키(v3-only) 유지.
 - 6개 언어 README · `pc-server/README.md`(`## v0.1.33 additions`) · `docs/releases/v0.1.33.md` · 이 항목. Lang 키 17개 추가(6개 언어).
 - 테스트: JVM **9,798체크** (v0.1.32 9,520 → +278 · `releaseV0133Invariants`) + Python **417테스트** (+2 · `V0133ReleaseDocsTests`) 전체 통과. `apksigner verify`: v3-only(인증서 SHA-256 `f6f996…19d2`), `zipalign -c 4` OK, `aapt dump badging`: versionCode 43 / versionName 0.1.33 / 권한 4개.
-- 라이브 `AppUpdater`(실제 GitHub): `fetchLatest()` ok=true **707 ms** · tag `v0.1.33` · `isNewer("0.1.32","0.1.33")=true` · 실제 GitHub 302 `Location` **949자**(`release-assets.githubusercontent.com`) `isAllowedDownloadUrl=true` · `downloadBytes` 1,003,852 B **255 ms** SHA-256 일치 · `downloadToPartFile` attempts=1/retryCalls=0/**62** 이벤트/**155 ms** · commit dest 1,003,852 B partLeft=false actualShaMatches=true · mismatchCommit=`sha_mismatch` actualOutMatches=true · `announceBucket` known 0/5/9/10=0/5/9/10·unknown 0/1/64 · `detailTitle`=`다운로드 실패 상세 · SHA-256 불일치` · `detailMessage` SHA 요약 줄=`SHA 기대 a1b2c3d4… · 실제 9f8e7d6c…` · `DownloadHistory` shaWant/shaGot 왕복 · `releases/latest` → `v0.1.33` · 공개 URL 다운로드 200·1,003,852 B·0.24 s·SHA 일치·`sha256sum -c` OK.
+- 라이브 `AppUpdater`(실제 GitHub): `fetchLatest()` ok=true **664 ms** · tag `v0.1.33` · `isNewer("0.1.32","0.1.33")=true` · 실제 GitHub 302 `Location` **955자**(`release-assets.githubusercontent.com`) `isAllowedDownloadUrl=true` · `downloadBytes` 1,003,852 B **146 ms** SHA-256 일치 · `downloadToPartFile` attempts=1/retryCalls=0/**62** 이벤트/**151 ms** · commit dest 1,003,852 B partLeft=false actualShaMatches=true · mismatchCommit=`sha_mismatch` actualOutMatches=true · `announceBucket` known 0/5/9/10=0/5/9/10·unknown 0/1/64 · `detailTitle`=`다운로드 실패 상세 · SHA-256 불일치` · `detailMessage` SHA 요약 줄=`SHA 기대 a1b2c3d4… · 실제 9f8e7d6c…` · `DownloadHistory` shaWant/shaGot 왕복 · `releases/latest` → `v0.1.33` · 공개 URL 다운로드 200·1,003,852 B·0.43 s·SHA 일치·`sha256sum -c` OK.
 
 ## 변경점 (v0.1.32) — 진행률 불변 스냅샷 · 가로 진행 막대 · 다운로드 기록 3건 · Bearer 이중 마스킹 정규화 · 심층 감사 (42번째 릴리스)
 
