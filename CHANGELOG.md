@@ -51,7 +51,7 @@ PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [READM
 - 6개 언어 README · `pc-server/README.md`의 `## v0.1.30 additions` · 이 항목 · `CHANGELOG.md` 갱신. Lang 키 5개 추가(`update_diag_subject`, `update_diag_header`, `update_filter_state`, `share_no_app_copied`, `share_unavailable_failed`).
 - 테스트: JVM **8,969체크**(+90) + Python **408테스트**(+4) PASS (기준 v0.1.29: JVM 8,879 · Python 404).
 - `apksigner verify --verbose --print-certs`: v3-only `true` (v1/v2/v3.1/v4 false), 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`. `zipalign -c 4` 통과. `aapt dump badging`: `dev.warage.padremote` · versionCode `40` · versionName `0.1.30` · 권한 4개(`CAMERA` 없음).
-- 라이브 `AppUpdater` 검증 값은 릴리스 직후 이 문서와 CHANGELOG에 기록합니다(0.1.29 → v0.1.30, 실제 GitHub 302 `Location` 통과 포함).
+- 라이브 검증: `fetchLatest()` ok·tag `v0.1.30`·619/362 ms(16,000 ms 예산 안)·`isNewer("0.1.29","0.1.30")=true`·실제 GitHub 302 `Location` 953자(`release-assets.githubusercontent.com`) `isAllowedDownloadUrl=true`·`downloadBytes` 987,468 B 121 ms SHA 일치·스트리밍 `downloadToPartFile` `ok`·`attempts=1`·`retryCalls=0`·61 이벤트·38 ms·`commitVerifiedPart` 성공·`.part` 미잔존·한국어 공유 실측(`PadRemote v0.1.30 진단`·`필터 선택: 실패 1`·`공유 앱이 없어 복사했습니다`·머리말 줄)·확인 기록 5건 `전체 5|성공 4|실패 1`.
 
 ## 변경점 (v0.1.29) — 다운로드 전체 3분 시간 예산 · 재시도 1/2 안내 · [다운로드 취소] · 토큰 마스킹 · (16초 예산) 라벨 · 진단 확인 요약 · 확인 슬롯 보호 · 심층 감사 (39번째 릴리스)
 
