@@ -851,7 +851,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             pair_block = """<section class="setup-pair" id="pairCodePanel">
     <p class="setup-label">6자리 페어링 코드 · 2분·1회용</p>
     <p class="setup-code" id="pairCode" aria-label="6자리 페어링 코드">%(code)s</p>
-    <p class="setup-note">Android 앱 <b>연결 · 설정 → PC 연결</b>의 토큰 칸에 이 6자리 코드를 입력하고 <b>연결</b>을 누르면 자동으로 페어링돼요. iPhone Safari PWA의 PC 연결 카드에서도 같은 6자리 코드를 넣거나(QR 스캔을 지원하는 브라우저는 위 QR을 스캔) 페어링할 수 있어요. 2분이 지나거나 한 번 쓰면 만료되고, 5회 틀리면 새 코드가 필요해요.</p>
+    <p class="setup-note">Android 앱 <b>연결 · 설정 → PC 연결</b>의 토큰 칸에 이 6자리 코드를 입력하고 <b>연결</b>을 누르면 자동으로 페어링돼요. iPhone Safari PWA의 PC 연결 카드에서도 같은 6자리 코드를 넣거나(QR 스캔을 지원하는 브라우저는 위 QR을 스캔) 페어링할 수 있어요. 평문 http:// LAN 주소에서는 브라우저가 카메라를 막으므로 PWA에서도 같은 6자리 코드를 입력해요. 2분이 지나거나 한 번 쓰면 만료되고, 5회 틀리면 새 코드가 필요해요.</p>
     <p class="setup-note" id="pairTimer" role="timer" aria-live="off">남은 시간 2:00</p>
     <button class="setup-copy" type="button" id="pairNew">새 6자리 코드 받기</button>
   </section>""" % {"code": esc(code)}

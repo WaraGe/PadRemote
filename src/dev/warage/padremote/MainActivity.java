@@ -62,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.24 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.25 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -4083,7 +4083,7 @@ public final class MainActivity extends Activity {
   }
 
   private void buildPowerCard(LinearLayout page) {
-    // v0.1.24: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
+    // v0.1.25: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
     // on the main remote surface.
     LinearLayout card = Views.disclosure(page, Lang.t("more_details"), "media_power", false);
     LinearLayout r1 = hrow(card, 0);
@@ -4181,7 +4181,7 @@ public final class MainActivity extends Activity {
     name.setTypeface(Views.medium());
     name.setTextColor(ink(R.color.op_text));
     name.setSingleLine(false);
-    // v0.1.24: 3 lines instead of clipping a long Thai/Russian title at large font scales.
+    // v0.1.25: 3 lines instead of clipping a long Thai/Russian title at large font scales.
     name.setMaxLines(3);
     name.setEllipsize(TextUtils.TruncateAt.END);
     final String subText = subtitle == null ? "" : subtitle;
@@ -5824,13 +5824,23 @@ public final class MainActivity extends Activity {
     long last = UpdateCenter.lastCheckedMs(this);
     String latest = UpdateCenter.latestVersion(this);
     String err = UpdateCenter.lastError(this);
-    // v0.1.24 pref hygiene: notes / SHA-256 expand states belong to one version / pending APK.
-    UpdateCenter.syncNotesToggle(
-        this, (UpdateCenter.available(this) && !latest.isEmpty()) ? latest : "");
+    final boolean hasNewer = UpdateCenter.available(this) && !latest.isEmpty();
+    final String pending = UpdateCenter.pendingApk(this);
+    final String pendingSha = pending.isEmpty() ? "" : UpdateCenter.pendingSha(this);
+    // v0.1.25 pref hygiene (NextStop v0.1.26 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch):
+    // update_notes_open / update_sha_open belong to one newer version / one pending APK file.
+    // The pure AppUpdater.toggleHygiene decides; legacy v0.1.21–v0.1.25 key names are dropped.
+    UpdateCenter.hygieneUpdatePrefs(
+        this,
+        hasNewer,
+        latest,
+        hasNewer && AppUpdater.notesCollapsible(UpdateCenter.latestBody(this)),
+        pending,
+        !pendingSha.isEmpty());
     if (last <= 0L) {
       Views.body(card, Lang.t("update_never_checked"));
     } else {
-      if (UpdateCenter.available(this) && !latest.isEmpty()) {
+      if (hasNewer) {
         Views.body(card, Lang.f("update_available", "v" + latest, cur));
       } else if (!latest.isEmpty()) {
         Views.body(card, Lang.f("update_up_to_date", cur));
@@ -5839,8 +5849,10 @@ public final class MainActivity extends Activity {
       }
       Views.caption(card, Lang.f("update_last_checked", formatCheckTime(last)));
     }
-    // v0.1.24 (SmoothOS v0.4.5 · PayCal v0.4.9 cross-patch): the last three check results —
+    // v0.1.25 (SmoothOS v0.4.5 · PayCal v0.4.9 cross-patch): the last three check results —
     // success/failure, time and a cleaned failure reason — so a flaky connection is visible.
+    // v0.1.25 (NextStop v0.1.26 cross-patch): the reason is classified (오프라인 · 시간 초과 ·
+    // HTTP 403 …) and a [기록 비우기] button clears the stored history after a count confirm.
     List<UpdateHistory.Record> checkHistory = UpdateCenter.checkHistory(this);
     if (!checkHistory.isEmpty()) {
       Views.caption(card, Lang.f("update_history_title", checkHistory.size()));
@@ -5849,9 +5861,16 @@ public final class MainActivity extends Activity {
             (rec.ok ? Lang.t("update_hist_ok") : Lang.t("update_hist_fail"))
                 + " \u00b7 "
                 + formatCheckTime(rec.atMs);
-        if (rec.hasError()) histLine += " \u2014 " + rec.error;
+        if (rec.hasError()) {
+          String why = failureReasonText(rec.error);
+          histLine += " \u2014 " + (why.isEmpty() ? rec.error : why);
+        }
         Views.caption(card, "\u2022 " + histLine);
       }
+      LinearLayout histRow = Views.actions(card);
+      Button clearHistory =
+          Views.button(histRow, Lang.t("update_history_clear_btn"), this::confirmClearCheckHistory);
+      clearHistory.setContentDescription(Lang.f("update_history_clear_a11y", checkHistory.size()));
     }
 
     // v0.1.20 (PadCTS v1.3.0 parity): latest release-notes summary (AppUpdater.summarizeLine) and
@@ -5860,7 +5879,7 @@ public final class MainActivity extends Activity {
     // and expand on request through AppUpdater.notesCollapsible / notesFull; the open state is
     // kept in the update prefs so a re-render or language switch keeps it. The installed
     // signing-key fingerprint is shown as a short 8…6 hex summary.
-    if (UpdateCenter.available(this) && !latest.isEmpty()) {
+    if (hasNewer) {
       String body = UpdateCenter.latestBody(this);
       boolean collapsible = AppUpdater.notesCollapsible(body);
       if (!collapsible) UpdateCenter.clearNotesOpen(this);
@@ -5889,14 +5908,9 @@ public final class MainActivity extends Activity {
       }
     }
 
-    String pending = UpdateCenter.pendingApk(this);
-    // v0.1.24 pref hygiene: the pending APK's SHA-256 expand state is cleared when the file is
-    // gone / changed or its stored digest is not a verified 64-hex value.
-    UpdateCenter.syncShaToggle(
-        this, pending, !pending.isEmpty() && !UpdateCenter.pendingSha(this).isEmpty());
     if (!pending.isEmpty()) {
       Views.caption(card, Lang.f("update_ready_caption", pending));
-      String sha = UpdateCenter.pendingSha(this);
+      String sha = pendingSha;
       if (sha != null && !sha.isEmpty()) {
         // v0.1.22 (PayCal v0.4.8 / PadCTS v1.3.3 cross-patch): the full 64-hex SHA-256 is
         // collapsed by default — the caption shows the short 8…6 form and a
@@ -6038,6 +6052,54 @@ public final class MainActivity extends Activity {
     }
   }
 
+  /**
+   * v0.1.25 (NextStop v0.1.26 cross-patch): maps a cleaned check failure to its short 6-language
+   * label (오프라인 · 시간 초과 · HTTP 403 · HTTP code · 보안 연결 실패 · 응답 형식 오류 ·
+   * 리다이렉트 차단). "" when the reason is not classified.
+   */
+  private String failureReasonText(final String rawError) {
+    switch (UpdateHistory.failureClass(rawError)) {
+      case UpdateHistory.FAIL_OFFLINE:
+        return Lang.t("update_fail_offline");
+      case UpdateHistory.FAIL_TIMEOUT:
+        return Lang.t("update_fail_timeout");
+      case UpdateHistory.FAIL_HTTP_403:
+        return Lang.t("update_fail_http403");
+      case UpdateHistory.FAIL_HTTP:
+        return Lang.f("update_fail_http", String.valueOf(UpdateHistory.httpStatus(rawError)));
+      case UpdateHistory.FAIL_TLS:
+        return Lang.t("update_fail_tls");
+      case UpdateHistory.FAIL_FORMAT:
+        return Lang.t("update_fail_format");
+      case UpdateHistory.FAIL_REDIRECT:
+        return Lang.t("update_fail_redirect");
+      default:
+        return "";
+    }
+  }
+
+  /**
+   * v0.1.25: [기록 비우기] — clears only the stored check history after a dialog that names the
+   * count (the shared glass dialog, no new dialog builder). The last result and a pending APK
+   * stay.
+   */
+  private void confirmClearCheckHistory() {
+    final int count = UpdateCenter.checkHistory(this).size();
+    if (count <= 0) return;
+    showGlassDialog(
+        Lang.t("update_history_clear_title"),
+        Lang.f("update_history_clear_body", count),
+        Lang.t("update_history_clear_ok"),
+        Lang.t("power_cancel"),
+        () -> {
+          UpdateCenter.clearCheckHistory(this);
+          toast(Lang.t("update_history_cleared_toast"));
+          render();
+        },
+        null,
+        false);
+  }
+
   private String formatCheckTime(long ms) {
     try {
       return DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(ms));
@@ -6047,7 +6109,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.24 audit: a successful check clears a previous failure callout (a quiet automatic retry
+   * v0.1.25 audit: a successful check clears a previous failure callout (a quiet automatic retry
    * used to leave "업데이트를 확인하지 못했어요" on the update card) and forgets a retry target
    * whose version is no longer the latest.
    */
@@ -6098,7 +6160,7 @@ public final class MainActivity extends Activity {
           updateBusy = false;
           updateBusyText = "";
           if (!ok) {
-            updateNotice = Lang.f("update_failed", error == null ? "" : error);
+            updateNotice = Lang.f("update_failed", UpdateHistory.sanitizeError(error));
             updateNoticeError = true;
             render();
           } else {
@@ -6135,7 +6197,7 @@ public final class MainActivity extends Activity {
           updateBusy = false;
           updateBusyText = "";
           if (!ok || release == null) {
-            updateNotice = Lang.f("update_failed", error == null ? "" : error);
+            updateNotice = Lang.f("update_failed", UpdateHistory.sanitizeError(error));
             updateNoticeError = true;
             render();
           } else {
@@ -6237,7 +6299,7 @@ public final class MainActivity extends Activity {
     updateBusy = false;
     updateBusyText = "";
     if (!ok) {
-      updateNotice = Lang.f("update_failed", error == null ? "" : error);
+      updateNotice = Lang.f("update_failed", UpdateHistory.sanitizeError(error));
       updateNoticeError = true;
       render();
     } else {

@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- เวอร์ชันล่าสุด: **v0.1.24** (`versionCode 34`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.24.apk`, `PadRemote-0.1.24.apk.sha256`, `PadRemote-pc-server.zip`
+- เวอร์ชันล่าสุด: **v0.1.25** (`versionCode 35`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.25.apk`, `PadRemote-0.1.25.apk.sha256`, `PadRemote-pc-server.zip`
 - ลายนิ้วมือใบรับรองที่ใช้ลงนาม (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3 เท่านั้น)
-- การเปลี่ยนแปลง v0.1.24: **สแกน QR จับคู่ใน PWA (เบราว์เซอร์ที่รองรับ BarcodeDetector + กล้อง; Safari/http ที่ไม่รองรับยังคงช่องรหัส 6 หลักพร้อมคำแนะนำ)** · **ประวัติการตรวจสอบอัปเดต 3 บรรทัดบนการ์ด (`UpdateHistory` — สำเร็จ/ล้มเหลว เวลา เหตุผลที่ทำความสะอาด)** · **ผูกพาธแอสเซ็ตรีลีสของ GitHub (ต้องเป็น `<tag>/<asset>` เท่านั้น — อนุญาตเฉพาะ `PadRemote-<ver>.apk` · `.apk.sha256` · `PadRemote-pc-server.zip`) · ความคืบหน้าดาวน์โหลดหน่วย MB ทศนิยม · ล้างข้อความข้อผิดพลาดค้างหลังลองใหม่สำเร็จ · ทำความสะอาด pref สถานะพับ** — [CHANGELOG.md](CHANGELOG.md)
+- การเปลี่ยนแปลง v0.1.25: **ปุ่ม [ล้างประวัติ] ในประวัติการตรวจสอบอัปเดต (กล่องยืนยันแสดงจำนวน)** · **จำแนกเหตุผลที่ล้มเหลว (ออฟไลน์·หมดเวลา·HTTP 403·เชื่อมต่อปลอดภัยล้มเหลว·รูปแบบการตอบกลับผิดพลาด·บล็อกการเปลี่ยนเส้นทาง, 6 ภาษา)** · **การ์ด prefs เขียนในเส้นทางล้มเหลวของ startCheck · ทำความสะอาดข้อความข้อผิดพลาด** · **hygiene update_notes_version/update_sha_apk · pref ปลอดภัยตามชนิด** · **แยกคำแนะนำ QR สแกนของ PWA สำหรับ http:// LAN (ยังคงช่องรหัส 6 หลัก)** — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 เปิด QR/URL (`http://<PC IP>:8765/?token=...`) ใน Safari → **แชร์ → เพิ่มไปยังหน้าจอโฮม**
 
 ### 3) Android (OPD2515 ฯลฯ)
-ติดตั้ง `PadRemote-0.1.24.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
+ติดตั้ง `PadRemote-0.1.25.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
 
 ### 1. แทร็กแพด
 <div align="left">
@@ -134,7 +134,7 @@
 # Android (JDK 17 + Android SDK 35 build-tools 35.0.0 ไม่ใช้ Gradle)
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# ทดสอบ (JVM 7,965 รายการ + Python 396 ชุดทดสอบ)
+# ทดสอบ (JVM 8,149 รายการ + Python 401 ชุดทดสอบ)
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # รันเซิร์ฟเวอร์ PC อย่างเดียว (สำหรับพัฒนา; บนเครื่องที่ไม่ใช่ Windows การควบคุมจะตอบ 501)

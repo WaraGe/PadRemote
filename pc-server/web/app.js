@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.24";
+  var APP_VERSION = "0.1.25";
   // v0.1.23: length of the short one-time pairing code shown on the PC-only /setup page.
   var PAIR_CODE_LEN = 6;
   var $ = function (id) { return document.getElementById(id); };
@@ -2494,7 +2494,7 @@
     });
   }
 
-  // ------------------------------------------------------------------ pairing QR scan (v0.1.24)
+  // ------------------------------------------------------------------ pairing QR scan (v0.1.25)
   // The PC-only /setup page renders a QR holding the pairing URL
   // (http://<PC-IP>:<port>/?token=<pairing-token>). On browsers that expose the Shape Detection
   // API (BarcodeDetector) and a camera (getUserMedia — secure context only), the PWA scans it
@@ -2505,6 +2505,10 @@
   var QR_SCAN_INTERVAL_MS = 250;
   var QR_SCAN_MAX_TICKS = 360; // about 90 seconds, then the camera is released
   var QR_SCAN_UNSUPPORTED_TEXT = "이 브라우저는 QR 스캔을 지원하지 않아요 — 아래 6자리 코드를 입력하세요.";
+  // v0.1.25: a plain http:// LAN page is not a secure context, so the browser withholds the camera
+  // even in browsers that do support QR scanning over https/localhost — that is a different reason
+  // from an unsupported browser and gets its own guide.
+  var QR_SCAN_INSECURE_TEXT = "지금 주소는 암호화되지 않은 http:// LAN 주소라 브라우저가 카메라(QR 스캔)를 막아요 — 아래 6자리 코드를 입력하세요.";
   var QR_SCAN_READY_TEXT = "PC /setup 화면의 QR을 비추거나, 아래에 6자리 코드를 입력하세요.";
   var qrScanSeq = 0;
   var qrScanStream = null;
@@ -2520,6 +2524,19 @@
     } catch (e) {
       return false;
     }
+  }
+
+  /**
+   * v0.1.25: the guide shown when the scan button is hidden — a plain http:// LAN page (insecure
+   * context, no camera API) says the address blocks the camera; any other browser without QR
+   * support (e.g. Safari over https) says it is unsupported. Both keep the 6-digit code field.
+   */
+  function qrScanBlockedText() {
+    try {
+      var cameraApi = !!(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === "function");
+      if (!cameraApi && window.isSecureContext === false) return QR_SCAN_INSECURE_TEXT;
+    } catch (e) {}
+    return QR_SCAN_UNSUPPORTED_TEXT;
   }
 
   /** A scanned host must be a plain hostname / IPv4 or a bracketed IPv6 literal — nothing else. */
@@ -2551,7 +2568,7 @@
   }
 
   /**
-   * v0.1.24: turns raw QR text into a pairing target {host, port, token, code}, or null. Only an
+   * v0.1.25: turns raw QR text into a pairing target {host, port, token, code}, or null. Only an
    * http/https pairing URL with a valid pairing token (or a 6-digit one-time code) and a safe
    * host is accepted — a random QR code (a web link, plain text, another app's login) is refused.
    */
@@ -2620,7 +2637,7 @@
   }
 
   /**
-   * v0.1.24: applies one scanned pairing QR. Returns true when accepted (the scanner closes);
+   * v0.1.25: applies one scanned pairing QR. Returns true when accepted (the scanner closes);
    * false leaves the scan running with a guide line when the QR is not a PadRemote pairing QR.
    */
   function applyScannedPairing(raw, seq) {
@@ -2683,7 +2700,7 @@
   function startQrDetector(seq) {
     if (seq !== qrScanSeq) return;
     if (typeof window.BarcodeDetector !== "function") {
-      qrScanFail(seq, QR_SCAN_UNSUPPORTED_TEXT);
+      qrScanFail(seq, qrScanBlockedText());
       return;
     }
     var detector;
@@ -2693,7 +2710,7 @@
       try {
         detector = new window.BarcodeDetector();
       } catch (e2) {
-        qrScanFail(seq, QR_SCAN_UNSUPPORTED_TEXT);
+        qrScanFail(seq, qrScanBlockedText());
         return;
       }
     }
@@ -2739,7 +2756,7 @@
   function startQrScan() {
     if (qrScanBusy) return;
     if (!qrScanSupported()) {
-      setPairCodeError(QR_SCAN_UNSUPPORTED_TEXT);
+      setPairCodeError(qrScanBlockedText());
       return;
     }
     var panel = $("qrScanPanel");
@@ -2789,7 +2806,7 @@
     if (!btn) return;
     if (!qrScanSupported()) {
       btn.hidden = true;
-      if (hint) hint.textContent = QR_SCAN_UNSUPPORTED_TEXT;
+      if (hint) hint.textContent = qrScanBlockedText();
       return;
     }
     btn.hidden = false;
@@ -2806,7 +2823,7 @@
       formats.then(function (list) {
         if (!list || list.indexOf("qr_code") < 0) {
           btn.hidden = true;
-          if (hint) hint.textContent = QR_SCAN_UNSUPPORTED_TEXT;
+          if (hint) hint.textContent = qrScanBlockedText();
         }
       }, function () {});
     }
@@ -2951,7 +2968,7 @@
   if ($("pairCodeBtn")) {
     $("pairCodeBtn").addEventListener("click", function () { pairWithCode(true); });
   }
-  // v0.1.24: pairing QR scan button + close; stop the camera when the page is hidden or left.
+  // v0.1.25: pairing QR scan button + close; stop the camera when the page is hidden or left.
   if ($("qrScanBtn")) {
     $("qrScanBtn").addEventListener("click", function () { startQrScan(); });
   }

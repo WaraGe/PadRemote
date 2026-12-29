@@ -2,6 +2,30 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.25) — 확인 기록 비우기 · 실패 사유 분류 · 타입 안전 pref · HTTP LAN QR 안내 · 심층 감사 (35번째 릴리스)
+
+**업데이트 카드 확인 기록에 `[기록 비우기]` 버튼(개수 표시 확인 창)을 더하고, 확인 실패 사유를 오프라인 · 시간 초과 · HTTP 403 · 보안 연결 실패 · 응답 형식 오류 · 리다이렉트 차단으로 분류해 보여 주며, `UpdateCenter.startCheck`의 실패 경로 prefs 쓰기를 가드하고, `update_notes_open`/`update_sha_open`/`update_notes_version`/`update_sha_apk` 키로 펼침 상태 위생을 정리하며, PWA가 평문 `http://` LAN 주소에서 카메라를 막는 이유를 따로 안내하는 릴리스입니다.** 4개 권한·기존 서명키(v3-only)·`/api/*` 계약은 그대로입니다.
+
+### 1) 확인 기록 `[기록 비우기]` · 실패 사유 분류 (NextStop v0.1.26 · SmoothOS v0.4.6 교차 패치)
+- `UpdateCenter.clearCheckHistory(Context)`: `check_history` 키만 제거(마지막 확인 결과·대기 APK는 유지), `RuntimeException` 가드.
+- `MainActivity.buildUpdateCard`: 확인 기록 3줄 아래 `Views.actions(card)` 줄에 `[기록 비우기]` 버튼(`contentDescription` `업데이트 확인 기록 N건 비우기`), `confirmClearCheckHistory()`가 기존 `showGlassDialog`로 개수 확인 창(`확인 기록을 비울까요?` / `[비우기]` · `[취소]`)을 띄우고 비운 뒤 토스트·다시 그리기.
+- `UpdateHistory.failureClass(String)` / `httpStatus(String)` (순수 Java): 정제한 실패 사유를 오프라인(DNS·연결 불가·GitHub 호스트 이름만 남은 UnknownHostException) → 시간 초과 → HTTP 403 / HTTP 코드 → TLS → 응답 형식 → 리다이렉트 차단 순으로 분류. 카드 줄은 `• 실패 · <시각> — HTTP 403 (한도 초과·접근 거부)`처럼 라벨을 쓰고, 분류할 수 없는 사유만 정제한 원문을 보여 준다.
+- 6개 언어 키 13개 추가(`update_history_clear_*` · `update_fail_*`).
+
+### 2) 타입 안전 pref · `update_notes_version`/`update_sha_apk` 위생 (PadCTS v1.3.6 · PadFont v1.3.5 · NextStop v0.1.26 교차 패치)
+- 펼침 상태 키 이름을 다른 앱과 맞춤: `update_notes_open` · `update_sha_open` · `update_notes_version` · `update_sha_apk`. 옛 키(`notes_open`/`sha_open`/`notes_version`/`sha_apk`)는 위생·확인 성공 경로에서 제거(`LEGACY_TOGGLE_KEYS` · `removeLegacyToggleKeys`).
+- `AppUpdater.toggleHygiene(...)` 순수 Java 결정 + `UpdateCenter.hygieneUpdatePrefs(...)` 적용. 모든 읽기는 `SafePrefs`(`getAll()` + `instanceof`)로 타입 안전, 쓰기는 `RuntimeException` 가드.
+
+### 3) startCheck 예외 가드 · PWA HTTP LAN 안내
+- `UpdateCenter.startCheck`의 `catch (Throwable)` prefs 쓰기를 `try/catch RuntimeException`으로 감싸, prefs 오류가 `CHECK.complete()`·콜백을 건너뛰어 확인 슬롯이 영구히 잠기던 문제를 고침.
+- 수동 확인·설치 버튼·화면 재생성 인계의 `update_failed` 안내에 `UpdateHistory.sanitizeError` 적용.
+- PWA `qrScanBlockedText()`: 평문 `http://` LAN(비보안 컨텍스트, 카메라 API 없음)에는 `지금 주소는 암호화되지 않은 http:// LAN 주소라 브라우저가 카메라(QR 스캔)를 막아요 — 아래 6자리 코드를 입력하세요.`, https인데 `BarcodeDetector`가 없는 브라우저는 기존 미지원 문구. `/setup` 6자리 안내에 http LAN 문장 추가.
+
+### 4) 버전·문서
+- `RemoteProtocol.VERSION 0.1.25`, `AppUpdater.USER_AGENT PadRemote/0.1.25`, manifest `versionCode 35`/`versionName 0.1.25`, `padremote_core.py VERSION 0.1.25`, `sw.js` 캐시 `padremote-v0.1.25`, `APP_VERSION 0.1.25`. 권한 정확히 4개·기존 서명키(v3-only) 유지.
+- 6개 언어 README · `pc-server/README.md`의 `## v0.1.25 additions` · 이 항목 · `docs/releases/v0.1.25.md` 갱신.
+- 테스트: JVM 8,149체크 + Python 401테스트 PASS. APK 971,084 bytes (971.08 KB) · SHA-256 `ccea6b959be27739c72a8c1daeb5204f266262cba8c08c3c84934ef0aa7510b5` · PC 서버 zip 227,175 bytes (227.18 KB) · SHA-256 `ed529b9166749f3ee94d62c685a5922ab96004ba728f618b7a95d7c64e391ea6`.
+
 ## 변경점 (v0.1.24) — PWA 페어링 QR 스캔 · 확인 기록 3줄 · 릴리스 경로 자산 바인딩 · 십진 MB 진행률 · 심층 감사 (34번째 릴리스)
 
 **PWA PC 연결 카드에 페어링 QR 스캔(`BarcodeDetector` + 카메라 지원 브라우저, 미지원 Safari·http 페이지는 6자리 코드 입력 유지 + 안내)을 더하고, 업데이트 카드에 최근 확인 기록 3줄(`UpdateHistory`: 성공/실패·시각·정제 사유)을 표시하며, `AppUpdater.isAllowedDownloadUrl`의 GitHub 릴리스 경로를 정확히 `<tag>/<asset>` 2세그먼트의 `PadRemote-<ver>.apk`·`.apk.sha256`·`PadRemote-pc-server.zip`만 허용하도록 바인딩하고, 진행률 MiB 표기를 십진 MB로 고치고 재시도 성공 뒤 남던 오류 문구를 정리한 릴리스입니다.** 4개 권한·기존 서명키(v3-only)·`/api/*` 계약은 그대로입니다.

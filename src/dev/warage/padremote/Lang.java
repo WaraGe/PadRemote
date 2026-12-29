@@ -515,10 +515,24 @@ public final class Lang {
     row("update_available", "새 버전 {1}이(가) 있어요 (현재 {2}).", "New version {1} is available (current {2}).", "有新版本 {1}（当前 {2}）。", "新しいバージョン {1} があります（現在 {2}）。", "Доступна новая версия {1} (сейчас {2}).", "มีเวอร์ชันใหม่ {1} (ปัจจุบัน {2})");
     row("update_failed", "업데이트를 확인하지 못했어요. ({1})", "Could not check for updates. ({1})", "无法检查更新。（{1}）", "アップデートを確認できませんでした。（{1}）", "Не удалось проверить обновления. ({1})", "ตรวจสอบอัปเดตไม่สำเร็จ ({1})");
     row("update_last_checked", "마지막 확인: {1}", "Last checked: {1}", "上次检查：{1}", "最後の確認: {1}", "Последняя проверка: {1}", "ตรวจสอบล่าสุด: {1}");
-    // ---- v0.1.24: update check history (last three results on the update card) ----
+    // ---- v0.1.25: update check history (last three results on the update card) ----
     row("update_history_title", "확인 기록 (최근 {1}건)", "Check history (last {1})", "检查记录（最近 {1} 条）", "確認履歴（最近 {1} 件）", "История проверок (последние {1})", "ประวัติการตรวจสอบ (ล่าสุด {1} รายการ)");
     row("update_hist_ok", "성공", "OK", "成功", "成功", "Успешно", "สำเร็จ");
     row("update_hist_fail", "실패", "Failed", "失败", "失敗", "Ошибка", "ล้มเหลว");
+    // ---- v0.1.25: check-history [기록 비우기] + classified failure reasons (NextStop v0.1.26 cross-patch) ----
+    row("update_history_clear_btn", "기록 비우기", "Clear history", "清除记录", "履歴を消去", "Очистить историю", "ล้างประวัติ");
+    row("update_history_clear_a11y", "업데이트 확인 기록 {1}건 비우기", "Clear {1} update check history entries", "清除 {1} 条更新检查记录", "アップデート確認履歴 {1} 件を消去", "Очистить историю проверок ({1})", "ล้างประวัติการตรวจสอบอัปเดต {1} รายการ");
+    row("update_history_clear_title", "확인 기록을 비울까요?", "Clear the check history?", "要清除检查记录吗？", "確認履歴を消去しますか？", "Очистить историю проверок?", "ล้างประวัติการตรวจสอบหรือไม่?");
+    row("update_history_clear_body", "최근 업데이트 확인 기록 {1}건을 지웁니다. 마지막 확인 결과와 받아 둔 업데이트는 그대로 남습니다.", "Clears the last {1} update check results. The latest result and any downloaded update stay.", "将清除最近 {1} 条更新检查记录。上次检查结果和已下载的更新会保留。", "最近のアップデート確認履歴 {1} 件を消去します。最後の確認結果とダウンロード済みの更新はそのまま残ります。", "Удаляет последние результаты проверки обновлений ({1}). Последний результат и загруженное обновление остаются.", "จะล้างประวัติการตรวจสอบอัปเดตล่าสุด {1} รายการ ผลล่าสุดและการอัปเดตที่ดาวน์โหลดไว้จะยังคงอยู่");
+    row("update_history_clear_ok", "비우기", "Clear", "清除", "消去", "Очистить", "ล้าง");
+    row("update_history_cleared_toast", "업데이트 확인 기록을 비웠어요", "Update check history cleared", "已清除更新检查记录", "アップデート確認履歴を消去しました", "История проверок обновлений очищена", "ล้างประวัติการตรวจสอบอัปเดตแล้ว");
+    row("update_fail_offline", "오프라인", "Offline", "离线", "オフライン", "Офлайн", "ออฟไลน์");
+    row("update_fail_timeout", "시간 초과", "Timed out", "超时", "タイムアウト", "Тайм-аут", "หมดเวลา");
+    row("update_fail_http403", "HTTP 403 (한도 초과·접근 거부)", "HTTP 403 (rate limit · denied)", "HTTP 403（限流·拒绝访问）", "HTTP 403（レート制限・拒否）", "HTTP 403 (лимит · запрет)", "HTTP 403 (จำกัดอัตรา·ปฏิเสธ)");
+    row("update_fail_http", "HTTP {1}", "HTTP {1}", "HTTP {1}", "HTTP {1}", "HTTP {1}", "HTTP {1}");
+    row("update_fail_tls", "보안 연결 실패", "Secure connection failed", "安全连接失败", "セキュア接続に失敗", "Ошибка защищённого соединения", "การเชื่อมต่อแบบปลอดภัยล้มเหลว");
+    row("update_fail_format", "응답 형식 오류", "Unexpected response format", "响应格式错误", "応答形式のエラー", "Неверный формат ответа", "รูปแบบการตอบกลับผิดพลาด");
+    row("update_fail_redirect", "리다이렉트 차단", "Redirect blocked", "重定向被阻止", "リダイレクトを遮断", "Редирект заблокирован", "บล็อกการเปลี่ยนเส้นทาง");
     row("update_never_checked", "아직 확인한 적이 없어요.", "Not checked yet.", "尚未检查。", "まだ確認していません。", "Ещё не проверялось.", "ยังไม่เคยตรวจสอบ");
     row("update_auto_caption", "앱을 열 때 새 버전을 자동으로 확인해요. 오프라인·403이면 조용히 넘어가요.", "Automatically checks for a new version when the app opens. Offline or 403 responses are skipped silently.", "打开应用时自动检查新版本。离线或 403 会直接跳过。", "アプリを開くと新しい版を自動で確認します。オフラインや 403 はそのままスキップします。", "При открытии приложения автоматически проверяет новую версию. Офлайн или 403 просто пропускаются.", "เปิดแอปแล้วจะตรวจหาเวอร์ชันใหม่อัตโนมัติ หากออฟไลน์หรือ 403 จะข้ามไปเงียบ ๆ");
     row("update_perm_caption", "요청 권한은 4개예요: 인터넷(INTERNET), 네트워크 상태(ACCESS_NETWORK_STATE), 진동(VIBRATE), 알 수 없는 앱 설치(REQUEST_INSTALL_PACKAGES). 다른 권한은 요청하지 않아요.", "4 permissions are requested: INTERNET, network state (ACCESS_NETWORK_STATE), VIBRATE and install unknown apps (REQUEST_INSTALL_PACKAGES). No other permissions.", "共请求 4 个权限：INTERNET（网络）、ACCESS_NETWORK_STATE（网络状态）、VIBRATE（振动）、REQUEST_INSTALL_PACKAGES（安装未知应用）。不请求其他权限。", "要求する権限は 4 つです: INTERNET、ACCESS_NETWORK_STATE（ネットワーク状態）、VIBRATE（振動）、REQUEST_INSTALL_PACKAGES（不明なアプリのインストール）。その他の権限は要求しません。", "Запрашиваются 4 разрешения: INTERNET, ACCESS_NETWORK_STATE (состояние сети), VIBRATE, REQUEST_INSTALL_PACKAGES (установка неизвестных приложений). Других разрешений нет.", "ขอสิทธิ์ 4 รายการ: INTERNET, ACCESS_NETWORK_STATE (สถานะเครือข่าย), VIBRATE (สั่น), REQUEST_INSTALL_PACKAGES (ติดตั้งแอปที่ไม่รู้จัก) ไม่ขอสิทธิ์อื่น");

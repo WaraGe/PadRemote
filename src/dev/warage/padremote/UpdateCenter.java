@@ -52,15 +52,21 @@ final class UpdateCenter {
   /** True while the user is in the "Install unknown apps" settings screen for the pending APK. */
   static final String KEY_WAIT_INSTALL = "waiting_install_permission";
   /** v0.1.21: whether the update card's long release notes are expanded (kept across re-render). */
-  static final String KEY_NOTES_OPEN = "notes_open";
+  static final String KEY_NOTES_OPEN = "update_notes_open";
   /** v0.1.22: whether the pending APK's full SHA-256 is expanded (default shows the short 8…6 form). */
-  static final String KEY_SHA_OPEN = "sha_open";
-  /** v0.1.24: the last three update-check results (success/failure, time, reason) as JSON. */
+  static final String KEY_SHA_OPEN = "update_sha_open";
+  /** v0.1.25: the last three update-check results (success/failure, time, reason) as JSON. */
   static final String KEY_CHECK_HISTORY = "check_history";
-  /** v0.1.24: the version whose release-notes expand state belongs to (pref hygiene). */
-  static final String KEY_NOTES_VERSION = "notes_version";
-  /** v0.1.24: the pending APK file the SHA-256 expand state belongs to (pref hygiene). */
-  static final String KEY_SHA_APK = "sha_apk";
+  /** v0.1.25: the version whose release-notes expand state belongs to (pref hygiene). */
+  static final String KEY_NOTES_VERSION = "update_notes_version";
+  /** v0.1.25: the pending APK file the SHA-256 expand state belongs to (pref hygiene). */
+  static final String KEY_SHA_APK = "update_sha_apk";
+  /**
+   * v0.1.25: pre-rename key names kept in the same "update" prefs file before v0.1.25
+   * (notes_open / sha_open / notes_version / sha_apk) — removed during hygiene so a renamed key
+   * never leaves an orphaned value behind.
+   */
+  static final String[] LEGACY_TOGGLE_KEYS = {"notes_open", "sha_open", "notes_version", "sha_apk"};
 
   /** Result of comparing the installed app's signer with a downloaded APK (v1.1.1). */
   static final int SIGNER_UNKNOWN = 0;
@@ -192,7 +198,7 @@ final class UpdateCenter {
   /** v0.1.20: APK asset size recorded by the last successful check, or 0 when unknown. */
   static long latestApkSize(Context c) {
     long v = state(c).getLong(KEY_LATEST_SIZE, 0L);
-    // v0.1.24 audit: a damaged / absurd stored size is not shown on the card (same cap as assets).
+    // v0.1.25 audit: a damaged / absurd stored size is not shown on the card (same cap as assets).
     return (v <= 0L || v > AppUpdater.MAX_ASSET_BYTES) ? 0L : v;
   }
 
@@ -292,17 +298,29 @@ final class UpdateCenter {
   }
 
   static String lastError(Context c) {
-    // v0.1.24 audit: exception / remote text is cleaned before it reaches the card or TalkBack
+    // v0.1.25 audit: exception / remote text is cleaned before it reaches the card or TalkBack
     // (ANSI escapes, control/FORMAT characters, newlines and absurd length are stripped).
     return UpdateHistory.sanitizeError(state(c).getString(KEY_LAST_ERROR, ""));
   }
 
-  /** v0.1.24: the last three update-check results (newest first, at most 3); damaged = empty. */
+  /** v0.1.25: the last three update-check results (newest first, at most 3); damaged = empty. */
   static List<UpdateHistory.Record> checkHistory(Context c) {
     return UpdateHistory.parse(state(c).getString(KEY_CHECK_HISTORY, ""));
   }
 
-  /** v0.1.24: appends one finished check to the stored history; a prefs failure never throws. */
+  /**
+   * v0.1.25 (NextStop v0.1.26 · SmoothOS v0.4.6 cross-patch): [기록 비우기] — removes only the
+   * stored check history. The last check result (last_check_ms / last_ok / last_error), the
+   * known release and the pending APK stay exactly as they are. A prefs failure never throws.
+   */
+  static void clearCheckHistory(Context c) {
+    try {
+      if (state(c).contains(KEY_CHECK_HISTORY)) prefs(c).edit().remove(KEY_CHECK_HISTORY).apply();
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /** v0.1.25: appends one finished check to the stored history; a prefs failure never throws. */
   private static String historyWith(Context app, boolean ok, long at, String error) {
     try {
       String old = state(app).getString(KEY_CHECK_HISTORY, "");
@@ -313,46 +331,75 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.24 pref hygiene (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): the release-notes
-   * expand state belongs to one newer version only. When there is no newer release it is
-   * cleared; when the latest version changed, the state from the previous version is cleared
-   * and the new version is recorded so new notes never open by themselves.
+   * v0.1.25 pref hygiene (NextStop v0.1.26 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch):
+   * update_notes_open / update_sha_open belong to one newer version / one pending APK file. The
+   * decision is the pure Java {@link AppUpdater#toggleHygiene}; this applies it to the "update"
+   * prefs — every read goes through the type-safe {@link #state(Context)} snapshot and every
+   * write is guarded so a broken prefs store never crashes a render. Legacy pre-rename key
+   * names in this file (notes_open / sha_open / notes_version / sha_apk) are dropped on the way.
    */
-  static void syncNotesToggle(Context c, String latest) {
-    boolean hasNewer =
-        latest != null && !latest.isEmpty() && AppUpdater.isNewer(currentVersion(c), latest);
-    if (!hasNewer) {
-      SafePrefs st = state(c);
-      if (st.contains(KEY_NOTES_OPEN) || st.contains(KEY_NOTES_VERSION)) {
-        prefs(c).edit().remove(KEY_NOTES_OPEN).remove(KEY_NOTES_VERSION).apply();
+  static void hygieneUpdatePrefs(
+      Context c, boolean hasNewerRelease, String latestVersion, boolean notesCollapsible,
+      String pendingApk, boolean hasPendingSha) {
+    try {
+      SafePrefs snap = state(c);
+      String notesVer = snap.getString(KEY_NOTES_VERSION, "");
+      String shaApk = snap.getString(KEY_SHA_APK, "");
+      AppUpdater.ToggleHygiene h =
+          AppUpdater.toggleHygiene(
+              hasNewerRelease, latestVersion, notesCollapsible, pendingApk, hasPendingSha,
+              notesVer, shaApk);
+      SharedPreferences.Editor ed = prefs(c).edit();
+      boolean changed = false;
+      if (h.clearNotesOpen && snap.contains(KEY_NOTES_OPEN)) {
+        ed.remove(KEY_NOTES_OPEN);
+        changed = true;
       }
-      return;
-    }
-    if (!latest.equals(state(c).getString(KEY_NOTES_VERSION, ""))) {
-      prefs(c).edit().remove(KEY_NOTES_OPEN).putString(KEY_NOTES_VERSION, latest).apply();
+      if (h.notesVersion.isEmpty()) {
+        if (snap.contains(KEY_NOTES_VERSION)) {
+          ed.remove(KEY_NOTES_VERSION);
+          changed = true;
+        }
+      } else if (!h.notesVersion.equals(notesVer)) {
+        ed.putString(KEY_NOTES_VERSION, h.notesVersion);
+        changed = true;
+      }
+      if (h.clearShaOpen && snap.contains(KEY_SHA_OPEN)) {
+        ed.remove(KEY_SHA_OPEN);
+        changed = true;
+      }
+      if (h.shaApk.isEmpty()) {
+        if (snap.contains(KEY_SHA_APK)) {
+          ed.remove(KEY_SHA_APK);
+          changed = true;
+        }
+      } else if (!h.shaApk.equals(shaApk)) {
+        ed.putString(KEY_SHA_APK, h.shaApk);
+        changed = true;
+      }
+      if (removeLegacyToggleKeys(ed, snap)) changed = true;
+      if (changed) ed.apply();
+    } catch (RuntimeException ignored) {
     }
   }
 
-  /** v0.1.24: notes that are no longer collapsible (or an unverified body) forget the expand state. */
+  /** v0.1.25: drops any pre-rename toggle key left in the "update" prefs file; true if one went. */
+  private static boolean removeLegacyToggleKeys(SharedPreferences.Editor ed, SafePrefs snap) {
+    boolean changed = false;
+    for (String legacy : LEGACY_TOGGLE_KEYS) {
+      if (snap.contains(legacy)) {
+        ed.remove(legacy);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  /** v0.1.25: notes that are no longer collapsible (or an unverified body) forget the expand state. */
   static void clearNotesOpen(Context c) {
-    if (state(c).contains(KEY_NOTES_OPEN)) prefs(c).edit().remove(KEY_NOTES_OPEN).apply();
-  }
-
-  /**
-   * v0.1.24 pref hygiene: the pending APK's full SHA-256 expand state belongs to one file only.
-   * With no pending APK (or no verified digest) it is cleared; when the pending file changed
-   * the previous file's state is cleared and the new file is recorded.
-   */
-  static void syncShaToggle(Context c, String pending, boolean hasSha) {
-    if (pending == null || pending.isEmpty() || !hasSha) {
-      SafePrefs st = state(c);
-      if (st.contains(KEY_SHA_OPEN) || st.contains(KEY_SHA_APK)) {
-        prefs(c).edit().remove(KEY_SHA_OPEN).remove(KEY_SHA_APK).apply();
-      }
-      return;
-    }
-    if (!pending.equals(state(c).getString(KEY_SHA_APK, ""))) {
-      prefs(c).edit().remove(KEY_SHA_OPEN).putString(KEY_SHA_APK, pending).apply();
+    try {
+      if (state(c).contains(KEY_NOTES_OPEN)) prefs(c).edit().remove(KEY_NOTES_OPEN).apply();
+    } catch (RuntimeException ignored) {
     }
   }
 
@@ -555,7 +602,7 @@ final class UpdateCenter {
                         .putBoolean(KEY_LAST_OK, true)
                         .putString(KEY_LAST_ERROR, "")
                         .putString(KEY_CHECK_HISTORY, historyWith(app, true, now, ""));
-                // v0.1.24 pref hygiene: a new / no-longer-newer release forgets the previous
+                // v0.1.25 pref hygiene: a new / no-longer-newer release forgets the previous
                 // version's notes / SHA-256 expand states.
                 if (AppUpdater.resetUpdateToggles(oldVersion, r.release.version, newer)) {
                   ed.remove(KEY_NOTES_OPEN)
@@ -563,6 +610,7 @@ final class UpdateCenter {
                       .remove(KEY_SHA_OPEN)
                       .remove(KEY_SHA_APK);
                 }
+                removeLegacyToggleKeys(ed, state(app));
                 ed.apply();
               }
             } catch (Throwable t) {
@@ -571,16 +619,23 @@ final class UpdateCenter {
               // to record WHEN it failed and that it failed. Before, only the error message
               // reached the callback and the stored last_check/last_ok stayed at the previous
               // success, so the retry interval never started and every launch re-ran the check.
-              // v0.1.24: the cleaned reason is also kept in the three-line check history.
+              // v0.1.25: the cleaned reason is also kept in the three-line check history.
               long failNow = System.currentTimeMillis();
               String safeError = UpdateHistory.sanitizeError(error);
-              prefs(app)
-                  .edit()
-                  .putLong(KEY_LAST_CHECK, failNow)
-                  .putBoolean(KEY_LAST_OK, false)
-                  .putString(KEY_LAST_ERROR, safeError)
-                  .putString(KEY_CHECK_HISTORY, historyWith(app, false, failNow, safeError))
-                  .apply();
+              // v0.1.25 audit: the failure write itself must not throw out of this Runnable —
+              // an unhandled RuntimeException here skipped CHECK.complete() and left the one
+              // check slot busy forever (no callback delivered, manual check stuck on 확인 중…).
+              try {
+                prefs(app)
+                    .edit()
+                    .putLong(KEY_LAST_CHECK, failNow)
+                    .putBoolean(KEY_LAST_OK, false)
+                    .putString(KEY_LAST_ERROR, safeError)
+                    .putString(KEY_CHECK_HISTORY, historyWith(app, false, failNow, safeError))
+                    .apply();
+              } catch (RuntimeException ignored) {
+                // A failing prefs store must never keep the check slot busy: delivery continues.
+              }
             }
             // v1.1.7: the flight stays adoptable (DELIVERING) until the main-thread take, so a
             // screen recreated between the end of the fetch and this delivery still gets it.
@@ -759,7 +814,7 @@ final class UpdateCenter {
                             detail = commitError;
                           }
                         } else {
-                          // v0.1.24 pref hygiene: a different pending APK forgets the old
+                          // v0.1.25 pref hygiene: a different pending APK forgets the old
                           // file's SHA-256 expand state.
                           SharedPreferences.Editor ed =
                               prefs(app)
