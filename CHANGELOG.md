@@ -50,7 +50,7 @@ PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [READM
 - `RemoteProtocol.VERSION 0.1.32`, `AppUpdater.USER_AGENT PadRemote/0.1.32`, manifest `versionCode 42`/`versionName 0.1.32`, `padremote_core.py VERSION 0.1.32`, `sw.js` 캐시 `padremote-v0.1.32`, `APP_VERSION 0.1.32`. 권한 4개·기존 서명키(v3-only) 유지.
 - 6개 언어 README · `pc-server/README.md`(`## v0.1.32 additions`) · `docs/releases/v0.1.32.md` · 이 항목. 신규 소스 `UpdateProgress.java` · `DownloadHistory.java`.
 - 테스트: JVM **9,520체크**(v0.1.31 9,231 대비 ++289) + Python **415테스트**(v0.1.31 412 대비 ++3) 전체 통과. `apksigner verify`: v3-only(인증서 SHA-256 `f6f996…19d2`), `zipalign -c 4` OK, `aapt dump badging`: versionCode 42 / versionName 0.1.32 / 권한 4개.
-- 라이브 `AppUpdater`(실제 GitHub): 릴리스 게시 직후 실측 기록.
+- 라이브 `AppUpdater`(실제 GitHub): `fetchLatest()` ok=true 489 ms · tag `v0.1.32` · `isNewer("0.1.31","0.1.32")=true` · 실제 GitHub 302 `Location` **951자**(`release-assets.githubusercontent.com`) `isAllowedDownloadUrl=true` · `downloadBytes` 999,756 B 139 ms SHA-256 일치 · `downloadToPartFile` attempts=1/retryCalls=0/62 이벤트/150 ms · commit dest 999,756 B partLeft=false · `barState` 44/-1/-2/-2 · download line `실패 · 12-29 21:40 · 1,003 ms · HTTP 503`/`성공 · 12-29 21:40 · 275 ms · PadRemote-0.1.32.apk` · `Bearer ***` 정규화 · `releases/latest` → `v0.1.32`. 커밋 `4ac7b1c`, annotated tag `v0.1.32`(`4d0e7fa`).
 
 ## 변경점 (v0.1.31) — 확인 기록 접기/펼치기 · 실패 상세 다이얼로그 · 취소 중 상태 동결 · 아코디언 헤더 전체 터치 · 교차 패치 · 심층 감사 (41번째 릴리스)
 
