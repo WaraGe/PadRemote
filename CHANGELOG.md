@@ -26,7 +26,7 @@ PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [READM
 ### 5) 버전·문서
 - `RemoteProtocol.VERSION 0.1.27`, `AppUpdater.USER_AGENT PadRemote/0.1.27`, manifest `versionCode 37`/`versionName 0.1.27`, `padremote_core.py VERSION 0.1.27`, `sw.js` 캐시 `padremote-v0.1.27`, `APP_VERSION 0.1.27`. 권한 정확히 4개·기존 서명키(v3-only) 유지.
 - 6개 언어 README · `pc-server/README.md`의 `## v0.1.27 additions` · `docs/releases/v0.1.27.md` 갱신.
-- 테스트: JVM 8,677체크(+205) + Python 404테스트 PASS. APK 979,276 bytes (979.28 KB) · SHA-256 `fa3c4a90b81c437e075c73483565cdd91fc8063527cdf00c53b88ea11eccf574` · PC 서버 zip 228,241 bytes (228.24 KB) · SHA-256 `39dc9045af86b28552ffb151ff98a0ffe476e551cb4686cc39da96fa1db2dfef`.
+- 테스트: JVM 8,677체크(+205) + Python 404테스트 PASS. APK 979,276 bytes (979.28 KB) · SHA-256 `fa3c4a90b81c437e075c73483565cdd91fc8063527cdf00c53b88ea11eccf574` · PC 서버 zip 228,241 bytes (228.24 KB) · SHA-256 `39dc9045af86b28552ffb151ff98a0ffe476e551cb4686cc39da96fa1db2dfef`. 라이브 `AppUpdater` 확인 753 ms(16초 예산 안)·실제 GitHub 302 `Location` 949자(`release-assets.githubusercontent.com`) `isAllowedDownloadUrl=true`·다운로드 979,276 bytes SHA-256 일치.
 
 ## 변경점 (v0.1.26) — 확인 기록 상세 펼침 · 마지막 성공 시각 · 실패별 다음 행동 · 진단 복사/공유 · 파서 보안 교차 패치 · 심층 감사 (36번째 릴리스)
 
