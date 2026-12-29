@@ -32,7 +32,7 @@ PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [READM
 ### 4) 버전·문서
 - `RemoteProtocol.VERSION 0.1.29`, `AppUpdater.USER_AGENT PadRemote/0.1.29`, manifest `versionCode 39`/`versionName 0.1.29`, `padremote_core.py VERSION 0.1.29`, `sw.js` 캐시 `padremote-v0.1.29`, `APP_VERSION 0.1.29`. 권한 정확히 4개·기존 서명키(v3-only) 유지.
 - 6개 언어 README · `pc-server/README.md`의 `## v0.1.29 additions` · `docs/releases/v0.1.29.md` 갱신.
-- 테스트: JVM 8,879체크(+112) + Python 404테스트 PASS. APK 987,468 bytes (987.47 KB = 0.99 MB) bytes · SHA-256 `b235eee5045d8bc80ac43174e4a8f79446b6999d6f29c8d922c720a4d8d1d941` · PC 서버 zip 229,958 bytes (229.96 KB = 0.23 MB) bytes · SHA-256 `ce46c9c2875fbbafd6909b9bfd28f8366994c2b6da5a13ea049c236f40a8c390`. 라이브 `AppUpdater` 검증 결과는 릴리스 게시 뒤 실측값으로 갱신합니다.
+- 테스트: JVM 8,879체크(+112) + Python 404테스트 PASS. APK 987,468 bytes (987.47 KB = 0.99 MB) bytes · SHA-256 `b235eee5045d8bc80ac43174e4a8f79446b6999d6f29c8d922c720a4d8d1d941` · PC 서버 zip 229,958 bytes (229.96 KB = 0.23 MB) bytes · SHA-256 `ce46c9c2875fbbafd6909b9bfd28f8366994c2b6da5a13ea049c236f40a8c390`. 라이브 `AppUpdater` 라이브 `AppUpdater` 확인 622 ms(16초 예산 안, 무인증 API 200) · 실제 GitHub 302 `Location` 959자(`release-assets.githubusercontent.com`) `isAllowedDownloadUrl=true` · `downloadBytes` 987,468 B 158 ms SHA-256 일치 · 스트리밍 `downloadToPartFile`(재시도 리스너) `ok`·`attempts=1`·`retryCalls=0`·42 ms·`commitVerifiedPart` 성공·`.part` 미잔존 · `expired(1nsBefore)=false` · 확인 기록 5건·`All 5|OK 4|Failed 1`·`Recent 5: 4 OK (80%)`.
 
 ## 변경점 (v0.1.28) — 다운로드재시도(최대 3회·800/1,600ms)·.part 안전 정리·ENOSPC 즉시 중단 · 확인 기록 5건·최근 성공률·확인별 소요 ms · 심층 감사 (38번째 릴리스)
 
