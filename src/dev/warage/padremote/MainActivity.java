@@ -62,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.29 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.30 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -112,11 +112,11 @@ public final class MainActivity extends Activity {
   private String updateNotice;
   private boolean updateNoticeError;
   /**
-   * v0.1.29: an informational update notice (a user-cancelled download) — shown with the INFO
+   * v0.1.30: an informational update notice (a user-cancelled download) — shown with the INFO
    * tone and the cancel title instead of the Done / Something went wrong ones.
    */
   private boolean updateNoticeInfo;
-  /** v0.1.29: the busy row's text view, so "다시 시도 1/2" and "다운로드를 취소하는 중…" update in place. */
+  /** v0.1.30: the busy row's text view, so "다시 시도 1/2" and "다운로드를 취소하는 중…" update in place. */
   private TextView updateBusyView;
   // v0.1.10: streaming download progress text + one-tap retry of the last failed download.
   private String updateProgressText = "";
@@ -317,7 +317,7 @@ public final class MainActivity extends Activity {
   protected void onCreate(Bundle state) {
     super.onCreate(state);
     Languages.apply(this);
-    // v0.1.29 (PadFont v1.3.7 · PadCTS v1.3.9 cross-patch): drop orphan / damaged open.*/help.*
+    // v0.1.30 (PadFont v1.3.7 · PadCTS v1.3.9 cross-patch): drop orphan / damaged open.*/help.*
     // accordion prefs once at start — lang, theme, update and other ui prefs stay untouched.
     cleanOrphanAccordionPrefs();
     lastFontScale = getResources().getConfiguration().fontScale;
@@ -4096,7 +4096,7 @@ public final class MainActivity extends Activity {
   }
 
   private void buildPowerCard(LinearLayout page) {
-    // v0.1.29: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
+    // v0.1.30: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
     // on the main remote surface.
     LinearLayout card = Views.disclosure(page, Lang.t("more_details"), "media_power", false);
     LinearLayout r1 = hrow(card, 0);
@@ -4194,7 +4194,7 @@ public final class MainActivity extends Activity {
     name.setTypeface(Views.medium());
     name.setTextColor(ink(R.color.op_text));
     name.setSingleLine(false);
-    // v0.1.29: 3 lines instead of clipping a long Thai/Russian title at large font scales.
+    // v0.1.30: 3 lines instead of clipping a long Thai/Russian title at large font scales.
     name.setMaxLines(3);
     name.setEllipsize(TextUtils.TruncateAt.END);
     final String subText = subtitle == null ? "" : subtitle;
@@ -4300,7 +4300,7 @@ public final class MainActivity extends Activity {
       if (UpdateCenter.available(this) && !latest.isEmpty()) {
         return Lang.f("grp_update_new", "v" + latest);
       }
-      // v0.1.29: after a failed check the subtitle says so instead of pretending the current
+      // v0.1.30: after a failed check the subtitle says so instead of pretending the current
       // version is the latest state.
       if (UpdateCenter.lastCheckedMs(this) > 0L && !UpdateCenter.lastCheckOk(this)) {
         return Lang.f("grp_update_failed", UpdateCenter.currentVersion(this));
@@ -5823,7 +5823,7 @@ public final class MainActivity extends Activity {
         updateProgressView = Views.caption(card, Lang.f("update_download_progress", updateProgressText));
       }
       if (updateBusy && UpdateCenter.isDownloadInFlight()) {
-        // v0.1.29: [다운로드 취소] interrupts the download worker thread — the retry pause wakes at
+        // v0.1.30: [다운로드 취소] interrupts the download worker thread — the retry pause wakes at
         // once, the regular .part is removed and the previously verified APK stays intact.
         LinearLayout cancelRow = Views.actions(card);
         Button cancelBtn =
@@ -5859,9 +5859,9 @@ public final class MainActivity extends Activity {
     final boolean hasNewer = UpdateCenter.available(this) && !latest.isEmpty();
     final String pending = UpdateCenter.pendingApk(this);
     final String pendingSha = pending.isEmpty() ? "" : UpdateCenter.pendingSha(this);
-    // v0.1.29 pref hygiene (NextStop v0.1.29 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch):
+    // v0.1.30 pref hygiene (NextStop v0.1.30 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch):
     // update_notes_open / update_sha_open belong to one newer version / one pending APK file.
-    // The pure AppUpdater.toggleHygiene decides; legacy v0.1.21–v0.1.29 key names are dropped.
+    // The pure AppUpdater.toggleHygiene decides; legacy v0.1.21–v0.1.30 key names are dropped.
     UpdateCenter.hygieneUpdatePrefs(
         this,
         hasNewer,
@@ -5872,7 +5872,7 @@ public final class MainActivity extends Activity {
     if (last <= 0L) {
       Views.body(card, Lang.t("update_never_checked"));
     } else {
-      // v0.1.29 (PayCal v0.5.4 · PadFont v1.3.7 · PadCTS v1.3.8 cross-patch): when the last check
+      // v0.1.30 (PayCal v0.5.4 · PadFont v1.3.7 · PadCTS v1.3.8 cross-patch): when the last check
       // failed, never print "최신 버전입니다" from a latest version left over by an earlier
       // successful check — the failure and its classified reason come first.
       final boolean lastOk = UpdateCenter.lastCheckOk(this);
@@ -5887,23 +5887,23 @@ public final class MainActivity extends Activity {
       }
       Views.caption(card, Lang.f("update_last_checked", formatCheckTime(last)));
     }
-    // v0.1.29 (SmoothOS v0.4.5 · PayCal v0.4.9 cross-patch): the last three check results —
+    // v0.1.30 (SmoothOS v0.4.5 · PayCal v0.4.9 cross-patch): the last three check results —
     // success/failure, time and a cleaned failure reason — so a flaky connection is visible.
-    // v0.1.29 (NextStop v0.1.29 cross-patch): the reason is classified (오프라인 · 시간 초과 ·
+    // v0.1.30 (NextStop v0.1.30 cross-patch): the reason is classified (오프라인 · 시간 초과 ·
     // HTTP 403 …) and a [기록 비우기] button clears the stored history after a count confirm.
-    // v0.1.29: [상세 보기] expands each failure to its redacted raw reason and next step, the
+    // v0.1.30: [상세 보기] expands each failure to its redacted raw reason and next step, the
     // card adds a failure-reason count summary, the last successful check time, a next-step
     // callout for the newest failure and [진단 복사]/[진단 공유] (ACTION_SEND, clipboard fallback).
     List<UpdateHistory.Record> checkHistory = UpdateCenter.checkHistory(this);
     final boolean historyOpen = UpdateCenter.historyExpanded(this);
-    // v0.1.29: no history means no chips — drop the filter pref so the next check starts from 전체
+    // v0.1.30: no history means no chips — drop the filter pref so the next check starts from 전체
     // (the same reset [기록 비우기] does through UpdateCenter.clearCheckHistory).
     if (checkHistory.isEmpty()) {
       UpdateCenter.clearHistoryFilter(this);
     }
     if (!checkHistory.isEmpty()) {
       Views.caption(card, Lang.f("update_history_title", checkHistory.size()));
-      // v0.1.29 (PadCTS v1.3.9 cross-patch): 전체/성공/실패 filter chips with counts — shown only
+      // v0.1.30 (PadCTS v1.3.9 cross-patch): 전체/성공/실패 filter chips with counts — shown only
       // while there is history, kept in the update prefs across rotation / theme / language
       // changes and reset to 전체 when the history is cleared. They wrap onto a second line in a
       // 360 dp window through Views.chipFlow (48 dp touch, 8 dp gap).
@@ -5934,7 +5934,7 @@ public final class MainActivity extends Activity {
             (rec.ok ? Lang.t("update_hist_ok") : Lang.t("update_hist_fail"))
                 + " \u00b7 "
                 + formatCheckTime(rec.atMs);
-        // v0.1.29: the elapsed time (ms) of this check sits between the time and the reason.
+        // v0.1.30: the elapsed time (ms) of this check sits between the time and the reason.
         String histElapsed = UpdateHistory.elapsedText(rec.elapsedMs);
         if (!histElapsed.isEmpty()) histLine += " \u00b7 " + histElapsed;
         if (rec.hasError()) {
@@ -5955,7 +5955,7 @@ public final class MainActivity extends Activity {
       }
       String summary = UpdateHistory.summaryLine(checkHistory);
       if (!summary.isEmpty()) Views.caption(card, summary);
-      // v0.1.29: recent success rate line (최근 N건 중 성공 M건 (K%)).
+      // v0.1.30: recent success rate line (최근 N건 중 성공 M건 (K%)).
       String recentRate = UpdateHistory.recentSuccessLine(checkHistory);
       if (!recentRate.isEmpty()) Views.caption(card, recentRate);
       String newestNext = UpdateHistory.nextAction(checkHistory.get(0));
@@ -6181,7 +6181,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.29: the [진단 복사]/[진단 공유] report body — app version, last check, last successful
+   * v0.1.30: the [진단 복사]/[진단 공유] report body — app version, last check, last successful
    * check and the up to three history lines (redacted raw reasons + next steps). No token or PC
    * address is passed to the builder.
    */
@@ -6194,34 +6194,46 @@ public final class MainActivity extends Activity {
         UpdateCenter.checkHistory(this));
   }
 
-  /** v0.1.29: [진단 복사] — copies the update-check diagnostics; a failed copy shows the failure toast. */
+  /** v0.1.30: [진단 복사] — copies the update-check diagnostics; a failed copy shows the failure toast. */
   private void copyUpdateDiagnostics(Button b) {
     copyFromButton(b, updateDiagnosticText(), Lang.t("update_diag_copied_toast"));
   }
 
   /**
-   * v0.1.29 (PayCal v0.5.2 cross-patch): [진단 공유] — shares the same text through the system
+   * v0.1.30 (PayCal v0.5.2 cross-patch): [진단 공유] — shares the same text through the system
    * share sheet (ACTION_SEND, text/plain, no new permission). When the share sheet cannot be
    * opened, the text is copied to the clipboard instead and the toast says which happened
    * ({@link UpdateHistory#shareFallbackMessage(boolean)}).
+   * v0.1.30: the share subject is "PadRemote v<version> 진단" and the body starts with the
+   * version · filtered state · summary header ({@link UpdateHistory#diagShareBody}).
    */
   private void shareUpdateDiagnostics() {
-    final String text = updateDiagnosticText();
-    if (text == null || text.isEmpty()) return;
+    final String report = updateDiagnosticText();
+    if (report == null || report.isEmpty()) return;
+    // v0.1.30 (PadCTS v1.3.12 · PayCal v0.5.7 cross-patch): the share carries a subject
+    // (EXTRA_SUBJECT: "PadRemote v0.1.30 진단") and a body header (version · 필터 선택: … ·
+    // summary) above the same report; the [진단 복사] clipboard copy stays the plain report.
+    String ver = UpdateCenter.currentVersion(this);
+    String version = ver == null || ver.isEmpty() ? "?" : ver;
+    List<UpdateHistory.Record> hist = UpdateCenter.checkHistory(this);
+    String currentFilter = UpdateCenter.historyFilter(this);
+    String body = UpdateHistory.diagShareBody(version, report, currentFilter, hist);
+    if (body.isEmpty()) return;
+    String subject = UpdateHistory.diagShareSubject(version);
     try {
       Intent send = new Intent(Intent.ACTION_SEND);
       send.setType("text/plain");
-      send.putExtra(Intent.EXTRA_SUBJECT, Lang.t("update_diag_title"));
-      send.putExtra(Intent.EXTRA_TEXT, text);
+      send.putExtra(Intent.EXTRA_SUBJECT, subject);
+      send.putExtra(Intent.EXTRA_TEXT, body);
       startActivity(Intent.createChooser(send, Lang.t("update_diag_share_chooser")));
     } catch (RuntimeException e) {
-      boolean copied = copyToClipboard(text);
+      boolean copied = copyToClipboard(body);
       toast(UpdateHistory.shareFallbackMessage(copied));
     }
   }
 
   /**
-   * v0.1.29 (NextStop v0.1.29 cross-patch): maps a cleaned check failure to its short 6-language
+   * v0.1.30 (NextStop v0.1.30 cross-patch): maps a cleaned check failure to its short 6-language
    * label (오프라인 · 시간 초과 · HTTP 403 · HTTP code · 보안 연결 실패 · 응답 형식 오류 ·
    * 리다이렉트 차단). "" when the reason is not classified.
    */
@@ -6230,7 +6242,7 @@ public final class MainActivity extends Activity {
       case UpdateHistory.FAIL_OFFLINE:
         return Lang.t("update_fail_offline");
       case UpdateHistory.FAIL_TIMEOUT:
-        // v0.1.29: names the whole-check time budget — "시간 초과 (16초 예산)".
+        // v0.1.30: names the whole-check time budget — "시간 초과 (16초 예산)".
         return UpdateHistory.timeoutBudgetLabel();
       case UpdateHistory.FAIL_HTTP_403:
         return Lang.t("update_fail_http403");
@@ -6248,7 +6260,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.29: [기록 비우기] — clears only the stored check history after a dialog that names the
+   * v0.1.30: [기록 비우기] — clears only the stored check history after a dialog that names the
    * count (the shared glass dialog, no new dialog builder). The last result and a pending APK
    * stay.
    */
@@ -6278,7 +6290,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.29 (PadFont v1.3.7 cross-patch): classified, never-empty failure text for the card status
+   * v0.1.30 (PadFont v1.3.7 cross-patch): classified, never-empty failure text for the card status
    * line and the update_failed notices — the failure class label (오프라인 · 시간 초과 · HTTP 403 …)
    * or the cleaned reason, and "알 수 없는 오류" (update_error_unknown) when even that is empty.
    */
@@ -6288,7 +6300,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.29 (PadFont v1.3.7 · PadCTS v1.3.9 cross-patch): removes accordion state left over from
+   * v0.1.30 (PadFont v1.3.7 · PadCTS v1.3.9 cross-patch): removes accordion state left over from
    * removed sections (or a damaged non-Boolean value under a real key) — only open.* / help.* keys
    * outside the AccordionPrefs.KEYS whitelist; lang, theme, update and other prefs are untouched.
    */
@@ -6305,7 +6317,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.29 audit: a successful check clears a previous failure callout (a quiet automatic retry
+   * v0.1.30 audit: a successful check clears a previous failure callout (a quiet automatic retry
    * used to leave "업데이트를 확인하지 못했어요" on the update card) and forgets a retry target
    * whose version is no longer the latest.
    */
@@ -6543,14 +6555,14 @@ public final class MainActivity extends Activity {
         },
         (retry, totalRetries) -> {
           if (!alive()) return;
-          // v0.1.29: "다시 시도 1/2" goes into the busy line while the retry pause runs.
+          // v0.1.30: "다시 시도 1/2" goes into the busy line while the retry pause runs.
           updateBusyText = Lang.f("update_download_retry", retry, totalRetries);
           if (updateBusyView != null) updateBusyView.setText(updateBusyText);
         });
   }
 
   /**
-   * v0.1.29: [다운로드 취소] — interrupts the download worker thread. The retry pause wakes at
+   * v0.1.30: [다운로드 취소] — interrupts the download worker thread. The retry pause wakes at
    * once with InterruptedException (and the hop/read loops stop at the next step), the regular
    * .part is removed and the previously verified APK stays intact. The card shows the canceling
    * line until the worker reports update_download_canceled.
@@ -6575,7 +6587,7 @@ public final class MainActivity extends Activity {
         updateRetryRelease = updateDownloadingRelease;
         updateRetryVersion = updateDownloadingRelease.version;
       }
-      // v0.1.29: a user-cancelled download ([다운로드 취소]) is not an error — show the canceled
+      // v0.1.30: a user-cancelled download ([다운로드 취소]) is not an error — show the canceled
       // sentence with the INFO tone instead of the raw "interrupted" failure.
       final boolean canceled =
           "update_download_canceled".equals(reasonKey) || AppUpdater.isInterruptError(detail);
@@ -6720,7 +6732,7 @@ public final class MainActivity extends Activity {
     Views.cappedText(bt, this, Views.BODY, UiScale.BUTTON_MAX_FONT_SCALE);
     bt.setTypeface(Views.medium());
     bt.setTextColor(ink(R.color.op_primary));
-    // v0.1.29: kept so the retry line ("다시 시도 1/2") and the canceling line update in place.
+    // v0.1.30: kept so the retry line ("다시 시도 1/2") and the canceling line update in place.
     updateBusyView = bt;
     LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
     bp.setMargins(Views.dp(this, UiSpec.TWO), 0, 0, 0);

@@ -2,6 +2,57 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.30) — 진단 공유 템플릿 통일 · 심링크 안전 `.part` 정리 · Error `finally` · pending prefs 가드 · 취소 유지 · PWA `?token=` 제거 · 심층 감사 (40번째 릴리스)
+
+**`[진단 공유]`를 PadCTS v1.3.12 · PayCal v0.5.7와 같은 템플릿으로 통일해 제목 `PadRemote v0.1.30 진단`과 머리말 한 줄(버전 · `필터 선택: 전체 5` · 요약)을 붙이고, 공유 앱이 없으면 클립보드로 복사한 뒤 정확히 `공유 앱이 없어 복사했습니다`(6개 언어)를 안내하는 릴리스입니다.** `.part` 정리는 캐시 디렉터리 심링크를 거부하고 `NOFOLLOW_LINKS`·일반 파일만 삭제하며 무관한 `*.part`를 보존하고, `Error`(OOM 등)에도 `finally`로 `.part`를 남기지 않습니다. 검증된 다운로드 뒤 pending prefs 쓰기는 `RuntimeException` 가드로 분리했고, 워커 스레드가 시작하기 전 누른 `[다운로드 취소]`를 기억해 self-interrupt로 적용합니다. 심층 감사에서 PWA가 `?token=`(토큰·6자리 코드)을 주소창·브라우저 기록에서 지우지 못하던 버그(로컬 클립보드 기록 배열 `var history`가 전역 `history`를 가려 `history.replaceState`가 예외를 던지고 `try/catch`에 삼켜짐 → `window.history.replaceState`로 수정)를 고쳤습니다. 4개 권한·기존 서명키(v3-only)·`/api/*` 계약·순수 `#FFFFFF`/`#000000` 단색 배경·불투명 알약 없는 반투명 크리스탈 유리 하단바는 그대로입니다.
+
+- 기준: `v0.1.29` (`d3e9b87` / 문서 `2363935`, `versionCode 39`, JVM 8,879체크 · Python 404테스트) 위에 그대로 덮어쓰기 업데이트됩니다.
+- 버전: `versionName="0.1.30"` · `versionCode="40"` (versionCode 40) · `RemoteProtocol.VERSION 0.1.30` · User-Agent `PadRemote/0.1.30`
+- 서명: 기존 `/workspace/padremote-keystore/padremote-release.jks` (RSA 2048, v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`)
+- 권한: 정확히 4개(`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) — 추가 0, `CAMERA` 없음
+- APK: `PadRemote-0.1.30.apk` · 987,468 bytes (987.47 KB = 0.99 MB) · SHA-256 `5c71c087321516189f9c38b1b243a91b772119e55a1fc58adbede7f66ac93b81`
+- PC 서버 zip: `PadRemote-pc-server.zip` · 230,320 bytes (230.32 KB = 0.23 MB) · SHA-256 `1d57dd5fa9a5352cebaadb97ab13571f0e15c4ddb8881c018ffa9858ed2a83d6`
+- 릴리스: https://github.com/WaraGe/PadRemote/releases/tag/v0.1.30
+
+### 1) `[진단 공유]` 템플릿 통일 (PadCTS v1.3.12 · PayCal v0.5.7 패리티)
+
+- **`UpdateHistory.filterStateLine(filter, records)`**: 지금 선택된 필터 칩과 건수 한 줄 — `필터 선택: 전체 5` · `필터 선택: 성공 3` · `필터 선택: 실패 2`(6개 언어 `update_filter_state`). 기록이 없거나 전부 null이면 `""`. 보고서 자체는 필터와 무관하게 전체 기록을 담고 이 줄은 선택 상태만 알립니다. 알 수 없는/`null` 필터는 `전체`로 정규화합니다.
+- **`UpdateHistory.diagShareSubject(version)`**: 공유 제목(`EXTRA_SUBJECT`) — `PadRemote v0.1.30 진단`(6개 언어 `update_diag_subject`). 버전은 `cleanLine`으로 한 줄 정리 후 24자 상한(서로게이트 안전), 비면 `?`.
+- **`UpdateHistory.diagShareBody(version, report, filter, records)`**: 마스킹된 보고서 위에 머리말 한 줄(`PadRemote v0.1.30 업데이트 진단 · 필터 선택: … · 성공 N · 실패 N …`)을 붙인 공유 본문. 보고서가 비면 `""`(빈 공유를 열지 않음), 기록이 없으면 필터·요약 조각을 빼고 머리말만 남깁니다. `[진단 복사]`는 기존처럼 맨 보고서를 복사합니다.
+- **`UpdateHistory.shareFallbackMessage(copied)`**: 공유 시트를 열지 못해 클립보드로 대신했을 때의 안내 — 복사 성공 시 정확히 **`공유 앱이 없어 복사했습니다`**, 실패 시 `공유 앱이 없고 진단 정보도 복사하지 못했습니다`(6개 언어 `share_no_app_copied` · `share_unavailable_failed`).
+- **`MainActivity.shareUpdateDiagnostics`**: `UpdateCenter.currentVersion` · `historyFilter` · `checkHistory`로 제목·본문을 만들어 `ACTION_SEND`(`EXTRA_SUBJECT`·`EXTRA_TEXT`)로 보내고, `RuntimeException`이면 본문을 클립보드에 복사한 뒤 `shareFallbackMessage(copied)` 토스트. 새 권한 없음.
+- **6개 언어 키 5개 추가**: `update_diag_subject` · `update_diag_header` · `update_filter_state` · `share_no_app_copied` · `share_unavailable_failed`(한국어·English·简体中文·繁體中文·日本語·ไทย). 제목은 360 dp에서 6개 언어 모두 들어갑니다(최악 폭 예산 테스트).
+
+### 2) 심링크 안전 `.part` 정리 + 예외 안전성 (PadCTS v1.3.12 · NextStop v0.1.31 패리티)
+
+- **캐시 디렉터리 심링크 거부**: `AppUpdater.storeVerifiedApk`는 `updatesDirSafe(dir)`로 디렉터리 자체·부모·canonical 경로를 확인해 링크면 `unsafe updates dir`로 거부하고 아무것도 쓰지 않습니다. 링크된 `.part`는 링크 자체를 지운 뒤 새 일반 파일로 쓰며(대상 파일 내용 불변), 링크 `.part`에 `FileOutputStream`으로 쓰지 않습니다.
+- **`NOFOLLOW_LINKS` / 일반 파일만 삭제**: `.part` 삭제는 모두 `AppUpdater.deletePartFileQuietly` 한 곳으로 통일했습니다(`isSymlink`·`isRegularNoFollow` 확인 후 삭제, 디렉터리·심링크·특수 파일 보존). `commitVerifiedPart`의 기존 `deleteQuietly`는 제거(DELETE `deleteQuietly` 0회), `storeVerifiedApk`의 `tmp.delete()`도 모두 `deletePartFileQuietly`로 교체, 정리 루프(`storeVerifiedApk` · `commitVerifiedPart` · `cleanupStaleApks`)는 `f.isFile()` 대신 `isRegularNoFollow(f)`를 씁니다.
+- **무관한 `*.part` 보존**: 정리 범위는 `PadRemote-*.apk` · `PadRemote-*.apk.part` · `PadRemote-*.apk.idsig`만이며 다른 앱·다른 이름의 `*.part`(예: `other-app.part`)는 보존하고, 신선한 `PadRemote-*.apk.part`도 6시간 이전 고아일 때만 삭제합니다.
+- **`Error`(OOM 등)에도 `.part` 미잔존(`finally`)**: `AppUpdater.downloadAttempt`는 `boolean keepPart = false;`를 두고 **성공 반환 직전에만** `keepPart = true;`를 세운 뒤 `finally`에서 `if (!keepPart) deletePartFileQuietly(partFile);`로 모든 비성공 경로(IOException · RuntimeException · **Error**)의 `.part`를 정리합니다. `storeVerifiedApk`의 쓰기/싱크/이름 변경 실패도 `RuntimeException | Error`에서 `deletePartFileQuietly(tmp)` — OOM 주입 테스트로 `.part`·대상 파일 미잔존 확인.
+- **검증된 다운로드 뒤 pending prefs 쓰기 예외 분리**: `UpdateCenter.downloadAndVerify`가 `commitVerifiedPart` 성공 뒤 수행하는 `KEY_PENDING_APK`·`KEY_PENDING_SHA`·`KEY_SHA_OPEN` 쓰기를 `try { … } catch (RuntimeException ignored) {}`로 감쌌습니다. 이미 커밋된 APK가 손상된 prefs 저장소 예외 때문에 다운로드 실패로 보고되던 문제를 막고 `ok = true`는 밖에서 유지합니다.
+- **미커밋 `.part` `finally` 정리**: 다운로드 성공 뒤 구조 검사·`commitVerifiedPart`·예외 중 하나라도 커밋으로 이어지지 않으면 `finally`의 `if (!committed) AppUpdater.deletePartFileQuietly(partFile);`가 일반 `.part`만 정리합니다. 원시 `partFile.delete()` 제거.
+- **진행률 용량 표기 십진 재확인**: `AppUpdater.formatBytes(1,000,000 B) = 1.00 MB`, `formatBytes(1,500,000 B) = 1.50 MB`, `progressText(500,000 / 1,000,000) = 50% · 0.5 / 1.0 MB`, `progressText(1,000,000 / 1,000,000) = 100% · 1.0 / 1.0 MB`(1,048,576 나눗셈 없음, `MiB`/`KiB`/`GiB` 문자열 0개)을 테스트로 고정했습니다.
+
+### 3) 심층 감사 — 발견·수정 (파일 / 원인 / 영향 / 테스트)
+
+1. **PWA가 `?token=`(페어링 토큰·6자리 코드)을 URL에서 지우지 못했음** (`pc-server/web/app.js` `takeTokenFromUrl`): 같은 IIFE 스코프에 클립보드 기록 배열 `var history = loadJSON("history", [])`가 있어 전역 `history`(History)를 가렸고 `history.replaceState(...)`는 TypeError를 던져 바깥 `try/catch`에 조용히 삼켜졌습니다 → 토큰이 주소창·브라우저 기록·스크린샷에 남고 그 URL을 다시 열면 재수입되는 정보 노출. `window.history.replaceState(null, "", location.pathname)`로 두 곳 수정(함수 존재 가드 포함). 테스트: quickjs로 토큰 URL·6자리 코드 URL 각각 `__replaceStateCalls == ["/"]`, 저장된 `conn.token` 규칙, 클립보드 기록 배열은 그대로 동작, 소스 계약(`window.history` 2회·맨 `history.replaceState(` 0회).
+2. **워커 스레드 시작 전 `[다운로드 취소]`가 유실됨** (`UpdateCenter.cancelDownload` / `downloadAndVerify`): `downloadThread`는 워커가 막 시작할 때 설정되므로 풀이 바쁜 사이 누른 취소는 `null` 인터럽트로 아무 일도 없고 다운로드가 그대로 진행됐습니다 → `downloadCancelRequested` 플래그를 두고 `cancelDownload()`가 `DOWNLOAD.isBusy()`일 때 세팅, 워커 시작 시 `if (downloadCancelRequested) Thread.currentThread().interrupt();`, 새 다운로드 시작·워커 `finally`(자기가 슬롯 소유자일 때만)·`NET.execute` 실패에서 초기화. 테스트: 소스 계약(플래그 1곳 세팅·3곳 리셋 + self-interrupt 줄).
+3. **검증된 다운로드 뒤 prefs 예외가 성공을 실패로 바꿈** (`UpdateCenter.downloadAndVerify`): `prefs(app).edit()…apply()`가 손상된 prefs에서 `RuntimeException`을 던지면 `catch (Throwable)`가 `update_download_failed`로 덮어썼습니다 → 별도 `try/catch (RuntimeException ignored)`로 분리(섹션 2). 테스트: 소스 계약(`ok = true;`가 가드 밖).
+4. **`commitVerifiedPart`·`storeVerifiedApk`가 `.part`를 `deleteQuietly`/`tmp.delete()`로 지움** (`AppUpdater`): `deleteQuietly(tmp)`는 경로가 심링크/디렉터리로 바뀐 TOCTOU에서 대상을 지울 수 있었고 `tmp.delete()`도 같은 규칙 밖이었습니다 → `deletePartFileQuietly` 하나로 통일(일반 파일만). 테스트: 일반 `.part` 실패 삭제·링크 `.part` `unsafe_part` 보존·링크 대상 보존·`deleteQuietly(` 0회.
+5. **`downloadAttempt`의 쓰기 도중 `Error`(OOM)가 `.part`를 남김** (`AppUpdater.downloadAttempt`): `catch (Exception)`만 정리하고 `finally`가 없어 바깥 `downloadToPartFile`의 `catch (Error)`에만 의존했습니다 → `keepPart` + `finally`로 자기 정리. 테스트: 소스 계약(`keepPart = true;` 성공 경로 1곳, `finally` 뒤 `if (!keepPart) deletePartFileQuietly(partFile);`) + OOM 주입.
+6. **정리 루프의 `f.isFile()`이 심링크를 따라감** (`storeVerifiedApk`·`commitVerifiedPart`·`cleanupStaleApks`): 링크가 대상 파일을 가리키면 `isFile()`이 true → `isRegularNoFollow(f)`(NOFOLLOW_LINKS)로 교체해 링크는 링크 자신만(link=true 경로), 특수 파일은 건드리지 않습니다. 테스트: 무관한 `*.part` 보존·신선한 `PadRemote-*.apk.part` 보존·고아 `.part`·이전 APK 삭제.
+7. **공유 제목/머리말 버전 줄바꿈 주입**: `diagShareSubject("0.1.30\nFAKE")` = `PadRemote v0.1.30 FAKE 진단`(한 줄), `diagShareBody` 머리말도 동일 — `cleanLine`으로 개행·제어문자 제거, 24자 상한. 테스트 고정.
+8. **접근성 예산**: 공유 제목(`PadRemote v0.1.30 진단`)이 6개 언어 모두 360 dp 안(폭 예산 테스트), 토스트 `공유 앱이 없어 복사했습니다`(ko) 정확 문자열 고정. 새 캡션·버튼은 기존 `Views.caption`/`View` 텍스트라 TalkBack이 전체 문장을 읽습니다.
+9. **기존 UI·감사 회귀 유지**: 8·16·24dp 여백, 48dp 터치, 순수 `#FFFFFF`/`#000000` 배경, 0% 그라데이션·서리 블러, 4개 권한, `PairingCodes`·`/api/pair`, `AccessPlan`·`lan_addresses()`·`is_virtual_adapter()`·`_api_guard()`·`qrTooLong`, `ConnectionQuality`, `chipEditMode`, `CAMEL_SECRET_PAIR`·`token2`·`accesstoken`, KDE Connect Screen Wake Lock(`https://bugs.kde.org/show_bug.cgi?id=520877`, `a0b714e0`)·`FLAG_KEEP_SCREEN_ON`, `isVersionToken`, `canonical_bind_host`, `releaseDownloadPath`, `BarcodeDetector`·`qrScanBtn`, `clearUpdateFailureAfterCheck`·`1,500,000` B, `isAllowedDownloadUrl`·`release-assets.githubusercontent.com`·`objects.githubusercontent.com`·`DOWNLOAD_URL_MAX`, `shortFingerprint`·`notesCollapsible`·`wasDragging`·`targetIdentity`·`SINGLE_TOP`·`999,999 B` 유지.
+
+### 4) 버전·문서·검증
+
+- `RemoteProtocol.VERSION 0.1.30`, `AppUpdater.USER_AGENT PadRemote/0.1.30`, manifest `versionCode 40`/`versionName 0.1.30`, `padremote_core.py VERSION 0.1.30`, `sw.js` 캐시 `padremote-v0.1.30` + `v0.1.30: cache bumped for the server 0.1.30 build`, `APP_VERSION 0.1.30`. 권한 정확히 4개·기존 서명키(v3-only) 유지.
+- 6개 언어 README · `pc-server/README.md`의 `## v0.1.30 additions` · 이 항목 · `CHANGELOG.md` 갱신. Lang 키 5개 추가(`update_diag_subject`, `update_diag_header`, `update_filter_state`, `share_no_app_copied`, `share_unavailable_failed`).
+- 테스트: JVM **8,969체크**(+90) + Python **408테스트**(+4) PASS (기준 v0.1.29: JVM 8,879 · Python 404).
+- `apksigner verify --verbose --print-certs`: v3-only `true` (v1/v2/v3.1/v4 false), 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`. `zipalign -c 4` 통과. `aapt dump badging`: `dev.warage.padremote` · versionCode `40` · versionName `0.1.30` · 권한 4개(`CAMERA` 없음).
+- 라이브 `AppUpdater` 검증 값은 릴리스 직후 이 문서와 CHANGELOG에 기록합니다(0.1.29 → v0.1.30, 실제 GitHub 302 `Location` 통과 포함).
+
 ## 변경점 (v0.1.29) — 다운로드 전체 3분 시간 예산 · 재시도 1/2 안내 · [다운로드 취소] · 토큰 마스킹 · (16초 예산) 라벨 · 진단 확인 요약 · 확인 슬롯 보호 · 심층 감사 (39번째 릴리스)
 
 **업데이트 APK 다운로드 전체(최대 3회 시도 + 재시도 쉼)를 `DOWNLOAD_TOTAL_MS = 180000`(3분) 예산 하나로 묶어 나노초 단위 `UpdateCheck.expired`로 판정하고, 재시도 중 `다시 시도 1/2`(6개 언어)를 보여 주며 `[다운로드 취소]`가 작업 스레드를 `interrupt()`해 재시도 쉼을 즉시 깨우고 일반 `.part`만 안전 정리하는 릴리스입니다.** 확인 기록은 실패 사유 토큰 마스킹(`maskTokens`, 멱등), 시간 초과 `(16초 예산)` 라벨, 진단 본문 `확인 요약:`(건수 배지 + 최근 성공률) 줄을 갖추고, 조용한 자동 확인이 수동 확인 콜백을 가로채지 못하게 막으며 `execute()`/`MAIN.post` 실패 시 `SingleFlight` 슬롯을 리셋합니다. 4개 권한·기존 서명키(v3-only)·`/api/*` 계약·순수 `#FFFFFF`/`#000000` 단색 배경·반투명 크리스탈 유리 하단바는 그대로입니다.

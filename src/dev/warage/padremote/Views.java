@@ -1010,7 +1010,7 @@ final class Views {
   }
 
   /**
-   * v0.1.29 (PadCTS v1.3.9 cross-patch): selectable capsule filter chip — 48 dp touch target, 8 dp
+   * v0.1.30 (PadCTS v1.3.9 cross-patch): selectable capsule filter chip — 48 dp touch target, 8 dp
    * gap, selected state filled with op_primary_container + 2 dp op_primary stroke, unselected the
    * choice fill/stroke. TalkBack reads a selected chip as "{label}, 선택됨" (a11y_chip_selected).
    */
@@ -1103,7 +1103,7 @@ final class Views {
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
       int available = Math.max(0, r - l - getPaddingLeft() - getPaddingRight());
-      // v0.1.29 audit (PadCTS v1.3.9 parity): mirror the chip flow in RTL so Arabic/Hebrew style
+      // v0.1.30 audit (PadCTS v1.3.9 parity): mirror the chip flow in RTL so Arabic/Hebrew style
       // layout directions do not draw chips from the wrong edge.
       boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
       int x = 0;
@@ -1210,7 +1210,7 @@ final class Views {
     return box;
   }
 
-  /** v0.1.29: guarded getAll() snapshot — a damaged prefs file that makes getAll() throw falls back to an empty snapshot. */
+  /** v0.1.30: guarded getAll() snapshot — a damaged prefs file that makes getAll() throw falls back to an empty snapshot. */
   static java.util.Map<String, ?> prefSnapshot(android.content.SharedPreferences prefs) {
     if (prefs == null) return java.util.Collections.emptyMap();
     try {
@@ -1245,7 +1245,7 @@ final class Views {
     row.addView(chevron);
     LinearLayout content = new LinearLayout(c);
     content.setOrientation(LinearLayout.VERTICAL);
-    // v0.1.2/v0.1.29: read through getAll() + AccordionPrefs.bool so a wrong-typed stored value
+    // v0.1.2/v0.1.30: read through getAll() + AccordionPrefs.bool so a wrong-typed stored value
     // falls back to the default instead of throwing ClassCastException while building the page.
     boolean open =
         AccordionPrefs.bool(prefSnapshot(prefs), pref, openByDefault);
@@ -1260,7 +1260,7 @@ final class Views {
           chevron.animate().rotation(show ? 180 : 0).setDuration(150).start();
           row.setContentDescription(
               show ? Lang.f("a11y_expanded", title) : Lang.f("a11y_collapsed", title));
-          // v0.1.29: only the known section keys are persisted, inside a RuntimeException guard so
+          // v0.1.30: only the known section keys are persisted, inside a RuntimeException guard so
           // a broken prefs store cannot crash the tap.
           if (AccordionPrefs.isKnownPref(pref)) {
             try {

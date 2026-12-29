@@ -55,20 +55,20 @@ final class UpdateCenter {
   static final String KEY_NOTES_OPEN = "update_notes_open";
   /** v0.1.22: whether the pending APK's full SHA-256 is expanded (default shows the short 8…6 form). */
   static final String KEY_SHA_OPEN = "update_sha_open";
-  /** v0.1.29: the last three update-check results (success/failure, time, reason) as JSON. */
+  /** v0.1.30: the last three update-check results (success/failure, time, reason) as JSON. */
   static final String KEY_CHECK_HISTORY = "check_history";
-  /** v0.1.29: the version whose release-notes expand state belongs to (pref hygiene). */
+  /** v0.1.30: the version whose release-notes expand state belongs to (pref hygiene). */
   static final String KEY_NOTES_VERSION = "update_notes_version";
-  /** v0.1.29: the pending APK file the SHA-256 expand state belongs to (pref hygiene). */
+  /** v0.1.30: the pending APK file the SHA-256 expand state belongs to (pref hygiene). */
   static final String KEY_SHA_APK = "update_sha_apk";
-  /** v0.1.29: time of the last successful update check (0 = never); stays when the history is cleared. */
+  /** v0.1.30: time of the last successful update check (0 = never); stays when the history is cleared. */
   static final String KEY_LAST_SUCCESS_MS = "last_success_check_ms";
-  /** v0.1.29: whether the check-history detail lines (raw reason · next step) are expanded. */
+  /** v0.1.30: whether the check-history detail lines (raw reason · next step) are expanded. */
   static final String KEY_HISTORY_OPEN = "update_history_open";
-  /** v0.1.29 (PadCTS v1.3.9 cross-patch): selected check-history filter chip (all/success/failure). */
+  /** v0.1.30 (PadCTS v1.3.9 cross-patch): selected check-history filter chip (all/success/failure). */
   static final String KEY_HISTORY_FILTER = "update_history_filter";
   /**
-   * v0.1.29: pre-rename key names kept in the same "update" prefs file before v0.1.29
+   * v0.1.30: pre-rename key names kept in the same "update" prefs file before v0.1.30
    * (notes_open / sha_open / notes_version / sha_apk) — removed during hygiene so a renamed key
    * never leaves an orphaned value behind.
    */
@@ -109,12 +109,18 @@ final class UpdateCenter {
   /** True when the in-flight check came from a screen that showed the busy state (manual). */
   private static boolean checkAdoptable;
   /**
-   * v0.1.29: the thread running the in-flight update download; [다운로드 취소] interrupts it so
+   * v0.1.30: the thread running the in-flight update download; [다운로드 취소] interrupts it so
    * the retry pause wakes at once, the body loop stops at the next chunk (and no further hop
    * opens) and only a regular .part is removed. Cleared in the worker's finally, together with
    * the pooled thread's interrupt flag (Thread.interrupted()).
    */
   private static volatile Thread downloadThread;
+  /**
+   * v0.1.30 audit (NextStop v0.1.31 parity): a cancel that arrives before the worker thread has
+   * even started (the pool was busy) is remembered here and applied as a self-interrupt when the
+   * worker wakes up. Reset when a new download begins and when the owning worker finishes.
+   */
+  private static volatile boolean downloadCancelRequested;
 
   interface CheckCallback {
     /** Called on the main thread. {@code release} is null when the check failed. */
@@ -133,15 +139,18 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.29: retry progress callback — retry 1..totalRetries ("다시 시도 1/2"), posted to the
+   * v0.1.30: retry progress callback — retry 1..totalRetries ("다시 시도 1/2"), posted to the
    * main thread before each retry pause.
    */
   interface RetryCallback {
     void onRetry(int retry, int totalRetries);
   }
 
-  /** v0.1.29: [다운로드 취소] — interrupts the download worker thread (no-op when idle). */
+  /** v0.1.30: [다운로드 취소] — interrupts the download worker thread (no-op when idle). */
   static void cancelDownload() {
+    if (!DOWNLOAD.isBusy()) return;
+    // v0.1.30 audit: remember the cancel even before the worker thread has started.
+    downloadCancelRequested = true;
     final Thread t = downloadThread;
     if (t != null) t.interrupt();
   }
@@ -198,14 +207,14 @@ final class UpdateCenter {
   // ---------------------------------------------------------------- state
 
   static long lastCheckedMs(Context c) {
-    // v0.1.29 audit: a damaged / far-future stored time reads as 0 (never checked) instead of
+    // v0.1.30 audit: a damaged / far-future stored time reads as 0 (never checked) instead of
     // printing a bogus date on the card or blocking the automatic check forever.
     return UpdateHistory.cleanAt(state(c).getLong(KEY_LAST_CHECK, 0L));
   }
 
   /**
-   * v0.1.29: time of the last successful update check, or 0 when none is known. The dedicated
-   * key survives later failures and [기록 비우기]; a v0.1.29 install without it falls back to the
+   * v0.1.30: time of the last successful update check, or 0 when none is known. The dedicated
+   * key survives later failures and [기록 비우기]; a v0.1.30 install without it falls back to the
    * newest successful record in the stored history. A damaged value reads as 0.
    */
   static long lastSuccessMs(Context c) {
@@ -215,7 +224,7 @@ final class UpdateCenter {
   }
 
   static String latestVersion(Context c) {
-    // v0.1.29 (PadCTS v1.3.9 cross-patch): a damaged / tampered stored version must not reach the
+    // v0.1.30 (PadCTS v1.3.9 cross-patch): a damaged / tampered stored version must not reach the
     // card or the install button ("새 버전 v<garbage>") — only a valid version token is read, and
     // it is normalized (no leading "v", no surrounding whitespace).
     String v = state(c).getString(KEY_LATEST_VERSION, "");
@@ -242,7 +251,7 @@ final class UpdateCenter {
   /** v0.1.20: APK asset size recorded by the last successful check, or 0 when unknown. */
   static long latestApkSize(Context c) {
     long v = state(c).getLong(KEY_LATEST_SIZE, 0L);
-    // v0.1.29 audit: a damaged / absurd stored size is not shown on the card (same cap as assets).
+    // v0.1.30 audit: a damaged / absurd stored size is not shown on the card (same cap as assets).
     return (v <= 0L || v > AppUpdater.MAX_ASSET_BYTES) ? 0L : v;
   }
 
@@ -266,18 +275,18 @@ final class UpdateCenter {
     putBool(c, KEY_SHA_OPEN, open);
   }
 
-  /** v0.1.29: true while the check-history detail lines are expanded (collapsed by default). */
+  /** v0.1.30: true while the check-history detail lines are expanded (collapsed by default). */
   static boolean historyExpanded(Context c) {
     return state(c).getBoolean(KEY_HISTORY_OPEN, false);
   }
 
-  /** v0.1.29: stores the check-history detail expand state; a prefs failure never throws. */
+  /** v0.1.30: stores the check-history detail expand state; a prefs failure never throws. */
   static void setHistoryExpanded(Context c, boolean open) {
     putBool(c, KEY_HISTORY_OPEN, open);
   }
 
   /**
-   * v0.1.29 (PadCTS v1.3.9 cross-patch): the check-history filter chip kept across rotation,
+   * v0.1.30 (PadCTS v1.3.9 cross-patch): the check-history filter chip kept across rotation,
    * theme/language changes and process recreation ({@link UpdateHistory#FILTER_ALL} default). A
    * missing or damaged value reads as 전체.
    */
@@ -286,7 +295,7 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.29: stores the selected filter chip. 전체 is the default, so it removes the key instead of
+   * v0.1.30: stores the selected filter chip. 전체 is the default, so it removes the key instead of
    * writing it; a prefs failure never throws.
    */
   static void setHistoryFilter(Context c, String filter) {
@@ -305,7 +314,7 @@ final class UpdateCenter {
     }
   }
 
-  /** v0.1.29: forgets the filter chip pref (used when the history is cleared or empty). */
+  /** v0.1.30: forgets the filter chip pref (used when the history is cleared or empty). */
   static void clearHistoryFilter(Context c) {
     try {
       if (state(c).contains(KEY_HISTORY_FILTER)) prefs(c).edit().remove(KEY_HISTORY_FILTER).apply();
@@ -313,7 +322,7 @@ final class UpdateCenter {
     }
   }
 
-  /** v0.1.29 audit: state writes never throw out of a render / click path (a broken prefs store). */
+  /** v0.1.30 audit: state writes never throw out of a render / click path (a broken prefs store). */
   private static void putBool(Context c, String key, boolean value) {
     try {
       prefs(c).edit().putBoolean(key, value).apply();
@@ -397,18 +406,18 @@ final class UpdateCenter {
   }
 
   static String lastError(Context c) {
-    // v0.1.29 audit: exception / remote text is cleaned before it reaches the card or TalkBack
+    // v0.1.30 audit: exception / remote text is cleaned before it reaches the card or TalkBack
     // (ANSI escapes, control/FORMAT characters, newlines and absurd length are stripped).
     return UpdateHistory.sanitizeError(state(c).getString(KEY_LAST_ERROR, ""));
   }
 
-  /** v0.1.29: the last three update-check results (newest first, at most 3); damaged = empty. */
+  /** v0.1.30: the last three update-check results (newest first, at most 3); damaged = empty. */
   static List<UpdateHistory.Record> checkHistory(Context c) {
     return UpdateHistory.parse(state(c).getString(KEY_CHECK_HISTORY, ""));
   }
 
   /**
-   * v0.1.29 (NextStop v0.1.29 · SmoothOS v0.4.6 cross-patch): [기록 비우기] — removes only the
+   * v0.1.30 (NextStop v0.1.30 · SmoothOS v0.4.6 cross-patch): [기록 비우기] — removes only the
    * stored check history. The last check result (last_check_ms / last_ok / last_error), the
    * known release and the pending APK stay exactly as they are. A prefs failure never throws.
    */
@@ -421,13 +430,13 @@ final class UpdateCenter {
     }
   }
 
-  /** v0.1.29: appends one finished check to the stored history; a prefs failure never throws. */
+  /** v0.1.30: appends one finished check to the stored history; a prefs failure never throws. */
   private static String historyWith(Context app, boolean ok, long at, String error) {
     return historyWith(app, ok, at, error, 0L);
   }
 
   /**
-   * v0.1.29: the same append carrying how long the check took in milliseconds (shown on the card
+   * v0.1.30: the same append carrying how long the check took in milliseconds (shown on the card
    * line and in the diagnostics report; values outside 1..60,000 ms are stored as 0).
    */
   private static String historyWith(
@@ -441,7 +450,7 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.29: elapsed milliseconds of a check measured with System.nanoTime() (never negative).
+   * v0.1.30: elapsed milliseconds of a check measured with System.nanoTime() (never negative).
    * The value is reported as measured — {@link UpdateHistory#cleanElapsed(long)} decides whether
    * it is plausible (over 60 s reads as 0 instead of being clamped to a fake "60,000 ms").
    */
@@ -452,7 +461,7 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.29 pref hygiene (NextStop v0.1.29 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch):
+   * v0.1.30 pref hygiene (NextStop v0.1.30 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch):
    * update_notes_open / update_sha_open belong to one newer version / one pending APK file. The
    * decision is the pure Java {@link AppUpdater#toggleHygiene}; this applies it to the "update"
    * prefs — every read goes through the type-safe {@link #state(Context)} snapshot and every
@@ -504,7 +513,7 @@ final class UpdateCenter {
     }
   }
 
-  /** v0.1.29: drops any pre-rename toggle key left in the "update" prefs file; true if one went. */
+  /** v0.1.30: drops any pre-rename toggle key left in the "update" prefs file; true if one went. */
   private static boolean removeLegacyToggleKeys(SharedPreferences.Editor ed, SafePrefs snap) {
     boolean changed = false;
     for (String legacy : LEGACY_TOGGLE_KEYS) {
@@ -516,7 +525,7 @@ final class UpdateCenter {
     return changed;
   }
 
-  /** v0.1.29: notes that are no longer collapsible (or an unverified body) forget the expand state. */
+  /** v0.1.30: notes that are no longer collapsible (or an unverified body) forget the expand state. */
   static void clearNotesOpen(Context c) {
     try {
       if (state(c).contains(KEY_NOTES_OPEN)) prefs(c).edit().remove(KEY_NOTES_OPEN).apply();
@@ -681,7 +690,7 @@ final class UpdateCenter {
     final Context app = c.getApplicationContext();
     synchronized (CHECK_LOCK) {
       if (!CHECK.begin(cb)) {
-        // v0.1.29 cross-patch (PadFont v1.3.8 · PadCTS v1.3.11 · PayCal v0.5.5): a quiet
+        // v0.1.30 cross-patch (PadFont v1.3.8 · PadCTS v1.3.11 · PayCal v0.5.5): a quiet
         // automatic check (adoptable=false) arriving while a manual check runs must not steal
         // the manual callback — the screen would stay "확인 중…" forever. Only an adoptable
         // caller (a manual check or a recreated screen) takes the running flight over; a quiet
@@ -712,7 +721,7 @@ final class UpdateCenter {
               if (!r.ok) {
                 error = r.error;
                 String safeError = UpdateHistory.sanitizeError(r.error);
-                // v0.1.29 audit: a damaged prefs store must not throw into the catch below and
+                // v0.1.30 audit: a damaged prefs store must not throw into the catch below and
                 // replace the real failure reason with the prefs exception message.
                 try {
                   prefs(app)
@@ -736,7 +745,7 @@ final class UpdateCenter {
                   if (apk != null && apk.size > 0L) apkSize = apk.size;
                 } catch (RuntimeException ignored) {
                 }
-                // v0.1.29 audit: a prefs write failure must not fall into the catch below with
+                // v0.1.30 audit: a prefs write failure must not fall into the catch below with
                 // ok=true / release set and turn a successful check into a recorded failure.
                 try {
                 String oldVersion = state(app).getString(KEY_LATEST_VERSION, "");
@@ -754,7 +763,7 @@ final class UpdateCenter {
                         .putBoolean(KEY_LAST_OK, true)
                         .putString(KEY_LAST_ERROR, "")
                         .putString(KEY_CHECK_HISTORY, historyWith(app, true, now, "", elapsedMs));
-                // v0.1.29 pref hygiene: a new / no-longer-newer release forgets the previous
+                // v0.1.30 pref hygiene: a new / no-longer-newer release forgets the previous
                 // version's notes / SHA-256 expand states.
                 if (AppUpdater.resetUpdateToggles(oldVersion, r.release.version, newer)) {
                   ed.remove(KEY_NOTES_OPEN)
@@ -774,10 +783,10 @@ final class UpdateCenter {
               // to record WHEN it failed and that it failed. Before, only the error message
               // reached the callback and the stored last_check/last_ok stayed at the previous
               // success, so the retry interval never started and every launch re-ran the check.
-              // v0.1.29: the cleaned reason is also kept in the three-line check history.
+              // v0.1.30: the cleaned reason is also kept in the three-line check history.
               long failNow = System.currentTimeMillis();
               String safeError = UpdateHistory.sanitizeError(error);
-              // v0.1.29 audit: the failure write itself must not throw out of this Runnable —
+              // v0.1.30 audit: the failure write itself must not throw out of this Runnable —
               // an unhandled RuntimeException here skipped CHECK.complete() and left the one
               // check slot busy forever (no callback delivered, manual check stuck on 확인 중…).
               try {
@@ -813,7 +822,7 @@ final class UpdateCenter {
                     }
                   });
             } catch (RuntimeException e) {
-              // v0.1.29 audit (PadCTS v1.3.11 · PayCal v0.5.5 parity): if the main looper rejects
+              // v0.1.30 audit (PadCTS v1.3.11 · PayCal v0.5.5 parity): if the main looper rejects
               // the delivery, release the slot instead of leaving it DELIVERING forever (no
               // take() ever runs).
               synchronized (CHECK_LOCK) {
@@ -824,7 +833,7 @@ final class UpdateCenter {
           }
         });
     } catch (RuntimeException e) {
-      // v0.1.29 audit (PadFont v1.3.8 · PadCTS v1.3.11 · PayCal v0.5.5 parity): a rejected
+      // v0.1.30 audit (PadFont v1.3.8 · PadCTS v1.3.11 · PayCal v0.5.5 parity): a rejected
       // execute() (shutdown or exhausted queue) used to leave CHECK RUNNING and every screen
       // stuck in "확인 중…". Release the slot and report a failed check on the main thread.
       synchronized (CHECK_LOCK) {
@@ -877,7 +886,7 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.29: the same download with a retry-progress callback ("다시 시도 1/2") and [다운로드 취소]
+   * v0.1.30: the same download with a retry-progress callback ("다시 시도 1/2") and [다운로드 취소]
    * support ({@link #cancelDownload()} interrupts the worker thread). The whole download (all 3
    * tries + pauses) runs inside the 3-minute {@link AppUpdater#DOWNLOAD_TOTAL_MS} budget.
    */
@@ -897,6 +906,7 @@ final class UpdateCenter {
       DOWNLOAD.adopt(cb);
       return;
     }
+    downloadCancelRequested = false;
     try {
       NET.execute(
         new Runnable() {
@@ -904,7 +914,10 @@ final class UpdateCenter {
           public void run() {
             final Thread self = Thread.currentThread();
             downloadThread = self;
-            // v0.1.29: the outer try/finally clears the interrupt flag ([다운로드 취소]) so the
+            // v0.1.30 audit: a cancel tapped before this runnable started arrives as a
+            // self-interrupt, so the attempt loop stops before opening any connection.
+            if (downloadCancelRequested) Thread.currentThread().interrupt();
+            // v0.1.30: the outer try/finally clears the interrupt flag ([다운로드 취소]) so the
             // pooled worker thread stays reusable, and forgets this thread reference unless a
             // newer download already took it over.
             try {
@@ -989,7 +1002,7 @@ final class UpdateCenter {
                                     });
                               }
                             };
-                    // v0.1.29: retry progress ("다시 시도 1/2") goes to the screen on the main thread.
+                    // v0.1.30: retry progress ("다시 시도 1/2") goes to the screen on the main thread.
                     final AppUpdater.RetryListener retryListener =
                         retry == null
                             ? null
@@ -1014,7 +1027,7 @@ final class UpdateCenter {
                     AppUpdater.DownloadOutcome dl =
                         AppUpdater.downloadToPartFile(apk.url, partFile, listener, retryListener);
                     if (!dl.ok) {
-                      // v0.1.29: a user-cancelled download ([다운로드 취소] → worker interrupted) is
+                      // v0.1.30: a user-cancelled download ([다운로드 취소] → worker interrupted) is
                       // reported with its own reason key instead of a generic failure.
                       reasonKey =
                           AppUpdater.isInterruptError(dl.error)
@@ -1022,13 +1035,18 @@ final class UpdateCenter {
                               : "update_download_failed";
                       detail = dl.error == null ? "download failed" : dl.error;
                     } else {
+                      // v0.1.30 audit (PadCTS v1.3.12 parity): a downloaded .part that is not
+                      // verified and committed — corrupt, commit failure, or an unchecked
+                      // Throwable/Error in between — never lingers; deletePartFileQuietly only
+                      // removes a regular, non-symlink file (a planted link/directory stays).
+                      boolean committed = false;
+                      try {
                       // v0.0.4/v0.1.10: structural corrupt-APK guard on the downloaded file,
                       // before it can replace any existing APK.
                       byte[] bytes = readFileBounded(partFile, AppUpdater.MAX_APK_BYTES);
                       String problem = bytes == null ? "unreadable" : AppUpdater.apkProblem(apk, bytes);
                       if (problem != null) {
-                        //noinspection ResultOfMethodCallIgnored
-                        partFile.delete();
+                        AppUpdater.deletePartFileQuietly(partFile);
                         reasonKey = "update_apk_corrupt";
                         detail = problem;
                       } else {
@@ -1053,21 +1071,31 @@ final class UpdateCenter {
                             detail = commitError;
                           }
                         } else {
-                          // v0.1.29 pref hygiene: a different pending APK forgets the old
-                          // file's SHA-256 expand state.
-                          SharedPreferences.Editor ed =
-                              prefs(app)
-                                  .edit()
-                                  .putString(KEY_PENDING_APK, fileName)
-                                  .putString(KEY_PENDING_SHA, expected);
-                          if (!fileName.equals(state(app).getString(KEY_PENDING_APK, ""))) {
-                            ed.remove(KEY_SHA_OPEN).remove(KEY_SHA_APK);
+                          committed = true;
+                          // v0.1.30 audit (PadCTS v1.3.12 parity): the APK is already committed —
+                          // a damaged prefs store throwing on edit() must NOT turn this into a
+                          // reported download failure (the pending pref is only bookkeeping).
+                          try {
+                            // v0.1.30 pref hygiene: a different pending APK forgets the old
+                            // file's SHA-256 expand state.
+                            SharedPreferences.Editor ed =
+                                prefs(app)
+                                    .edit()
+                                    .putString(KEY_PENDING_APK, fileName)
+                                    .putString(KEY_PENDING_SHA, expected);
+                            if (!fileName.equals(state(app).getString(KEY_PENDING_APK, ""))) {
+                              ed.remove(KEY_SHA_OPEN).remove(KEY_SHA_APK);
+                            }
+                            ed.apply();
+                          } catch (RuntimeException ignored) {
                           }
-                          ed.apply();
                           ok = true;
                           outFile = fileName;
                           sha = expected;
                         }
+                      }
+                      } finally {
+                        if (!committed) AppUpdater.deletePartFileQuietly(partFile);
                       }
                     }
                   }
@@ -1077,7 +1105,7 @@ final class UpdateCenter {
               ok = false;
               outFile = null;
               sha = null;
-              // v0.1.29: an interrupt escaping to here is still a user cancel, not a failure.
+              // v0.1.30: an interrupt escaping to here is still a user cancel, not a failure.
               reasonKey =
                   Thread.currentThread().isInterrupted() || AppUpdater.isInterruptError(t.getMessage())
                       ? "update_download_canceled"
@@ -1086,17 +1114,23 @@ final class UpdateCenter {
             }
             deliver(cb, ok, outFile, sha, reasonKey, detail);
             } finally {
-              // v0.1.29: clear the interrupt flag so the pooled worker thread stays reusable, and
+              // v0.1.30: clear the interrupt flag so the pooled worker thread stays reusable, and
               // forget this thread reference unless a newer download already took it over.
+              // v0.1.30: the pending-cancel flag belongs to this download too — cleared only while
+              // this worker still owns the slot (a newer download may already have reset it).
               Thread.interrupted();
-              if (downloadThread == self) downloadThread = null;
+              if (downloadThread == self) {
+                downloadThread = null;
+                downloadCancelRequested = false;
+              }
             }
           }
         });
     } catch (RuntimeException e) {
-      // v0.1.29 audit (PadCTS v1.3.11 · PayCal v0.5.5 parity): a rejected download queue must not
+      // v0.1.30 audit (PadCTS v1.3.11 · PayCal v0.5.5 parity): a rejected download queue must not
       // leave DOWNLOAD busy forever (every later tap ignored) — reset the slot and report it.
       DOWNLOAD.reset();
+      downloadCancelRequested = false;
       final String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
       try {
         MAIN.post(
@@ -1165,7 +1199,7 @@ final class UpdateCenter {
             }
           });
     } catch (RuntimeException e) {
-      // v0.1.29 audit (PadCTS v1.3.11 · PayCal v0.5.5 parity): a rejected main-thread post
+      // v0.1.30 audit (PadCTS v1.3.11 · PayCal v0.5.5 parity): a rejected main-thread post
       // clears the slot so a later download is not refused with "이미 다운로드 중".
       DOWNLOAD.reset();
     }

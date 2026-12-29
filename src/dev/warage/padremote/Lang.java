@@ -515,14 +515,14 @@ public final class Lang {
     row("update_available", "새 버전 {1}이(가) 있어요 (현재 {2}).", "New version {1} is available (current {2}).", "有新版本 {1}（当前 {2}）。", "新しいバージョン {1} があります（現在 {2}）。", "Доступна новая версия {1} (сейчас {2}).", "มีเวอร์ชันใหม่ {1} (ปัจจุบัน {2})");
     row("update_failed", "업데이트를 확인하지 못했어요. ({1})", "Could not check for updates. ({1})", "无法检查更新。（{1}）", "アップデートを確認できませんでした。（{1}）", "Не удалось проверить обновления. ({1})", "ตรวจสอบอัปเดตไม่สำเร็จ ({1})");
     row("update_last_checked", "마지막 확인: {1}", "Last checked: {1}", "上次检查：{1}", "最後の確認: {1}", "Последняя проверка: {1}", "ตรวจสอบล่าสุด: {1}");
-    // ---- v0.1.29: update check history (last three results on the update card) ----
+    // ---- v0.1.30: update check history (last three results on the update card) ----
     row("update_history_title", "확인 기록 (최근 {1}건)", "Check history (last {1})", "检查记录（最近 {1} 条）", "確認履歴（最近 {1} 件）", "История проверок (последние {1})", "ประวัติการตรวจสอบ (ล่าสุด {1} รายการ)");
     row("update_hist_ok", "성공", "OK", "成功", "成功", "Успешно", "สำเร็จ");
     row("update_hist_fail", "실패", "Failed", "失败", "失敗", "Ошибка", "ล้มเหลว");
-    // ---- v0.1.29: elapsed ms per check record + recent success-rate line (PadCTS v1.3.10 · NextStop v0.1.29) ----
+    // ---- v0.1.30: elapsed ms per check record + recent success-rate line (PadCTS v1.3.10 · NextStop v0.1.30) ----
     row("update_hist_elapsed", "{1} ms", "{1} ms", "{1} ms", "{1} ms", "{1} ms", "{1} ms");
     row("update_hist_success_rate", "최근 {1}건 중 성공 {2}건 ({3}%)", "Recent {1}: {2} OK ({3}%)", "最近 {1} 次中成功 {2} 次（{3}%）", "直近 {1} 件中 成功 {2} 件（{3}%）", "Из последних {1}: успешно {2} ({3}%)", "ล่าสุด {1} รายการ สำเร็จ {2} รายการ ({3}%)");
-    // ---- v0.1.29: check-history [기록 비우기] + classified failure reasons (NextStop v0.1.29 cross-patch) ----
+    // ---- v0.1.30: check-history [기록 비우기] + classified failure reasons (NextStop v0.1.30 cross-patch) ----
     row("update_history_clear_btn", "기록 비우기", "Clear history", "清除记录", "履歴を消去", "Очистить историю", "ล้างประวัติ");
     row("update_history_clear_a11y", "업데이트 확인 기록 {1}건 비우기", "Clear {1} update check history entries", "清除 {1} 条更新检查记录", "アップデート確認履歴 {1} 件を消去", "Очистить историю проверок ({1})", "ล้างประวัติการตรวจสอบอัปเดต {1} รายการ");
     row("update_history_clear_title", "확인 기록을 비울까요?", "Clear the check history?", "要清除检查记录吗？", "確認履歴を消去しますか？", "Очистить историю проверок?", "ล้างประวัติการตรวจสอบหรือไม่?");
@@ -536,7 +536,7 @@ public final class Lang {
     row("update_fail_tls", "보안 연결 실패", "Secure connection failed", "安全连接失败", "セキュア接続に失敗", "Ошибка защищённого соединения", "การเชื่อมต่อแบบปลอดภัยล้มเหลว");
     row("update_fail_format", "응답 형식 오류", "Unexpected response format", "响应格式错误", "応答形式のエラー", "Неверный формат ответа", "รูปแบบการตอบกลับผิดพลาด");
     row("update_fail_redirect", "리다이렉트 차단", "Redirect blocked", "重定向被阻止", "リダイレクトを遮断", "Редирект заблокирован", "บล็อกการเปลี่ยนเส้นทาง");
-    // v0.1.29: check-history detail expansion, last success, next steps, summary and diagnostics
+    // v0.1.30: check-history detail expansion, last success, next steps, summary and diagnostics
     row("update_hist_summary", "성공 {1} · 실패 {2}", "OK {1} · Failed {2}", "成功 {1} · 失败 {2}", "成功 {1} · 失敗 {2}", "успех {1} · ошибка {2}", "สำเร็จ {1} · ล้มเหลว {2}");
     row("update_next_title", "다음 행동", "Next step", "下一步", "次の行動", "Что сделать", "สิ่งที่ควรทำต่อ");
     row("update_next_offline", "인터넷 연결을 확인한 뒤 [업데이트 확인]을 다시 눌러 주세요.", "Check your internet connection, then tap [Check for updates] again.", "请检查网络连接后再次点按 [检查更新]。", "インターネット接続を確認してから [アップデートを確認] をもう一度押してください。", "Проверьте подключение к интернету и снова нажмите [Проверить обновления].", "ตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วแตะ [ตรวจสอบอัปเดต] อีกครั้ง");
@@ -567,7 +567,7 @@ public final class Lang {
     row("update_diag_share_chooser", "업데이트 확인 진단 공유", "Share update check diagnostics", "分享更新检查诊断", "アップデート確認の診断を共有", "Поделиться диагностикой проверки обновлений", "แชร์การวินิจฉัยการตรวจสอบอัปเดต");
     row("update_diag_share_fallback_copied", "공유 화면을 열 수 없어 진단을 복사했어요", "Could not open the share sheet, so the diagnostics were copied", "无法打开分享面板，已复制诊断信息", "共有画面を開けないため、診断をコピーしました", "Не удалось открыть меню «Поделиться» — диагностика скопирована", "เปิดหน้าจอแชร์ไม่ได้ จึงคัดลอกการวินิจฉัยไว้แทน");
     row("update_diag_share_fallback_failed", "공유 화면을 열 수 없고 진단도 복사하지 못했어요", "Could not open the share sheet or copy the diagnostics", "无法打开分享面板，也无法复制诊断信息", "共有画面を開けず、診断もコピーできませんでした", "Не удалось открыть меню «Поделиться» и скопировать диагностику", "เปิดหน้าจอแชร์ไม่ได้และคัดลอกการวินิจฉัยก็ไม่สำเร็จ");
-    // ---- v0.1.29: check-history 전체/성공/실패 filter chips with counts, chip a11y, fallback error ----
+    // ---- v0.1.30: check-history 전체/성공/실패 filter chips with counts, chip a11y, fallback error ----
     row("update_filter_all", "전체", "All", "全部", "すべて", "Все", "ทั้งหมด");
     row("update_filter_all_count", "전체 {1}", "All {1}", "全部 {1}", "すべて {1}", "Все {1}", "ทั้งหมด {1}");
     row("update_filter_ok_count", "성공 {1}", "OK {1}", "成功 {1}", "成功 {1}", "Успешно {1}", "สำเร็จ {1}");
@@ -1037,7 +1037,7 @@ public final class Lang {
     row("update_retry_btn", "다시 시도", "Try again", "重试", "再試行", "Повторить", "ลองอีกครั้ง");
     row("update_download_progress", "다운로드 중 {1}", "Downloading {1}", "正在下载 {1}", "ダウンロード中 {1}", "Загрузка {1}", "กำลังดาวน์โหลด {1}");
     row("update_download_failed_retry", "다운로드에 실패했어요. 기존에 받아 둔 APK는 그대로예요.", "Download failed. The previously downloaded APK is kept.", "下载失败。之前下载的 APK 仍然保留。", "ダウンロードに失敗しました。以前の APK はそのまま残っています。", "Ошибка загрузки. Ранее загруженный APK сохранён.", "ดาวน์โหลดไม่สำเร็จ APK ที่ดาวน์โหลดไว้เดิมยังอยู่ครบ");
-    // ---- v0.1.29: download retry progress + cancel, 16 s timeout budget label, diagnostics summary ----
+    // ---- v0.1.30: download retry progress + cancel, 16 s timeout budget label, diagnostics summary ----
     row("update_download_retry", "다시 시도 {1}/{2} — 다시 내려받는 중…", "Retry {1}/{2} — downloading again…", "第 {1}/{2} 次重试 — 正在重新下载…", "再試行 {1}/{2} — 再ダウンロード中…", "Попытка {1}/{2} — загрузка заново…", "ลองใหม่ {1}/{2} — กำลังดาวน์โหลดใหม่…");
     row("update_download_cancel_btn", "다운로드 취소", "Cancel download", "取消下载", "ダウンロードをキャンセル", "Отмена", "ยกเลิก");
     row("update_download_canceling", "다운로드를 취소하는 중…", "Canceling the download…", "正在取消下载…", "ダウンロードをキャンセル中…", "Отмена загрузки…", "กำลังยกเลิกการดาวน์โหลด…");
@@ -1045,6 +1045,12 @@ public final class Lang {
     row("update_canceled_title", "다운로드 취소", "Download canceled", "已取消下载", "ダウンロードをキャンセル", "Загрузка отменена", "ยกเลิกการดาวน์โหลด");
     row("update_reason_timeout_budget", "시간 초과 ({1}초 예산)", "Timed out ({1} s budget)", "超时（{1} 秒预算）", "タイムアウト（{1}秒予算）", "Тайм-аут (бюджет {1} с)", "หมดเวลา (งบ {1} วินาที)");
     row("update_diag_summary", "확인 요약", "Check summary", "检查摘要", "確認の要約", "Сводка проверок", "สรุปการตรวจสอบ");
+    // ---- v0.1.30: unified diagnostics share template (PadCTS v1.3.12 · PayCal v0.5.7 parity) ----
+    row("update_diag_subject", "PadRemote v{1} 진단", "PadRemote v{1} diagnostics", "PadRemote v{1} 诊断", "PadRemote v{1} 診断", "PadRemote v{1} — диагностика", "PadRemote v{1} การวินิจฉัย");
+    row("update_diag_header", "PadRemote v{1} 업데이트 진단", "PadRemote v{1} update diagnostics", "PadRemote v{1} 更新诊断", "PadRemote v{1} アップデート診断", "PadRemote v{1} — диагностика обновлений", "PadRemote v{1} ข้อมูลวินิจฉัยการอัปเดต");
+    row("update_filter_state", "필터 선택: {1}", "Selected filter: {1}", "已选筛选：{1}", "選択フィルター: {1}", "Выбранный фильтр: {1}", "ตัวกรองที่เลือก: {1}");
+    row("share_no_app_copied", "공유 앱이 없어 복사했습니다", "No app to share with, copied instead", "没有可分享的应用，已复制", "共有できるアプリが無いためコピーしました", "Приложение для отправки не найдено — скопировано", "ไม่มีแอปให้แชร์ จึงคัดลอกแล้ว");
+    row("share_unavailable_failed", "공유 앱이 없고 진단 정보도 복사하지 못했습니다", "No app to share with, and the diagnostics could not be copied", "没有可分享的应用，也未能复制诊断信息", "共有できるアプリが無く、診断情報もコピーできませんでした", "Приложение для отправки не найдено, и диагностику скопировать не удалось", "ไม่มีแอปให้แชร์ และคัดลอกข้อมูลวินิจฉัยไม่สำเร็จ");
     row("grp_a11y_open", "{1} 그룹, {2}, 펼쳐짐. 눌러서 접기", "{1} group, {2}, expanded. Tap to collapse", "{1} 分组，{2}，已展开。点按收起", "{1} グループ、{2}、開いています。タップで閉じる", "Группа {1}, {2}, раскрыта. Нажмите, чтобы свернуть", "กลุ่ม {1}, {2}, ขยายอยู่ แตะเพื่อยุบ");
     row("grp_a11y_closed", "{1} 그룹, {2}, 접힘. 눌러서 펼치기", "{1} group, {2}, collapsed. Tap to expand", "{1} 分组，{2}，已收起。点按展开", "{1} グループ、{2}、閉じています。タップで開く", "Группа {1}, {2}, свёрнута. Нажмите, чтобы раскрыть", "กลุ่ม {1}, {2}, ยุบอยู่ แตะเพื่อขยาย");
     row("grp_conn_unset", "PC 미설정", "PC not set", "未设置 PC", "PC 未設定", "ПК не задан", "ยังไม่ได้ตั้ง PC");

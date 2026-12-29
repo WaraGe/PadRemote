@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.29";
+  public static final String USER_AGENT = "PadRemote/0.1.30";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -72,17 +72,17 @@ public final class AppUpdater {
   /** Maximum APK size accepted from the update asset (sanity cap). */
   public static final int MAX_APK_BYTES = 20 * 1024 * 1024;
   /**
-   * v0.1.29 (PadFont v1.3.8 · SmoothOS v0.4.9 cross-patch): maximum download tries (the first
+   * v0.1.30 (PadFont v1.3.8 · SmoothOS v0.4.9 cross-patch): maximum download tries (the first
    * attempt + two retries) for one update APK. A retryable failure (HTTP 5xx / 408 / 429, a
    * truncated body, a stalled stream or a network error) is repeated after a linear backoff; a
    * full volume (ENOSPC) or a non-retryable failure (unsafe part/URL, oversize, other 4xx) stops
    * at once.
    */
   public static final int DOWNLOAD_MAX_TRIES = 3;
-  /** v0.1.29: pause before a retry grows linearly by failed attempt — 800 ms, then 1,600 ms. */
+  /** v0.1.30: pause before a retry grows linearly by failed attempt — 800 ms, then 1,600 ms. */
   public static final long DOWNLOAD_RETRY_BASE_MS = 800L;
   /**
-   * v0.1.29 (PayCal v0.5.6 · PadGuard v0.3.3 cross-patch): total wall-clock budget (ms) of one
+   * v0.1.30 (PayCal v0.5.6 · PadGuard v0.3.3 cross-patch): total wall-clock budget (ms) of one
    * update APK download — all tries and their retry pauses together (3 minutes). Before, each hop
    * had only its 20 s read timeout, so a slowly dripping response could keep a download running
    * indefinitely. Judged in nanoseconds by {@link UpdateCheck#expired(long, long)}.
@@ -126,7 +126,7 @@ public final class AppUpdater {
   public static final String APK_PREFIX = "PadRemote-";
   public static final String APK_SUFFIX = ".apk";
   public static final String SHA_SUFFIX = ".apk.sha256";
-  /** v0.1.29: the only non-APK asset this repository publishes on a release (PC server zip). */
+  /** v0.1.30: the only non-APK asset this repository publishes on a release (PC server zip). */
   public static final String PC_SERVER_ZIP = "PadRemote-pc-server.zip";
   /** Authority of the app-private ContentProvider that serves only cache/updates/*.apk. */
   public static final String PROVIDER_AUTHORITY = "dev.warage.padremote.updates";
@@ -254,12 +254,12 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.29 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): true only for a
+   * v0.1.30 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): true only for a
    * canonical release tag — lower-case {@code v} followed by the exact normalized version
    * ({@code "v" + normalizeVersion(tag) == tag}) that {@link #isVersionToken(String)} accepts.
    * {@link #fallbackRelease(String)} and {@link #releaseDownloadPath(String)} share this one
    * rule, so every URL a fallback release builds passes {@link #isAllowedDownloadUrl(String)}.
-   * Before, a tag such as {@code "0.1.29"} (no v) or {@code "V0.1.29"} (upper-case) still built a
+   * Before, a tag such as {@code "0.1.30"} (no v) or {@code "V0.1.30"} (upper-case) still built a
    * fallback release whose asset download policy then refused.
    */
   public static boolean canonicalReleaseTag(String tag) {
@@ -679,7 +679,8 @@ public final class AppUpdater {
       // (File.delete() never follows it), including a dangling link that isFile() reports as
       // false and left behind forever. A real subdirectory is never touched.
       boolean link = isSymlink(f);
-      if (!link && !f.isFile()) continue;
+      // v0.1.30 audit: only a regular file (NOFOLLOW_LINKS) is ever considered; special files stay.
+      if (!link && !isRegularNoFollow(f)) continue;
       boolean prefixed = n.startsWith(APK_PREFIX);
       boolean part = prefixed && n.endsWith(APK_SUFFIX + ".part");
       boolean apk = prefixed && n.endsWith(APK_SUFFIX);
@@ -818,7 +819,7 @@ public final class AppUpdater {
         // v0.1.23: a missing, zero, negative, non-integral, overflowing or over-cap size rejects
         // the asset (sizeOf returns -1 for all of those).
         if (size <= 0L) continue;
-        // v0.1.29 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): only a sha256:
+        // v0.1.30 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): only a sha256:
         // digest (any case) or a bare 64-hex value is a SHA-256; sha512:, md5: and any other
         // algorithm or malformed value is dropped (null) instead of being read later as one.
         String digestHex = strictSha256Digest(digestRaw == null ? null : (String) digestRaw);
@@ -842,7 +843,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.29: strict JSON document parse shared with {@link UpdateHistory} (trailing data,
+   * v0.1.30: strict JSON document parse shared with {@link UpdateHistory} (trailing data,
    * duplicate keys and depth over {@link #MAX_JSON_DEPTH} are refused). Returns null when the
    * text is not one valid JSON value; never throws.
    */
@@ -1249,7 +1250,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.29 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): strict SHA-256 hex from
+   * v0.1.30 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): strict SHA-256 hex from
    * a GitHub API {@code digest} value. Only {@code sha256:<64 hex>} (algorithm case-insensitive)
    * or a bare 64-hex string is accepted and returned lower-cased; {@code sha512:…}, {@code md5:…}
    * and any other algorithm or malformed value return null — another algorithm is never misread
@@ -1305,7 +1306,7 @@ public final class AppUpdater {
    * A 64-hex run buried in a longer token, a URL, a quoted JSON value or any other prose is
    * refused instead of being picked out of arbitrary text; 65+ hex runs (SHA-512) never match.
    *
-   * <p>v0.1.29 (PadCTS v1.3.9 · PayCal v0.5.4 · PadFont v1.3.7 cross-patch): strict whole-file rule.
+   * <p>v0.1.30 (PadCTS v1.3.9 · PayCal v0.5.4 · PadFont v1.3.7 cross-patch): strict whole-file rule.
    * A line that carries a 64-hex run but is malformed (65-hex, embedded in a URL / JSON / token)
    * rejects the <b>whole file</b> instead of being skipped, a file with two different digests is
    * refused (null), and a filename that itself embeds another 64-hex run rejects the line (so a
@@ -1330,7 +1331,7 @@ public final class AppUpdater {
       if (poisoned[0]) return null;
       if (hex == null) continue;
       hex = hex.toLowerCase(Locale.ROOT);
-      // v0.1.29: two different digests in one file is a contradiction — refuse the whole file.
+      // v0.1.30: two different digests in one file is a contradiction — refuse the whole file.
       if (found != null && !found.equals(hex)) return null;
       found = hex;
     }
@@ -1365,7 +1366,7 @@ public final class AppUpdater {
 
   /**
    * Digest hex when {@code line} (trimmed) is exactly one of the accepted sha256 sum formats.
-   * v0.1.29: {@code poisoned[0]} is set when the line is malformed <b>and</b> carries a 64-hex
+   * v0.1.30: {@code poisoned[0]} is set when the line is malformed <b>and</b> carries a 64-hex
    * run (65-hex, URL/JSON/token embedding, a second hex run in the filename, a control/separator
    * character beside a hash) — the caller then rejects the whole file.
    */
@@ -1376,7 +1377,7 @@ public final class AppUpdater {
     }
     Matcher m = SHA256SUM_LINE.matcher(line);
     if (m.matches()) {
-      // v0.1.29: a second 64-hex run inside the file name part rejects the line (and the file).
+      // v0.1.30: a second 64-hex run inside the file name part rejects the line (and the file).
       if (m.group(2) != null && containsSha256HexRun(m.group(2))) {
         poisoned[0] = true;
         return null;
@@ -1398,7 +1399,7 @@ public final class AppUpdater {
     return null;
   }
 
-  /** True when 64 consecutive ASCII hex characters appear anywhere in {@code s} (v0.1.29). */
+  /** True when 64 consecutive ASCII hex characters appear anywhere in {@code s} (v0.1.30). */
   private static boolean containsSha256HexRun(String s) {
     if (s == null || s.length() < 64) return false;
     int run = 0;
@@ -3267,9 +3268,9 @@ public final class AppUpdater {
   public static ReleaseInfo fallbackRelease(String tag) {
     if (tag == null || tag.trim().isEmpty()) return null;
     String t = tag.trim();
-    // v0.1.29 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): the fallback
+    // v0.1.30 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): the fallback
     // release must produce exactly the URLs the download policy accepts. Only the canonical
-    // lower-case v<version> tag is accepted now ("0.1.29" without v, "V0.1.29" or "vv0.1.29"
+    // lower-case v<version> tag is accepted now ("0.1.30" without v, "V0.1.30" or "vv0.1.30"
     // are refused), the same rule releaseDownloadPath and the release page URL follow.
     if (!canonicalReleaseTag(t)) return null;
     String version = normalizeVersion(t);
@@ -3291,7 +3292,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.29 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): whether the update card's saved
+   * v0.1.30 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): whether the update card's saved
    * expand states (notes_open / sha_open) must be cleared — when the latest release is not
    * newer than the installed app, or when the latest version changed to a different one (a
    * stale open state of an older release must not carry over to the next one).
@@ -3303,7 +3304,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.29 (NextStop v0.1.29 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch): which remembered
+   * v0.1.30 (NextStop v0.1.30 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch): which remembered
    * expand/collapse toggles on the update card belong to an outdated state and must be cleared.
    *
    * <ul>
@@ -3334,7 +3335,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.29: decides which update-card expansion prefs must be cleared when the newer version or
+   * v0.1.30: decides which update-card expansion prefs must be cleared when the newer version or
    * the pending APK changed (or disappeared). Pure so the JVM tests pin every transition.
    */
   public static ToggleHygiene toggleHygiene(
@@ -3496,26 +3497,24 @@ public final class AppUpdater {
         out.getFD().sync();
       }
     } catch (IOException e) {
-      //noinspection ResultOfMethodCallIgnored
-      tmp.delete();
+      // v0.1.30 audit: only a regular, non-symlink .part is ever removed.
+      deletePartFileQuietly(tmp);
       throw e;
     } catch (RuntimeException | Error e) {
       // v1.1.6: an unchecked failure while writing/syncing/closing (e.g. an OOM or a ROM storage
       // wrapper throwing RuntimeException) also leaves no partial file behind.
-      //noinspection ResultOfMethodCallIgnored
-      tmp.delete();
+      // v0.1.30: deletes only a regular, non-symlink file (NOFOLLOW_LINKS).
+      deletePartFileQuietly(tmp);
       throw e;
     }
     if (!tmp.renameTo(dest)) {
       // rename(2) replaces dest atomically on Android; fall back only if the rename refused.
       if (dest.exists() && !dest.delete()) {
-        //noinspection ResultOfMethodCallIgnored
-        tmp.delete();
+        deletePartFileQuietly(tmp);
         throw new IOException("old file");
       }
       if (!tmp.renameTo(dest)) {
-        //noinspection ResultOfMethodCallIgnored
-        tmp.delete();
+        deletePartFileQuietly(tmp);
         throw new IOException("rename failed");
       }
     }
@@ -3526,8 +3525,10 @@ public final class AppUpdater {
         String n = f.getName();
         if (n.equals(fileName)) continue;
         boolean link = isSymlink(f);
-        if (!link && !f.isFile()) continue; // keep real subdirectories
-        // v0.1.1: same PadRemote- prefix scope as cleanupStaleApks. The old `endsWith(".part")`
+        // v0.1.30 audit: regular files only (NOFOLLOW_LINKS) — subdirectories and special files stay.
+        if (!link && !isRegularNoFollow(f)) continue;
+        // v0.1.1: same PadRemote- prefix scope as cleanupStaleApks. Only PadRemote-*.apk.part is
+        // touched, so an unrelated *.part file in the directory is always preserved. The old `endsWith(".part")`
         // deleted every .part file in the directory, including files that are not ours.
         boolean prefixed = n.startsWith(APK_PREFIX);
         boolean oldApk = prefixed && n.endsWith(APK_SUFFIX);
@@ -3772,7 +3773,7 @@ public final class AppUpdater {
    * with PadFont v1.1.1).
    */
   public static CheckResult fetchLatest() {
-    // v0.1.29 (SmoothOS v0.4.8 · PayCal v0.5.4 cross-patch): one check = one 16 s budget
+    // v0.1.30 (SmoothOS v0.4.8 · PayCal v0.5.4 cross-patch): one check = one 16 s budget
     // (UpdateCheck.deadline) shared by the API attempt and the web fallback.
     return fetchLatestFromUrls(API_LATEST, RELEASES_LATEST, UpdateCheck.deadline(System.nanoTime()));
   }
@@ -3783,7 +3784,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.29 (SmoothOS v0.4.8 · PayCal v0.5.4 cross-patch): one deadline ({@code deadlineNanos},
+   * v0.1.30 (SmoothOS v0.4.8 · PayCal v0.5.4 cross-patch): one deadline ({@code deadlineNanos},
    * System.nanoTime base) bounds the API attempt and the web fallback together to one total budget
    * ({@link UpdateCheck#TOTAL_MS} = 16 s). If the API path used the whole budget, the first web
    * fallback hop stops with {@code timeout} before any connection is opened.
@@ -3816,7 +3817,7 @@ public final class AppUpdater {
       // to any host/scheme and parse whatever JSON it returned as a release.
       String target = apiUrl;
       for (int hop = 0; hop < MAX_REDIRECT_HOPS; hop++) {
-        // v0.1.29: every hop waits only for the remaining budget — when none is left, stop
+        // v0.1.30: every hop waits only for the remaining budget — when none is left, stop
         // before opening a connection (setConnectTimeout(0) means wait forever).
         int hopTimeout =
             UpdateCheck.hopTimeoutMs(TIMEOUT_MS, UpdateCheck.remainingMs(deadlineNanos, System.nanoTime()));
@@ -3844,7 +3845,7 @@ public final class AppUpdater {
         if (code != HttpURLConnection.HTTP_OK) {
           return CheckResult.error("HTTP " + code);
         }
-        // v0.1.29: re-fit the read limit to the remaining budget right before reading the body
+        // v0.1.30: re-fit the read limit to the remaining budget right before reading the body
         // (waiting for the headers may have spent part of it).
         int bodyTimeout =
             UpdateCheck.hopTimeoutMs(TIMEOUT_MS, UpdateCheck.remainingMs(deadlineNanos, System.nanoTime()));
@@ -3877,7 +3878,7 @@ public final class AppUpdater {
     return fetchLatestTag(webLatestUrl, UpdateCheck.deadline(System.nanoTime()));
   }
 
-  /** v0.1.29: reads the tag only while the shared check deadline has budget left. */
+  /** v0.1.30: reads the tag only while the shared check deadline has budget left. */
   static String fetchLatestTag(String webLatestUrl, long deadlineNanos) throws IOException {
     HttpURLConnection c = null;
     try {
@@ -3907,7 +3908,7 @@ public final class AppUpdater {
         // body. v0.0.6: scan incrementally with readHtmlTag so a 200 HTML release page larger
         // than 512 KB still yields the tag (the canonical link sits in <head>), without buffering
         // the whole page first.
-        // v0.1.29: re-fit the read limit to the remaining budget and check the deadline between
+        // v0.1.30: re-fit the read limit to the remaining budget and check the deadline between
         // reads so a slow drip page cannot run past the 16 s total check budget.
         int bodyTimeout =
             UpdateCheck.hopTimeoutMs(TIMEOUT_MS, UpdateCheck.remainingMs(deadlineNanos, System.nanoTime()));
@@ -3930,7 +3931,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.29 (SmoothOS v0.4.8 · PayCal v0.5.4 cross-patch): {@link #readHtmlTag(InputStream, int)}
+   * v0.1.30 (SmoothOS v0.4.8 · PayCal v0.5.4 cross-patch): {@link #readHtmlTag(InputStream, int)}
    * with the check deadline enforced between reads — a drip response that keeps trickling bytes
    * is cut with {@code IOException("timeout")} once the budget is gone.
    */
@@ -4080,7 +4081,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.29 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): the github.com release-download path
+   * v0.1.30 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): the github.com release-download path
    * after {@code /WaraGe/PadRemote/releases/download/} must be exactly {@code tag/asset} for one
    * of this project's own release assets: {@code v<ver>/PadRemote-<ver>.apk},
    * {@code v<ver>/PadRemote-<ver>.apk.sha256} or {@code v<ver>/PadRemote-pc-server.zip}
@@ -4095,7 +4096,7 @@ public final class AppUpdater {
     if (slash <= 0 || slash == rest.length() - 1 || rest.indexOf('/', slash + 1) >= 0) return false;
     String tag = rest.substring(0, slash);
     String asset = rest.substring(slash + 1);
-    // v0.1.29: same canonical v<ver> rule as fallbackRelease (no "V0.1.29", no stray spaces).
+    // v0.1.30: same canonical v<ver> rule as fallbackRelease (no "V0.1.30", no stray spaces).
     if (!canonicalReleaseTag(tag)) return false;
     String ver = normalizeVersion(tag);
     return asset.equals(APK_PREFIX + ver + APK_SUFFIX)
@@ -4145,13 +4146,13 @@ public final class AppUpdater {
       int port = u.getPort();
       if (port != -1 && port != 443) return false;
       if (host.equals("github.com")) {
-        // v0.1.29 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): bind the release path to exactly
+        // v0.1.30 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): bind the release path to exactly
         // <tag>/<asset> for this project's own assets — PadRemote-<ver>.apk, its .apk.sha256 and
         // PadRemote-pc-server.zip. The old prefix-only check admitted any file of any release.
         return releaseDownloadPath(path);
       }
       if (host.equals("api.github.com")) {
-        // v0.1.29 audit: only this repository's releases endpoints (e.g. releases/assets/<id>) —
+        // v0.1.30 audit: only this repository's releases endpoints (e.g. releases/assets/<id>) —
         // issues / other API paths are not update downloads.
         return (path.equals("/repos/" + REPO) || path.startsWith("/repos/" + REPO + "/"))
             && (path.equals("/repos/" + REPO + "/releases") || path.startsWith("/repos/" + REPO + "/releases/"));
@@ -4283,7 +4284,7 @@ public final class AppUpdater {
     public final long total;
     /** Lowercase hex SHA-256 of the written bytes (null when not ok). */
     public final String sha256;
-    /** v0.1.29: how many tries it took (1 = first try, 3 = all tries failed). */
+    /** v0.1.30: how many tries it took (1 = first try, 3 = all tries failed). */
     public final int attempts;
 
     DownloadOutcome(boolean ok, String error, long bytes, long total, String sha256) {
@@ -4301,18 +4302,18 @@ public final class AppUpdater {
     }
   }
 
-  /** v0.1.29: the pause between download tries (tests record the pauses). */
+  /** v0.1.30: the pause between download tries (tests record the pauses). */
   interface Sleeper {
     void sleep(long ms) throws InterruptedException;
   }
 
-  /** v0.1.29: opens the .part writer (tests inject an ENOSPC or failing stream). */
+  /** v0.1.30: opens the .part writer (tests inject an ENOSPC or failing stream). */
   interface PartOpener {
     java.io.OutputStream open(File part) throws IOException;
   }
 
   /**
-   * v0.1.29: download retry progress — called before each retry pause with the retry number
+   * v0.1.30: download retry progress — called before each retry pause with the retry number
    * (1..totalRetries) and the number of retries that will be attempted (DOWNLOAD_MAX_TRIES - 1 =
    * 2), so the update card can show "다시 시도 1/2".
    */
@@ -4321,7 +4322,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.29: true when a download failure is an interrupted (user-cancelled) download — the
+   * v0.1.30: true when a download failure is an interrupted (user-cancelled) download — the
    * worker thread was interrupted while pausing between tries or while reading the body.
    */
   public static boolean isInterruptError(String error) {
@@ -4330,7 +4331,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.29: deadline (nanoseconds, {@code System.nanoTime} base) of the whole-download budget
+   * v0.1.30: deadline (nanoseconds, {@code System.nanoTime} base) of the whole-download budget
    * {@link #DOWNLOAD_TOTAL_MS} after {@code startNanos}. An addition overflow saturates at
    * {@link Long#MAX_VALUE}.
    */
@@ -4342,14 +4343,14 @@ public final class AppUpdater {
   private static final Sleeper THREAD_SLEEPER = ms -> Thread.sleep(ms);
   private static final PartOpener FILE_PART_OPENER = java.io.FileOutputStream::new;
 
-  /** v0.1.29: pause after failed attempt 1 → 800 ms, after failed attempt 2 → 1,600 ms. */
+  /** v0.1.30: pause after failed attempt 1 → 800 ms, after failed attempt 2 → 1,600 ms. */
   public static long downloadRetryPauseMs(int failedAttempt) {
     if (failedAttempt < 1) return 0L;
     long pause = DOWNLOAD_RETRY_BASE_MS * failedAttempt;
     return pause > 60_000L ? 60_000L : pause;
   }
 
-  /** v0.1.29: true for a full volume (ENOSPC / "No space left on device"). */
+  /** v0.1.30: true for a full volume (ENOSPC / "No space left on device"). */
   public static boolean isSpaceFailure(String error) {
     if (error == null) return false;
     String lower = error.toLowerCase(Locale.ROOT);
@@ -4360,7 +4361,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.29: whether a failed download try is worth repeating. A full volume (ENOSPC), a refused
+   * v0.1.30: whether a failed download try is worth repeating. A full volume (ENOSPC), a refused
    * URL or unsafe .part, an oversized asset, an empty body and an interrupted try are final;
    * HTTP 5xx / 408 / 429, a truncated body (short read → size_mismatch), a stalled stream
    * (empty_read), a timeout and network errors are retried after the backoff pause.
@@ -4427,7 +4428,7 @@ public final class AppUpdater {
   }
 
   private static String megabytes(long bytes) {
-    // v0.1.29 audit: decimal MB (1,000,000 bytes) like formatBytes — the old 1,048,576 divisor
+    // v0.1.30 audit: decimal MB (1,000,000 bytes) like formatBytes — the old 1,048,576 divisor
     // printed binary-unit values under a "MB" label, against the user's decimal-only size rule.
     return String.format(Locale.ROOT, "%.1f", bytes / 1000000.0);
   }
@@ -4452,7 +4453,7 @@ public final class AppUpdater {
    * size mismatch deletes only the .part file. The .part file is verified (size, SHA-256, APK
    * structure) BEFORE it can replace an existing APK in {@link #commitVerifiedPart}.
    *
-   * <p>v0.1.29 (PadFont v1.3.8 · SmoothOS v0.4.9 cross-patch): wired to the pure-Java retry core
+   * <p>v0.1.30 (PadFont v1.3.8 · SmoothOS v0.4.9 cross-patch): wired to the pure-Java retry core
    * {@link #downloadToPartFile(String, File, ProgressListener, int, Sleeper, PartOpener)} — up to
    * {@link #DOWNLOAD_MAX_TRIES} tries with an 800 ms / 1,600 ms linear pause, a fresh .part per
    * try (every failed try deletes only its own .part), and an immediate stop on a full volume
@@ -4471,7 +4472,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.29: the same download with a retry-progress listener — before each retry pause the
+   * v0.1.30: the same download with a retry-progress listener — before each retry pause the
    * listener receives (retry 1/2, 2/2) so the update card can show "다시 시도 1/2". Cancelling
    * the download interrupts the worker thread (Thread.interrupt()): the pause throws
    * InterruptedException and the core returns the final error {@code interrupted} without
@@ -4485,7 +4486,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.29: the pure-Java download retry core. Each try calls {@link #downloadAttempt} on a
+   * v0.1.30: the pure-Java download retry core. Each try calls {@link #downloadAttempt} on a
    * fresh <code>.part</code>; a failed try deletes its <code>.part</code> before the next try,
    * and the loop stops at once on ENOSPC or any non-retryable error (codes ranked by
    * {@link #isRetryableDownloadError(String)}). A successful try leaves the verified .part for
@@ -4493,7 +4494,7 @@ public final class AppUpdater {
    * part opener are injectable so the desktop tests can record the backoff and simulate ENOSPC
    * without waiting.
    *
-   * <p>v0.1.29: the core also honours the whole-download budget ({@link #downloadDeadline(long)},
+   * <p>v0.1.30: the core also honours the whole-download budget ({@link #downloadDeadline(long)},
    * checked in nanoseconds by {@link UpdateCheck#expired(long, long)}), reports each retry through
    * the optional {@link RetryListener} and stops at once when the worker thread was interrupted
    * ([다운로드 취소]): no further connection is opened and only a regular .part is removed.
@@ -4510,7 +4511,7 @@ public final class AppUpdater {
         downloadDeadline(System.nanoTime()));
   }
 
-  /** v0.1.29: the full retry core — retry progress listener and an injectable deadline. */
+  /** v0.1.30: the full retry core — retry progress listener and an injectable deadline. */
   static DownloadOutcome downloadToPartFile(
       String url,
       File partFile,
@@ -4524,18 +4525,18 @@ public final class AppUpdater {
     final int totalRetries = Math.max(0, tries - 1);
     DownloadOutcome last = new DownloadOutcome(false, "network", 0L, 0L, null, 1);
     for (int attempt = 1; attempt <= tries; attempt++) {
-      // v0.1.29: a download cancelled before this try starts stops here (no new connection).
+      // v0.1.30: a download cancelled before this try starts stops here (no new connection).
       if (Thread.currentThread().isInterrupted()) {
         deletePartFileQuietly(partFile);
         return new DownloadOutcome(false, "interrupted", 0L, 0L, null, attempt);
       }
-      // v0.1.29: the whole download (all tries + pauses) shares one 3-minute budget.
+      // v0.1.30: the whole download (all tries + pauses) shares one 3-minute budget.
       if (UpdateCheck.expired(deadlineNanos, System.nanoTime())) {
         deletePartFileQuietly(partFile);
         return new DownloadOutcome(false, "timeout", 0L, 0L, null, attempt);
       }
       if (attempt > 1 && listener != null) {
-        // v0.1.29: a retry starts from zero — the progress row must not keep the last try's bytes.
+        // v0.1.30: a retry starts from zero — the progress row must not keep the last try's bytes.
         try {
           listener.onProgress(0L, -1L);
         } catch (RuntimeException ignored) {
@@ -4545,7 +4546,7 @@ public final class AppUpdater {
       try {
         r = downloadAttempt(url, partFile, listener, opener, deadlineNanos);
       } catch (Error err) {
-        // v0.1.29 audit: an unchecked Error (OOM …) must not leave a .part behind either.
+        // v0.1.30 audit: an unchecked Error (OOM …) must not leave a .part behind either.
         deletePartFileQuietly(partFile);
         throw err;
       }
@@ -4553,18 +4554,18 @@ public final class AppUpdater {
         return new DownloadOutcome(true, null, r.bytes, r.total, r.sha256, attempt);
       }
       last = new DownloadOutcome(false, r.error, r.bytes, r.total, null, attempt);
-      // v0.1.29: only our own regular .part is removed; the previous verified APK and any
+      // v0.1.30: only our own regular .part is removed; the previous verified APK and any
       // symlink/directory planted at the .part path are never touched.
       deletePartFileQuietly(partFile);
       if (isSpaceFailure(r.error) || !isRetryableDownloadError(r.error) || attempt >= tries) {
         return last;
       }
       long pause = downloadRetryPauseMs(attempt);
-      // v0.1.29: the budget must cover the pause — otherwise the next try is not started.
+      // v0.1.30: the budget must cover the pause — otherwise the next try is not started.
       if (UpdateCheck.remainingMs(deadlineNanos, System.nanoTime()) <= pause) {
         return new DownloadOutcome(false, "timeout", 0L, 0L, null, attempt);
       }
-      // v0.1.29: tell the UI which retry is about to run ("다시 시도 1/2") before the pause.
+      // v0.1.30: tell the UI which retry is about to run ("다시 시도 1/2") before the pause.
       if (retryListener != null) {
         try {
           retryListener.onRetry(attempt, totalRetries);
@@ -4587,13 +4588,13 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.29: one download try (the previous v0.1.10 body). Validates every redirect hop, refuses
+   * v0.1.30: one download try (the previous v0.1.10 body). Validates every redirect hop, refuses
    * a declared Content-Length above {@link #MAX_APK_BYTES} before reading a byte, treats a
    * stream that keeps returning 0 as stalled ({@code empty_read}), and returns
    * {@code size_mismatch} when the body is cut short of its declared Content-Length (retried by
    * the caller). A write failure caused by a full volume becomes {@code enospc}.
    *
-   * <p>v0.1.29: the try shares the whole-download budget ({@code deadlineNanos}) — the connect /
+   * <p>v0.1.30: the try shares the whole-download budget ({@code deadlineNanos}) — the connect /
    * read timeouts shrink to the budget left ({@link UpdateCheck#hopTimeoutMs}), a spent budget
    * stops before the next connection opens (never a 0 infinite timeout), the read loop checks the
    * budget between chunks, and an interrupted worker ([다운로드 취소]) stops at the next hop or
@@ -4611,13 +4612,16 @@ public final class AppUpdater {
     if (isSymlink(partFile) || partFile.isDirectory()) {
       return new DownloadOutcome(false, "unsafe_part", 0L, 0L, null);
     }
-    // v0.1.29: a download cancelled before the try starts opens no connection.
+    // v0.1.30: a download cancelled before the try starts opens no connection.
     if (Thread.currentThread().isInterrupted()) {
       return new DownloadOutcome(false, "interrupted", 0L, 0L, null);
     }
     HttpURLConnection conn = null;
     long declared = -1L;
     long written = 0L;
+    // v0.1.30 audit (PadCTS v1.3.12 parity): the .part is removed in finally on EVERY non-success
+    // exit — including an unchecked Error (OOM) — and only ever as a regular non-symlink file.
+    boolean keepPart = false;
     try {
       // Start from a fresh regular .part file (a leftover regular file is deleted first, like
       // storeVerifiedApk: FileOutputStream truncates in place and could share an inode with a
@@ -4632,11 +4636,11 @@ public final class AppUpdater {
       }
       String target = url;
       for (int hop = 0; hop < MAX_REDIRECT_HOPS; hop++) {
-        // v0.1.29: a cancelled download stops between redirect hops (no further connection).
+        // v0.1.30: a cancelled download stops between redirect hops (no further connection).
         if (Thread.currentThread().isInterrupted()) {
           return new DownloadOutcome(false, "interrupted", 0L, 0L, null);
         }
-        // v0.1.29: the whole-download budget is judged in nanoseconds — no hop after it is spent.
+        // v0.1.30: the whole-download budget is judged in nanoseconds — no hop after it is spent.
         if (UpdateCheck.expired(deadlineNanos, System.nanoTime())) {
           return new DownloadOutcome(false, "timeout", 0L, 0L, null);
         }
@@ -4646,7 +4650,7 @@ public final class AppUpdater {
           return new DownloadOutcome(false, "unsafe_url", 0L, 0L, null);
         }
         URL u = new URL(target);
-        // v0.1.29: each hop waits at most the budget left; 0 means the budget is gone — stop
+        // v0.1.30: each hop waits at most the budget left; 0 means the budget is gone — stop
         // before opening (setConnectTimeout(0) would wait forever).
         int hopTimeout =
             UpdateCheck.hopTimeoutMs(
@@ -4678,7 +4682,7 @@ public final class AppUpdater {
           declared = -1L;
         }
         if (declared > MAX_APK_BYTES) return new DownloadOutcome(false, "too_large", 0L, declared, null);
-        // v0.1.29: re-fit the read timeout to the budget left before the body starts.
+        // v0.1.30: re-fit the read timeout to the budget left before the body starts.
         int bodyTimeout =
             UpdateCheck.hopTimeoutMs(
                 DOWNLOAD_TIMEOUT_MS, UpdateCheck.remainingMs(deadlineNanos, System.nanoTime()));
@@ -4697,7 +4701,7 @@ public final class AppUpdater {
           int n;
           int zeroReads = 0;
           while ((n = in.read(buf)) >= 0) {
-            // v0.1.29: [다운로드 취소] (worker interrupted) and the 3-minute budget stop the
+            // v0.1.30: [다운로드 취소] (worker interrupted) and the 3-minute budget stop the
             // body at the next chunk — a slowly dripping response cannot run forever.
             if (Thread.currentThread().isInterrupted()) throw new IOException("interrupted");
             if (UpdateCheck.expired(deadlineNanos, System.nanoTime())) {
@@ -4739,19 +4743,17 @@ public final class AppUpdater {
           return new DownloadOutcome(false, "empty", 0L, Math.max(0L, declared), null);
         }
         if (declared > 0L && written != declared) {
-          // v0.1.29: a body cut short of its declared Content-Length is a truncated download
+          // v0.1.30: a body cut short of its declared Content-Length is a truncated download
           // (short read) — the retry core repeats it after the backoff.
           deletePartFileQuietly(partFile);
           return new DownloadOutcome(false, "size_mismatch", written, declared, null);
         }
+        keepPart = true;
         return new DownloadOutcome(
             true, null, written, declared > 0L ? declared : written, hexOf(md.digest()));
       }
       return new DownloadOutcome(false, "network", 0L, 0L, null);
     } catch (Exception e) {
-      // v0.1.29 audit: every cleanup path removes only a regular .part (a directory or symlink
-      // planted at the path between the open and the failure stays untouched).
-      deletePartFileQuietly(partFile);
       String err;
       if (e instanceof java.net.SocketTimeoutException) err = "timeout";
       else if (e instanceof java.net.ConnectException) err = "refused";
@@ -4760,7 +4762,7 @@ public final class AppUpdater {
         String msg = e.getMessage();
         if ("interrupted".equals(msg) || Thread.currentThread().isInterrupted()) err = "interrupted";
         else if ("timeout".equals(msg)) err = "timeout";
-        // v0.1.29: a full volume (ENOSPC) is final and stops the retry loop at once.
+        // v0.1.30: a full volume (ENOSPC) is final and stops the retry loop at once.
         else if (isSpaceFailure(msg)) err = "enospc";
         else {
           err = ("too_large".equals(msg) || "empty_read".equals(msg) || "unsafe_part".equals(msg))
@@ -4773,26 +4775,22 @@ public final class AppUpdater {
       return new DownloadOutcome(false, err, written, declared > 0L ? declared : 0L, null);
     } finally {
       if (conn != null) conn.disconnect();
+      // v0.1.30: one cleanup point for every failure path (IOException, RuntimeException, Error /
+      // OOM) — deletes only a regular, non-symlink .part and preserves a planted link/directory.
+      if (!keepPart) deletePartFileQuietly(partFile);
     }
   }
 
   /**
-   * v0.1.29 audit: deletes only a regular, non-symlink file at the .part path. A directory or a
+   * v0.1.30 audit: deletes only a regular, non-symlink file at the .part path. A directory or a
    * symlink planted at the path is left alone (File.delete() would remove an empty directory).
+   * v0.1.30: package-private so UpdateCenter cleans a leftover .part with the same rule, and the
+   * only way AppUpdater deletes a .part anywhere (commitVerifiedPart included).
    */
-  private static void deletePartFileQuietly(File f) {
+  static void deletePartFileQuietly(File f) {
     if (f == null) return;
     try {
       if (isSymlink(f) || !isRegularNoFollow(f)) return;
-      //noinspection ResultOfMethodCallIgnored
-      f.delete();
-    } catch (RuntimeException ignored) {
-    }
-  }
-
-  private static void deleteQuietly(File f) {
-    if (f == null) return;
-    try {
       //noinspection ResultOfMethodCallIgnored
       f.delete();
     } catch (RuntimeException ignored) {
@@ -4844,39 +4842,39 @@ public final class AppUpdater {
     if (!tmp.exists() || isSymlink(tmp) || !isRegularNoFollow(tmp)) return "unsafe_part";
     long size = tmp.length();
     if (size <= 0L) {
-      deleteQuietly(tmp);
+      deletePartFileQuietly(tmp);
       return "empty";
     }
     if (size > MAX_APK_BYTES) {
-      deleteQuietly(tmp);
+      deletePartFileQuietly(tmp);
       return "too_large";
     }
     if (expectedBytes > 0L && size != expectedBytes) {
-      deleteQuietly(tmp);
+      deletePartFileQuietly(tmp);
       return "size_mismatch";
     }
     String actual = sha256File(tmp);
     if (actual == null || !actual.equalsIgnoreCase(expectedShaHex)) {
-      deleteQuietly(tmp);
+      deletePartFileQuietly(tmp);
       return "sha_mismatch";
     }
     if (!apkFileIntact(tmp)) {
-      deleteQuietly(tmp);
+      deletePartFileQuietly(tmp);
       return "not_apk";
     }
     if (isSymlink(dest)) {
       if (!dest.delete() && isSymlink(dest)) {
-        deleteQuietly(tmp);
+        deletePartFileQuietly(tmp);
         return "rename_failed";
       }
     }
     if (!tmp.renameTo(dest)) {
       if (dest.exists() && !dest.delete()) {
-        deleteQuietly(tmp);
+        deletePartFileQuietly(tmp);
         return "rename_failed";
       }
       if (!tmp.renameTo(dest)) {
-        deleteQuietly(tmp);
+        deletePartFileQuietly(tmp);
         return "rename_failed";
       }
     }
@@ -4893,7 +4891,8 @@ public final class AppUpdater {
       String n = f.getName();
       if (n.equals(keepName)) continue;
       boolean link = isSymlink(f);
-      if (!link && !f.isFile()) continue;
+      // v0.1.30 audit: regular files only (NOFOLLOW_LINKS); unrelated *.part files are preserved.
+      if (!link && !isRegularNoFollow(f)) continue;
       boolean prefixed = n.startsWith(APK_PREFIX);
       boolean oldApk = prefixed && n.endsWith(APK_SUFFIX);
       boolean stalePart = prefixed && n.endsWith(APK_SUFFIX + ".part");
@@ -4948,7 +4947,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.29 (SmoothOS v0.4.8 · PayCal v0.5.4 cross-patch): reads a response body while checking
+   * v0.1.30 (SmoothOS v0.4.8 · PayCal v0.5.4 cross-patch): reads a response body while checking
    * the check deadline between reads — once the budget is gone a slow drip response is cut with
    * {@code IOException("timeout")}. {@link Long#MAX_VALUE} means no limit (the old behaviour).
    */

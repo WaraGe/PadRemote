@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.29";
+  var APP_VERSION = "0.1.30";
   // v0.1.23: length of the short one-time pairing code shown on the PC-only /setup page.
   var PAIR_CODE_LEN = 6;
   var $ = function (id) { return document.getElementById(id); };
@@ -207,7 +207,12 @@
         if (lh) { conn.host = lh; conn.port = lp; }
         var pairField = $("pairCodeInput");
         if (pairField) pairField.value = cleanPairCode(t);
-        history.replaceState(null, "", location.pathname);
+        // v0.1.30 audit: the local clipboard-history array shadows the global `history` object in
+        // this scope, so `history.replaceState` threw (swallowed below) and the secret token/code
+        // stayed in the address bar and browser history. Use window.history explicitly.
+        if (window.history && typeof window.history.replaceState === "function") {
+          window.history.replaceState(null, "", location.pathname);
+        }
       } else if (t) {
         conn.token = t.trim();
         // The PWA is served by the PC itself: its origin is the PC address. Without this the
@@ -217,7 +222,10 @@
         conn.connected = true;
         conn.error = "";
         saveConn();
-        history.replaceState(null, "", location.pathname);
+        // v0.1.30 audit: window.history (not the shadowed clipboard-history array).
+        if (window.history && typeof window.history.replaceState === "function") {
+          window.history.replaceState(null, "", location.pathname);
+        }
       } else if (!conn.host && lh) {
         conn.host = lh;
         conn.port = lp;
@@ -2494,7 +2502,7 @@
     });
   }
 
-  // ------------------------------------------------------------------ pairing QR scan (v0.1.29)
+  // ------------------------------------------------------------------ pairing QR scan (v0.1.30)
   // The PC-only /setup page renders a QR holding the pairing URL
   // (http://<PC-IP>:<port>/?token=<pairing-token>). On browsers that expose the Shape Detection
   // API (BarcodeDetector) and a camera (getUserMedia — secure context only), the PWA scans it
@@ -2505,7 +2513,7 @@
   var QR_SCAN_INTERVAL_MS = 250;
   var QR_SCAN_MAX_TICKS = 360; // about 90 seconds, then the camera is released
   var QR_SCAN_UNSUPPORTED_TEXT = "이 브라우저는 QR 스캔을 지원하지 않아요 — 아래 6자리 코드를 입력하세요.";
-  // v0.1.29: a plain http:// LAN page is not a secure context, so the browser withholds the camera
+  // v0.1.30: a plain http:// LAN page is not a secure context, so the browser withholds the camera
   // even in browsers that do support QR scanning over https/localhost — that is a different reason
   // from an unsupported browser and gets its own guide.
   var QR_SCAN_INSECURE_TEXT = "지금 주소는 암호화되지 않은 http:// LAN 주소라 브라우저가 카메라(QR 스캔)를 막아요 — 아래 6자리 코드를 입력하세요.";
@@ -2527,7 +2535,7 @@
   }
 
   /**
-   * v0.1.29: the guide shown when the scan button is hidden — a plain http:// LAN page (insecure
+   * v0.1.30: the guide shown when the scan button is hidden — a plain http:// LAN page (insecure
    * context, no camera API) says the address blocks the camera; any other browser without QR
    * support (e.g. Safari over https) says it is unsupported. Both keep the 6-digit code field.
    */
@@ -2568,7 +2576,7 @@
   }
 
   /**
-   * v0.1.29: turns raw QR text into a pairing target {host, port, token, code}, or null. Only an
+   * v0.1.30: turns raw QR text into a pairing target {host, port, token, code}, or null. Only an
    * http/https pairing URL with a valid pairing token (or a 6-digit one-time code) and a safe
    * host is accepted — a random QR code (a web link, plain text, another app's login) is refused.
    */
@@ -2637,7 +2645,7 @@
   }
 
   /**
-   * v0.1.29: applies one scanned pairing QR. Returns true when accepted (the scanner closes);
+   * v0.1.30: applies one scanned pairing QR. Returns true when accepted (the scanner closes);
    * false leaves the scan running with a guide line when the QR is not a PadRemote pairing QR.
    */
   function applyScannedPairing(raw, seq) {
@@ -2968,7 +2976,7 @@
   if ($("pairCodeBtn")) {
     $("pairCodeBtn").addEventListener("click", function () { pairWithCode(true); });
   }
-  // v0.1.29: pairing QR scan button + close; stop the camera when the page is hidden or left.
+  // v0.1.30: pairing QR scan button + close; stop the camera when the page is hidden or left.
   if ($("qrScanBtn")) {
     $("qrScanBtn").addEventListener("click", function () { startQrScan(); });
   }
