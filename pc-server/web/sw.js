@@ -38,10 +38,10 @@
  * + next steps, diagnostics copy/share, strict digest/canonical tag cross-patch).
  * v0.1.27: cache bumped for the server 0.1.27 build (check-history 전체/성공/실패 filter chips
  * with counts, 16 s update-check budget, strict .sha256 line parser, accordion pref cleanup).
- * v0.1.28: cache bumped for the server 0.1.28 build (5 check records, recent success rate,
+ * v0.1.29: cache bumped for the server 0.1.29 build (5 check records, recent success rate,
  * check elapsed ms, download retries 3× / 800·1,600 ms + .part cleanup + ENOSPC stop).
  */
-const CACHE = "padremote-v0.1.28";
+const CACHE = "padremote-v0.1.29";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

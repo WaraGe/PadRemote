@@ -2,6 +2,38 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.29) — 다운로드 전체 3분 시간 예산 · 재시도 1/2 안내 · [다운로드 취소] · 토큰 마스킹 · (16초 예산) 라벨 · 진단 확인 요약 · 확인 슬롯 보호 · 심층 감사 (39번째 릴리스)
+
+**업데이트 APK 다운로드 전체(최대 3회 시도 + 재시도 쉼)를 `DOWNLOAD_TOTAL_MS = 180000`(3분) 예산 하나로 묶어 나노초 단위 `UpdateCheck.expired`로 판정하고, 재시도 중 `다시 시도 1/2`(6개 언어)를 보여 주며 `[다운로드 취소]`가 작업 스레드를 `interrupt()`해 재시도 쉼을 즉시 깨우고 일반 `.part`만 안전 정리하는 릴리스입니다.** 확인 기록은 실패 사유 토큰 마스킹(`maskTokens`, 멱등), 시간 초과 `(16초 예산)` 라벨, 진단 본문 `확인 요약:`(건수 배지 + 최근 성공률) 줄을 갖추고, 조용한 자동 확인이 수동 확인 콜백을 가로채지 못하게 막으며 `execute()`/`MAIN.post` 실패 시 `SingleFlight` 슬롯을 리셋합니다. 4개 권한·기존 서명키(v3-only)·`/api/*` 계약·순수 `#FFFFFF`/`#000000` 단색 배경·반투명 크리스탈 유리 하단바는 그대로입니다.
+
+### 1) 다운로드 전체 시간 예산 + 재시도 안내 + [다운로드 취소] (v0.1.28 다음 후보 1)
+- `AppUpdater.DOWNLOAD_TOTAL_MS = 180_000` · `downloadDeadline(startNanos)`(덧셈 넘침 `Long.MAX_VALUE` 포화) · `UpdateCheck.expired` 나노초 정확 판정(마감 1 ns 전은 아님, 뺄셈 넘침 가드) · `remainingMs` 넘침 가드.
+- `downloadToPartFile(..., RetryListener)` 재시도 코어: 시도마다 나노초 예산 확인(소진 시 새 연결 없이 `timeout`), 홉 connect/read 제한 시간을 `hopTimeoutMs(configured, remainingMs)`로 축소(0이면 연결 전 중단, `setConnectTimeout(0)` 없음), 본문 읽기 전 read 제한 재설정, 본문 루프에서 예산 만료 → `timeout`·`interrupted` → `interrupted`, 쉼이 예산을 넘으면 다음 시도 없이 `timeout`, 재시도 시작 시 진행률 `0/-1` 초기화, 실패 정리는 모두 `deletePartFileQuietly`(일반 `.part`만), 잡지 못한 `Error`에도 `.part` 삭제.
+- `AppUpdater.RetryListener.onRetry(retry 1/2, 2/2)` → `UpdateCenter.RetryCallback` → `MainActivity` `updateBusyView`에 `다시 시도 1/2 — 다시 내려받는 중…`(6개 언어 `update_download_retry`).
+- `[다운로드 취소]`(`UpdateCenter.cancelDownload()` → `downloadThread.interrupt()`): 재시도 쉼은 `InterruptedException`으로 즉시 깨고, 홉/읽기 루프는 다음 단계에서 멈춤 → `interrupted` → `update_download_canceled`. 워커 `finally`에서 `Thread.interrupted()`로 풀 스레드 인터럽트 플래그 초기화 + `downloadThread` 참조 해제. 카드에는 INFO 톤 `다운로드 취소` 안내(`update_canceled_title`) + 기존 APK 유지·`[다시 시도]`.
+- `AppUpdater.isInterruptError` · `DownloadOutcome.attempts` 유지. Lang 키 `update_download_retry` · `update_download_cancel_btn` · `update_download_canceling` · `update_download_canceled` · `update_canceled_title`.
+
+### 2) 교차 패치 (PadCTS v1.3.11 · PadFont v1.3.9 · PayCal v0.5.6)
+- `UpdateHistory.maskTokens` (GitHub 토큰 `ghp_`·`github_pat_`, `Authorization`/`X-Api-Key` 머리글, `Bearer`, URL `user:pass`, 비밀스러운 쿼리 파라미터 `token`·`sig`·`signature`·`key` 등) — 멱등, `sanitizeError`가 카드·원문·진단에 닿기 전에 적용(필드 절단 전에 마스킹).
+- 시간 초과 라벨 `시간 초과 (16초 예산)`(`timeoutBudgetLabel`, `update_reason_timeout_budget`, 6개 언어) — `failureClassLabel(FAIL_TIMEOUT)`·`MainActivity.failureReasonText`에 적용.
+- 진단 본문 `확인 요약: 전체 N · 성공 N · 실패 N · 최근 N건 중 성공 M건 (K%)`(`historySummary`, Lang `update_diag_summary`, 최신 5건 기준).
+- `UpdateCenter.startCheck`: 조용한 자동 확인(`adoptable=false`)이 진행 중 수동 확인 콜백을 가로채지 못하게 보호(adoptable 호출자만 adopt) + `CHECK_NET.execute()`/`MAIN.post` 실패 시 `CHECK.reset()`·실패 콜백. `downloadAndVerify`의 `NET.execute()`/`deliver()` 실패도 `DOWNLOAD.reset()`.
+- 실제 GitHub 302 `Location`(서명 쿼리 ~951자) 통과 라이브 검증 유지.
+
+### 3) 심층 감사 — 발견·수정
+- `UpdateCheck.expired`가 밀리초 절단 `remainingMs`로 판정해 마감 1 ns 전에도 만료로 보고했음 → 나노초 정확 판정 + 뺄셈 넘침 가드. `remainingMs` 넘침 가드.
+- 조용한 자동 확인이 진행 중 수동 확인의 완료 콜백을 덮어써 화면이 `확인 중…`에 갇힐 수 있었음 → adoptable 호출자만 adopt.
+- `CHECK_NET.execute()`(종료·큐 거부) 또는 `MAIN.post`가 `RuntimeException`을 던지면 `CHECK` 슬롯이 RUNNING/DELIVERING에 영구히 남았음 → 슬롯 리셋 + 실패 콜백. `NET.execute()`/`deliver()`도 `DOWNLOAD.reset()`.
+- `downloadAttempt` 예외 정리가 `deleteQuietly`로 `.part` 경로의 디렉터리·심링크까지 지울 수 있었음 → 모든 정리 `deletePartFileQuietly`.
+- 재시도 루프가 `Error`(OOM 등)를 지나칠 때 `.part`가 남았음 → `catch (Error)`에서 일반 `.part` 삭제 후 재던짐.
+- 재시도 시작 시 이전 시도의 진행률 값이 남아 보였음 → 재시도 직전 `onProgress(0, -1)`.
+- 취소(`interrupted`)가 일반 다운로드 실패(`update_download_failed`)로 표시돼 원시 `interrupted` 문구가 카드에 나오던 흐름 → `update_download_canceled` + INFO 톤.
+
+### 4) 버전·문서
+- `RemoteProtocol.VERSION 0.1.29`, `AppUpdater.USER_AGENT PadRemote/0.1.29`, manifest `versionCode 39`/`versionName 0.1.29`, `padremote_core.py VERSION 0.1.29`, `sw.js` 캐시 `padremote-v0.1.29`, `APP_VERSION 0.1.29`. 권한 정확히 4개·기존 서명키(v3-only) 유지.
+- 6개 언어 README · `pc-server/README.md`의 `## v0.1.29 additions` · `docs/releases/v0.1.29.md` 갱신.
+- 테스트: JVM 8,879체크(+112) + Python 404테스트 PASS. APK 987,468 bytes (987.47 KB = 0.99 MB) bytes · SHA-256 `b235eee5045d8bc80ac43174e4a8f79446b6999d6f29c8d922c720a4d8d1d941` · PC 서버 zip 229,958 bytes (229.96 KB = 0.23 MB) bytes · SHA-256 `ce46c9c2875fbbafd6909b9bfd28f8366994c2b6da5a13ea049c236f40a8c390`. 라이브 `AppUpdater` 검증 결과는 릴리스 게시 뒤 실측값으로 갱신합니다.
+
 ## 변경점 (v0.1.28) — 다운로드재시도(최대 3회·800/1,600ms)·.part 안전 정리·ENOSPC 즉시 중단 · 확인 기록 5건·최근 성공률·확인별 소요 ms · 심층 감사 (38번째 릴리스)
 
 **업데이트 APK 다운로드에 최대 3회 재시도(800 ms → 1,600 ms 선형 백오프)와 `.part` 안전 정리를 넣어 HTTP 503·짧은 본문(short read)·정체 스트림을 다시 받고 ENOSPC는 즉시 멈추며, 업데이트 카드 확인 기록을 최근 5건으로 늘려 최근 성공률 한 줄(`최근 N건 중 성공 M건 (K%)`)과 확인별 소요 시간(`ms`)을 표시하는 릴리스입니다.** 4개 권한·기존 서명키(v3-only)·`/api/*` 계약은 그대로입니다.

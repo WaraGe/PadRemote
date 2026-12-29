@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.28 — accordion open.*/help.* preference whitelist, pure Java.
+// PadRemote v0.1.29 — accordion open.*/help.* preference whitelist, pure Java.
 package dev.warage.padremote;
 
 import java.util.ArrayList;
@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * v0.1.28 (PadFont v1.3.7 AccordionPrefs · PadCTS v1.3.9 cross-patch): one whitelist for every
+ * v0.1.29 (PadFont v1.3.7 AccordionPrefs · PadCTS v1.3.9 cross-patch): one whitelist for every
  * accordion state key and one type-safe read rule. Accordion open state lives under
  * {@code open.<section>} in the shared "ui" preferences ({@link Views#disclosure}). Older builds
  * left keys for sections that no longer exist (or a typo), and a damaged prefs file can store a
@@ -33,7 +33,7 @@ public final class AccordionPrefs {
   public static final String OPEN_PREFIX = "open.";
   public static final String HELP_PREFIX = "help.";
 
-  /** Every accordion section key rendered by MainActivity today (v0.1.28). */
+  /** Every accordion section key rendered by MainActivity today (v0.1.29). */
   public static final String[] KEYS = {
     "pad_more",
     "clip_more",

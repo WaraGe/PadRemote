@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 最新版本：**v0.1.28**（`versionCode 38`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.28.apk`、`PadRemote-0.1.28.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.1.29**（`versionCode 39`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.29.apk`、`PadRemote-0.1.29.apk.sha256`、`PadRemote-pc-server.zip`
 - 簽署憑證指紋（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，僅 v3）
-- v0.1.28 變更：**檢查記錄擴展至 5 筆 · 最近成功率一行（最近 N 次中成功 M 次 (K%)）· 每次檢查耗時（ms）** · **APK 下載最多重試 3 次（800/1,600 ms 退避）· `.part` 安全清理 · 宣告長度超限預先拒絕 · 停滯偵測 · ENOSPC 立即停止** · **交叉補丁：`httpStatus` 單詞邊界 · 僅主機名離線分隔符誤判修正** — [CHANGELOG.md](CHANGELOG.md) · 保留 6 位配對代碼輸入 · 4 項權限不變
+- v0.1.29 變更：**整個更新下載 3 分鐘時間預算（`DOWNLOAD_TOTAL_MS = 180000`）· 重試進度 `第 1/2 次重試` · `[取消下載]`（工作執行緒 interrupt · `.part` 安全清理）** · **交叉補丁：失敗原因權杖遮罩（`maskTokens`，冪等）· 逾時 `(16 秒預算)` 標籤 · 診斷正文 `檢查摘要`（計數徽章+成功率）列 · 靜默自動檢查不再搶占手動檢查回呼 · `execute()`/`MAIN.post` 失敗時重設槽位** — [CHANGELOG.md](CHANGELOG.md) · 保留 6 位配對代碼輸入 · 4 項權限不變
 
 </div>
 
@@ -30,7 +30,7 @@
 在 Safari 開啟 QR/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 加入主畫面**。
 
 ### 3) Android（OPD2515 等）
-安裝 `PadRemote-0.1.28.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
+安裝 `PadRemote-0.1.29.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
 
 ### 1. 觸控板
 <div align="left">
@@ -106,7 +106,7 @@
 |---|---|---|
 | Windows PC 伺服器 | `pc-server/` | 僅使用 Python 3.9+ 標準函式庫（零第三方套件）。透過 Win32 `ctypes` 實際控制滑鼠移動/點擊/捲動、鍵盤、音量與媒體鍵、剪貼簿讀寫、開啟 URL、螢幕鎖定/關閉/睡眠/重新啟動/關機。在主控台與設定頁面顯示 QR 碼與區網 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一鍵啟動。 |
 | iPhone 網頁應用程式（PWA） | `pc-server/web/` | 直接由 PC 伺服器提供。含 `manifest.webmanifest`、iOS 加入主畫面、三個分頁（觸控板 · 媒體/傳送 · 連線/設定）、純中性淺色/深色。 |
-| Android 平板應用程式 | `src/` → `PadRemote-0.1.28.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
+| Android 平板應用程式 | `src/` → `PadRemote-0.1.29.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
 
 ## PC 伺服器 API（皆需 `X-PadRemote-Token` 標頭）
 
