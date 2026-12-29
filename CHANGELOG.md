@@ -2,6 +2,29 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.28) — 다운로드재시도(최대 3회·800/1,600ms)·.part 안전 정리·ENOSPC 즉시 중단 · 확인 기록 5건·최근 성공률·확인별 소요 ms · 심층 감사 (38번째 릴리스)
+
+**업데이트 APK 다운로드에 최대 3회 재시도(800 ms → 1,600 ms 선형 백오프)와 `.part` 안전 정리를 넣어 HTTP 503·짧은 본문(short read)·정체 스트림을 다시 받고 ENOSPC는 즉시 멈추며, 업데이트 카드 확인 기록을 최근 5건으로 늘려 최근 성공률 한 줄(`최근 N건 중 성공 M건 (K%)`)과 확인별 소요 시간(`ms`)을 표시하는 릴리스입니다.** 4개 권한·기존 서명키(v3-only)·`/api/*` 계약은 그대로입니다.
+
+### 1) 다운로드 재시도 + `.part` 안전 정리 + 정체 감지 (v0.1.27 다음 후보 1)
+- `AppUpdater.DOWNLOAD_MAX_TRIES = 3` · `DOWNLOAD_RETRY_BASE_MS = 800L` · `downloadRetryPauseMs(failedAttempt)`(800/1,600 ms, 60,000 ms 상한) · `isSpaceFailure`(ENOSPC/No space left on device) · `isRetryableDownloadError`(HTTP 5xx/408/429 · short read `size_mismatch` · stall `empty_read` · timeout/refused/unknown_host/network/io 재시도, 그 밖의 4xx·too_large·unsafe·empty·enospc·interrupted 즉시 중단).
+- `downloadToPartFile` → 재시도 코어(`downloadToPartFile(…, maxTries, Sleeper, PartOpener)`) → `downloadAttempt`: 시도마다 새 `.part`, 실패 시 자기 `.part`만 삭제(`deletePartFileQuietly`, 일반 파일만 — 디렉터리·심링크 보존), 성공 시 검증된 `.part`를 `commitVerifiedPart`가 원자적 rename(커밋 뒤 `.part` 미잔존). `DownloadOutcome.attempts` 추가.
+- 선언 `Content-Length` 사전 거부 유지(기존 `MAX_APK_BYTES = 20 MB`가 PadFont v1.3.8의 64 MB보다 엄격해 64 MB 초과·20 MB 초과 모두 읽기 전 `too_large`), 정체 감지 `MAX_ZERO_READS = 16` 연속 0바이트 → `empty_read` 재시도.
+- 로컬 가짜 서버 테스트: 일시 503 재시도 성공(`attempts=3`, 백오프 `[800,1600]`) · short read 재시도 성공 · always 503 3회 실패 `.part` 미잔존 · ENOSPC 쓰기/열기 즉시 중단(`attempts=1`, 백오프 0) · `.part` 디렉터리 `unsafe_part` 보존 · 커밋 뒤 `.part` 0건 · 재시도 성공 진행률 콜백.
+
+### 2) 교차 패치 (SmoothOS v0.5.0 · PadCTS v1.3.10 · NextStop v0.1.29)
+- `UpdateHistory.MAX_RECORDS = 5`(최신 5건 유지, 최악 5건 JSON도 `MAX_RAW_CHARS = 4096` 안), `recentSuccessLine`(`최근 N건 중 성공 M건 (K%)`, 반올림·클램프, 최신 5건·null 건너뜀), `Record.elapsedMs` · `MAX_ELAPSED_MS = 60000` · `cleanElapsed` · `elapsedText`(`1,234 ms`), `append(..., elapsedMs)` JSON `"ms"`(값 있을 때만)·`parse` 손상 ms→0, `line()`이 시간과 사유 사이에 `· 1,234 ms`.
+- `UpdateCenter.startCheck`가 `System.nanoTime()`으로 확인 시간을 재 성공·실패·런타임 예외 세 경로에 기록. Lang 6개 언어 키 `update_hist_elapsed` · `update_hist_success_rate` 추가, 카드에 성공률 캡션(`Views.caption`).
+- `httpStatus` 단어 경계(`myhttp 500` 거부)·`isHostOnlyOffline` 구분자-only 오분류 방지 유지.
+
+### 3) 심층 감사 — 발견·수정
+- ENOSPC가 `io`로 뭉뚱그려져 재시도될 수 있음 → `enospc` 분류 후 즉시 중단. 재시도 정리가 `.part` 경로 디렉터리·심링크를 삭제할 수 있음 → `deletePartFileQuietly`로 일반 파일만 삭제. `elapsedMsSince`가 60초 초과를 60,000 ms로 클램프 → 실측값 그대로 넘기고 `cleanElapsed`가 0 처리. `startCheck` 정상 실패·성공 경로 prefs 쓰기 무가드(실패 사유 덮어쓰기·성공이 실패로 기록) → `try/catch RuntimeException` 가드. 성공률 캡션·`ms` 포함 기록 줄 360dp × 1.15×·600dp 접근성 예산 테스트.
+
+### 4) 버전·문서
+- `RemoteProtocol.VERSION 0.1.28`, `AppUpdater.USER_AGENT PadRemote/0.1.28`, manifest `versionCode 38`/`versionName 0.1.28`, `padremote_core.py VERSION 0.1.28`, `sw.js` 캐시 `padremote-v0.1.28`, `APP_VERSION 0.1.28`. 권한 정확히 4개·기존 서명키(v3-only) 유지.
+- 6개 언어 README · `pc-server/README.md`의 `## v0.1.28 additions` · `docs/releases/v0.1.28.md` 갱신.
+- 테스트: JVM 8,767체크 + Python 404테스트 PASS. APK 983,372 bytes (983.37 KB) · SHA-256 `161f4e96219ff8f5434aafc99f660662ccf79f762c127a6281c0c3ca51a4319a` · PC 서버 zip 229,527 bytes (229.53 KB) · SHA-256 `020b08678076206d1fba2113815e4bc7def91eb490cc0fbb15a3d2fb88a8e1fa`. 라이브 `AppUpdater` 확인 릴리스 직후 실측값을 이 문서와 CHANGELOG에 기록합니다
+
 ## 변경점 (v0.1.27) — 확인 기록 전체/성공/실패 필터 칩(건수) · 업데이트 확인 16초 총 시간 예산 · 엄격 .sha256 줄 파서 · 아코디언 고아 pref 정리 · 묵은 latest 오표시 수정 · 심층 감사 (37번째 릴리스)
 
 **업데이트 카드 확인 기록에 건수 배지가 붙은 전체/성공/실패 필터 칩(기록 0건이면 숨김, [기록 비우기] 시 전체 초기화, 회전 유지)을 더하고, 업데이트 확인 한 번(API + 웹 폴백)을 `UpdateCheck.TOTAL_MS = 16000` 예산 하나로 묶어 홉마다 남은 예산만큼만 기다리게 하며(setConnectTimeout(0) 무한 대기 차단, drip 본문 절단), `AppUpdater.parseSha256File`을 엄격한 줄 파서로 바꿔 다른 해시 2개·파일명 내장 해시·65-hex를 거부하고, 아코디언 고아/손상 open.*·help.* pref를 시작 시 정리(AccordionPrefs, 6개 키 화이트리스트)하며, 마지막 확인 실패 뒤 묵은 latest로 "최신 버전입니다"를 오표시하던 버그를 고친 릴리스입니다.** 4개 권한·기존 서명키(v3-only)·/api/* 계약은 그대로입니다.

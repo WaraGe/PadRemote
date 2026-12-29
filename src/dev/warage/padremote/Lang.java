@@ -515,11 +515,14 @@ public final class Lang {
     row("update_available", "새 버전 {1}이(가) 있어요 (현재 {2}).", "New version {1} is available (current {2}).", "有新版本 {1}（当前 {2}）。", "新しいバージョン {1} があります（現在 {2}）。", "Доступна новая версия {1} (сейчас {2}).", "มีเวอร์ชันใหม่ {1} (ปัจจุบัน {2})");
     row("update_failed", "업데이트를 확인하지 못했어요. ({1})", "Could not check for updates. ({1})", "无法检查更新。（{1}）", "アップデートを確認できませんでした。（{1}）", "Не удалось проверить обновления. ({1})", "ตรวจสอบอัปเดตไม่สำเร็จ ({1})");
     row("update_last_checked", "마지막 확인: {1}", "Last checked: {1}", "上次检查：{1}", "最後の確認: {1}", "Последняя проверка: {1}", "ตรวจสอบล่าสุด: {1}");
-    // ---- v0.1.27: update check history (last three results on the update card) ----
+    // ---- v0.1.28: update check history (last three results on the update card) ----
     row("update_history_title", "확인 기록 (최근 {1}건)", "Check history (last {1})", "检查记录（最近 {1} 条）", "確認履歴（最近 {1} 件）", "История проверок (последние {1})", "ประวัติการตรวจสอบ (ล่าสุด {1} รายการ)");
     row("update_hist_ok", "성공", "OK", "成功", "成功", "Успешно", "สำเร็จ");
     row("update_hist_fail", "실패", "Failed", "失败", "失敗", "Ошибка", "ล้มเหลว");
-    // ---- v0.1.27: check-history [기록 비우기] + classified failure reasons (NextStop v0.1.27 cross-patch) ----
+    // ---- v0.1.28: elapsed ms per check record + recent success-rate line (PadCTS v1.3.10 · NextStop v0.1.29) ----
+    row("update_hist_elapsed", "{1} ms", "{1} ms", "{1} ms", "{1} ms", "{1} ms", "{1} ms");
+    row("update_hist_success_rate", "최근 {1}건 중 성공 {2}건 ({3}%)", "Recent {1}: {2} OK ({3}%)", "最近 {1} 次中成功 {2} 次（{3}%）", "直近 {1} 件中 成功 {2} 件（{3}%）", "Из последних {1}: успешно {2} ({3}%)", "ล่าสุด {1} รายการ สำเร็จ {2} รายการ ({3}%)");
+    // ---- v0.1.28: check-history [기록 비우기] + classified failure reasons (NextStop v0.1.28 cross-patch) ----
     row("update_history_clear_btn", "기록 비우기", "Clear history", "清除记录", "履歴を消去", "Очистить историю", "ล้างประวัติ");
     row("update_history_clear_a11y", "업데이트 확인 기록 {1}건 비우기", "Clear {1} update check history entries", "清除 {1} 条更新检查记录", "アップデート確認履歴 {1} 件を消去", "Очистить историю проверок ({1})", "ล้างประวัติการตรวจสอบอัปเดต {1} รายการ");
     row("update_history_clear_title", "확인 기록을 비울까요?", "Clear the check history?", "要清除检查记录吗？", "確認履歴を消去しますか？", "Очистить историю проверок?", "ล้างประวัติการตรวจสอบหรือไม่?");
@@ -533,7 +536,7 @@ public final class Lang {
     row("update_fail_tls", "보안 연결 실패", "Secure connection failed", "安全连接失败", "セキュア接続に失敗", "Ошибка защищённого соединения", "การเชื่อมต่อแบบปลอดภัยล้มเหลว");
     row("update_fail_format", "응답 형식 오류", "Unexpected response format", "响应格式错误", "応答形式のエラー", "Неверный формат ответа", "รูปแบบการตอบกลับผิดพลาด");
     row("update_fail_redirect", "리다이렉트 차단", "Redirect blocked", "重定向被阻止", "リダイレクトを遮断", "Редирект заблокирован", "บล็อกการเปลี่ยนเส้นทาง");
-    // v0.1.27: check-history detail expansion, last success, next steps, summary and diagnostics
+    // v0.1.28: check-history detail expansion, last success, next steps, summary and diagnostics
     row("update_hist_summary", "성공 {1} · 실패 {2}", "OK {1} · Failed {2}", "成功 {1} · 失败 {2}", "成功 {1} · 失敗 {2}", "успех {1} · ошибка {2}", "สำเร็จ {1} · ล้มเหลว {2}");
     row("update_next_title", "다음 행동", "Next step", "下一步", "次の行動", "Что сделать", "สิ่งที่ควรทำต่อ");
     row("update_next_offline", "인터넷 연결을 확인한 뒤 [업데이트 확인]을 다시 눌러 주세요.", "Check your internet connection, then tap [Check for updates] again.", "请检查网络连接后再次点按 [检查更新]。", "インターネット接続を確認してから [アップデートを確認] をもう一度押してください。", "Проверьте подключение к интернету и снова нажмите [Проверить обновления].", "ตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วแตะ [ตรวจสอบอัปเดต] อีกครั้ง");
@@ -564,7 +567,7 @@ public final class Lang {
     row("update_diag_share_chooser", "업데이트 확인 진단 공유", "Share update check diagnostics", "分享更新检查诊断", "アップデート確認の診断を共有", "Поделиться диагностикой проверки обновлений", "แชร์การวินิจฉัยการตรวจสอบอัปเดต");
     row("update_diag_share_fallback_copied", "공유 화면을 열 수 없어 진단을 복사했어요", "Could not open the share sheet, so the diagnostics were copied", "无法打开分享面板，已复制诊断信息", "共有画面を開けないため、診断をコピーしました", "Не удалось открыть меню «Поделиться» — диагностика скопирована", "เปิดหน้าจอแชร์ไม่ได้ จึงคัดลอกการวินิจฉัยไว้แทน");
     row("update_diag_share_fallback_failed", "공유 화면을 열 수 없고 진단도 복사하지 못했어요", "Could not open the share sheet or copy the diagnostics", "无法打开分享面板，也无法复制诊断信息", "共有画面を開けず、診断もコピーできませんでした", "Не удалось открыть меню «Поделиться» и скопировать диагностику", "เปิดหน้าจอแชร์ไม่ได้และคัดลอกการวินิจฉัยก็ไม่สำเร็จ");
-    // ---- v0.1.27: check-history 전체/성공/실패 filter chips with counts, chip a11y, fallback error ----
+    // ---- v0.1.28: check-history 전체/성공/실패 filter chips with counts, chip a11y, fallback error ----
     row("update_filter_all", "전체", "All", "全部", "すべて", "Все", "ทั้งหมด");
     row("update_filter_all_count", "전체 {1}", "All {1}", "全部 {1}", "すべて {1}", "Все {1}", "ทั้งหมด {1}");
     row("update_filter_ok_count", "성공 {1}", "OK {1}", "成功 {1}", "成功 {1}", "Успешно {1}", "สำเร็จ {1}");

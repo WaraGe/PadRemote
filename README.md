@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 최신 버전: **v0.1.27** (`versionCode 37`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.27.apk`, `PadRemote-0.1.27.apk.sha256`, `PadRemote-pc-server.zip`
+- 최신 버전: **v0.1.28** (`versionCode 38`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.28.apk`, `PadRemote-0.1.28.apk.sha256`, `PadRemote-pc-server.zip`
 - 서명 지문 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- v0.1.27 변경점: **확인 기록 `전체/성공/실패` 필터 칩(건수 배지, 기록 0건이면 숨김, 비우기 시 `전체` 초기화, 회전 유지)** · **업데이트 확인 16초 총 시간 예산(`UpdateCheck.TOTAL_MS = 16000`) · 홉별 남은 예산 축소 · `setConnectTimeout(0)` 차단** · **엄격 `.sha256` 줄 파서(다른 해시 2개·파일명 내장 해시·65-hex 거부)** · **아코디언 고아/손상 `open.*`·`help.*` pref 정리** · **마지막 확인 실패 뒤 묵은 latest "최신 버전" 오표시 수정** — [CHANGELOG.md](CHANGELOG.md) · 6자리 페어링 코드 입력 유지
+- v0.1.28 변경점: **확인 기록 5건 확장 · 최근 성공률 한 줄(최근 N건 중 성공 M건 (K%)) · 확인별 소요 시간(ms)** · **다운로드 최대 3회 재시도(800/1,600ms 백오프) · `.part` 안전 정리 · 선언 길이 초과 사전 거부 · 정체 감지 · ENOSPC 즉시 중단** · **교차 패치: `httpStatus` 단어 경계 · 호스트-only 오프라인 구분자 오분류 방지** — [CHANGELOG.md](CHANGELOG.md) · 6자리 페어링 코드 입력 유지 · 4개 권한 유지
 
 </div>
 
@@ -34,7 +34,7 @@
 Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 화면에 추가**.
 
 ### 3) Android (OPD2515 등)
-`PadRemote-0.1.27.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
+`PadRemote-0.1.28.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
 
 ## 주요 기능
 
@@ -75,7 +75,7 @@ PC 프로필과 단축키, 트랙패드 설정은 JSON으로 백업해 Android�
 |---|---|---|
 | Windows PC 서버 | `pc-server/` | Python 3.9+ 표준 라이브러리만 사용(서드파티 패키지 0). Win32 `ctypes`로 실제 마우스 이동/클릭/스크롤, 키보드, 볼륨·미디어 키, 클립보드 읽기/쓰기, URL 열기, 화면 잠금/끄기/절전/재시작/종료. 콘솔과 설정 페이지에 QR 코드·LAN IP 표시. `start-windows.bat` / `setup-windows.ps1` 원클릭 실행. |
 | iPhone 웹 앱 (PWA) | `pc-server/web/` | PC 서버가 그대로 서빙. `manifest.webmanifest`, 홈 화면 추가(iOS), 트랙패드·미디어·전송·설정 3탭, 순수 뉴트럴 라이트/다크. |
-| Android 태블릿 앱 | `src/` → `PadRemote-0.1.27.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
+| Android 태블릿 앱 | `src/` → `PadRemote-0.1.28.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
 
 ## PC 서버 API (모두 `X-PadRemote-Token` 헤더 필요)
 

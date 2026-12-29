@@ -55,20 +55,20 @@ final class UpdateCenter {
   static final String KEY_NOTES_OPEN = "update_notes_open";
   /** v0.1.22: whether the pending APK's full SHA-256 is expanded (default shows the short 8…6 form). */
   static final String KEY_SHA_OPEN = "update_sha_open";
-  /** v0.1.27: the last three update-check results (success/failure, time, reason) as JSON. */
+  /** v0.1.28: the last three update-check results (success/failure, time, reason) as JSON. */
   static final String KEY_CHECK_HISTORY = "check_history";
-  /** v0.1.27: the version whose release-notes expand state belongs to (pref hygiene). */
+  /** v0.1.28: the version whose release-notes expand state belongs to (pref hygiene). */
   static final String KEY_NOTES_VERSION = "update_notes_version";
-  /** v0.1.27: the pending APK file the SHA-256 expand state belongs to (pref hygiene). */
+  /** v0.1.28: the pending APK file the SHA-256 expand state belongs to (pref hygiene). */
   static final String KEY_SHA_APK = "update_sha_apk";
-  /** v0.1.27: time of the last successful update check (0 = never); stays when the history is cleared. */
+  /** v0.1.28: time of the last successful update check (0 = never); stays when the history is cleared. */
   static final String KEY_LAST_SUCCESS_MS = "last_success_check_ms";
-  /** v0.1.27: whether the check-history detail lines (raw reason · next step) are expanded. */
+  /** v0.1.28: whether the check-history detail lines (raw reason · next step) are expanded. */
   static final String KEY_HISTORY_OPEN = "update_history_open";
-  /** v0.1.27 (PadCTS v1.3.9 cross-patch): selected check-history filter chip (all/success/failure). */
+  /** v0.1.28 (PadCTS v1.3.9 cross-patch): selected check-history filter chip (all/success/failure). */
   static final String KEY_HISTORY_FILTER = "update_history_filter";
   /**
-   * v0.1.27: pre-rename key names kept in the same "update" prefs file before v0.1.27
+   * v0.1.28: pre-rename key names kept in the same "update" prefs file before v0.1.28
    * (notes_open / sha_open / notes_version / sha_apk) — removed during hygiene so a renamed key
    * never leaves an orphaned value behind.
    */
@@ -177,14 +177,14 @@ final class UpdateCenter {
   // ---------------------------------------------------------------- state
 
   static long lastCheckedMs(Context c) {
-    // v0.1.27 audit: a damaged / far-future stored time reads as 0 (never checked) instead of
+    // v0.1.28 audit: a damaged / far-future stored time reads as 0 (never checked) instead of
     // printing a bogus date on the card or blocking the automatic check forever.
     return UpdateHistory.cleanAt(state(c).getLong(KEY_LAST_CHECK, 0L));
   }
 
   /**
-   * v0.1.27: time of the last successful update check, or 0 when none is known. The dedicated
-   * key survives later failures and [기록 비우기]; a v0.1.27 install without it falls back to the
+   * v0.1.28: time of the last successful update check, or 0 when none is known. The dedicated
+   * key survives later failures and [기록 비우기]; a v0.1.28 install without it falls back to the
    * newest successful record in the stored history. A damaged value reads as 0.
    */
   static long lastSuccessMs(Context c) {
@@ -194,7 +194,7 @@ final class UpdateCenter {
   }
 
   static String latestVersion(Context c) {
-    // v0.1.27 (PadCTS v1.3.9 cross-patch): a damaged / tampered stored version must not reach the
+    // v0.1.28 (PadCTS v1.3.9 cross-patch): a damaged / tampered stored version must not reach the
     // card or the install button ("새 버전 v<garbage>") — only a valid version token is read, and
     // it is normalized (no leading "v", no surrounding whitespace).
     String v = state(c).getString(KEY_LATEST_VERSION, "");
@@ -221,7 +221,7 @@ final class UpdateCenter {
   /** v0.1.20: APK asset size recorded by the last successful check, or 0 when unknown. */
   static long latestApkSize(Context c) {
     long v = state(c).getLong(KEY_LATEST_SIZE, 0L);
-    // v0.1.27 audit: a damaged / absurd stored size is not shown on the card (same cap as assets).
+    // v0.1.28 audit: a damaged / absurd stored size is not shown on the card (same cap as assets).
     return (v <= 0L || v > AppUpdater.MAX_ASSET_BYTES) ? 0L : v;
   }
 
@@ -245,18 +245,18 @@ final class UpdateCenter {
     putBool(c, KEY_SHA_OPEN, open);
   }
 
-  /** v0.1.27: true while the check-history detail lines are expanded (collapsed by default). */
+  /** v0.1.28: true while the check-history detail lines are expanded (collapsed by default). */
   static boolean historyExpanded(Context c) {
     return state(c).getBoolean(KEY_HISTORY_OPEN, false);
   }
 
-  /** v0.1.27: stores the check-history detail expand state; a prefs failure never throws. */
+  /** v0.1.28: stores the check-history detail expand state; a prefs failure never throws. */
   static void setHistoryExpanded(Context c, boolean open) {
     putBool(c, KEY_HISTORY_OPEN, open);
   }
 
   /**
-   * v0.1.27 (PadCTS v1.3.9 cross-patch): the check-history filter chip kept across rotation,
+   * v0.1.28 (PadCTS v1.3.9 cross-patch): the check-history filter chip kept across rotation,
    * theme/language changes and process recreation ({@link UpdateHistory#FILTER_ALL} default). A
    * missing or damaged value reads as 전체.
    */
@@ -265,7 +265,7 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.27: stores the selected filter chip. 전체 is the default, so it removes the key instead of
+   * v0.1.28: stores the selected filter chip. 전체 is the default, so it removes the key instead of
    * writing it; a prefs failure never throws.
    */
   static void setHistoryFilter(Context c, String filter) {
@@ -284,7 +284,7 @@ final class UpdateCenter {
     }
   }
 
-  /** v0.1.27: forgets the filter chip pref (used when the history is cleared or empty). */
+  /** v0.1.28: forgets the filter chip pref (used when the history is cleared or empty). */
   static void clearHistoryFilter(Context c) {
     try {
       if (state(c).contains(KEY_HISTORY_FILTER)) prefs(c).edit().remove(KEY_HISTORY_FILTER).apply();
@@ -292,7 +292,7 @@ final class UpdateCenter {
     }
   }
 
-  /** v0.1.27 audit: state writes never throw out of a render / click path (a broken prefs store). */
+  /** v0.1.28 audit: state writes never throw out of a render / click path (a broken prefs store). */
   private static void putBool(Context c, String key, boolean value) {
     try {
       prefs(c).edit().putBoolean(key, value).apply();
@@ -376,18 +376,18 @@ final class UpdateCenter {
   }
 
   static String lastError(Context c) {
-    // v0.1.27 audit: exception / remote text is cleaned before it reaches the card or TalkBack
+    // v0.1.28 audit: exception / remote text is cleaned before it reaches the card or TalkBack
     // (ANSI escapes, control/FORMAT characters, newlines and absurd length are stripped).
     return UpdateHistory.sanitizeError(state(c).getString(KEY_LAST_ERROR, ""));
   }
 
-  /** v0.1.27: the last three update-check results (newest first, at most 3); damaged = empty. */
+  /** v0.1.28: the last three update-check results (newest first, at most 3); damaged = empty. */
   static List<UpdateHistory.Record> checkHistory(Context c) {
     return UpdateHistory.parse(state(c).getString(KEY_CHECK_HISTORY, ""));
   }
 
   /**
-   * v0.1.27 (NextStop v0.1.27 · SmoothOS v0.4.6 cross-patch): [기록 비우기] — removes only the
+   * v0.1.28 (NextStop v0.1.28 · SmoothOS v0.4.6 cross-patch): [기록 비우기] — removes only the
    * stored check history. The last check result (last_check_ms / last_ok / last_error), the
    * known release and the pending APK stay exactly as they are. A prefs failure never throws.
    */
@@ -400,18 +400,38 @@ final class UpdateCenter {
     }
   }
 
-  /** v0.1.27: appends one finished check to the stored history; a prefs failure never throws. */
+  /** v0.1.28: appends one finished check to the stored history; a prefs failure never throws. */
   private static String historyWith(Context app, boolean ok, long at, String error) {
+    return historyWith(app, ok, at, error, 0L);
+  }
+
+  /**
+   * v0.1.28: the same append carrying how long the check took in milliseconds (shown on the card
+   * line and in the diagnostics report; values outside 1..60,000 ms are stored as 0).
+   */
+  private static String historyWith(
+      Context app, boolean ok, long at, String error, long elapsedMs) {
     try {
       String old = state(app).getString(KEY_CHECK_HISTORY, "");
-      return UpdateHistory.append(old, ok, at, error);
+      return UpdateHistory.append(old, ok, at, error, elapsedMs);
     } catch (RuntimeException e) {
       return state(app).getString(KEY_CHECK_HISTORY, "");
     }
   }
 
   /**
-   * v0.1.27 pref hygiene (NextStop v0.1.27 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch):
+   * v0.1.28: elapsed milliseconds of a check measured with System.nanoTime() (never negative).
+   * The value is reported as measured — {@link UpdateHistory#cleanElapsed(long)} decides whether
+   * it is plausible (over 60 s reads as 0 instead of being clamped to a fake "60,000 ms").
+   */
+  private static long elapsedMsSince(long startNanos) {
+    long ns = System.nanoTime() - startNanos;
+    if (ns <= 0L) return 0L;
+    return ns / 1000000L;
+  }
+
+  /**
+   * v0.1.28 pref hygiene (NextStop v0.1.28 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch):
    * update_notes_open / update_sha_open belong to one newer version / one pending APK file. The
    * decision is the pure Java {@link AppUpdater#toggleHygiene}; this applies it to the "update"
    * prefs — every read goes through the type-safe {@link #state(Context)} snapshot and every
@@ -463,7 +483,7 @@ final class UpdateCenter {
     }
   }
 
-  /** v0.1.27: drops any pre-rename toggle key left in the "update" prefs file; true if one went. */
+  /** v0.1.28: drops any pre-rename toggle key left in the "update" prefs file; true if one went. */
   private static boolean removeLegacyToggleKeys(SharedPreferences.Editor ed, SafePrefs snap) {
     boolean changed = false;
     for (String legacy : LEGACY_TOGGLE_KEYS) {
@@ -475,7 +495,7 @@ final class UpdateCenter {
     return changed;
   }
 
-  /** v0.1.27: notes that are no longer collapsible (or an unverified body) forget the expand state. */
+  /** v0.1.28: notes that are no longer collapsible (or an unverified body) forget the expand state. */
   static void clearNotesOpen(Context c) {
     try {
       if (state(c).contains(KEY_NOTES_OPEN)) prefs(c).edit().remove(KEY_NOTES_OPEN).apply();
@@ -655,19 +675,27 @@ final class UpdateCenter {
             AppUpdater.ReleaseInfo release = null;
             boolean newer = false;
             String error = null;
+            long checkStartedNanos = System.nanoTime();
+            long elapsedMs = 0L;
             try {
               final AppUpdater.CheckResult r = AppUpdater.fetchLatest();
+              elapsedMs = elapsedMsSince(checkStartedNanos);
               final long now = System.currentTimeMillis();
               if (!r.ok) {
                 error = r.error;
                 String safeError = UpdateHistory.sanitizeError(r.error);
-                prefs(app)
+                // v0.1.28 audit: a damaged prefs store must not throw into the catch below and
+                // replace the real failure reason with the prefs exception message.
+                try {
+                  prefs(app)
                     .edit()
                     .putLong(KEY_LAST_CHECK, now)
                     .putBoolean(KEY_LAST_OK, false)
                     .putString(KEY_LAST_ERROR, safeError)
-                    .putString(KEY_CHECK_HISTORY, historyWith(app, false, now, safeError))
+                    .putString(KEY_CHECK_HISTORY, historyWith(app, false, now, safeError, elapsedMs))
                     .apply();
+                } catch (RuntimeException ignored) {
+                }
               } else {
                 final String current = currentVersion(app);
                 newer = AppUpdater.isNewer(current, r.release.version);
@@ -680,6 +708,9 @@ final class UpdateCenter {
                   if (apk != null && apk.size > 0L) apkSize = apk.size;
                 } catch (RuntimeException ignored) {
                 }
+                // v0.1.28 audit: a prefs write failure must not fall into the catch below with
+                // ok=true / release set and turn a successful check into a recorded failure.
+                try {
                 String oldVersion = state(app).getString(KEY_LATEST_VERSION, "");
                 SharedPreferences.Editor ed =
                     prefs(app)
@@ -694,8 +725,8 @@ final class UpdateCenter {
                         .putBoolean(KEY_AVAILABLE, newer)
                         .putBoolean(KEY_LAST_OK, true)
                         .putString(KEY_LAST_ERROR, "")
-                        .putString(KEY_CHECK_HISTORY, historyWith(app, true, now, ""));
-                // v0.1.27 pref hygiene: a new / no-longer-newer release forgets the previous
+                        .putString(KEY_CHECK_HISTORY, historyWith(app, true, now, "", elapsedMs));
+                // v0.1.28 pref hygiene: a new / no-longer-newer release forgets the previous
                 // version's notes / SHA-256 expand states.
                 if (AppUpdater.resetUpdateToggles(oldVersion, r.release.version, newer)) {
                   ed.remove(KEY_NOTES_OPEN)
@@ -705,17 +736,20 @@ final class UpdateCenter {
                 }
                 removeLegacyToggleKeys(ed, state(app));
                 ed.apply();
+                } catch (RuntimeException ignored) {
+                }
               }
             } catch (Throwable t) {
+              elapsedMs = elapsedMsSince(checkStartedNanos);
               error = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
               // v0.1.22 audit (PadCTS v1.3.3 parity): a runtime failure inside the check also has
               // to record WHEN it failed and that it failed. Before, only the error message
               // reached the callback and the stored last_check/last_ok stayed at the previous
               // success, so the retry interval never started and every launch re-ran the check.
-              // v0.1.27: the cleaned reason is also kept in the three-line check history.
+              // v0.1.28: the cleaned reason is also kept in the three-line check history.
               long failNow = System.currentTimeMillis();
               String safeError = UpdateHistory.sanitizeError(error);
-              // v0.1.27 audit: the failure write itself must not throw out of this Runnable —
+              // v0.1.28 audit: the failure write itself must not throw out of this Runnable —
               // an unhandled RuntimeException here skipped CHECK.complete() and left the one
               // check slot busy forever (no callback delivered, manual check stuck on 확인 중…).
               try {
@@ -724,7 +758,7 @@ final class UpdateCenter {
                     .putLong(KEY_LAST_CHECK, failNow)
                     .putBoolean(KEY_LAST_OK, false)
                     .putString(KEY_LAST_ERROR, safeError)
-                    .putString(KEY_CHECK_HISTORY, historyWith(app, false, failNow, safeError))
+                    .putString(KEY_CHECK_HISTORY, historyWith(app, false, failNow, safeError, elapsedMs))
                     .apply();
               } catch (RuntimeException ignored) {
                 // A failing prefs store must never keep the check slot busy: delivery continues.
@@ -907,7 +941,7 @@ final class UpdateCenter {
                             detail = commitError;
                           }
                         } else {
-                          // v0.1.27 pref hygiene: a different pending APK forgets the old
+                          // v0.1.28 pref hygiene: a different pending APK forgets the old
                           // file's SHA-256 expand state.
                           SharedPreferences.Editor ed =
                               prefs(app)

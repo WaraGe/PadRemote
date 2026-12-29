@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.27 — one total wall-clock budget (16 s) for a release check and the per-hop
+// PadRemote v0.1.28 — one total wall-clock budget (16 s) for a release check and the per-hop
 // remaining-budget rule (pure Java, no Android imports).
 package dev.warage.padremote;
 
 /**
- * v0.1.27 (SmoothOS v0.4.8 · PayCal v0.5.4 cross-patch): the <b>total wall-clock budget</b> of one
+ * v0.1.28 (SmoothOS v0.4.8 · PayCal v0.5.4 cross-patch): the <b>total wall-clock budget</b> of one
  * update check in one place.
  *
  * <p>Why: {@link AppUpdater#fetchLatest()} used to try the API path (up to 5 hops × 8 s
@@ -25,20 +25,20 @@ public final class UpdateCheck {
   private UpdateCheck() {}
 
   /**
-   * v0.1.27: total time budget (ms) for one check — the API attempt plus the web fallback. The
+   * v0.1.28: total time budget (ms) for one check — the API attempt plus the web fallback. The
    * same constant on Android and the desktop JVM, so the tests pin this exact value.
    */
   public static final int TOTAL_MS = 16000;
 
   /**
-   * v0.1.27: number of completion callbacks the check slot can hold at once.
+   * v0.1.28: number of completion callbacks the check slot can hold at once.
    * {@link SingleFlight#adopt(Object)} replaces the previous callback with the new one, so the
    * bound is 1 (no callback chain, no queue).
    */
   public static final int MAX_QUEUED_CALLBACKS = 1;
 
   /**
-   * v0.1.27: deadline (nanoseconds, {@code System.nanoTime} base) {@link #TOTAL_MS} after
+   * v0.1.28: deadline (nanoseconds, {@code System.nanoTime} base) {@link #TOTAL_MS} after
    * {@code startNanos}. An addition overflow saturates at {@link Long#MAX_VALUE}.
    */
   public static long deadline(long startNanos) {
@@ -47,7 +47,7 @@ public final class UpdateCheck {
   }
 
   /**
-   * v0.1.27: milliseconds left until the deadline. 0 when the deadline has passed (never
+   * v0.1.28: milliseconds left until the deadline. 0 when the deadline has passed (never
    * negative). A {@link Long#MAX_VALUE} deadline means no limit and returns a very large value
    * (the no-limit test seam).
    */
@@ -59,13 +59,13 @@ public final class UpdateCheck {
     return left / 1_000_000L;
   }
 
-  /** v0.1.27: when no budget remains the check must not continue. */
+  /** v0.1.28: when no budget remains the check must not continue. */
   public static boolean expired(long deadlineNanos, long nowNanos) {
     return remainingMs(deadlineNanos, nowNanos) <= 0L;
   }
 
   /**
-   * v0.1.27: connect/read timeout (ms) for one hop — the smaller of the configured value and the
+   * v0.1.28: connect/read timeout (ms) for one hop — the smaller of the configured value and the
    * remaining budget.
    *
    * <p>Returns 0 when no budget remains. The caller must NOT open a connection on 0:
