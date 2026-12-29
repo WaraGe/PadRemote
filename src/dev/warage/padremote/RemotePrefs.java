@@ -40,6 +40,9 @@ final class RemotePrefs {
   static final String KEY_WIDGET_PROFILE = "widget_profile";
   /** v0.1.19: last widget status code (HomeWidget.STATUS_*). */
   static final String KEY_WIDGET_STATUS = "widget_status";
+  /** v0.1.20: 1×1 status widget last code (HomeWidget.PING_*) and measured ping (ms). */
+  static final String KEY_STATUS_WIDGET_STATUS = "status_widget_status";
+  static final String KEY_STATUS_WIDGET_PING = "status_widget_ping";
 
   private RemotePrefs() {}
 
@@ -297,6 +300,32 @@ final class RemotePrefs {
 
   static void setWidgetStatus(Context c, int status) {
     p(c).edit().putInt(KEY_WIDGET_STATUS, status).apply();
+  }
+
+  // ---- v0.1.20: 1×1 connection status widget last result ----
+
+  static int statusWidgetStatus(Context c) {
+    int s = getInt(c, KEY_STATUS_WIDGET_STATUS, HomeWidget.PING_IDLE);
+    return s < HomeWidget.PING_IDLE || s > HomeWidget.PING_MISSING ? HomeWidget.PING_IDLE : s;
+  }
+
+  static void setStatusWidgetStatus(Context c, int status) {
+    p(c).edit().putInt(KEY_STATUS_WIDGET_STATUS, status).apply();
+  }
+
+  static int statusWidgetPing(Context c) {
+    int ms = getInt(c, KEY_STATUS_WIDGET_PING, -1);
+    return ms < 0 || ms > HomeWidget.PING_MAX_MS ? -1 : ms;
+  }
+
+  static void setStatusWidgetPing(Context c, int ms) {
+    int v = ms < 0 || ms > HomeWidget.PING_MAX_MS ? -1 : ms;
+    p(c).edit().putInt(KEY_STATUS_WIDGET_PING, v).apply();
+  }
+
+  /** Clears the stored status-widget result (e.g. when the chosen widget PC changes). */
+  static void resetStatusWidget(Context c) {
+    p(c).edit().putInt(KEY_STATUS_WIDGET_STATUS, HomeWidget.PING_IDLE).putInt(KEY_STATUS_WIDGET_PING, -1).apply();
   }
 
   private static int getInt(Context c, String key, int def) {

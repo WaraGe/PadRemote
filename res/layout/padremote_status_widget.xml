@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- v0.1.20 home-screen 1×1 connection status widget: ping ms (or 연결 확인 필요) + target PC name.
+     Tap opens the app's connection/settings tab and asks for one fresh /api/status check.
+     Texts are set from StatusWidgetProvider with Lang so all six app languages apply. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/statusWidgetRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:padding="6dp"
+    android:background="@drawable/op_widget_background">
+
+  <TextView
+      android:id="@+id/statusWidgetValue"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:gravity="center"
+      android:singleLine="true"
+      android:ellipsize="end"
+      android:textColor="@color/op_text"
+      android:textSize="18sp"
+      android:textStyle="bold" />
+
+  <TextView
+      android:id="@+id/statusWidgetName"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:paddingTop="2dp"
+      android:gravity="center"
+      android:singleLine="true"
+      android:ellipsize="end"
+      android:textColor="@color/op_text_secondary"
+      android:textSize="10sp" />
+</LinearLayout>

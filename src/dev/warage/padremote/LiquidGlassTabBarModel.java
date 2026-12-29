@@ -44,6 +44,9 @@ public final class LiquidGlassTabBarModel {
   public static final float SETTLE_POSITION = 0.004f;
   public static final float SETTLE_VELOCITY = 0.05f;
 
+  /** v0.1.20: minimum gap between drag boundary tick haptics (ms) so fast drags stay light. */
+  public static final long BOUNDARY_HAPTIC_MIN_MS = 45L;
+
   /** Extra scale a tab icon gains while the pill passes over its centre (ripple deformation). */
   public static final float EMPHASIS_SCALE = 0.06f;
 
@@ -98,12 +101,13 @@ public final class LiquidGlassTabBarModel {
 
   /**
    * Tab index for a tap at {@code xPx} inside the bar, or −1 when the point falls in the capsule
-   * padding outside any cell.
+   * padding outside any cell. v0.1.20: a NaN coordinate or a zero-width bar selects nothing
+   * (before, NaN fell through the range checks and selected tab 0).
    */
   public static int indexAtX(float xPx, int barWidthPx, int paddingPx, int count) {
-    if (count <= 0) return -1;
+    if (count <= 0 || Float.isNaN(xPx) || Float.isNaN(barWidthPx)) return -1;
     float cell = cellWidth(barWidthPx, paddingPx, count);
-    if (cell <= 0f) return 0;
+    if (cell <= 0f) return -1;
     float rel = xPx - paddingPx;
     if (rel < 0f || rel >= cell * count) return -1;
     int idx = (int) (rel / cell);
@@ -122,9 +126,96 @@ public final class LiquidGlassTabBarModel {
 
   /** Ripple emphasis scale for a tab icon {@code dist} cells from the held/settling pill centre. */
   public static float emphasisScale(float dist) {
+    // v0.1.20: a NaN distance means no ripple deformation (setScaleX(NaN) would hide the icon).
+    if (Float.isNaN(dist)) return 1f;
     float d = Math.abs(dist);
     if (d >= 1f) return 1f;
     return 1f + EMPHASIS_SCALE * (1f - d);
+  }
+
+  /**
+   * v0.1.20 (PadCTS v1.3.0 / PadFont v1.3.0 parity): true only for a tap that ends inside the bar
+   * and within the touch slop of where it started. A press dragged off the bar and released is not
+   * a tap and must not select a tab; NaN coordinates fail closed.
+   */
+  public static boolean isTapWithin(
+      float downX, float downY, float upX, float upY, int widthPx, int heightPx, float touchSlopPx) {
+    if (widthPx <= 0 || heightPx <= 0) return false;
+    if (Float.isNaN(downX) || Float.isNaN(downY) || Float.isNaN(upX) || Float.isNaN(upY)) {
+      return false;
+    }
+    if (upX < 0f || upX > widthPx || upY < 0f || upY > heightPx) return false;
+    float slop = Math.max(0f, touchSlopPx);
+    return Math.abs(upX - downX) <= slop && Math.abs(upY - downY) <= slop;
+  }
+
+  /**
+   * v0.1.20 (PadCTS v1.3.0 parity): scales the rect {@code [left, top, right, bottom]} stored in
+   * {@code rect[0..3]} around its centre by {@code scale} and clips it inside the given bounds in
+   * place (no allocation). Keeps the 1.07× magnified selection pill inside the capsule glass on
+   * wide screens and at the first/last tab. A NaN or below-1 scale is treated as 1.
+   */
+  public static void scaleRectInside(
+      float[] rect, float scale, float minLeft, float minTop, float maxRight, float maxBottom) {
+    if (rect == null || rect.length < 4) return;
+    float s = (Float.isNaN(scale) || scale < 1f) ? 1f : scale;
+    float cx = (rect[0] + rect[2]) / 2f;
+    float cy = (rect[1] + rect[3]) / 2f;
+    float hw = Math.max(0f, rect[2] - rect[0]) * s / 2f;
+    float hh = Math.max(0f, rect[3] - rect[1]) * s / 2f;
+    float l = cx - hw;
+    float r = cx + hw;
+    float t = cy - hh;
+    float b = cy + hh;
+    if (l < minLeft) l = minLeft;
+    if (r > maxRight) r = maxRight;
+    if (t < minTop) t = minTop;
+    if (b > maxBottom) b = maxBottom;
+    rect[0] = l;
+    rect[1] = t;
+    rect[2] = Math.max(l, r);
+    rect[3] = Math.max(t, b);
+  }
+
+  /**
+   * v0.1.20: the visual rect {@code [left, top, right, bottom]} of the selection pill at a
+   * fractional {@code pos} with magnify {@code scale}, clipped inside the bar capsule
+   * {@code [0, 0, barWidthPx, barHeightPx]}. The view uses it to set the pill's scale and
+   * translation so the 1.07× grab never pokes out of the glass at the ends or on wide screens.
+   */
+  public static void scaledIndicatorRect(
+      float[] rect,
+      float pos,
+      int barWidthPx,
+      int barHeightPx,
+      int paddingPx,
+      int count,
+      float scale) {
+    if (rect == null || rect.length < 4) return;
+    float p = clampPosition(pos, count);
+    float left = indicatorX(barWidthPx, paddingPx, count, p);
+    float top = indicatorY(barHeightPx, paddingPx, count);
+    rect[0] = left;
+    rect[1] = top;
+    rect[2] = left + indicatorWidth(barWidthPx, paddingPx, count);
+    rect[3] = top + indicatorHeight(barHeightPx, paddingPx, count);
+    scaleRectInside(rect, scale, 0f, 0f, barWidthPx, barHeightPx);
+  }
+
+  /**
+   * v0.1.20: the tab boundary crossed when the dragged pill moves from {@code prevPos} to
+   * {@code nextPos} (a continuous 0 … count−1 slot position). Returns the boundary index k
+   * (between slot k−1 and k, 1 … count−1), or −1 when no integer boundary was crossed. Only an
+   * actual slot change counts: a move inside the same slot k (k ≥ 1, e.g. 1.1 → 1.9) is not a
+   * boundary crossing and must not fire a haptic tick (PadFont v1.3.0 same-slot fix).
+   */
+  public static int crossedBoundary(float prevPos, float nextPos) {
+    if (Float.isNaN(prevPos) || Float.isNaN(nextPos) || prevPos == nextPos) return -1;
+    int a = (int) Math.floor(prevPos);
+    int b = (int) Math.floor(nextPos);
+    if (a == b) return -1;
+    int boundary = Math.max(a, b);
+    return boundary >= 1 ? boundary : -1;
   }
 
   /**

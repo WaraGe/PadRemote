@@ -28,6 +28,26 @@ public final class HomeWidget {
   /** Extra holding the media action ({@code prev} / {@code play_pause} / {@code next}). */
   public static final String EXTRA_MEDIA = "media_action";
 
+  /**
+   * v0.1.20: extra on the app-open intent from the 1×1 status widget — MainActivity switches to
+   * the connection/settings tab and asks for one fresh status check.
+   */
+  public static final String EXTRA_OPEN_SETTINGS = "open_settings_from_widget";
+
+  /**
+   * v0.1.20 status widget codes (stored in prefs as a small int). Same target rules as the media
+   * widget: ONE explicitly chosen saved PC, no fallback to another PC, one attempt per check and
+   * no retry queue.
+   */
+  public static final int PING_IDLE = 0;
+  public static final int PING_CHECKING = 1;
+  public static final int PING_OK = 2;
+  public static final int PING_NEED_CHECK = 3;
+  public static final int PING_UNSET = 4;
+  public static final int PING_MISSING = 5;
+  /** Largest round-trip time the 1×1 widget prints (ms); anything longer is clamped. */
+  public static final int PING_MAX_MS = 9999;
+
   /** The only media commands the widget sends, in button order. */
   public static final String[] MEDIA = {"prev", "play_pause", "next"};
 
@@ -151,5 +171,87 @@ public final class HomeWidget {
       return STATUS_MISSING;
     }
     return STATUS_UNSET;
+  }
+
+  // ---------------------------------------------------------------- v0.1.20 1×1 status widget
+
+  /**
+   * Round-trip time clamped into 0..{@link #PING_MAX_MS} ms. A negative measurement (clock skew)
+   * becomes 0 and an absurdly long one stops at the cap instead of printing a giant number.
+   */
+  public static int pingMs(long elapsedMs) {
+    if (elapsedMs <= 0L) return 0;
+    if (elapsedMs > PING_MAX_MS) return PING_MAX_MS;
+    return (int) elapsedMs;
+  }
+
+  /**
+   * Status-widget code after one {@code /api/status} attempt: an ok reply with a successful HTTP
+   * status is {@link #PING_OK}; anything else (timeout, refused, 401, non-JSON error) is
+   * {@link #PING_NEED_CHECK}. Never queued or retried — the next attempt is the next tap.
+   */
+  public static int pingStatusAfter(RemoteProtocol.Reply reply) {
+    return reply != null && reply.ok() && reply.code == 200 ? PING_OK : PING_NEED_CHECK;
+  }
+
+  /** Localized ping text {@code "12 ms"} for a measured value, or "" when out of range. */
+  public static String pingText(int ms) {
+    if (ms < 0 || ms > PING_MAX_MS) return "";
+    return Lang.f("status_widget_ms", String.valueOf(ms));
+  }
+
+  /** Lang key for a status-widget code. */
+  public static String pingStatusKey(int status) {
+    switch (status) {
+      case PING_CHECKING:
+        return "status_widget_checking";
+      case PING_OK:
+        return "status_widget_ms";
+      case PING_NEED_CHECK:
+        return "widget_status_need_check";
+      case PING_UNSET:
+        return "widget_status_unset";
+      case PING_MISSING:
+        return "widget_status_missing";
+      default:
+        return "status_widget_idle";
+    }
+  }
+
+  /**
+   * What the 1×1 status widget prints: the ping text when the last check succeeded, otherwise the
+   * localized state ("연결 확인 필요" / "탭해서 확인" / pick / set-up-again prompt).
+   */
+  public static String pingStatusText(int status, int ms) {
+    if (status == PING_OK) {
+      String t = pingText(ms);
+      if (!t.isEmpty()) return t;
+      return Lang.t("widget_status_need_check");
+    }
+    return Lang.t(pingStatusKey(status));
+  }
+
+  /**
+   * Status-widget code to render for a resolved target: an unusable target always asks to pick /
+   * re-set up the PC (never shows a stale ping of another PC); otherwise the last stored result
+   * is kept so the state survives a launcher restart.
+   */
+  public static int initialPingStatus(Target t, int saved) {
+    if (t == null || !t.usable()) {
+      if (t != null && ("missing".equals(t.reason) || "token".equals(t.reason))) {
+        return PING_MISSING;
+      }
+      return PING_UNSET;
+    }
+    if (saved == PING_CHECKING || saved == PING_OK || saved == PING_NEED_CHECK) return saved;
+    return PING_IDLE;
+  }
+
+  /** Status-widget code stored when the target is unusable. */
+  public static int pingStatusForUnusable(Target t) {
+    if (t != null && ("missing".equals(t.reason) || "token".equals(t.reason))) {
+      return PING_MISSING;
+    }
+    return PING_UNSET;
   }
 }

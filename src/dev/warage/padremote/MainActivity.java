@@ -62,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.19 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.20 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -160,6 +160,22 @@ public final class MainActivity extends Activity {
   private boolean recoveryAttempted;
   // v0.1.10: compact 설정 tab — one collapsible group open at a time ("" = all collapsed).
   private String settingsGroup = "";
+  /**
+   * v0.1.20 (PadCTS v1.3.0 draft parity): typed text of numeric fields that is not applied yet
+   * (blank mid-edit or rejected out of range). Kept across onPause, a recreation and a language
+   * switch so the field shows the same text and its inline range error again; cleared the moment
+   * a valid value is applied (typing, ± step, picker, slider).
+   */
+  private final java.util.HashMap<String, String> numDrafts = new java.util.HashMap<>();
+  private static final String DRAFT_PREFIX = "numDraft:";
+  private static final String NUM_PORT_CONN = "port_conn";
+  private static final String NUM_CURSOR_SENS = "cursor_sens";
+  private static final String NUM_SCROLL_SENS = "scroll_sens";
+  private static final String NUM_VOLUME = "volume";
+  private static final String NUM_DOCK_OPACITY = "dock_opacity";
+  private static final String NUM_CARD_OPACITY = "card_opacity";
+  /** v0.1.20: update card release-notes summary length (one-line compact form). */
+  private static final int UPDATE_NOTES_MAX_CHARS = 140;
   private String renderedSignature = "";
   // v0.0.5: JSON backup (SAF file picker; tokens excluded unless the user opts in).
   private static final int REQ_BACKUP_EXPORT = 4201;
@@ -380,6 +396,17 @@ public final class MainActivity extends Activity {
     iconChoice = LauncherIcons.selected(this);
     LauncherIcons.sync(this);
 
+    // v0.1.20: restore pending numeric-field drafts saved before a recreation / process death.
+    numDrafts.clear();
+    if (state != null) {
+      for (String k : state.keySet()) {
+        if (k != null && k.startsWith(DRAFT_PREFIX)) {
+          String v = state.getString(k);
+          if (v != null) numDrafts.put(k.substring(DRAFT_PREFIX.length()), v);
+        }
+      }
+    }
+
     if (UpdateCenter.isDownloadInFlight()) {
       updateBusy = true;
       updateBusyText = Lang.t("update_downloading");
@@ -392,6 +419,34 @@ public final class MainActivity extends Activity {
     }
     render();
     maybeAutoUpdateCheck();
+    handleWidgetTapIntent(getIntent());
+  }
+
+  @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    setIntent(intent);
+    handleWidgetTapIntent(intent);
+  }
+
+  /**
+   * v0.1.20: a tap on the 1×1 connection status widget opens this activity on the connection /
+   * settings tab and asks for one fresh /api/status check for the widget (single attempt, no
+   * queue; the whole check runs in StatusWidgetProvider's background thread).
+   */
+  private void handleWidgetTapIntent(Intent intent) {
+    if (intent == null) return;
+    try {
+      if (!intent.getBooleanExtra(HomeWidget.EXTRA_OPEN_SETTINGS, false)) return;
+      intent.removeExtra(HomeWidget.EXTRA_OPEN_SETTINGS);
+      if (!TAB_SETTINGS.equals(tab)) {
+        tab = TAB_SETTINGS;
+        scrollToTopNext = true;
+        render();
+      }
+      StatusWidgetProvider.checkAll(this);
+    } catch (RuntimeException ignored) {
+    }
   }
 
   @Override
@@ -432,6 +487,12 @@ public final class MainActivity extends Activity {
     out.putIntegerArrayList("rttSamples", new ArrayList<>(rttSamples));
     out.putString("settingsGroup", settingsGroup == null ? "" : settingsGroup);
     out.putString("updateRetryVersion", updateRetryVersion == null ? "" : updateRetryVersion);
+    // v0.1.20: pending numeric-field drafts survive a recreation / process death.
+    for (java.util.Map.Entry<String, String> e : numDrafts.entrySet()) {
+      if (e.getKey() != null && e.getValue() != null) {
+        out.putString(DRAFT_PREFIX + e.getKey(), e.getValue());
+      }
+    }
   }
 
   @Override
@@ -997,8 +1058,9 @@ public final class MainActivity extends Activity {
       toast(Lang.t("conn_err_host"));
       return;
     }
-    if (!RemoteLink.isValidToken(tokenText)) {
-      toast(Lang.t("conn_err_token"));
+    String tokenMsg = tokenError();
+    if (!tokenMsg.isEmpty()) {
+      toast(tokenMsg);
       return;
     }
     if (dragLock) {
@@ -1359,6 +1421,17 @@ public final class MainActivity extends Activity {
         : NumberRules.errorMessage(r, NumberRules.PORT_MIN, NumberRules.PORT_MAX);
   }
 
+  /**
+   * v0.1.20 (short 6-digit pairing code review): explicit message for a pairing token problem
+   * (6-digit numeric code → not supported yet, too short / too long / bad characters), or ""
+   * when the token is usable. The token stays text only — leading zeros are kept.
+   */
+  private String tokenError() {
+    String problem = RemoteLink.tokenProblem(tokenText);
+    if (RemoteLink.TOKEN_OK.equals(problem)) return "";
+    return Lang.t(RemoteLink.tokenErrorKey(problem));
+  }
+
   private void verifyConnection(final boolean manual, final VerifyDone done) {
     userPausedConnection = false;
     saveInputs();
@@ -1385,6 +1458,15 @@ public final class MainActivity extends Activity {
         render();
       }
       if (done != null) done.done(false, Lang.t("conn_err_token"));
+      return;
+    }
+    String tokenMsg = tokenError();
+    if (!tokenMsg.isEmpty()) {
+      if (manual) {
+        toast(tokenMsg);
+        render();
+      }
+      if (done != null) done.done(false, tokenMsg);
       return;
     }
     RemotePrefs.saveConnection(this, new RemoteLink.Target(hostText, RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT), tokenText));
@@ -2115,6 +2197,9 @@ public final class MainActivity extends Activity {
     lastRenderedTabIndex = tabIndex(tab);
     animateIndicator = false;
     renderedSignature = configSignature(getResources().getConfiguration().screenWidthDp);
+    // v0.1.20: keep the 1×1 status widget in step with the app (target PC, profile edits/deletes,
+    // language/theme rebuild) — re-render from stored state only, no network.
+    StatusWidgetProvider.refreshAll(this);
 
     final ScrollView target = scroll;
     if (oldY > 0) {
@@ -2534,6 +2619,8 @@ public final class MainActivity extends Activity {
     int lastValid;
     boolean valid = true;
     boolean quiet;
+    /** v0.1.20: draft key in {@code numDrafts} ("" = not persisted, e.g. a dialog field). */
+    String key = "";
 
     NumField(int min, int max, String title, String suffix, String a11yKey, int value) {
       this.min = min;
@@ -2567,12 +2654,18 @@ public final class MainActivity extends Activity {
       if (edit != null) edit.setTextColor(ink(r.valid ? R.color.op_text : R.color.op_danger));
       if (r.valid) {
         lastValid = r.value;
+        // v0.1.20: a valid value is applied now, so its pending draft is dropped.
+        if (!key.isEmpty()) numDrafts.remove(key);
         String shown = r.value + suffix;
         if (edit != null) {
           edit.setContentDescription(
               a11yKey.isEmpty() ? (title + " " + shown) : Lang.f(a11yKey, shown));
         }
         if (!quiet && onValid != null) onValid.apply(r.value);
+      } else if (!key.isEmpty()) {
+        // v0.1.20: blank / rejected text is kept as a draft (restored after onPause, recreation or
+        // a language switch with its inline range error; never applied while invalid).
+        numDrafts.put(key, raw());
       }
       return r.valid;
     }
@@ -2677,9 +2770,11 @@ public final class MainActivity extends Activity {
       final int max,
       final String a11yKey,
       final IntCallback onValid,
-      boolean withPicker) {
+      boolean withPicker,
+      final String draftKey) {
     final NumField f = new NumField(min, max, title, suffix, a11yKey, value);
     f.onValid = onValid;
+    f.key = draftKey == null ? "" : draftKey;
     LinearLayout row = new LinearLayout(this);
     row.setOrientation(LinearLayout.HORIZONTAL);
     row.setGravity(Gravity.CENTER_VERTICAL);
@@ -2688,6 +2783,16 @@ public final class MainActivity extends Activity {
 
     EditText edit = numEditText(f.lastValid, title);
     f.edit = edit;
+    // v0.1.20 (PadCTS v1.3.0 draft parity): a pending draft (blank mid-edit or rejected out of
+    // range) is restored instead of the saved value — the same text and range error come back
+    // after onPause, a recreation and a language switch, and the invalid value is never applied.
+    String draftText = f.key.isEmpty() ? null : numDrafts.get(f.key);
+    NumberRules.Draft restored =
+        draftText == null ? null : NumberRules.Draft.of(draftText, min, max);
+    if (restored != null && restored.pending()) {
+      edit.setText(restored.text);
+      if (edit.getText() != null) edit.setSelection(edit.getText().length());
+    }
     LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0, -2, 1f);
     elp.setMargins(0, 0, Views.dp(this, UiSpec.BUTTON_GAP), 0);
     row.addView(edit, elp);
@@ -2897,6 +3002,25 @@ public final class MainActivity extends Activity {
             public void afterTextChanged(Editable s) {
               validate.run();
             }
+          });
+      // v0.1.20 (PadCTS v1.3.0 numeric audit parity): NumberPicker's own focus listener silently
+      // clamps an invalid entry (e.g. 70000 → 65535) when the field loses focus (screen off, app
+      // switch, tapping +). Keep the invalid text and its range error instead — a rejected value
+      // is never applied or clamped.
+      final EditText innerForFocus = innerInput;
+      final View.OnFocusChangeListener innerListener = innerForFocus.getOnFocusChangeListener();
+      innerForFocus.setOnFocusChangeListener(
+          (v, hasFocus) -> {
+            if (!hasFocus && v.isAttachedToWindow()) {
+              String raw =
+                  innerForFocus.getText() == null ? "" : innerForFocus.getText().toString();
+              NumberRules.Result rr = NumberRules.parse(raw, field.min, field.max);
+              if (!rr.valid && !NumberRules.ERR_EMPTY.equals(rr.error)) {
+                validate.run();
+                return; // skip NumberPicker's clamping validator for a rejected entry
+              }
+            }
+            if (innerListener != null) innerListener.onFocusChange(v, hasFocus);
           });
     }
 
@@ -3132,7 +3256,8 @@ public final class MainActivity extends Activity {
               if (cursor) RemotePrefs.setCursorSens(MainActivity.this, pct);
               else RemotePrefs.setScrollSens(MainActivity.this, pct);
             },
-            true);
+            true,
+            cursor ? NUM_CURSOR_SENS : NUM_SCROLL_SENS);
     card.addView(bar, new LinearLayout.LayoutParams(-1, -2));
 
     LinearLayout ends = new LinearLayout(this);
@@ -3272,7 +3397,8 @@ public final class MainActivity extends Activity {
               bar.setContentDescription(Lang.f("vol_slider_a11y", GlassOpacity.label(value)));
               RemotePrefs.setVolume(MainActivity.this, value);
             },
-            true);
+            true,
+            NUM_VOLUME);
     card.addView(bar, new LinearLayout.LayoutParams(-1, -2));
     bar.setOnSeekBarChangeListener(
         new SeekBar.OnSeekBarChangeListener() {
@@ -3870,7 +3996,7 @@ public final class MainActivity extends Activity {
   }
 
   private void buildPowerCard(LinearLayout page) {
-    // v0.1.19: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
+    // v0.1.20: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
     // on the main remote surface.
     LinearLayout card = Views.disclosure(page, Lang.t("more_details"), "media_power", false);
     LinearLayout r1 = hrow(card, 0);
@@ -3968,7 +4094,7 @@ public final class MainActivity extends Activity {
     name.setTypeface(Views.medium());
     name.setTextColor(ink(R.color.op_text));
     name.setSingleLine(false);
-    // v0.1.19: 3 lines instead of clipping a long Thai/Russian title at large font scales.
+    // v0.1.20: 3 lines instead of clipping a long Thai/Russian title at large font scales.
     name.setMaxLines(3);
     name.setEllipsize(TextUtils.TruncateAt.END);
     final String subText = subtitle == null ? "" : subtitle;
@@ -4139,7 +4265,8 @@ public final class MainActivity extends Activity {
             NumberRules.PORT_MAX,
             "",
             value -> portText = String.valueOf(value),
-            true);
+            true,
+            NUM_PORT_CONN);
     portField = portNum.edit;
     portField.setContentDescription(Lang.t("conn_port_hint"));
 
@@ -4295,6 +4422,8 @@ public final class MainActivity extends Activity {
       }
     }
     Views.caption(more, Lang.t("widget_target_caption"));
+    // v0.1.20: the 1×1 connection status widget uses the same chosen PC.
+    Views.caption(more, Lang.t("status_widget_caption"));
     Views.divider(more);
 
     // ---- v0.0.3 MAC address + Wake-on-LAN (optional, pure-Java UDP broadcast on port 9).
@@ -4791,7 +4920,11 @@ public final class MainActivity extends Activity {
     if (p == null) return;
     RemotePrefs.setWidgetProfile(this, p.id);
     RemotePrefs.setWidgetStatus(this, HomeWidget.STATUS_IDLE);
+    // v0.1.20: a new widget PC drops the 1×1 status widget's old ping / state (never shows the
+    // previous PC's ms).
+    RemotePrefs.resetStatusWidget(this);
     MediaWidgetProvider.refreshAll(this);
+    StatusWidgetProvider.refreshAll(this);
     toast(Lang.f("widget_target_set_toast", p.displayLabel()));
     render();
   }
@@ -5061,7 +5194,8 @@ public final class MainActivity extends Activity {
             NumberRules.PORT_MAX,
             "",
             null,
-            true);
+            true,
+            null);
     final EditText portF = portNum.edit;
     portF.setContentDescription(Lang.t("conn_port_hint"));
     rememberDialogText(portF, UiScale.INPUT_SP, UiScale.BUTTON_MAX_FONT_SCALE);
@@ -5373,7 +5507,8 @@ public final class MainActivity extends Activity {
                 LiquidGlassDrawable.previewCardTransparency(pct);
               }
             },
-            true);
+            true,
+            dock ? NUM_DOCK_OPACITY : NUM_CARD_OPACITY);
     card.addView(bar, new LinearLayout.LayoutParams(-1, -2));
 
     LinearLayout ends = new LinearLayout(this);
@@ -5598,12 +5733,39 @@ public final class MainActivity extends Activity {
       Views.caption(card, Lang.f("update_last_checked", formatCheckTime(last)));
     }
 
+    // v0.1.20 (PadCTS v1.3.0 parity): latest release-notes summary (AppUpdater.summarizeLine) and
+    // the APK asset size in decimal KB/MB/GB — only while a newer release is actually known.
+    if (UpdateCenter.available(this) && !latest.isEmpty()) {
+      String notes = AppUpdater.summarizeLine(UpdateCenter.latestBody(this), UPDATE_NOTES_MAX_CHARS);
+      if (!notes.isEmpty()) Views.body(card, Lang.f("update_notes_summary", notes));
+      long apkSize = UpdateCenter.latestApkSize(this);
+      if (apkSize > 0L) {
+        Views.caption(card, Lang.f("update_apk_size", AppUpdater.formatBytes(apkSize)));
+      }
+    }
+
     String pending = UpdateCenter.pendingApk(this);
     if (!pending.isEmpty()) {
       Views.caption(card, Lang.f("update_ready_caption", pending));
       String sha = UpdateCenter.pendingSha(this);
       if (sha != null && !sha.isEmpty()) {
         Views.caption(card, Lang.f("update_sha_ok_caption", sha));
+      }
+      // v0.1.20: pending APK metadata read from the verified file itself — version, version code,
+      // minSdk and decimal size (KB/MB/GB). Fields the platform could not parse show "?".
+      UpdateCenter.PendingMeta meta = UpdateCenter.pendingMeta(this, pending);
+      if (meta != null) {
+        String vName = meta.versionName.isEmpty() ? "?" : "v" + meta.versionName;
+        String codeText = meta.versionCode > 0L ? String.valueOf(meta.versionCode) : "?";
+        String minText = meta.minSdk > 0 ? String.valueOf(meta.minSdk) : "?";
+        Views.caption(
+            card,
+            Lang.f(
+                "update_pending_meta",
+                vName,
+                codeText,
+                minText,
+                AppUpdater.formatBytes(meta.sizeBytes)));
       }
       int signer = UpdateCenter.signerState(this, pending);
       if (signer == UpdateCenter.SIGNER_MISMATCH) {

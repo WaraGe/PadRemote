@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 最新版本：**v0.1.19**（`versionCode 29`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.19.apk`、`PadRemote-0.1.19.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.1.20**（`versionCode 30`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.20.apk`、`PadRemote-0.1.20.apk.sha256`、`PadRemote-pc-server.zip`
 - 签名证书指纹（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，仅 v3）
-- v0.1.19 变更：新增**按所选 PC 的主屏幕媒体小部件**（上一首 · 播放/暂停 · 下一首 — 只控制应用中选择的一台 PC，无法连接时显示“需要检查连接”，失败的操作不会稍后重发）与**统一的数字输入框**（端口、灵敏度、音量、透明度：点按打开滚轮选择器，−/+ 每次 1，点数字直接键盘输入，超出范围显示“数值不正确（允许范围：…）”且不应用）。审计修复：水晶玻璃 `setAlpha` 透明度倍率、更新器重定向 / `html_url` / 发布说明净化、横屏顶栏对齐与大字体换行 — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.20 变更：新增 **1×1 主屏幕连接状态小部件**（所选一台 PC 的 `/api/status` 响应时间 ms 或“需要检查连接”，点按前往应用的连接与设置）、**数字输入草稿保留**（输入中或超出范围的文字与错误在暂停、重建、切换语言后恢复，NumberPicker 失焦时不再静默截断）、**底栏 `isTapWithin` / 多点触控取消 / 同格误触震动修正 / 1.07× 胶囊裁切 / NaN 防护**、**更新器标签 `Location` 路径校验**（拒绝 protocol-relative `//host` 与其他仓库）、**更新卡片发布说明摘要、APK 大小（`MB`）与待安装 APK 元数据**、**短 6 位配对码明确提示不支持（保留前导零）** — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 在 Safari 打开二维码/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 添加到主屏幕**。
 
 ### 3) Android（OPD2515 等）
-安装 `PadRemote-0.1.19.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
+安装 `PadRemote-0.1.20.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
 
 ### 1. 触控板
 <div align="left">
@@ -106,7 +106,7 @@
 |---|---|---|
 | Windows PC 服务器 | `pc-server/` | 仅 Python 3.9+ 标准库（零第三方依赖）。通过 Win32 `ctypes` 实现真实的鼠标移动/点击/滚动、键盘、音量与媒体键、剪贴板读写、打开 URL、屏幕锁定/关闭/睡眠/重启/关机。在控制台与设置页面显示二维码和局域网 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一键启动。 |
 | iPhone 网页应用（PWA） | `pc-server/web/` | 直接由 PC 服务器托管。包含 `manifest.webmanifest`、iOS 添加到主屏幕、三个标签页（触控板 · 媒体/传输 · 连接/设置）、纯中性浅色/深色。 |
-| Android 平板应用 | `src/` → `PadRemote-0.1.19.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
+| Android 平板应用 | `src/` → `PadRemote-0.1.20.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
 
 ## PC 服务器 API（均需 `X-PadRemote-Token` 请求头）
 

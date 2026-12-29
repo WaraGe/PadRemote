@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.19.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.20.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -48,11 +48,18 @@ A random 32-character token is created once per Windows user and stored in
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
 
+## v0.1.20 additions
+
+- **1×1 status widget backend**: no new server route. The Android 1×1 home-screen status widget calls the existing token-protected `GET /api/status` once per check and shows the round-trip time (ms) or `연결 확인 필요`; a tap opens the app's connection/settings tab and asks for one fresh check (no queue, no retry). Target PC is the same explicitly chosen `홈 화면 위젯 PC` as the media widget.
+- **Pairing token validation (`core.token_problem`)**: the same rule as the saved config token — 16..128 characters from `A-Za-z0-9-._~` (generated tokens are 32 lowercase hex). A short numeric code such as a 6-digit pairing code is reported explicitly as `short_code` ("Short numeric pairing codes are not supported yet … 6-digit pairing code is not part of the PadRemote protocol") instead of being accepted as a weak token; `_usable_config_token` reuses `token_problem`, and a `--token` override is validated in `main()` (exit code 2 with the message). Tokens stay text only: `"012345"` keeps its leading zero and is never parsed as a number. A short-code pairing exchange (one-time code, expiry, attempt limit) is a future-version candidate, not part of this release.
+- **Server version 0.1.20** (`GET /api/status` → `version: "0.1.20"`, `GET /api/ping` → `serverVersion: "0.1.20"`). Service worker cache `padremote-v0.1.20`, `APP_VERSION = "0.1.20"`. The Android APK for this release is `PadRemote-0.1.20.apk` (versionCode 30). No `/api/*` route, token format, `/?token=` pairing URL or Android client contract changed.
+- **Next-version candidates (v0.1.21)**: one-tap Allow/Deny for AI coding sessions (`ersinkoc/phonebox`), USB/Wi-Fi automatic fallback (KDE Connect), short 6-digit one-time pairing code with expiry + attempt limit.
+
 ## v0.1.19 additions
 
 - **PWA unified numeric fields**: every numeric control — port, cursor & scroll sensitivity (both the trackpad page and the settings group), volume and the two glass transparency sliders — is now a `[−] [number] [+] [선택]` row with an inline range error. The range sliders are `step="1"`; `선택` opens the number picker dialog (step ±1 + direct numeric input). Typed text is validated strictly (`numParse` / `numErrorText`): an out-of-range value shows `잘못된 값입니다 (허용 범위: 1~65535)` (or `20~300` / `0~100`) and is NOT applied; 연결 / 연결 테스트 / 원터치 복구 / 실행 명령 복사 refuse to run until the port is valid (the old silent `8765` fallback is gone).
 - **Landscape top-bar alignment**: the PWA top bar content lives in `.topbar-inner` (max-width 960 px, same side padding as `.pages`), so on wide landscape screens it shares the page's left start line (matching Android `NarrowLayout.contentLeftDp` / `Views.clamped`).
-- **Server**: no `/api/*` route, token format, `/?token=` pairing URL or Android client contract changed. `padremote_core.VERSION` / `GET /api/ping` `serverVersion` = `0.1.19`; service worker cache `padremote-v0.1.19`, `APP_VERSION = "0.1.19"`. The Android APK for this release is `PadRemote-0.1.19.apk` (versionCode 29). The address plan (`AccessPlan`, `lan_addresses()`, `is_virtual_adapter()`, `_api_guard()`, `#qrTooLong` QR overflow safety) is unchanged from v0.1.16–v0.1.17.
+- **Server**: no `/api/*` route, token format, `/?token=` pairing URL or Android client contract changed. `padremote_core.VERSION` / `GET /api/ping` `serverVersion` = `0.1.19`; service worker cache `padremote-v0.1.19`, `APP_VERSION = "0.1.19"`. The Android APK for this release is `PadRemote-0.1.20.apk` (versionCode 29). The address plan (`AccessPlan`, `lan_addresses()`, `is_virtual_adapter()`, `_api_guard()`, `#qrTooLong` QR overflow safety) is unchanged from v0.1.16–v0.1.17.
 
 ## v0.1.19 additions
 

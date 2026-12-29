@@ -1307,6 +1307,16 @@ def _env_port():
     return port if port is not None else core.DEFAULT_PORT
 
 
+# v0.1.20: explicit guidance for a rejected --token override (see core.token_problem).
+TOKEN_ERROR_TEXT = {
+    "empty": "--token is empty: %(token)r. Pass the 32-character pairing token, or omit --token to use the saved one.",
+    "short_code": "Short numeric pairing codes are not supported yet (%(token)r): a 6-digit pairing code is not part of the PadRemote protocol. Use the 32-character pairing token from the PC server screen / config.json, or omit --token.",
+    "too_short": "Pairing token is too short: %(token)r (use 16-128 characters; generated tokens are 32 hex characters).",
+    "too_long": "Pairing token is too long (max 128 characters).",
+    "chars": "Pairing token may only use letters, digits and - _ . ~ (no spaces or symbols).",
+}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="PadRemote PC companion server")
     # v0.0.7: keep the raw text so parse_port_arg can reject '+80', '8_765' and unicode digits
@@ -1327,6 +1337,15 @@ def main(argv=None):
         console_error_print("Invalid port: %s (expected 1-65535)" % args.port)
         return 2
     args.port = port
+    if args.token is not None:
+        # v0.1.20: validate the development-only --token override with the same rule as the saved
+        # token (16..128 URL/header-safe characters). A short numeric code such as a 6-digit
+        # pairing code is named explicitly — a short-code pairing exchange is not part of the
+        # protocol yet. The token is text only: "012345" keeps its leading zero.
+        problem = core.token_problem(args.token)
+        if problem:
+            console_error_print(TOKEN_ERROR_TEXT[problem] % {"token": args.token})
+            return 2
     if not core.is_valid_bind_host(args.host):
         console_error_print(
             "Invalid --host value: %r (use an IP such as 0.0.0.0 / :: or a host name, without :port)"

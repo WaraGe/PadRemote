@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.19";
+  public static final String USER_AGENT = "PadRemote/0.1.20";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -2410,6 +2410,9 @@ public final class AppUpdater {
     if (value == null) return null;
     String v = decodeHtmlEntities(value).trim();
     if (v.isEmpty()) return null;
+    // v0.1.20: a protocol-relative "//host/..." metadata URL is never a page-local link (it would
+    // smuggle another host's /releases/tag/<tag> into the canonical/og scan). Refuse it.
+    if (v.startsWith("//")) return null;
     String tag = tagFromReleaseLocation(v);
     if (tag == null && !v.startsWith("/")) tag = tagFromReleaseLocation("/" + v);
     return tag;
@@ -2974,9 +2977,31 @@ public final class AppUpdater {
     if (p <= start) return null;
     boolean delimiter = p == len || isTagDelimiter(data[p]);
     if (!delimiter) return null;
+    // v0.1.20: a protocol-relative "//host/..." link never points at this page's release — skip
+    // it so a canonical/og/link like //evil.example/WaraGe/PadRemote/releases/tag/v9.9.9 is
+    // not taken as the latest tag.
+    if (isProtocolRelativePrefix(data, start - RELEASE_TAG_MARKER.length)) return null;
     String tag = new String(data, start, p - start, java.nio.charset.StandardCharsets.US_ASCII);
     if (tagFromReleaseLocation("https://github.com/x/releases/tag/" + tag) == null) return null;
     return tag;
+  }
+
+  /**
+   * v0.1.20: true when the URL-like run ending just before {@code markerStart} begins with
+   * {@code //} (protocol-relative reference), e.g. inside {@code href="//evil/..."}.
+   */
+  private static boolean isProtocolRelativePrefix(byte[] data, int markerStart) {
+    if (data == null || markerStart <= 1) return false;
+    int k = Math.min(markerStart, data.length - 1);
+    int min = Math.max(0, k - 512);
+    while (k > min && isUrlRunByte(data[k - 1])) k--;
+    return k + 1 < data.length && data[k] == '/' && data[k + 1] == '/';
+  }
+
+  private static boolean isUrlRunByte(byte b) {
+    int c = b & 0xff;
+    if (c <= 0x20 || c >= 0x7f) return false;
+    return c != '"' && c != '\'' && c != '<' && c != '>' && c != '(' && c != ')' && c != '=' && c != '\\';
   }
 
   private static int indexOfLt(byte[] data, int len, int from) {
@@ -3309,6 +3334,53 @@ public final class AppUpdater {
     return out;
   }
 
+  /**
+   * v0.1.20 (PadCTS v1.3.0 parity): compact one-line form of {@link #summarizeBody} for the update
+   * card — the cleaned lines are joined with " · " and the result is capped at {@code maxChars}
+   * (surrogate-safe, never a doubled ellipsis). Empty input returns "".
+   */
+  public static String summarizeLine(String body, int maxChars) {
+    String s = summarizeBody(body, maxChars);
+    if (s.isEmpty()) return "";
+    StringBuilder sb = new StringBuilder();
+    for (String raw : s.split("\n")) {
+      String line = raw.trim();
+      if (line.isEmpty()) continue;
+      if (sb.length() > 0) sb.append(" \u00b7 ");
+      sb.append(line);
+    }
+    String out = TextLimits.stripLoneSurrogates(sb.toString());
+    if (maxChars > 0 && out.length() > maxChars) {
+      out = TextLimits.cut(out, Math.max(0, maxChars - 1)).trim();
+      if (!out.endsWith("\u2026")) out = out + "\u2026";
+    }
+    return out;
+  }
+
+  /**
+   * v0.1.20: decimal size label using only B / KB / MB / GB / TB (1,000 B = 1 KB, 1,000,000 B =
+   * 1 MB — the user's rule: decimal units only, never binary units). Negative input returns "".
+   */
+  public static String formatBytes(long bytes) {
+    if (bytes < 0L) return "";
+    if (bytes < 1000L) return bytes + " B";
+    double v = bytes / 1000.0;
+    String unit = "KB";
+    if (v >= 1000.0) {
+      v /= 1000.0;
+      unit = "MB";
+    }
+    if (v >= 1000.0) {
+      v /= 1000.0;
+      unit = "GB";
+    }
+    if (v >= 1000.0) {
+      v /= 1000.0;
+      unit = "TB";
+    }
+    return String.format(Locale.ROOT, "%.2f %s", v, unit);
+  }
+
   /** v0.1.11: true for a line made only of a markdown horizontal rule / table divider ('---', '***', '|---|---|'). */
   static boolean isMarkdownRule(String line) {
     if (line == null) return false;
@@ -3475,6 +3547,11 @@ public final class AppUpdater {
    * v0.1.19 audit (PadCTS v1.2.8 parity): release metadata and API redirect targets may only use
    * https on GitHub's two API/web hosts (api.github.com, github.com) — no user-info, unusual
    * port, other host/scheme, backslash, whitespace or invisible format character.
+   *
+   * <p>v0.1.20 (PadFont v1.3.0 parity): the path must also belong to THIS repository —
+   * {@code /repos/WaraGe/PadRemote/...} on api.github.com and {@code /WaraGe/PadRemote/...} on
+   * github.com — with no dot segments and only plain path characters. Before, an API redirect or
+   * html_url could point at any other repository on GitHub.
    */
   public static boolean isAllowedCheckUrl(String url) {
     if (url == null) return false;
@@ -3489,27 +3566,81 @@ public final class AppUpdater {
       String host = u.getHost();
       if (host == null || host.isEmpty()) return false;
       host = host.toLowerCase(Locale.ROOT);
-      return host.equals("api.github.com") || host.equals("github.com");
+      String path = u.getPath();
+      if (!hasSafePath(path)) return false;
+      if (host.equals("api.github.com")) return path.startsWith("/repos/" + REPO + "/") || path.equals("/repos/" + REPO);
+      if (host.equals("github.com")) return path.startsWith("/" + REPO + "/") || path.equals("/" + REPO);
+      return false;
     } catch (Exception e) {
       return false;
     }
   }
 
   /**
+   * v0.1.20 (PadFont v1.3.0 parity): path segments must stay literal — no "." or ".." dot
+   * segments, and only plain URL path characters (letters, digits, '-', '_', '.', '~', '/').
+   */
+  static boolean hasSafePath(String path) {
+    if (path == null || path.isEmpty() || !path.startsWith("/")) return false;
+    for (int i = 0; i < path.length(); i++) {
+      char ch = path.charAt(i);
+      boolean ok =
+          (ch >= 'a' && ch <= 'z')
+              || (ch >= 'A' && ch <= 'Z')
+              || (ch >= '0' && ch <= '9')
+              || ch == '/'
+              || ch == '-'
+              || ch == '_'
+              || ch == '.'
+              || ch == '~';
+      if (!ok) return false;
+    }
+    for (String seg : path.split("/", -1)) {
+      if (seg.equals(".") || seg.equals("..")) return false;
+    }
+    return true;
+  }
+
+  /**
    * v0.1.19 audit: a {@code /releases/latest} redirect Location must be a root-relative path
    * (single leading slash, no protocol-relative {@code //host}) or an https GitHub URL, and it must
    * really point at {@code /releases/tag/<tag>}.
+   *
+   * <p>v0.1.20: the path must be THIS repository's tag path ({@code /WaraGe/PadRemote/releases/
+   * tag/<tag>}) — before, {@code /Other/Repo/releases/tag/v9} or a protocol-relative
+   * {@code //evil/...} host path could pass and its tag be trusted as the latest release.
    */
   static boolean isAllowedTagLocation(String location) {
     if (location == null) return false;
     String l = location.trim();
     if (l.isEmpty() || l.length() > 2048 || !hasUrlSafeChars(l)) return false;
+    String prefix = "/" + REPO + "/releases/tag/";
     if (l.startsWith("/")) {
       if (l.startsWith("//")) return false;
-      return l.indexOf("/releases/tag/") >= 0 && tagFromReleaseLocation(l) != null;
+      String path = l;
+      int cut = path.length();
+      for (char stop : new char[] {'?', '#'}) {
+        int k = path.indexOf(stop);
+        if (k >= 0 && k < cut) cut = k;
+      }
+      path = path.substring(0, cut);
+      return hasSafePath(path) && path.startsWith(prefix) && tagFromReleaseLocation(path) != null;
     }
-    return isAllowedCheckUrl(l) && l.indexOf("/releases/tag/") >= 0
-        && tagFromReleaseLocation(l) != null;
+    try {
+      URL u = new URL(l);
+      if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
+      if (u.getUserInfo() != null) return false;
+      int port = u.getPort();
+      if (port != -1 && port != 443) return false;
+      String host = u.getHost();
+      if (host == null) return false;
+      if (!host.toLowerCase(Locale.ROOT).equals("github.com")) return false;
+      String path = u.getPath();
+      return path != null && hasSafePath(path) && path.startsWith(prefix)
+          && tagFromReleaseLocation(path) != null;
+    } catch (Exception e) {
+      return false;
+    }
   }
 
   /**

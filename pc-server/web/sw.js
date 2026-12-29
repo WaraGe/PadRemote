@@ -30,7 +30,7 @@
  * v0.1.16: cache bumped for the server 0.1.16 build (one AccessPlan for banner/setup/QR/browser-open, loopback hides QR, adapter list).
  * v0.1.17: cache bumped for the server 0.1.17 build (AccessPlan/secret-masking deep audit, /setup Host guard, virtual adapter priority, keep-screen-on while connected).
  * The cache name is bumped every release and the old one is deleted on activate. */
-const CACHE = "padremote-v0.1.19";
+const CACHE = "padremote-v0.1.20";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

@@ -19,7 +19,7 @@ import time
 import unicodedata
 import urllib.parse
 
-VERSION = "0.1.19"
+VERSION = "0.1.20"
 # v0.0.6: wire API level reported by GET /api/ping and GET /api/status. An older PC server
 # (0.0.5 and earlier) answers /api/ping with 405 and has no serverVersion/capabilities fields,
 # so the Android app and the PWA can tell the user to update the PC server.
@@ -880,6 +880,36 @@ class AuthThrottle:
             self._inflight.pop(victim, None)
 
 
+def token_problem(value):
+    """v0.1.20: validation code for a user-supplied / configured pairing token.
+
+    Returns "" when the token is usable: 16..128 characters from the URL/header-safe set
+    ``A-Za-z0-9-._~`` (generated tokens are 32 lowercase hex). Otherwise one of:
+    ``"empty"`` (missing), ``"short_code"`` (a short numeric code such as a 6-digit pairing code
+    — a short-code pairing exchange is not part of the PadRemote protocol yet, so it is named
+    explicitly instead of being accepted as a weak token), ``"too_short"`` / ``"too_long"``
+    (length outside 16..128) or ``"chars"`` (anything outside the safe set).
+
+    The value is handled strictly as text: a token like ``"012345"`` keeps its leading zero and
+    is never parsed as a number.
+    """
+    if not isinstance(value, str):
+        return "empty"
+    token = value.strip()
+    if not token:
+        return "empty"
+    if all("0" <= ch <= "9" for ch in token) and len(token) <= 8:
+        return "short_code"
+    for ch in token:
+        if not (ch.isascii() and (ch.isalnum() or ch in "-_.~")):
+            return "chars"
+    if len(token) < 16:
+        return "too_short"
+    if len(token) > MAX_TOKEN_CHARS:
+        return "too_long"
+    return ""
+
+
 def _usable_config_token(value):
     """The pairing token reused from ``config.json``: 16..128 URL/header-safe characters, or None.
 
@@ -893,11 +923,8 @@ def _usable_config_token(value):
     if not isinstance(value, str):
         return None
     token = value.strip()
-    if not (16 <= len(token) <= MAX_TOKEN_CHARS):
+    if token_problem(token) != "":
         return None
-    for ch in token:
-        if not (ch.isascii() and (ch.isalnum() or ch in "-_.~")):
-            return None
     return token
 
 

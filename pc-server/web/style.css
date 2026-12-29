@@ -736,7 +736,7 @@ html[data-theme="dark"] .dock-tab.is-selected { color: #FFFFFF; }
   .topbar-inner { padding-left: max(24px, env(safe-area-inset-left, 0)); padding-right: max(24px, env(safe-area-inset-right, 0)); }
 }
 
-/* ---------- v0.1.19 minimal remote layout (Apple TV Remote · Things 3 · Raycast feel) ---------- */
+/* ---------- v0.1.20 minimal remote layout (Apple TV Remote · Things 3 · Raycast feel) ---------- */
 /* First screen: one status line (dot + state + PC name · latency) directly above a single wide
    glass touch surface; everything else sits in collapsible 자세히 보기 disclosures. */
 .page .status-card {

@@ -2,6 +2,31 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.20) — 1×1 연결 상태 위젯 · 숫자 초안 보존 · 하단바 교차 패치 · 업데이트 카드 요약 (30번째 릴리스)
+
+**홈 화면 1×1 연결 상태 위젯(`/api/status` 핑 ms · `연결 확인 필요`, 탭하면 앱 연결·설정)을 추가하고, 입력 중/범위 밖 숫자 초안 보존, 하단바 탭·멀티터치·햅틱·NaN 교차 패치, 업데이트 카드 릴리스 노트 요약·APK 크기·대기 APK 메타, 짧은 6자리 페어링 코드 명시 오류를 반영한 릴리스입니다.** 4개 권한·기존 서명키(v3-only)·프로토콜은 그대로입니다.
+
+### 1) 1×1 홈 화면 연결 상태 위젯 (Android · `HomeWidget` · `StatusWidgetProvider`)
+- **1×1 표시**: 고른 PC 한 대의 `/api/status` 응답 시간(`12 ms`) 또는 응답이 없으면 `연결 확인 필요`, 미선택 `위젯 PC를 선택하세요`, 삭제/토큰 없음 `PC를 다시 설정하세요`. 대상 PC는 미디어 위젯과 같은 `홈 화면 위젯 PC`(프로필 id)라 앱의 현재 연결이 바뀌어도 따라가지 않습니다.
+- **탭하면 앱 연결·설정으로 이동**: 1×1 탭은 `MainActivity`를 연결·설정 탭으로 열고(`EXTRA_OPEN_SETTINGS`), 앱이 한 번의 `/api/status` 확인(`StatusWidgetProvider.checkAll`)을 요청해 위젯을 새로 고칩니다. 위젯 배치/업데이트 때도 한 번 확인하며, 대기열·재시도는 없습니다(다음 시도는 다음 탭).
+- 새 권한 0(비공개 `receiver`, 기존 `INTERNET`/`ACCESS_NETWORK_STATE`만 사용), 레이아웃 `res/layout/padremote_status_widget.xml`, `res/xml/padremote_status_widget_info.xml`(targetCellWidth/Height 1, min 40dp, updatePeriodMillis 0), 6개 언어 문자열.
+
+### 2) 숫자 입력 초안(`NumberRules.Draft`) 보존 · NumberPicker 조용한 클램프 차단
+- 입력 중이거나 범위 밖인 글자(빈 칸·`70000` 등)와 인라인 오류를 `onPause`, 화면 재생성(테마·회전), 언어 전환(`render`) 뒤에도 그대로 복원합니다. 초안은 `numDrafts`(필드 id: `port_conn`, `cursor_sens`, `scroll_sens`, `volume`, `dock_opacity`, `card_opacity`)에 저장되고 유효해지는 순간(직접 입력·±1·피커·슬라이더) 지워지며, 유효하지 않으면 절대 적용되지 않습니다. `onSaveInstanceState`에도 `numDraft:*`로 실려 프로세스 종료 뒤에도 유지됩니다.
+- `NumberPicker` 내부 EditText가 포커스를 잃을 때 범위 밖 값이 조용히 클램프(예: `70000` → `65535`)되던 것 → 기존 포커스 리스너를 감싸 거부된 값은 글자와 오류를 유지하도록 수정.
+
+### 3) 교차 패치 (PadCTS v1.3.0 · PadFont v1.3.0 · SmoothOS v0.3.9)
+- **하단바 `LiquidGlassTabBarModel`**: `isTapWithin`(바 밖에서 손을 떼거나 슬롭을 넘긴 탭은 선택하지 않음), `scaleRectInside`/`scaledIndicatorRect`(1.07× 확대 알약을 캡슐 안으로 클리핑), `crossedBoundary`(같은 칸 안 이동 1.1→1.9는 경계가 아니라 햅틱 없음 — PadFont v1.3.0 수정), `BOUNDARY_HAPTIC_MIN_MS`(45ms 스로틀), `indexAtX` NaN/0폭 → −1, `emphasisScale(NaN)` → 1. `LiquidGlassTabBar`는 `ACTION_POINTER_UP`에서 누름을 취소하고(`suppressTap`), 드래그 경계 햅틱과 클리핑된 알약 스케일을 적용합니다.
+- **`AppUpdater`**: `isAllowedCheckUrl` 경로를 이 저장소(`/repos/WaraGe/PadRemote/…`, `/WaraGe/PadRemote/…`)로 제한하고 `hasSafePath`(점 세그먼트 `..`/`.`·비허용 문자 거부) 추가, `isAllowedTagLocation`은 루트 상대/`https://github.com` 모두 `/WaraGe/PadRemote/releases/tag/…`만 허용(다른 저장소 경로·protocol-relative `//evil` 차단), HTML 메타 URL의 `//host`도 거부.
+- **업데이트 카드**: `AppUpdater.summarizeLine`(정제된 릴리스 노트를 ` · ` 한 줄로, 서로게이트 안전 절단), `AppUpdater.formatBytes`(십진 `B/KB/MB/GB/TB`만), `UpdateCenter.latestApkSize`(체크 성공 시 APK 자산 크기 저장), `UpdateCenter.PendingMeta`/`pendingMeta`(`getPackageArchiveInfo`로 대기 APK의 버전·버전 코드·minSdk·크기). 카드에 릴리스 노트 요약(최대 140자)·`최신 APK 크기`·`대기 APK: v… · 버전 코드 … · minSdk … · … MB` 표시.
+
+### 4) 짧은 6자리 페어링 코드 검증/안내 (프로토콜 범위 밖 → 명시 오류)
+- 6자리 짧은 코드 페어링 교환은 일회용 코드 발급·만료·시도 제한이 필요한 새 프로토콜이라 이번 릴리스 범위 밖으로 두고, **대신 명시적 오류로 안내**합니다: 앱 `RemoteLink.tokenProblem`(6자리 이하 숫자 코드 → `token_err_short_code`, 16자 미만 `too_short`, 128자 초과 `too_long`, `-_.~` 밖 `chars`)과 PC 서버 `core.token_problem`/`--token` 검증(`Short numeric pairing codes are not supported yet … 6-digit …`, 종료 코드 2). 토큰은 끝까지 문자열로만 다뤄 `012345` 같은 **앞자리 0을 유지**합니다.
+
+### 5) 버전·문서
+- `RemoteProtocol.VERSION 0.1.20`, `AppUpdater.USER_AGENT PadRemote/0.1.20`, manifest `versionCode 30`/`versionName 0.1.20`, `padremote_core.py VERSION 0.1.20`, `sw.js` 캐시 `padremote-v0.1.20`, `APP_VERSION 0.1.20`. 권한 정확히 4개·기존 서명키(`f6f996…19d2`) v3-only·순수 단색 배경·접이식 설정·6개 언어 README·용량 표기 `KB`/`MB`/`GB` 유지.
+- 6개 언어 README · `pc-server/README.md`의 `## v0.1.20 additions` · 이 문서 · `docs/releases/v0.1.20.md` 갱신. 새 파일: `StatusWidgetProvider.java`, `res/layout/padremote_status_widget.xml`, `res/xml/padremote_status_widget_info.xml`.
+
 ## 변경점 (v0.1.19) — 홈 화면 미디어 위젯 · 숫자 입력칸 통일(피커·−/+·직접 입력·범위 오류) · 교차 감사 (29번째 릴리스)
 
 **안드로이드 홈 화면에 미디어 위젯(이전 · 재생/일시정지 · 다음 — 고른 PC 한 대만)을 추가하고, 앱 안의 모든 숫자 입력칸(포트·커서/스크롤 감도·볼륨·리퀴드 글래스 투명도)을 같은 방식으로 통일한 릴리스입니다.** 각 칸은 ① 눌러서 피커(NumberPicker 휠 또는 선택 대화상자) ② −/+ 1단위 스텝(휠 포함) ③ 숫자를 탭해 숫자 키패드로 직접 입력·편집할 수 있고, 허용 범위를 벗어난 값은 조용히 잘라 넣지 않고 **`잘못된 값입니다 (허용 범위: 1~65535)`** 처럼 즉시 안내한 뒤 고칠 때까지 적용·확인·연결을 막습니다. PadCTS/PadFont v1.2.8 교차 감사 항목(크리스탈 유리 `setAlpha` 알파 배율, `AppUpdater` 리다이렉트·`html_url`·릴리스 본문 정제, 가로모드 상단 바 정렬, 큰 글꼴 줄바꿈)도 함께 수정했습니다. 기능·4개 권한·기존 서명키(v3-only)·프로토콜은 그대로입니다.

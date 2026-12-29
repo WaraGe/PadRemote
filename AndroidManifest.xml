@@ -2,8 +2,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.warage.padremote"
-    android:versionCode="29"
-    android:versionName="0.1.19">
+    android:versionCode="30"
+    android:versionName="0.1.20">
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
 
   <!-- Exactly four permissions: local Wi-Fi control of the PC server (INTERNET +
@@ -117,6 +117,20 @@
       <meta-data
           android:name="android.appwidget.provider"
           android:resource="@xml/padremote_widget_info"/>
+    </receiver>
+    <!-- v0.1.20 home-screen 1×1 connection status widget (ping ms / 연결 확인 필요 for one chosen PC).
+         Non-exported receiver driven by the launcher's APPWIDGET_UPDATE and the widget's own tap
+         PendingIntent; no new permission is added. -->
+    <receiver
+        android:name=".StatusWidgetProvider"
+        android:exported="false"
+        android:label="@string/status_widget_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data
+          android:name="android.appwidget.provider"
+          android:resource="@xml/padremote_status_widget_info"/>
     </receiver>
   </application>
 </manifest>

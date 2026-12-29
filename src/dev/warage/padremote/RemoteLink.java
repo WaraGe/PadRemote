@@ -157,6 +157,67 @@ public final class RemoteLink {
     return true;
   }
 
+  /** v0.1.20: pairing-token validation codes (see {@link #tokenProblem(String)}). */
+  public static final String TOKEN_OK = "";
+  public static final String TOKEN_ERR_EMPTY = "empty";
+  public static final String TOKEN_ERR_SHORT_CODE = "short_code";
+  public static final String TOKEN_ERR_TOO_SHORT = "too_short";
+  public static final String TOKEN_ERR_TOO_LONG = "too_long";
+  public static final String TOKEN_ERR_CHARS = "chars";
+
+  /**
+   * v0.1.20 (short 6-digit pairing code review): validates a hand-typed pairing token against the
+   * same rule the PC server uses for its saved token — 16..128 characters from {@code A-Za-z0-9
+   * -._~} (the server generates 32 lowercase hex characters).
+   *
+   * <ul>
+   *   <li>A short numeric code (all digits, 8 or fewer — e.g. a 6-digit pairing code) returns
+   *       {@link #TOKEN_ERR_SHORT_CODE}: a short-code pairing exchange is not part of the
+   *       PadRemote protocol yet, so the UI names it explicitly instead of silently failing
+   *       with HTTP 401.</li>
+   *   <li>The token is handled strictly as text: "012345" keeps its leading zero and is never
+   *       parsed as a number.</li>
+   * </ul>
+   */
+  public static String tokenProblem(String token) {
+    if (token == null) return TOKEN_ERR_EMPTY;
+    String t = token.trim();
+    if (t.isEmpty()) return TOKEN_ERR_EMPTY;
+    boolean digitsOnly = true;
+    boolean ascii = true;
+    for (int i = 0; i < t.length(); i++) {
+      char c = t.charAt(i);
+      if (c < '0' || c > '9') digitsOnly = false;
+      if (c < 0x21 || c > 0x7e) ascii = false;
+    }
+    if (digitsOnly && t.length() <= 8) return TOKEN_ERR_SHORT_CODE;
+    if (!ascii) return TOKEN_ERR_CHARS;
+    for (int i = 0; i < t.length(); i++) {
+      char c = t.charAt(i);
+      boolean ok =
+          (c >= 'a' && c <= 'z')
+              || (c >= 'A' && c <= 'Z')
+              || (c >= '0' && c <= '9')
+              || c == '-'
+              || c == '_'
+              || c == '.'
+              || c == '~';
+      if (!ok) return TOKEN_ERR_CHARS;
+    }
+    if (t.length() < 16) return TOKEN_ERR_TOO_SHORT;
+    if (t.length() > 128) return TOKEN_ERR_TOO_LONG;
+    return TOKEN_OK;
+  }
+
+  /** v0.1.20: Lang key carrying the explicit guidance for a token validation code. */
+  public static String tokenErrorKey(String problem) {
+    if (TOKEN_ERR_SHORT_CODE.equals(problem)) return "token_err_short_code";
+    if (TOKEN_ERR_TOO_SHORT.equals(problem)) return "token_err_too_short";
+    if (TOKEN_ERR_TOO_LONG.equals(problem)) return "token_err_too_long";
+    if (TOKEN_ERR_CHARS.equals(problem)) return "token_err_chars";
+    return "conn_err_token";
+  }
+
   /**
    * Parses the pairing URL or a plain {@code host[:port]} / host string. The token stays empty
    * when the input did not carry one ({@code ?token=…} or {@code #token=…}); the caller keeps the

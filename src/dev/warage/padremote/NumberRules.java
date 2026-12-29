@@ -114,4 +114,44 @@ public final class NumberRules {
   public static String errorFor(String raw, int min, int max) {
     return errorMessage(parse(raw, min, max), min, max);
   }
+
+  /**
+   * v0.1.20 (PadCTS v1.3.0 draft parity): typed text of a numeric field that is not applied yet
+   * (blank mid-edit or rejected out of range). Carrying this draft across onPause, a recreation
+   * and a language switch restores the exact text and its inline range error instead of the last
+   * saved value; it can never be applied while invalid because only {@link Result#valid} values
+   * reach the field's callback. A valid value drops the draft.
+   */
+  public static final class Draft {
+    public final String text;
+    public final Result result;
+
+    private Draft(String text, Result result) {
+      this.text = text;
+      this.result = result;
+    }
+
+    public static Draft of(String raw, int min, int max) {
+      String t = raw == null ? "" : raw;
+      return new Draft(t, parse(t, min, max));
+    }
+
+    /** True when the draft is a valid value (the caller applies it and drops the draft). */
+    public boolean valid() {
+      return result.valid;
+    }
+
+    /** True when the field is mid-edit with invalid text (shows its inline range error). */
+    public boolean pending() {
+      return !result.valid;
+    }
+
+    public int value() {
+      return result.value;
+    }
+
+    public String errorMessage(int min, int max) {
+      return NumberRules.errorMessage(result, min, max);
+    }
+  }
 }

@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 最新バージョン: **v0.1.19**（`versionCode 29`）· パッケージ `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- ダウンロード: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.19.apk`、`PadRemote-0.1.19.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新バージョン: **v0.1.20**（`versionCode 30`）· パッケージ `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- ダウンロード: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.20.apk`、`PadRemote-0.1.20.apk.sha256`、`PadRemote-pc-server.zip`
 - 署名証明書の指紋 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release、RSA 2048、v3 のみ）
-- v0.1.19 の変更点：**選んだ PC 用のホーム画面メディアウィジェット**（前へ · 再生/一時停止 · 次へ — アプリで選んだ 1 台だけを操作、接続できないときは「接続を確認してください」、失敗した操作を後から再送しない）と**全数値入力欄の統一**（ポート・感度・音量・透明度：タップでホイールピッカー、−/+ で 1 ずつ、数字をタップしてキーパッド入力、範囲外は「正しくない値です（許容範囲: …）」を表示して適用しない）を追加。監査修正：クリスタルガラスの `setAlpha` アルファ倍率、アップデーターのリダイレクト / `html_url` / リリース本文の浄化、横向きの上部バー整列、大きなフォントの折り返し — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.20 の変更点：**1×1 ホーム画面接続状態ウィジェット**（選んだ PC 1 台の `/api/status` 応答時間 ms または「接続を確認してください」、タップでアプリの接続・設定へ）、**数値入力ドラフトの保持**（入力中の文字・範囲外の値とエラーを一時停止・再生成・言語切替後も復元、NumberPicker のフォーカス喪失時の無言クランプを阻止）、**タブバーの `isTapWithin` / マルチタッチ取消 / 同一スロット誤ハプティクス修正 / 1.07× ピルクリッピング / NaN 防御**、**アップデーターのタグ `Location` パス検証**（protocol-relative `//host` と別リポジトリを拒否）、**更新カードのリリースノート要約・APK サイズ（`MB`）・待機 APK メタ**、**短い 6 桁ペアリングコードは明示エラーで案内（先頭ゼロ維持）** — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 Safari で QR/URL（`http://<PC IP>:8765/?token=...`）を開き、**共有 → ホーム画面に追加**。
 
 ### 3) Android（OPD2515 など）
-`PadRemote-0.1.19.apk` をインストール → **接続 · 設定 → PC 接続** でペアリング URL を丸ごと貼るか、IP · ポート · トークンを入力 → **接続**。
+`PadRemote-0.1.20.apk` をインストール → **接続 · 設定 → PC 接続** でペアリング URL を丸ごと貼るか、IP · ポート · トークンを入力 → **接続**。
 
 ### 1. トラックパッド
 <div align="left">
@@ -106,7 +106,7 @@ Safari で QR/URL（`http://<PC IP>:8765/?token=...`）を開き、**共有 → 
 |---|---|---|
 | Windows PC サーバー | `pc-server/` | Python 3.9+ 標準ライブラリのみ（サードパーティ 0）。Win32 `ctypes` で実際のマウス移動/クリック/スクロール、キーボード、音量・メディアキー、クリップボード読み書き、URL を開く、画面ロック/オフ/スリープ/再起動/シャットダウン。コンソールと設定ページに QR コードと LAN IP を表示。`start-windows.bat` / `setup-windows.ps1` でワンクリック起動。 |
 | iPhone ウェブアプリ（PWA） | `pc-server/web/` | PC サーバーがそのまま配信。`manifest.webmanifest`、iOS のホーム画面に追加、3 タブ（トラックパッド · メディア/送信 · 接続/設定）、純中立のライト/ダーク。 |
-| Android タブレットアプリ | `src/` → `PadRemote-0.1.19.apk` | PadFont/PadCTS v1.2.2+ のリキッドグラス枠（3 タブのフローティングドック、アイコン 5 種、アプリ内更新）。 |
+| Android タブレットアプリ | `src/` → `PadRemote-0.1.20.apk` | PadFont/PadCTS v1.2.2+ のリキッドグラス枠（3 タブのフローティングドック、アイコン 5 種、アプリ内更新）。 |
 
 ## PC サーバー API（すべて `X-PadRemote-Token` ヘッダーが必要）
 

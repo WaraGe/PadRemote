@@ -5,4 +5,7 @@
   <!-- v0.1.19 home-screen media widget (launcher label + provider description). -->
   <string name="widget_label">PadRemote 미디어</string>
   <string name="widget_desc">이전 · 재생/일시정지 · 다음 — 고른 PC 한 대만 제어해요</string>
+  <!-- v0.1.20 1×1 connection status widget (launcher label + provider description). -->
+  <string name="status_widget_label">PadRemote 연결 상태</string>
+  <string name="status_widget_desc">고른 PC 한 대의 응답 시간(ms) · 연결 확인 필요 — 탭하면 연결·설정으로 이동해요</string>
 </resources>

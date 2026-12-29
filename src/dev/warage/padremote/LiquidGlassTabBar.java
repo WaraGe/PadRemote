@@ -80,7 +80,13 @@ final class LiquidGlassTabBar extends FrameLayout {
   private float downX;
   private float downY;
   private float grabStartPos;
-  private int lastHapticIndex;
+  /** v0.1.20: a multi-touch pointer-up cancels the current press (never becomes a tab tap). */
+  private boolean suppressTap;
+  /** v0.1.20: last drag boundary tick (ms) — throttled by BOUNDARY_HAPTIC_MIN_MS. */
+  private long lastBoundaryTickMs;
+  /** Current magnify scale of the selection pill (1.0 at rest, 1.07 while grabbed). */
+  private float indicatorScale = 1f;
+  private android.animation.ValueAnimator scaleAnim;
 
   private final DecelerateInterpolator decelerate = new DecelerateInterpolator();
   private final Runnable frame =
@@ -179,7 +185,6 @@ final class LiquidGlassTabBar extends FrameLayout {
     addView(row, new FrameLayout.LayoutParams(-1, -1));
     pos = count == 0 ? 0f : Math.max(0, Math.min(count - 1, initialIndex));
     spring[0] = pos;
-    lastHapticIndex = (int) Math.round(pos);
     applyTints();
   }
 
@@ -274,8 +279,21 @@ final class LiquidGlassTabBar extends FrameLayout {
   private void applyPosition() {
     if (indicatorWidth <= 0 || getWidth() <= 0) return;
     float cell = cellWidthPx();
-    indicator.setTranslationX(pos * cell);
-    indicator.setTranslationY(0f);
+    int w = getWidth();
+    int h = getHeight();
+    int pad = Math.round(paddingPx);
+    // v0.1.20: the 1.07× grab pill is clipped inside the capsule (scaleRectInside) instead of
+    // poking out of the glass at the first/last tab or on wide screens.
+    float[] rect = new float[4];
+    LiquidGlassTabBarModel.scaledIndicatorRect(rect, pos, w, h, pad, count, indicatorScale);
+    float baseLeft = pad + pos * cell;
+    float baseTop = LiquidGlassTabBarModel.indicatorY(h, pad, count);
+    float sx = indicatorWidth <= 0 ? 1f : (rect[2] - rect[0]) / indicatorWidth;
+    float sy = indicatorHeight <= 0 ? 1f : (rect[3] - rect[1]) / indicatorHeight;
+    indicator.setScaleX(sx);
+    indicator.setScaleY(sy);
+    indicator.setTranslationX((rect[0] + rect[2]) / 2f - (baseLeft + indicatorWidth / 2f));
+    indicator.setTranslationY((rect[1] + rect[3]) / 2f - (baseTop + indicatorHeight / 2f));
     for (int i = 0; i < count; i++) {
       float scale = LiquidGlassTabBarModel.emphasisScale(pos - i);
       icons[i].setScaleX(scale);
@@ -285,14 +303,28 @@ final class LiquidGlassTabBar extends FrameLayout {
 
   private void animateGrabScale(boolean grabbed) {
     float target = LiquidGlassTabBarModel.grabScale(grabbed);
-    indicator.animate().cancel();
-    indicator
-        .animate()
-        .scaleX(target)
-        .scaleY(target)
-        .setDuration(grabbed ? 110 : 140)
-        .setInterpolator(decelerate)
-        .start();
+    if (scaleAnim != null) {
+      scaleAnim.cancel();
+      scaleAnim = null;
+    }
+    final float from = indicatorScale;
+    if (Math.abs(from - target) < 0.0001f) {
+      indicatorScale = target;
+      applyPosition();
+      return;
+    }
+    scaleAnim = android.animation.ValueAnimator.ofFloat(from, target);
+    scaleAnim.setDuration(grabbed ? 110 : 140);
+    scaleAnim.setInterpolator(decelerate);
+    scaleAnim.addUpdateListener(
+        a -> {
+          Object v = a.getAnimatedValue();
+          if (v instanceof Float && !Float.isNaN((Float) v)) {
+            indicatorScale = (Float) v;
+            applyPosition();
+          }
+        });
+    scaleAnim.start();
   }
 
   private void cancelSettle() {
@@ -306,7 +338,6 @@ final class LiquidGlassTabBar extends FrameLayout {
     } catch (RuntimeException ignored) {
     }
   }
-
   private void snapTo(int index) {
     springTarget = Math.max(0, Math.min(count - 1, index));
     spring[0] = pos;
@@ -345,9 +376,9 @@ final class LiquidGlassTabBar extends FrameLayout {
     snapTo(index);
     if (haptic) {
       tick();
-      lastHapticIndex = index;
     }
     if (changed && listener != null) listener.onTabSelected(id);
+    if (haptic) lastBoundaryTickMs = SystemClock.uptimeMillis();
   }
 
   @Override
@@ -364,11 +395,14 @@ final class LiquidGlassTabBar extends FrameLayout {
         cancelSettle();
         grabbing = true;
         dragging = false;
+        suppressTap = false;
         downX = ev.getX();
         downY = ev.getY();
+        if (Float.isNaN(downX) || Float.isNaN(downY)) return true; // v0.1.20: NaN touch never grabs
         grabStartPos = pos;
         spring[0] = pos;
         spring[1] = 0f;
+        lastBoundaryTickMs = 0L;
         animateGrabScale(true);
         tick();
         return true;
@@ -376,33 +410,63 @@ final class LiquidGlassTabBar extends FrameLayout {
         if (!grabbing) return true;
         float dx = ev.getX() - downX;
         float dy = ev.getY() - downY;
+        if (Float.isNaN(dx) || Float.isNaN(dy)) return true; // v0.1.20: NaN touch never drags
         if (!dragging && Math.abs(dx) > touchSlop && Math.abs(dx) >= Math.abs(dy)) {
           dragging = true;
         }
         if (dragging) {
           float cell = cellWidthPx();
           if (cell > 0f) {
+            float prevPos = pos;
             pos = LiquidGlassTabBarModel.clampPosition(grabStartPos + dx / cell, count);
             spring[0] = pos;
             spring[1] = 0f;
             applyPosition();
-            int near = LiquidGlassTabBarModel.nearestIndex(pos, count);
-            if (near != lastHapticIndex) {
-              lastHapticIndex = near;
+            // v0.1.20: a light tick only when the dragged pill crosses a tab boundary (never for
+            // a move inside the same slot), throttled by BOUNDARY_HAPTIC_MIN_MS.
+            int crossed = LiquidGlassTabBarModel.crossedBoundary(prevPos, pos);
+            long now = SystemClock.uptimeMillis();
+            if (crossed >= 1
+                && (lastBoundaryTickMs == 0L
+                    || now - lastBoundaryTickMs >= LiquidGlassTabBarModel.BOUNDARY_HAPTIC_MIN_MS)) {
               tick();
+              lastBoundaryTickMs = now;
             }
           }
+        }
+        return true;
+      case MotionEvent.ACTION_POINTER_UP:
+        // v0.1.20: a second finger lifted — cancel this press instead of treating it as a tap.
+        if (grabbing) {
+          suppressTap = true;
+          grabbing = false;
+          dragging = false;
+          animateGrabScale(false);
+          snapTo(selectedIndex());
         }
         return true;
       case MotionEvent.ACTION_UP:
         if (!grabbing) return true;
         grabbing = false;
         animateGrabScale(false);
+        if (suppressTap) {
+          suppressTap = false;
+          dragging = false;
+          snapTo(selectedIndex());
+          return true;
+        }
         if (dragging) {
           dragging = false;
           int target = LiquidGlassTabBarModel.nearestIndex(pos, count);
           selectIndex(target, false);
         } else {
+          // v0.1.20 (PadCTS v1.3.0 isTapWithin parity): a press released outside the bar or moved
+          // past the touch slop is not a tap — it must not select whichever tab sat under x.
+          if (!LiquidGlassTabBarModel.isTapWithin(
+              downX, downY, ev.getX(), ev.getY(), getWidth(), getHeight(), touchSlop)) {
+            snapTo(selectedIndex());
+            return true;
+          }
           int idx =
               LiquidGlassTabBarModel.indexAtX(
                   ev.getX(), getWidth(), Math.round(paddingPx), count);

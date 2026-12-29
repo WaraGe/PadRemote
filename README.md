@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 최신 버전: **v0.1.19** (`versionCode 29`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.19.apk`, `PadRemote-0.1.19.apk.sha256`, `PadRemote-pc-server.zip`
+- 최신 버전: **v0.1.20** (`versionCode 30`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.20.apk`, `PadRemote-0.1.20.apk.sha256`, `PadRemote-pc-server.zip`
 - 서명 지문 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- v0.1.19 변경점: **PC별 홈 화면 미디어 위젯** (이전 · 재생/일시정지 · 다음 — 앱에서 고른 PC 한 대만 제어, 연결이 안 되면 `연결 확인 필요`, 실패한 키를 나중에 다시 보내지 않음)과 **모든 숫자 입력칸 통일** (포트·감도·볼륨·투명도: 눌러서 피커, −/+ 1단계, 숫자를 탭해 키패드로 직접 입력, 범위 밖 값은 `잘못된 값입니다 (허용 범위: …)` 안내 후 적용 차단)을 추가하고, 크리스탈 유리 `setAlpha` 알파 배율 · 업데이터 리다이렉트/`html_url`/릴리스 본문 정제 · 가로모드 상단 바 정렬 · 큰 글꼴 줄바꿈 감사를 수정했습니다 — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.20 변경점: **1×1 홈 화면 연결 상태 위젯**(고른 PC 한 대의 `/api/status` 응답 시간 ms 또는 `연결 확인 필요`, 탭하면 앱의 연결·설정으로 이동)을 추가하고, **숫자 입력 초안 보존**(입력 중이거나 범위 밖인 값과 오류를 일시정지·재생성·언어 전환 뒤에도 복원, NumberPicker 포커스 이탈 시 조용한 클램프 차단) · **하단바 `isTapWithin`·멀티터치 취소·칸 안 오인 햅틱·1.07× 알약 클리핑·NaN 방어** · **업데이터 태그 `Location` 경로 검증(protocol-relative `//host`·다른 저장소 차단)** · **업데이트 카드 릴리스 노트 요약·APK 크기(`MB`)·대기 APK 메타** · **짧은 6자리 페어링 코드는 명시 오류로 안내(앞자리 0 유지)** 를 반영했습니다 — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -34,7 +34,7 @@
 Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 화면에 추가**.
 
 ### 3) Android (OPD2515 등)
-`PadRemote-0.1.19.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
+`PadRemote-0.1.20.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
 
 ## 주요 기능
 
@@ -75,7 +75,7 @@ PC 프로필과 단축키, 트랙패드 설정은 JSON으로 백업해 Android�
 |---|---|---|
 | Windows PC 서버 | `pc-server/` | Python 3.9+ 표준 라이브러리만 사용(서드파티 패키지 0). Win32 `ctypes`로 실제 마우스 이동/클릭/스크롤, 키보드, 볼륨·미디어 키, 클립보드 읽기/쓰기, URL 열기, 화면 잠금/끄기/절전/재시작/종료. 콘솔과 설정 페이지에 QR 코드·LAN IP 표시. `start-windows.bat` / `setup-windows.ps1` 원클릭 실행. |
 | iPhone 웹 앱 (PWA) | `pc-server/web/` | PC 서버가 그대로 서빙. `manifest.webmanifest`, 홈 화면 추가(iOS), 트랙패드·미디어·전송·설정 3탭, 순수 뉴트럴 라이트/다크. |
-| Android 태블릿 앱 | `src/` → `PadRemote-0.1.19.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
+| Android 태블릿 앱 | `src/` → `PadRemote-0.1.20.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
 
 ## PC 서버 API (모두 `X-PadRemote-Token` 헤더 필요)
 

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- v0.1.20 home-screen 1×1 connection status widget: ping ms of one /api/status request to the
+     chosen widget PC, or 연결 확인 필요. No periodic update (updatePeriodMillis 0) — the provider
+     checks once when placed/updated and when the widget is tapped (app opened on settings). -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="40dp"
+    android:minHeight="40dp"
+    android:targetCellWidth="1"
+    android:targetCellHeight="1"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/padremote_status_widget"
+    android:previewLayout="@layout/padremote_status_widget"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:description="@string/status_widget_desc" />
