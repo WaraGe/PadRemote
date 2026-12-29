@@ -68,7 +68,7 @@ final class UpdateCenter {
    * a diagnostics line and appended to the cancel notice.
    */
   static final String KEY_LAST_CANCEL_MS = "last_cancel_ms";
-  /** v0.1.32: the recent three update-download outcomes (DownloadHistory JSON, newest first). */
+  /** v0.1.33: the recent three update-download outcomes (DownloadHistory JSON, newest first). */
   static final String KEY_DOWNLOAD_HISTORY = "download_history";
   /** v0.1.30 (PadCTS v1.3.9 cross-patch): selected check-history filter chip (all/success/failure). */
   static final String KEY_HISTORY_FILTER = "update_history_filter";
@@ -145,7 +145,7 @@ final class UpdateCenter {
   private static volatile boolean lastCancelRecorded;
 
   /**
-   * v0.1.32 (PayCal v0.5.9 · SmoothOS v0.5.4 parity): immutable download-progress snapshot — the
+   * v0.1.33 (PayCal v0.5.9 · SmoothOS v0.5.4 parity): immutable download-progress snapshot — the
    * worker replaces the whole reference, the UI reads it. One volatile reference means a screen
    * never sees a mixed state like retry=1 with the previous try's byte count; after a screen
    * recreation the last percent and retry number are read from here instead of freezing.
@@ -167,19 +167,19 @@ final class UpdateCenter {
   private static volatile DownloadProgress downloadProgress =
       new DownloadProgress(0L, -1L, 0, 0);
   /**
-   * v0.1.32: progress / retry listeners of the screen that currently owns the download (the
+   * v0.1.33: progress / retry listeners of the screen that currently owns the download (the
    * original screen at start, the recreated screen after {@link #adoptDownload}), so throttled
    * updates keep reaching the live screen after a recreation.
    */
   private static volatile ProgressCallback activeProgress;
   private static volatile RetryCallback activeRetry;
   /**
-   * v0.1.32 audit: serialises [다운로드 취소] against the worker's completion so a cancel that
+   * v0.1.33 audit: serialises [다운로드 취소] against the worker's completion so a cancel that
    * loses the race to a finished download never leaves {@code downloadCanceling} stuck true.
    */
   private static final Object CANCEL_LOCK = new Object();
   /**
-   * v0.1.32: guards the download-history pref read-modify-write (worker append vs. main-thread
+   * v0.1.33: guards the download-history pref read-modify-write (worker append vs. main-thread
    * clear) so a clear can never be undone by a concurrent append or lose a record.
    */
   private static final Object DOWNLOAD_HISTORY_LOCK = new Object();
@@ -216,7 +216,7 @@ final class UpdateCenter {
    */
   static boolean cancelDownload() {
     if (!DOWNLOAD.isBusy() || DOWNLOAD.isDelivering()) return false;
-    // v0.1.32 audit: re-check under the cancel lock — deliver() clears the flags and completes
+    // v0.1.33 audit: re-check under the cancel lock — deliver() clears the flags and completes
     // the flight under the same lock, so a cancel arriving right as the worker finishes either
     // wins (the result is handled as CANCEL_TOO_LATE) or is refused without a stale flag.
     synchronized (CANCEL_LOCK) {
@@ -261,21 +261,21 @@ final class UpdateCenter {
     return UpdateHistory.cleanCancelMs(state(c).getLong(KEY_LAST_CANCEL_MS, 0L));
   }
 
-  // ---------------------------------------------------------------- v0.1.32 progress snapshot
+  // ---------------------------------------------------------------- v0.1.33 progress snapshot
 
-  /** v0.1.32: a new download starts at 0 bytes, unknown total, retry 0. */
+  /** v0.1.33: a new download starts at 0 bytes, unknown total, retry 0. */
   static void resetDownloadProgress() {
     downloadProgress = new DownloadProgress(0L, -1L, 0, 0);
   }
 
-  /** v0.1.32: records the bytes received so far (keeps the current retry counters). */
+  /** v0.1.33: records the bytes received so far (keeps the current retry counters). */
   static void noteDownloadProgress(long done, long total) {
     DownloadProgress p = downloadProgress;
     downloadProgress =
         new DownloadProgress(Math.max(0L, done), total > 0L ? total : -1L, p.retry, p.retryMax);
   }
 
-  /** v0.1.32: starts a retry attempt — zeroes the byte progress and remembers retry/max. */
+  /** v0.1.33: starts a retry attempt — zeroes the byte progress and remembers retry/max. */
   static void noteDownloadRetry(int retry, int totalRetries) {
     int tries = Math.max(1, totalRetries);
     int r = Math.max(1, Math.min(retry, tries));
@@ -283,7 +283,7 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.32: the UPDATE card's progress line from the immutable snapshot — cancelling sentence
+   * v0.1.33: the UPDATE card's progress line from the immutable snapshot — cancelling sentence
    * first, otherwise {@code 다시 시도 1/2 · 45% · 0.6 / 1.4 MB} (empty before any byte/total is
    * known). A recreated screen reads the same value so the progress continues.
    */
@@ -293,7 +293,7 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.32 (PadCTS v1.3.14 · PadGuard v0.3.7 parity): state of the horizontal progress bar —
+   * v0.1.33 (PadCTS v1.3.14 · PadGuard v0.3.7 parity): state of the horizontal progress bar —
    * 0..100 with a known total, -1 ({@link UpdateProgress#BAR_INDETERMINATE}) while the total is
    * unknown, -2 ({@link UpdateProgress#BAR_HIDDEN}) when idle or canceling.
    */
@@ -303,7 +303,19 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.32: the progress / retry listeners of the screen that owns the download now (called at
+   * v0.1.33 (PadCTS v1.3.15 parity): TalkBack announcement bucket of the current progress
+   * snapshot — 10% steps with a known total, 1 MB steps without one ({@link
+   * UpdateProgress#announceBucket}). The progress row updates its contentDescription only when
+   * this number changes, so TalkBack does not read out every 64 KB step while the visible line
+   * keeps updating.
+   */
+  static int downloadAnnounceBucket() {
+    DownloadProgress p = downloadProgress;
+    return UpdateProgress.announceBucket(p.done, p.total);
+  }
+
+  /**
+   * v0.1.33: the progress / retry listeners of the screen that owns the download now (called at
    * start and again by a recreated screen that adopted the in-flight download).
    */
   static void setDownloadProgressCallbacks(ProgressCallback progress, RetryCallback retry) {
@@ -311,13 +323,13 @@ final class UpdateCenter {
     activeRetry = retry;
   }
 
-  /** v0.1.32: the recent download outcomes (success · canceled · failed — time · ms · file · reason), newest first, at most 3. */
+  /** v0.1.33: the recent download outcomes (success · canceled · failed — time · ms · file · reason), newest first, at most 3. */
   static List<DownloadHistory.Record> downloadHistory(Context c) {
     return DownloadHistory.parse(state(c).getString(KEY_DOWNLOAD_HISTORY, ""));
   }
 
   /**
-   * v0.1.32: removes only the stored download history (pending APK / check history / cancel ms
+   * v0.1.33: removes only the stored download history (pending APK / check history / cancel ms
    * stay). Holds {@link #DOWNLOAD_HISTORY_LOCK} so a worker append cannot race the clear.
    */
   static void clearDownloadHistory(Context c) {
@@ -332,13 +344,21 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.32: appends one finished download outcome to the three-record history. Called on the
+   * v0.1.33: appends one finished download outcome to the three-record history. Called on the
    * worker BEFORE the result is delivered, so the record exists even when a recreated screen
    * adopted the callback; the read-modify-write holds {@link #DOWNLOAD_HISTORY_LOCK}. A damaged
    * prefs store never turns the already-decided result into a failure.
    */
   private static void recordDownloadOutcome(
-      Context app, boolean ok, String file, String reasonKey, String detail, long elapsedMs) {
+      Context app,
+      boolean ok,
+      String file,
+      String reasonKey,
+      String detail,
+      long elapsedMs,
+      long finishedAtMs,
+      String shaExpected,
+      String shaActual) {
     if (app == null) return;
     try {
       synchronized (DOWNLOAD_HISTORY_LOCK) {
@@ -346,14 +366,18 @@ final class UpdateCenter {
         if (result.isEmpty()) return;
         SharedPreferences sp = prefs(app);
         String raw = state(app).getString(KEY_DOWNLOAD_HISTORY, "");
+        // v0.1.33: the one finish timestamp and the expected/actual SHA prefixes of a checksum
+        // failure are stored together with the outcome (SmoothOS v0.5.5 parity).
         String next =
             DownloadHistory.append(
                 raw,
                 result,
-                System.currentTimeMillis(),
+                finishedAtMs,
                 elapsedMs,
                 file == null ? "" : file,
-                detail == null ? "" : detail);
+                detail == null ? "" : detail,
+                shaExpected == null ? "" : shaExpected,
+                shaActual == null ? "" : shaActual);
         sp.edit().putString(KEY_DOWNLOAD_HISTORY, next).apply();
       }
     } catch (RuntimeException ignored) {
@@ -1103,25 +1127,37 @@ final class UpdateCenter {
     // recreated while it runs can adopt the completion callback (see adoptDownload).
     // v1.1.7: one download at a time — a duplicate request hands its callback over instead of
     // queuing a second transfer that would deliver its result to the wrong callback.
-    if (!DOWNLOAD.begin(cb)) {
-      DOWNLOAD.adopt(cb);
-      return;
+    // v0.1.33 audit (PadCTS v1.3.16 · PayCal v0.6.0 parity): begin() and the flag reset share
+    // CANCEL_LOCK with cancelDownload(), so a cancel landing right after begin() can never be
+    // wiped by this reset.
+    synchronized (CANCEL_LOCK) {
+      if (!DOWNLOAD.begin(cb)) {
+        DOWNLOAD.adopt(cb);
+        return;
+      }
+      downloadCancelRequested = false;
+      downloadCanceling = false;
+      cancelRequestedNanos = 0L;
     }
     resetDownloadProgress();
     setDownloadProgressCallbacks(progress, retry);
-    downloadCancelRequested = false;
-    downloadCanceling = false;
-    cancelRequestedNanos = 0L;
     try {
       NET.execute(
         new Runnable() {
           @Override
           public void run() {
             final Thread self = Thread.currentThread();
-            downloadThread = self;
-            // v0.1.30 audit: a cancel tapped before this runnable started arrives as a
-            // self-interrupt, so the attempt loop stops before opening any connection.
-            if (downloadCancelRequested) Thread.currentThread().interrupt();
+            // v0.1.33 audit (PadCTS v1.3.16 parity): the worker reference and the early-cancel
+            // consumption happen under CANCEL_LOCK; a cancel tapped before this runnable started
+            // is consumed here and arrives as a self-interrupt, so the attempt loop stops before
+            // opening any connection.
+            synchronized (CANCEL_LOCK) {
+              downloadThread = self;
+              if (downloadCancelRequested) {
+                downloadCancelRequested = false;
+                self.interrupt();
+              }
+            }
             // v0.1.30: the outer try/finally clears the interrupt flag ([다운로드 취소]) so the
             // pooled worker thread stays reusable, and forgets this thread reference unless a
             // newer download already took it over.
@@ -1129,13 +1165,17 @@ final class UpdateCenter {
             // elapsed time when the download ended as a user cancel.
             final long dlStartNanos = System.nanoTime();
             String reasonKey = null;
-            // v0.1.32: declared before the outer try so the finally block can record the
+            // v0.1.33: declared before the outer try so the finally block can record the
             // download outcome and its elapsed ms BEFORE deliver() posts the result (the
             // main-thread handler and a recreated screen read the fresh record).
             boolean ok = false;
             String outFile = null;
             String sha = null;
             String detail = null;
+            // v0.1.33: the expected / received SHA-256 of a checksum failure, for the detail
+            // dialog's short prefix line (SmoothOS v0.5.5 parity).
+            String shaWant = null;
+            String shaGot = null;
             try {
             // v1.1.6: the whole task is wrapped so EVERY exit path — including an unchecked
             // failure in asset selection, the SHA downloads or the store step — goes through
@@ -1166,6 +1206,13 @@ final class UpdateCenter {
                 if (expected == null) {
                   reasonKey = "update_sha_failed";
                   detail = "no usable SHA-256 (missing or sources disagree)";
+                  // v0.1.33: when the two checksum sources disagree keep both digests (hex only)
+                  // so the failure detail shows which prefixes disagreed.
+                  String fileDigest = AppUpdater.parseSha256File(shaFileText);
+                  if (AppUpdater.isSha256Hex(apiDigest) && fileDigest != null) {
+                    shaWant = apiDigest;
+                    shaGot = fileDigest;
+                  }
                 } else {
                   final String fileName =
                       AppUpdater.apkFileName(version.isEmpty() ? release.version : version);
@@ -1193,7 +1240,7 @@ final class UpdateCenter {
                             : new AppUpdater.ProgressListener() {
                               @Override
                               public void onProgress(final long done, final long total) {
-                                // v0.1.32: update the immutable snapshot first — even if this
+                                // v0.1.33: update the immutable snapshot first — even if this
                                 // screen's post is dropped, a recreated screen reads the latest
                                 // percent and retry number from it.
                                 noteDownloadProgress(done, total);
@@ -1235,7 +1282,7 @@ final class UpdateCenter {
                             : new AppUpdater.RetryListener() {
                               @Override
                               public void onRetry(final int retryIndex, final int totalRetries) {
-                                // v0.1.32: zero the snapshot bytes and remember retry/max so a
+                                // v0.1.33: zero the snapshot bytes and remember retry/max so a
                                 // recreated screen keeps showing "다시 시도 1/2 · …".
                                 noteDownloadRetry(retryIndex, totalRetries);
                                 try {
@@ -1289,13 +1336,18 @@ final class UpdateCenter {
                         // v0.1.10: verify size + SHA-256 from the .part file itself, then one
                         // atomic rename. Older PadRemote files are cleaned only after success.
                         long expectedBytes = apk.size > 0L ? apk.size : dl.total;
+                        // v0.1.33: the commit check hands back the SHA-256 it actually computed
+                        // from the .part so a checksum failure keeps both prefixes.
+                        String[] actualSha = new String[1];
                         String commitError =
                             AppUpdater.commitVerifiedPart(
-                                updateDir, fileName, expected, expectedBytes);
+                                updateDir, fileName, expected, expectedBytes, actualSha);
                         if (commitError != null) {
                           if ("sha_mismatch".equals(commitError)) {
                             reasonKey = "update_sha_failed";
                             detail = "SHA-256 mismatch";
+                            shaWant = expected;
+                            shaGot = actualSha[0];
                           } else if ("size_mismatch".equals(commitError)) {
                             reasonKey = "update_apk_corrupt";
                             detail = "size_mismatch";
@@ -1349,38 +1401,41 @@ final class UpdateCenter {
               detail = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
             }
             } finally {
+              // v0.1.33 (SmoothOS v0.5.5 · PayCal v0.6.0 parity): one finish instant — a single
+              // monotonic reading for the elapsed / cancel ms and a single wall-clock
+              // timestamp for the download record — instead of calling both clocks several
+              // times in the finally.
+              final long endNanos = System.nanoTime();
+              final long finishedAtMs = System.currentTimeMillis();
               // v0.1.31: when the download ended as a user cancel, remember how long the cancel
               // took (monotonic clock, from the [다운로드 취소] tap to the worker finishing).
               if ("update_download_canceled".equals(reasonKey)) {
-                recordCancelElapsed(app, cancelRequestedNanos, System.nanoTime());
+                recordCancelElapsed(app, cancelRequestedNanos, endNanos);
               }
-              // v0.1.32: record the outcome (with its elapsed ms) ONCE on the worker BEFORE
-              // deliver() posts the result — the main-thread notice, a recreated/adopted screen
-              // and the history list all read the record written here. A user cancel stores the
-              // cancel latency (tap → worker stopping); every other result stores the whole
-              // download duration. Both come from the monotonic clock.
+              // record the outcome (with its elapsed ms) ONCE on the worker BEFORE deliver()
+              // posts the result — the main-thread notice, a recreated/adopted screen and the
+              // history list all read the record written here. A user cancel stores the cancel
+              // latency (tap → worker stopping); every other result stores the whole download
+              // duration. Both come from the monotonic clock.
               long elapsedMs;
               if ("update_download_canceled".equals(reasonKey)) {
                 elapsedMs =
                     cancelRequestedNanos > 0L
-                        ? UpdateProgress.elapsedMs(cancelRequestedNanos, System.nanoTime())
-                        : UpdateProgress.elapsedMs(dlStartNanos, System.nanoTime());
+                        ? UpdateProgress.elapsedMs(cancelRequestedNanos, endNanos)
+                        : UpdateProgress.elapsedMs(dlStartNanos, endNanos);
               } else {
-                elapsedMs = UpdateProgress.elapsedMs(dlStartNanos, System.nanoTime());
+                elapsedMs = UpdateProgress.elapsedMs(dlStartNanos, endNanos);
               }
-              recordDownloadOutcome(app, ok, outFile, reasonKey, detail, elapsedMs);
+              recordDownloadOutcome(
+                  app, ok, outFile, reasonKey, detail, elapsedMs, finishedAtMs, shaWant, shaGot);
               resetDownloadProgress();
-              // v0.1.30: clear the interrupt flag so the pooled worker thread stays reusable, and
-              // forget this thread reference unless a newer download already took it over.
-              // v0.1.30: the pending-cancel flag belongs to this download too — cleared only while
-              // this worker still owns the slot (a newer download may already have reset it).
+              // v0.1.30: clear the interrupt flag so the pooled worker thread stays reusable.
+              // v0.1.33 (PadCTS v1.3.16 · PayCal v0.6.0 parity): only this worker clears its own
+              // thread reference; the cancel flags are cleared in deliver() under CANCEL_LOCK so
+              // an old worker can never wipe a newer download's cancel request and a late
+              // cancel cannot write a second record for the same attempt.
               Thread.interrupted();
-              if (downloadThread == self) {
-                downloadThread = null;
-                downloadCancelRequested = false;
-                downloadCanceling = false;
-                cancelRequestedNanos = 0L;
-              }
+              if (downloadThread == self) downloadThread = null;
             }
             deliver(cb, ok, outFile, sha, reasonKey, detail);
           }
@@ -1450,7 +1505,7 @@ final class UpdateCenter {
     // main-thread delivery runs, so a screen recreated in that window can still adopt it and
     // the result reaches the current screen instead of the destroyed activity's callback.
     synchronized (CANCEL_LOCK) {
-      // v0.1.32 audit: complete() and the flag clear happen together under the cancel lock, so
+      // v0.1.33 audit: complete() and the flag clear happen together under the cancel lock, so
       // a [다운로드 취소] racing the completion either wins (handled as CANCEL_TOO_LATE) or is
       // refused — downloadCanceling can never be left stuck true after the result is delivered.
       downloadCancelRequested = false;

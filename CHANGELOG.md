@@ -2,6 +2,57 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.33) — 실패/취소 다운로드 상세 다이얼로그 · [다시 다운로드] · SHA 앞부분 요약 · TalkBack 진행률 버킷 · 단일 finishedAt · 심층 감사 (43번째 릴리스)
+
+**다운로드 기록의 실패·취소 행을 탭하면(48 dp · TalkBack) 토큰을 가린 200자 사유·소요 `ms`·분류·다음 행동과 `[다시 다운로드]` 바로가기가 있는 상세 다이얼로그가 열리고, 체크섬 실패에는 기대/실제 SHA-256 앞부분 한 줄이 붙는 릴리스입니다.** 진행률은 `UpdateProgress.announceBucket`(10% / 1 MB) 버킷이 바뀔 때만 `ACCESSIBILITY_LIVE_REGION_POLITE` 라이브 리전의 `contentDescription`을 바꿔 낭독하고(초기 고정 · 유휴 시 `null` · 재시도/취소/결과 강제 낭독), 워커 종료는 단일 `finishedAtMs` 타임스탬프를 쓰며 늦은 취소는 기록을 중복시키지 않습니다. `CANCEL_LOCK` 안의 `begin()`/워커 시작과 워커 `finally`의 스레드 참조만 정리로 오래된 워커 경합을 닫았습니다. 4개 권한 · 기존 서명키(v3-only) · `/api/*` 계약 · 순수 `#FFFFFF`/`#000000` 단색 배경 · 불투명 알약 없는 반투명 크리스탈 유리 하단바는 그대로입니다.
+
+- 기준: `v0.1.32` (`4ac7b1c` / 문서 `0a3ab51`, `versionCode 42`, JVM 9,520체크 · Python 415테스트) 위에 그대로 덮어쓰기 업데이트됩니다.
+- 버전: `versionName="0.1.33"` · `versionCode="43"` (versionCode 43) · `RemoteProtocol.VERSION 0.1.33` · User-Agent `PadRemote/0.1.33`
+- 서명: 기존 `/workspace/padremote-keystore/padremote-release.jks` (RSA 2048, v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`)
+- 권한: 정확히 4개(`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) — 추가 0, `CAMERA` 없음
+- APK: `PadRemote-0.1.33.apk` · 1,003,852 bytes (1,003.85 KB = 1.00 MB) · SHA-256 `18ab0d66d9d109693a87f8d35732a2a32da1bc026dd2b7644d4187c5c9bff025`
+- PC 서버 zip: `PadRemote-pc-server.zip` · 233,164 bytes (233.16 KB = 0.23 MB) · SHA-256 `238f2314e873abaf754ca53437d013177c93dd5317bc22a39d7b5dada6907c25`
+- 릴리스: https://github.com/WaraGe/PadRemote/releases/tag/v0.1.33
+
+### 1) 실패·취소 다운로드 행 상세 다이얼로그 + [다시 다운로드] (`DownloadHistory` · `MainActivity`)
+
+- **`DownloadHistory` 확장**(PadCTS v1.3.15/v1.3.16 · PadFont v1.3.13 패리티): `isCanceled` · `detailOpenable`(실패 + 취소 행) · `classificationLabel` · `detailTitle`(`다운로드 실패 상세 · HTTP 503` / `저장 공간 부족` / `SHA-256 불일치` / `파일 무결성 확인 실패` / `다운로드 취소 상세`) · `detailMessage(rec, timeText)`(시각 · 소요 `ms` · 결과 · 200자 토큰 가린 사유 · 분류 · SHA 요약 줄 · 다음 행동) · `detailA11y` · `nextAction` · `retryable`.
+- **카드 UI**: `detailOpenable`인 다운로드 기록 행을 `Views.tapCaption`(48 dp 최소 터치 · 리플 · 포커스 · TalkBack)으로 그어 `showDownloadHistoryDetail(rec, timeText)`를 엽니다. 성공 행은 그대로 캡션입니다.
+- **`showGlassDialog` 9인자 오버로드**(PadCTS v1.3.16 · SmoothOS v0.5.4 패리티): 중립 액션 `[복사]` 추가. 재시도 가능한 행은 세로 열 `[복사]` · `[닫기]` · `[다시 다운로드]`, 그 밖은 `[복사]` · `[닫기]`.
+- **`[다시 다운로드]` → `startRedownload()` → `checkThenDownload()`**: `[업데이트 설치]`와 같은 재확인 → 다운로드 경로(대기 APK 바로가기는 건너뜀).
+- **SHA 앞부분 요약**(SmoothOS v0.5.5 패리티): `Record.shaExpected`/`shaActual`(hex만 · 16자, JSON `shaWant`/`shaGot`) · `cleanSha` · `shaPrefix`(앞 8자 + `…`) · `shaSummaryLine`(`SHA 기대 a1b2c3d4… · 실제 9f8e7d6c…`). `AppUpdater.commitVerifiedPart` 5인자 오버로드(`actualShaOut`)로 `.part` 삭제 전 실제 SHA-256을 받고, API digest vs `.sha256` 자산 불일치 때도 두 다이제스트를 남깁니다. `update_apk_corrupt`는 `sha` 결과 코드로 기록.
+
+### 2) TalkBack 진행률 버킷 안내 (`UpdateProgress` · `UpdateCenter` · `MainActivity`)
+
+- **`UpdateProgress.announceBucket(done, total)`**(PadCTS v1.3.15 패리티): 알려진 총량 → 10% 단위(0..10), 미정 → 십진 1 MB 단위(0..64 상한), 음수 0. `UpdateCenter.downloadAnnounceBucket()`.
+- **`ACCESSIBILITY_LIVE_REGION_POLITE` 3곳**: 진행률 캡션 · 비지 행 · 결과 콜아웃 본문. 초기 `contentDescription`은 현재 상태로 고정, 진행 캡션은 `announceUpdateProgress(false)`가 버킷 변경 시에만, 재시도(`announceUpdateProgress(true)` · `announceUpdateBusy()`)·취소(`announceUpdateBusy()`)는 강제 갱신, 유휴(`handleUpdateDownloadResult` · `render`)에는 `setContentDescription(null)` + `updateAnnounceBucket = -1`.
+
+### 3) 교차 패치 (PadCTS v1.3.16 · PayCal v0.6.0 · SmoothOS v0.5.5)
+
+- **단일 `finishedAtMs`**: 워커 `finally`에서 `endNanos = System.nanoTime()` · `finishedAtMs = System.currentTimeMillis()`를 각각 한 번만 읽어 취소 경과 · 소요 ms · 기록 시각에 함께 사용.
+- **늦은 취소 시 중복 기록 방지**: 결과는 워커 `finally`에서 `deliver()` 전에 1회만 기록(`recordDownloadOutcome(app, ok, outFile, reasonKey, detail, elapsedMs, finishedAtMs, shaWant, shaGot)`) — 메인 스레드의 `CANCEL_TOO_LATE` 경로는 기록을 추가하지 않습니다.
+- **`CANCEL_LOCK` begin/워커 경합 수정**: `DOWNLOAD.begin(cb)` + 플래그 초기화, 워커 시작(`downloadThread = self` + 시작 전 취소 self-interrupt 소비)을 같은 잠금 안에서. 워커 `finally`는 `if (downloadThread == self) downloadThread = null;`만, 취소 플래그(`cancelRequestedNanos` 포함)는 `deliver()`가 `CANCEL_LOCK` 안에서 `DOWNLOAD.complete()`와 함께 정리.
+- **`Views.MinHeightRow` 48/56 dp 아코디언 헤더 전체 터치 유지** · 실제 GitHub 302 `Location`(~951자) 통과 · Lang 키 17개 추가(6개 언어).
+
+### 4) 심층 감사 — 발견·수정
+
+1. `begin()` 직후 취소가 플래그 초기화로 지워짐 → begin · 초기화 · 워커 시작을 `CANCEL_LOCK` 안으로.
+2. 오래된 워커 `finally`가 공유 취소 플래그를 지움 → 스레드 참조만, 플래그는 `deliver()`가 정리.
+3. 취소 경과·소요 ms·기록 시각이 서로 다른 클록 읽기 → 단일 `endNanos`/`finishedAtMs`.
+4. `sha_mismatch`에 실제 SHA-256이 버려짐 → `commitVerifiedPart` `actualShaOut` + `shaWant`/`shaGot` 저장.
+5. `update_apk_corrupt`가 일반 실패로 기록 → `sha` 결과 코드로 확인/재시도 안내.
+6. `shaWant`/`shaGot` JSON 변조 방어(타입 · hex만 · 16자 상한).
+7. 진행률 TalkBack 낭독 폭주 → `announceBucket` 경계 + 라이브 리전 + 강제 읽기.
+8. 취소 사유 `interrupted` 노출 → `사용자가 다운로드를 취소했어요` 문장.
+9. 접근성·레이아웃 예산(제목 2줄 · 버튼 라벨 · SHA 줄 · 본문 길이 · 십진 단위).
+
+### 5) 버전·문서·검증
+
+- `RemoteProtocol.VERSION 0.1.33`, `AppUpdater.USER_AGENT PadRemote/0.1.33`, manifest `versionCode 43`/`versionName 0.1.33`, `padremote_core.py VERSION 0.1.33`, `sw.js` 캐시 `padremote-v0.1.33`, `APP_VERSION 0.1.33`. 권한 4개·기존 서명키(v3-only) 유지.
+- 6개 언어 README · `pc-server/README.md`(`## v0.1.33 additions`) · `docs/releases/v0.1.33.md` · 이 항목. Lang 키 17개 추가(6개 언어).
+- 테스트: JVM **9,798체크** (v0.1.32 9,520 → +278 · `releaseV0133Invariants`) + Python **417테스트** (+2 · `V0133ReleaseDocsTests`) 전체 통과. `apksigner verify`: v3-only(인증서 SHA-256 `f6f996…19d2`), `zipalign -c 4` OK, `aapt dump badging`: versionCode 43 / versionName 0.1.33 / 권한 4개.
+- 라이브 `AppUpdater`(실제 GitHub): `fetchLatest()` ok=true (실측 후 갱신) ms · tag `v0.1.33` · `isNewer("0.1.32","0.1.33")=true` · 실제 GitHub 302 `Location` (실측 후 갱신)자(`release-assets.githubusercontent.com`) `isAllowedDownloadUrl=true` · `downloadBytes` 1,003,852 B (실측 후 갱신) ms SHA-256 일치 · `downloadToPartFile` attempts=1/retryCalls=0/(실측 후 갱신) 이벤트/(실측 후 갱신) ms · commit dest 1,003,852 B partLeft=false · `announceBucket` 경계 · `detailTitle`/`detailMessage` SHA 요약 줄 · `commitVerifiedPart` actual SHA · `DownloadHistory` shaWant/shaGot 왕복 · `releases/latest` → `v0.1.33`.
+
 ## 변경점 (v0.1.32) — 진행률 불변 스냅샷 · 가로 진행 막대 · 다운로드 기록 3건 · Bearer 이중 마스킹 정규화 · 심층 감사 (42번째 릴리스)
 
 **업데이트 다운로드가 화면 재생성 뒤에도 끊기지 않습니다 — 마지막 퍼센트와 재시도 번호를 `UpdateCenter`의 불변 스냅샷(`DownloadProgress`)에 두어 재생성된 화면이 이어 받아 표시하고, UPDATE 카드에 단색 가로 진행 막대(`Views.SolidBar`, `UpdateProgress.barState`, 0% 그라데이션 · 총량 미정 시 indeterminate · 취소/완료/실패 시 숨김)를 그리는 릴리스입니다.** 최근 다운로드 결과(성공·취소·실패 — 시각·소요 `ms`·파일·사유, 취소는 취소 소요 ms) 3건을 `DownloadHistory`에 구조화해 카드의 `다운로드 기록 (최근 3건)` 줄 · 개수 확인 `[기록 비우기]` · 진단 보고서/공유 블록으로 보여 주며, `Authorization: Bearer ghp_…`가 `Bearer ******`로 이중 마스킹되던 것을 `Bearer ***`로 정규화합니다. 4개 권한 · 기존 서명키(v3-only) · `/api/*` 계약 · 순수 `#FFFFFF`/`#000000` 단색 배경 · 불투명 알약 없는 반투명 크리스탈 유리 하단바는 그대로입니다.

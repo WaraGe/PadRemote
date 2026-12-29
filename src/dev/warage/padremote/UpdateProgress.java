@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.32 — in-app update download progress: the horizontal solid progress bar state,
+// PadRemote v0.1.33 — in-app update download progress: the horizontal solid progress bar state,
 // the immutable snapshot line (canceling · retry number · last percent) and the monotonic
 // download elapsed ms. Pure Java, no Android imports (PadCTS v1.3.14 · PayCal v0.5.9 ·
 // SmoothOS v0.5.4 parity).
@@ -29,9 +29,9 @@ package dev.warage.padremote;
 public final class UpdateProgress {
   private UpdateProgress() {}
 
-  /** v0.1.32: bar state while the total is unknown — the bar flows indeterminately (no fake %). */
+  /** v0.1.33: bar state while the total is unknown — the bar flows indeterminately (no fake %). */
   public static final int BAR_INDETERMINATE = -1;
-  /** v0.1.32: bar state when there is no active download or a cancel is in flight (bar hidden). */
+  /** v0.1.33: bar state when there is no active download or a cancel is in flight (bar hidden). */
   public static final int BAR_HIDDEN = -2;
 
   /** True when the total size is known (a positive Content-Length) and a real percentage exists. */
@@ -49,7 +49,7 @@ public final class UpdateProgress {
   }
 
   /**
-   * v0.1.32 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): state of the horizontal progress bar
+   * v0.1.33 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): state of the horizontal progress bar
    * under the UPDATE card's progress row — {@code 0..100} when a download is active and the
    * response declared a {@code Content-Length}, {@link #BAR_INDETERMINATE} (-1) while the total
    * is unknown, and {@link #BAR_HIDDEN} (-2) once there is no active download or the user asked
@@ -62,7 +62,7 @@ public final class UpdateProgress {
   }
 
   /**
-   * v0.1.32 (PayCal v0.5.9 · SmoothOS v0.5.4 parity): the UPDATE card's progress line built from
+   * v0.1.33 (PayCal v0.5.9 · SmoothOS v0.5.4 parity): the UPDATE card's progress line built from
    * the immutable snapshot values, so a recreated screen reads the same last percent and retry
    * number the worker recorded.
    *
@@ -94,7 +94,7 @@ public final class UpdateProgress {
   }
 
   /**
-   * v0.1.32: download elapsed time in ms from two {@link System#nanoTime()} readings (monotonic,
+   * v0.1.33: download elapsed time in ms from two {@link System#nanoTime()} readings (monotonic,
    * so a wall-clock change cannot make the duration negative or huge). A zero/non-positive delta
    * returns 0, a sub-millisecond delta rounds up to 1 ms, and the result is clamped to
    * {@link DownloadHistory#MAX_ELAPSED_MS} (10 minutes — the download budget is 3 minutes). The
@@ -106,5 +106,23 @@ public final class UpdateProgress {
     long ms = delta / 1_000_000L;
     if (ms <= 0L) ms = 1L;
     return Math.min(ms, DownloadHistory.MAX_ELAPSED_MS);
+  }
+
+  /**
+   * v0.1.33 (PadCTS v1.3.15 parity): TalkBack announcement bucket for the streaming progress row,
+   * so the screen does not read out every 64 KB step. With a known total a new bucket starts
+   * every 10% (0..10, 100% = 10); without a total the bucket advances once per decimal megabyte
+   * (0..64, the APK cap). A negative count counts as 0. The UI updates the live region's
+   * contentDescription only when this value changes.
+   */
+  public static int announceBucket(long done, long total) {
+    long d = Math.max(0L, done);
+    if (isDeterminate(total)) {
+      int p = percent(d, total);
+      if (p < 0) p = 0;
+      return Math.min(10, p / 10);
+    }
+    long mb = d / 1_000_000L;
+    return (int) Math.max(0L, Math.min(64L, mb));
   }
 }

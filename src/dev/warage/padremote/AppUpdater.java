@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.32";
+  public static final String USER_AGENT = "PadRemote/0.1.33";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -608,7 +608,7 @@ public final class AppUpdater {
    * v0.1.1: true when {@code f} itself is a symbolic link (checked without following it).
    * {@link java.nio.file.Files#isSymbolicLink} is available from Android API 26 (minSdk 28).
    *
-   * <p>v0.1.31 audit (PadCTS v1.3.12 · NextStop v0.1.32 · PayCal v0.5.8 parity): fail-closed —
+   * <p>v0.1.31 audit (PadCTS v1.3.12 · NextStop v0.1.33 · PayCal v0.5.8 parity): fail-closed —
    * when the check itself throws (SecurityException, InvalidPathException and the like) the path
    * is treated as a link, so {@code storeVerifiedApk} / {@code downloadAttempt} /
    * {@code cleanupStaleApks} / {@code deletePartFileQuietly} refuse it instead of letting it
@@ -4841,6 +4841,21 @@ public final class AppUpdater {
    */
   public static String commitVerifiedPart(
       File dir, String fileName, String expectedShaHex, long expectedBytes) {
+    return commitVerifiedPart(dir, fileName, expectedShaHex, expectedBytes, null);
+  }
+
+  /**
+   * v0.1.33 (SmoothOS v0.5.5 parity): the same commit check, and when {@code actualShaOut} is a
+   * non-empty array its first slot receives the hex SHA-256 actually computed from the .part
+   * file (before a mismatched .part is deleted) — so the failed-download detail can show a short
+   * expected / actual SHA prefix line. {@code null} keeps the v0.1.10 behaviour.
+   */
+  public static String commitVerifiedPart(
+      File dir,
+      String fileName,
+      String expectedShaHex,
+      long expectedBytes,
+      String[] actualShaOut) {
     if (dir == null || !isSafeApkName(fileName) || !isSha256Hex(expectedShaHex)) return "bad_args";
     if (!updatesDirSafe(dir)) return "unsafe_dir";
     File tmp = new File(dir, fileName + ".part");
@@ -4860,6 +4875,9 @@ public final class AppUpdater {
       return "size_mismatch";
     }
     String actual = sha256File(tmp);
+    if (actualShaOut != null && actualShaOut.length > 0) {
+      actualShaOut[0] = actual == null ? "" : actual;
+    }
     if (actual == null || !actual.equalsIgnoreCase(expectedShaHex)) {
       deletePartFileQuietly(tmp);
       return "sha_mismatch";

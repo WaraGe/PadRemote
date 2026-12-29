@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.32 — accordion open.*/help.* preference whitelist, pure Java.
+// PadRemote v0.1.33 — accordion open.*/help.* preference whitelist, pure Java.
 package dev.warage.padremote;
 
 import java.util.ArrayList;

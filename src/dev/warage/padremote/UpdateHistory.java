@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.32 — update-check results (success/failure, time, elapsed ms, classified
+// PadRemote v0.1.33 — update-check results (success/failure, time, elapsed ms, classified
 // reason, token-masked text, full 400-char failure detail), the last five results, recent success
 // rate, 전체/성공/실패 filter chips with counts, per-failure next steps, the 16 s timeout-budget
 // label, collapsible history (3+ rows → newest one + 자세히 보기/접기), the failure-detail dialog
@@ -58,7 +58,7 @@ import java.util.regex.Pattern;
  *       put a header line (version · {@link #filterStateLine(String, List)} · {@link
  *       #summaryLine(List)}) above the report; {@link #shareFallbackMessage(boolean)} is the
  *       unified {@code 공유 앱이 없어 복사했습니다} toast.</li>
- *   <li>v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.32 · PadCTS v1.3.11 parity): {@link Record#detail}
+ *   <li>v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.33 · PadCTS v1.3.11 parity): {@link Record#detail}
  *       keeps the full, token-masked failure reason (JSON {@code "detail"}, up to {@link
  *       #MAX_DETAIL_CHARS} 400 chars) next to the 120-char card line; {@link #sanitizeDetail(String)}
  *       cleans and masks it (clean → mask → clip); {@link #collapsible(List)} / {@link
@@ -71,7 +71,7 @@ import java.util.regex.Pattern;
  *       #cancelDoneLine(long)}, {@link #cancelTooLateLine()} and {@link #cancelElapsedText(long)}
  *       freeze the canceling state and report the cancel outcome; {@link #MAX_RAW_CHARS} is 8,192
  *       so five worst-case records still round-trip.</li>
- *   <li>v0.1.32 (PadCTS v1.3.14 · PadGuard v0.3.7 · PayCal v0.5.9 cross-patch): {@link
+ *   <li>v0.1.33 (PadCTS v1.3.14 · PadGuard v0.3.7 · PayCal v0.5.9 cross-patch): {@link
  *       #maskTokens(String)} normalises an already GitHub-masked header value ({@code
  *       Authorization: Bearer ghp_***}) to one {@code Bearer ***} instead of double-masking it to
  *       {@code Bearer ******} (idempotent); {@link #lastDownloadLine(String, String, String,
@@ -226,7 +226,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.32 parity): the full failure reason for the detail
+   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.33 parity): the full failure reason for the detail
    * dialog — the same cleaning as {@link #sanitizeError(String)} (ANSI/control/FORMAT removed,
    * whitespace folded, lone surrogates dropped) and the same token masking ({@link
    * #maskTokens(String)}), capped at {@link #MAX_DETAIL_CHARS} (400, surrogate safe). Never null.
@@ -271,7 +271,7 @@ public final class UpdateHistory {
    * diagnostics. An already-masked {@code ***} is re-masked to the same shape (idempotent).
    */
   /**
-   * v0.1.32 (PadCTS v1.3.14 · PayCal v0.5.9 · PadGuard v0.3.7 cross-patch): the GitHub-token rule
+   * v0.1.33 (PadCTS v1.3.14 · PayCal v0.5.9 · PadGuard v0.3.7 cross-patch): the GitHub-token rule
    * masks {@code ghp_…} first to {@code ghp_***}; this header rule then saw only {@code ghp_} as
    * the value and masked the trailing stars again, producing {@code Authorization: Bearer ******}.
    * Now a prefix+stars value ({@code ghp_***}) or a run of stars ({@code ******}) is consumed as
@@ -284,7 +284,7 @@ public final class UpdateHistory {
               + "(?:[A-Za-z0-9._~+/=-]+\\*{3,}|[A-Za-z0-9._~+/=-]{1,}|\\*{3,})");
   /**
    * A bare "Bearer <token>" anywhere in the text (an already-masked "Bearer ***" is left as is).
-   * v0.1.32: a prefix+stars value ({@code ghp_***}) and several stars ({@code ******}) collapse to
+   * v0.1.33: a prefix+stars value ({@code ghp_***}) and several stars ({@code ******}) collapse to
    * one {@code Bearer ***} (same double-mask normalisation as {@link #AUTH_HEADER}).
    */
   private static final Pattern BEARER =
@@ -584,7 +584,7 @@ public final class UpdateHistory {
   // ---------------------------------------------------------------- v0.1.31 collapse · detail · cancel
 
   /**
-   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.32 · PadCTS v1.3.11 parity): true when the shown
+   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.33 · PadCTS v1.3.11 parity): true when the shown
    * history has at least {@link #MIN_COLLAPSE_RECORDS} (3) valid records and can be collapsed to
    * the newest one. Null lists and null records are skipped.
    */
@@ -966,8 +966,8 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.32 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): one download-history row — {@code
-   * 성공 · 12-29 21:40 · 275 ms · PadRemote-0.1.32.apk}, {@code 취소 · 12-29 21:40 · 124 ms},
+   * v0.1.33 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): one download-history row — {@code
+   * 성공 · 12-29 21:40 · 275 ms · PadRemote-0.1.33.apk}, {@code 취소 · 12-29 21:40 · 124 ms},
    * {@code 실패 · 12-29 21:40 · 1,003 ms · 저장 공간 부족} or {@code 실패 · 12-29 21:40 · HTTP 503}.
    * The token-masked detail is classified with {@link #reasonLabel(String)} (raw text when no
    * class matches); an empty time yields "". Never null.
@@ -1033,7 +1033,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.32 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): the same report with the last three
+   * v0.1.33 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): the same report with the last three
    * structured download records ({@link DownloadHistory}) under their own heading ({@code 다운로드
    * 기록 (최근 3건):}) right after the {@code 다운로드 취소} line. A null or empty list adds
    * nothing (identical to the 6-argument report); the whole report stays capped at {@link
@@ -1079,7 +1079,7 @@ public final class UpdateHistory {
     if (!cancelText.isEmpty()) {
       out.append('\n').append(Lang.t("update_diag_cancel")).append(": ").append(cancelText);
     }
-    // v0.1.32: the recent structured download records (heading + up to three bullet lines).
+    // v0.1.33: the recent structured download records (heading + up to three bullet lines).
     List<String> downloadLines = DownloadHistory.reportLines(downloads);
     for (String dlLine : downloadLines) {
       String cleanDl = cleanLine(dlLine);
