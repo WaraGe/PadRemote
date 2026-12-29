@@ -2,6 +2,56 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.32) — 진행률 불변 스냅샷 · 가로 진행 막대 · 다운로드 기록 3건 · Bearer 이중 마스킹 정규화 · 심층 감사 (42번째 릴리스)
+
+**업데이트 다운로드가 화면 재생성 뒤에도 끊기지 않습니다 — 마지막 퍼센트와 재시도 번호를 `UpdateCenter`의 불변 스냅샷(`DownloadProgress`)에 두어 재생성된 화면이 이어 받아 표시하고, UPDATE 카드에 단색 가로 진행 막대(`Views.SolidBar`, `UpdateProgress.barState`, 0% 그라데이션 · 총량 미정 시 indeterminate · 취소/완료/실패 시 숨김)를 그리는 릴리스입니다.** 최근 다운로드 결과(성공·취소·실패 — 시각·소요 `ms`·파일·사유, 취소는 취소 소요 ms) 3건을 `DownloadHistory`에 구조화해 카드의 `다운로드 기록 (최근 3건)` 줄 · 개수 확인 `[기록 비우기]` · 진단 보고서/공유 블록으로 보여 주며, `Authorization: Bearer ghp_…`가 `Bearer ******`로 이중 마스킹되던 것을 `Bearer ***`로 정규화합니다. 4개 권한 · 기존 서명키(v3-only) · `/api/*` 계약 · 순수 `#FFFFFF`/`#000000` 단색 배경 · 불투명 알약 없는 반투명 크리스탈 유리 하단바는 그대로입니다.
+
+- 기준: `v0.1.31` (`c611d48` / 문서 `c57301c`, `versionCode 41`, JVM 9,231체크 · Python 412테스트) 위에 그대로 덮어쓰기 업데이트됩니다.
+- 버전: `versionName="0.1.32"` · `versionCode="42"` (versionCode 42) · `RemoteProtocol.VERSION 0.1.32` · User-Agent `PadRemote/0.1.32`
+- 서명: 기존 `/workspace/padremote-keystore/padremote-release.jks` (RSA 2048, v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`)
+- 권한: 정확히 4개(`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) — 추가 0, `CAMERA` 없음
+- APK: `PadRemote-0.1.32.apk` · 999,756 bytes (999.76 KB = 1.00 MB) · SHA-256 `a280fc185be1a896cc34c0994888f558fb9c239559ac6fe7d2b372222c055dc`
+- PC 서버 zip: `PadRemote-pc-server.zip` · 233,101 bytes (233.10 KB = 0.23 MB) · SHA-256 `fcadfb531685d9db984eb0cb3b342af1b43503b2ca738576088389df90725588`
+- 릴리스: https://github.com/WaraGe/PadRemote/releases/tag/v0.1.32
+
+### 1) 진행률 불변 스냅샷 · 가로 진행 막대 (`UpdateProgress` · `UpdateCenter` · `Views` · `MainActivity`)
+
+- **`UpdateCenter.DownloadProgress` 불변 스냅샷**: `done` · `total` · `retry` · `retryMax`을 하나의 불변 객체로 묶어 `volatile` 참조를 교체합니다(`resetDownloadProgress` · `noteDownloadProgress` · `noteDownloadRetry` · `downloadProgressText` · `downloadProgressBarState` · `setDownloadProgressCallbacks`). 워커가 진행/재시도를 기록하고 화면이 재생성되면 `adoptDownload` 뒤 새 화면이 리스너를 다시 등록하고 스냅샷을 복원해 진행률·재시도 번호를 이어 표시합니다.
+- **`UpdateProgress` 순수 Java**: `BAR_INDETERMINATE = -1` · `BAR_HIDDEN = -2` · `isDeterminate` · `percent` · `barState(active, canceling, done, total)` · `progressLine(canceling, retry, totalRetries, done, total)`(취소 중 `취소하는 중…`, 재시도 `다시 시도 r/n · `, 십진 MB) · `elapsedMs`(단조 시계, 1 ms 올림, 600,000 ms 상한, 랩어라운드 안전).
+- **`Views.SolidBar`**: 8 dp(`UPDATE_BAR_DP`) 둥근 막대 — `op_slider_track` 트랙 + `op_primary` 채움 단색 두 개뿐(0% 그라데이션, `Gradient`/`Shader` 없음), level 0..10000. UPDATE 카드가 `barState`대로 확정 0..100 / indeterminate / 미표시(취소·완료·실패)를 그리고 `applyUpdateProgressBar()`로 제자리 갱신, `IMPORTANT_FOR_ACCESSIBILITY_NO`.
+
+### 2) 다운로드 기록 3건 (`DownloadHistory` · `UpdateCenter` · `UpdateHistory` · `MainActivity`)
+
+- **`DownloadHistory`**: `MAX_RECORDS = 3` · `MAX_RAW_CHARS = 4096` · `MAX_FILE_CHARS = 80` · `MAX_DETAIL_CHARS = 200` · `MAX_ELAPSED_MS = 600,000` · `MAX_TIME_MS = UpdateHistory.MAX_AT_MS`. `Record`(result `ok`/`canceled`/`space`/`sha`/`failed` · atMs · elapsedMs · file · detail), `resultCode`, `append`(최신 3건 압축 JSON, 0이면 `ms` 생략, 4096자 초과 시 오래된 기록부터 제거), `parse`(비배열·타입 오류·소수/먼 미래 at·잘못된 ms 방어), `line`(`성공 · 12-29 21:40 · 275 ms · PadRemote-0.1.32.apk` / `취소 · 12-29 21:40 · 124 ms` / `실패 · … · 저장 공간 부족` / `실패 · … · HTTP 503`), `reportLines`.
+- **`UpdateCenter`**: `KEY_DOWNLOAD_HISTORY = "download_history"`, `downloadHistory`, `clearDownloadHistory`, `recordDownloadOutcome`(워커에서 `deliver()` 전에 1회 기록). 워커 append와 clear 모두 `DOWNLOAD_HISTORY_LOCK`으로 직렬화. 취소 기록의 `elapsedMs`는 취소 탭 → 워커 중지의 단조 시계 소요 ms, 성공·실패는 전체 다운로드 시간.
+- **`UpdateHistory.lastDownloadLine`** + **`diagnosticText` 7인자**(`다운로드 기록 (최근 N건):` 블록, null/빈 목록이면 6인자와 동일). `MainActivity.updateDiagnosticText`가 다운로드 기록을 넘겨 [진단 복사]/[진단 공유] 본문에 포함.
+- **UPDATE 카드 UI**: `다운로드 기록 (최근 3건)` 캡션 + `• ` 줄 + `[기록 비우기]`(개수 확인 공용 `showGlassDialog`, `update_dl_history_clear_a11y`, `다운로드 기록을 비웠어요`). 받아 둔 APK·확인 기록은 그대로.
+
+### 3) 교차 패치 (PadCTS v1.3.14 · PadGuard v0.3.7 · PayCal v0.5.9 · SmoothOS v0.5.4)
+
+- **`UpdateHistory.maskTokens` 이중 마스킹 정규화**: `Authorization: Bearer ghp_…` → `Bearer ******`를 `Authorization: Bearer ***` / `Bearer ***` 하나로 정규화(멱등, `github_pat_`·Proxy-Authorization 포함).
+- **`Views.MinHeightRow` 48/56 dp 아코디언 헤더 전체 터치 유지** · 실제 GitHub 302 `Location`(~951자) `isAllowedDownloadUrl`·`DOWNLOAD_URL_MAX = 2048` 통과 유지.
+- Lang 키 10개 추가(6개 언어): `update_download_retry_prefix`, `update_last_dl_ok`, `update_last_dl_canceled`, `update_last_dl_space`, `update_last_dl_failed`, `update_dl_history_title`, `update_dl_history_clear_a11y`, `update_dl_history_clear_title`, `update_dl_history_clear_body`, `update_dl_history_cleared_toast`.
+
+### 4) 심층 감사 — 발견·수정
+
+1. **취소 소요 ms를 결과 게시(`deliver`) 뒤에 기록하던 경합** (`UpdateCenter`) → 취소 경과·다운로드 기록·스냅샷 초기화를 `deliver()` 전에 수행.
+2. **취소 요청과 완료 경합으로 `downloadCanceling`이 남음** (`cancelDownload` · `deliver`) → `CANCEL_LOCK` 안에서 재확인(`cancelLocked`) · 같은 잠금에서 플래그 정리 + `DOWNLOAD.complete()`.
+3. **다운로드 기록 read-modify-write 경합** → `DOWNLOAD_HISTORY_LOCK`(append·clear).
+4. **재생성 뒤 진행률·재시도 콜백 단절** → 불변 스냅샷 + `setDownloadProgressCallbacks` 재등록 + `activeProgress`/`activeRetry` 전달.
+5. **`Bearer ******` 이중 마스킹** → `AUTH_HEADER`·`BEARER` 정규화.
+6. **다운로드 기록 JSON 변조 방어** → 타입/범위/길이 거부, 80/200자 서로게이트 안전, 저장·읽기 양쪽 토큰 마스킹.
+7. **진행률 문구·경과 계산** → 재시도 번호 보정, 바이트 0일 때 빈 문자열, `elapsedMs` 1 ms 올림·상한·랩어라운드.
+8. **접근성·레이아웃 예산** → 막대 TalkBack 제외 · 개수 TalkBack · 360 dp × 1.15× 예산 · 십진 단위만.
+9. **값 갱신 가드** → `BAR_HIDDEN`이면 `GONE`, indeterminate 전환 시에만 `setIndeterminate`, 같으면 `setProgress` 생략, 큐 거부 시 스냅샷·콜백 초기화.
+
+### 5) 버전·문서·검증
+
+- `RemoteProtocol.VERSION 0.1.32`, `AppUpdater.USER_AGENT PadRemote/0.1.32`, manifest `versionCode 42`/`versionName 0.1.32`, `padremote_core.py VERSION 0.1.32`, `sw.js` 캐시 `padremote-v0.1.32`, `APP_VERSION 0.1.32`. 권한 4개·기존 서명키(v3-only) 유지.
+- 6개 언어 README · `pc-server/README.md`(`## v0.1.32 additions`) · `docs/releases/v0.1.32.md` · 이 항목. 신규 소스 `UpdateProgress.java` · `DownloadHistory.java`.
+- 테스트: JVM **9,520체크**(v0.1.31 9,231 대비 ++289) + Python **415테스트**(v0.1.31 412 대비 ++3) 전체 통과. `apksigner verify`: v3-only(인증서 SHA-256 `f6f996…19d2`), `zipalign -c 4` OK, `aapt dump badging`: versionCode 42 / versionName 0.1.32 / 권한 4개.
+- 라이브 `AppUpdater`(실제 GitHub): 릴리스 게시 직후 실측 기록.
+
 ## 변경점 (v0.1.31) — 확인 기록 접기/펼치기 · 실패 상세 다이얼로그 · 취소 중 상태 동결 · 아코디언 헤더 전체 터치 · 교차 패치 · 심층 감사 (41번째 릴리스)
 
 **확인 기록이 3건 이상이면 최신 1건만 보이고 `[자세히 보기]`/`[접기]`로 펼치며(공유 `ui` prefs `open.update_history` · `AccordionPrefs`, 재시작 보존), 실패 줄을 탭하면 토큰을 가린 원문 400자 사유·소요 `ms`·분류·다음 행동과 `[복사]`/`[닫기]`가 있는 공용 다이얼로그를 여는 릴리스입니다.** `[다운로드 취소]`를 누르면 결과가 올 때까지 `취소하는 중…`으로 동결되고(늦은 진행률/재시도 콜백 무시, 재생성 시 복원), 취소가 늦으면 설치 화면을 자동으로 열지 않습니다. 아코디언 헤더는 셰브론·그 주변/하단까지 헤더 행 전체(48/56 dp)를 탭하면 펼쳐집니다. 4개 권한·기존 서명키(v3-only)·`/api/*` 계약·순수 `#FFFFFF`/`#000000` 단색 배경·불투명 알약 없는 반투명 크리스탈 유리 하단바는 그대로입니다.

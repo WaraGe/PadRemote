@@ -905,6 +905,8 @@ final class Views {
   static final int GLASS_THUMB_DP = 26;
   /** Rounded slider track thickness in dp. */
   static final int GLASS_TRACK_DP = 8;
+  /** v0.1.32: thickness of the UPDATE card's horizontal progress bar (solid track + fill). */
+  static final int UPDATE_BAR_DP = 8;
 
   /**
    * Styles a SeekBar as a crisp glass slider in both themes: a round accent-glass thumb with a
@@ -994,6 +996,89 @@ final class Views {
       float r = GlassSliderTrack.radius(boundsH, height);
       canvas.drawRoundRect(b.left, top, b.right, bottom, r, r, trackPaint);
       float right = GlassSliderTrack.fillRight(b.left, b.right, level, boundsH, height);
+      if (right > b.left) {
+        canvas.drawRoundRect(b.left, top, right, bottom, r, r, fillPaint);
+      }
+    }
+
+    @Override
+    public void setAlpha(int alpha) {
+      trackPaint.setAlpha(alpha);
+      fillPaint.setAlpha(alpha);
+      invalidateSelf();
+    }
+
+    @Override
+    public int getAlpha() {
+      return fillPaint.getAlpha();
+    }
+
+    @Override
+    public void setColorFilter(ColorFilter cf) {
+      trackPaint.setColorFilter(cf);
+      fillPaint.setColorFilter(cf);
+      invalidateSelf();
+    }
+
+    @Override
+    public int getOpacity() {
+      return PixelFormat.TRANSLUCENT;
+    }
+  }
+
+  /**
+   * v0.1.32 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): solid horizontal progress bar drawable
+   * for the UPDATE card — a single-colour rounded track (op_slider_track) and a single-colour
+   * rounded fill (op_primary), 0% gradient and no blur. The bar's level (0..10000 from
+   * ProgressBar.setProgress(0..100)) decides the fill width; the indeterminate animation and the
+   * GONE state are driven by {@link UpdateProgress#barState}. Never paints a gradient.
+   */
+  static final class SolidBar extends Drawable {
+    private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final int height;
+    private int level;
+
+    SolidBar(Context c) {
+      height = Math.max(2, dp(c, UPDATE_BAR_DP));
+      trackPaint.setColor(color(c, R.color.op_slider_track));
+      fillPaint.setColor(color(c, R.color.op_primary));
+      trackPaint.setStyle(Paint.Style.FILL);
+      fillPaint.setStyle(Paint.Style.FILL);
+    }
+
+    @Override
+    public int getIntrinsicHeight() {
+      return height;
+    }
+
+    @Override
+    public int getIntrinsicWidth() {
+      return -1;
+    }
+
+    @Override
+    protected boolean onLevelChange(int lv) {
+      if (lv != level) {
+        level = lv;
+        invalidateSelf();
+        return true;
+      }
+      return false;
+    }
+
+    @Override
+    public void draw(Canvas canvas) {
+      Rect b = getBounds();
+      if (b.width() <= 0 || b.height() <= 0) return;
+      float cy = (b.top + b.bottom) * 0.5f;
+      float t = Math.min(height, b.height());
+      float top = cy - t * 0.5f;
+      float bottom = top + t;
+      float r = t * 0.5f;
+      canvas.drawRoundRect(b.left, top, b.right, bottom, r, r, trackPaint);
+      int lv = Math.max(0, Math.min(10000, getLevel()));
+      float right = b.left + (b.right - b.left) * lv / 10000f;
       if (right > b.left) {
         canvas.drawRoundRect(b.left, top, right, bottom, r, r, fillPaint);
       }

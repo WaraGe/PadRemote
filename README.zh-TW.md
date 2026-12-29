@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 最新版本：**v0.1.31**（`versionCode 41`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.31.apk`、`PadRemote-0.1.31.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.1.32**（`versionCode 42`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.32.apk`、`PadRemote-0.1.32.apk.sha256`、`PadRemote-pc-server.zip`
 - 簽署憑證指紋（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，僅 v3）
-- v0.1.31 變更：**檢查記錄摺疊/展開（`[자세히 보기]`/`[접기]`，3 筆以上只顯示最新 1 筆 · `open.update_history`） · 點按失敗列開啟詳情對話框（代碼已遮罩的 400 字原因 · 耗時 `ms` · 分類 · 下一步 · `[복사]`） · 取消中狀態凍結（`취소하는 중…` · 忽略遲到的進度 · 遲到的取消不自動開啟安裝畫面） · 手風琴標題列整列（箭頭及其下方）都可點按** · 交叉修補（`AUTH_HEADER` `{1,}` · 空記錄渲染保留篩選 · `isSymlink` fail-closed） · 單調時鐘進度節流 · 深度審計 — [CHANGELOG.md](CHANGELOG.md) · 保留 6 位配對代碼輸入 · 同一 v3-only 簽章金鑰
+- v0.1.32 變更：**下載進度不可變快照（畫面重建後百分比與重試次數繼續顯示） · 橫向進度條（`Views.SolidBar` 單色 · 0% 漸層，總量未知時 indeterminate，取消/完成/失敗時隱藏） · 最近 3 筆下載記錄（成功 · 取消 · 失敗 — 時間 · 耗時 `ms` · 檔案 · 原因，含取消耗時 ms，`[기록 비우기]`，診斷分享區塊）** · 交叉修補（`Authorization: Bearer ghp_…` 雙重遮罩正規化為 `Bearer ***` · 手風琴標題維持整列 48/56 dp 點按） · 深度審計 — [CHANGELOG.md](CHANGELOG.md) · 保留 6 位配對代碼輸入 · 同一 v3-only 簽章金鑰
 
 </div>
 
@@ -30,7 +30,7 @@
 在 Safari 開啟 QR/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 加入主畫面**。
 
 ### 3) Android（OPD2515 等）
-安裝 `PadRemote-0.1.31.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
+安裝 `PadRemote-0.1.32.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
 
 ### 1. 觸控板
 <div align="left">
@@ -106,7 +106,7 @@
 |---|---|---|
 | Windows PC 伺服器 | `pc-server/` | 僅使用 Python 3.9+ 標準函式庫（零第三方套件）。透過 Win32 `ctypes` 實際控制滑鼠移動/點擊/捲動、鍵盤、音量與媒體鍵、剪貼簿讀寫、開啟 URL、螢幕鎖定/關閉/睡眠/重新啟動/關機。在主控台與設定頁面顯示 QR 碼與區網 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一鍵啟動。 |
 | iPhone 網頁應用程式（PWA） | `pc-server/web/` | 直接由 PC 伺服器提供。含 `manifest.webmanifest`、iOS 加入主畫面、三個分頁（觸控板 · 媒體/傳送 · 連線/設定）、純中性淺色/深色。 |
-| Android 平板應用程式 | `src/` → `PadRemote-0.1.31.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
+| Android 平板應用程式 | `src/` → `PadRemote-0.1.32.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
 
 ## PC 伺服器 API（皆需 `X-PadRemote-Token` 標頭）
 

@@ -62,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.31 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.32 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -133,6 +133,8 @@ public final class MainActivity extends Activity {
   // v0.1.10: streaming download progress text + one-tap retry of the last failed download.
   private String updateProgressText = "";
   private TextView updateProgressView;
+  /** v0.1.32: the UPDATE card's solid horizontal progress bar (driven by UpdateProgress.barState). */
+  private ProgressBar updateProgressBarView;
   private AppUpdater.ReleaseInfo updateRetryRelease;
   private String updateRetryVersion = "";
   // v0.1.10: the release currently being downloaded, so a failure can offer 다시 시도.
@@ -448,6 +450,12 @@ public final class MainActivity extends Activity {
         updateBusy = false;
         updateCancelRequested = false;
         updateBusyText = "";
+      } else {
+        // v0.1.32: the recreated screen takes over the throttled progress / retry callbacks of
+        // the in-flight worker and reads the immutable snapshot, so the percentage and retry
+        // number continue instead of freezing at the recreated state.
+        UpdateCenter.setDownloadProgressCallbacks(updateProgressCallback(), updateRetryCallback());
+        updateProgressText = UpdateCenter.downloadProgressText();
       }
     } else if (UpdateCenter.isCheckInFlight()) {
       updateChecking = true;
@@ -2287,6 +2295,7 @@ public final class MainActivity extends Activity {
     connLastConnectedView = null;
     tokenPreviewView = null;
     updateProgressView = null;
+    updateProgressBarView = null;
     updateBusyView = null;
     profileSummaryView = null;
 
@@ -5852,12 +5861,45 @@ public final class MainActivity extends Activity {
           updateBusyText == null || updateBusyText.isEmpty() ? Lang.t("update_checking") : updateBusyText;
       if (histCancelingDownload) busyShown = UpdateHistory.cancelLine();
       addBusyRow(card, busyShown);
+      // v0.1.32: the progress line comes from UpdateCenter's immutable snapshot (last percent,
+      // retry number) so a recreated screen continues where the download is instead of freezing.
+      if (updateBusy && !histCancelingDownload) {
+        updateProgressText = UpdateCenter.downloadProgressText();
+      }
       if (updateBusy
           && !histCancelingDownload
           && updateProgressText != null
           && !updateProgressText.isEmpty()) {
         // v0.1.10: "다운로드 중 42% · 0.4 / 1.0 MB" (indeterminate "0.4 MB" when Content-Length is unknown).
         updateProgressView = Views.caption(card, Lang.f("update_download_progress", updateProgressText));
+      }
+      if (updateBusy && !histCancelingDownload && UpdateCenter.isDownloadInFlight()) {
+        // v0.1.32 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): solid horizontal progress bar
+        // (single colour track + fill, 0% gradient) driven by UpdateProgress.barState —
+        // determinate 0..100 with a known total, indeterminate while the total is unknown, and
+        // hidden on cancel / completion / failure.
+        int barState = UpdateCenter.downloadProgressBarState(true);
+        if (barState != UpdateProgress.BAR_HIDDEN) {
+          ProgressBar bar =
+              new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+          bar.setMax(100);
+          int accent = ink(R.color.op_primary);
+          bar.setProgressTintList(ColorStateList.valueOf(accent));
+          bar.setIndeterminateTintList(ColorStateList.valueOf(accent));
+          bar.setProgressDrawable(new Views.SolidBar(this));
+          bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+          if (barState == UpdateProgress.BAR_INDETERMINATE) {
+            bar.setIndeterminate(true);
+          } else {
+            bar.setIndeterminate(false);
+            bar.setProgress(barState);
+          }
+          LinearLayout.LayoutParams barLp =
+              new LinearLayout.LayoutParams(-1, Views.dp(this, Views.UPDATE_BAR_DP));
+          barLp.setMargins(0, Views.dp(this, UiSpec.ONE), 0, 0);
+          card.addView(bar, barLp);
+          updateProgressBarView = bar;
+        }
       }
       if (updateBusy && UpdateCenter.isDownloadInFlight()) {
         // v0.1.30: [다운로드 취소] interrupts the download worker thread — the retry pause wakes at
@@ -6054,6 +6096,23 @@ public final class MainActivity extends Activity {
       shareDiag.setContentDescription(Lang.t("update_diag_share_a11y"));
     }
 
+    // v0.1.32 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): the last three download outcomes
+    // (success · canceled · failed — time · elapsed ms · file · reason) with their own
+    // [기록 비우기]; the pending APK and the check history stay untouched.
+    List<DownloadHistory.Record> downloadHistory = UpdateCenter.downloadHistory(this);
+    if (!downloadHistory.isEmpty()) {
+      Views.caption(card, Lang.f("update_dl_history_title", downloadHistory.size()));
+      for (DownloadHistory.Record dlRec : downloadHistory) {
+        if (dlRec == null) continue;
+        Views.caption(card, "\u2022 " + DownloadHistory.line(dlRec, formatCheckTime(dlRec.atMs)));
+      }
+      LinearLayout dlRow = Views.actions(card);
+      Button clearDlBtn =
+          Views.button(dlRow, Lang.t("update_history_clear_btn"), this::confirmClearDownloadHistory);
+      clearDlBtn.setContentDescription(
+          Lang.f("update_dl_history_clear_a11y", downloadHistory.size()));
+    }
+
     // v0.1.20 (PadCTS v1.3.0 parity): latest release-notes summary (AppUpdater.summarizeLine) and
     // the APK asset size in decimal KB/MB/GB — only while a newer release is actually known.
     // v0.1.21 (PadCTS v1.3.2 cross-patch): long release notes collapse to the one-line summary
@@ -6245,7 +6304,8 @@ public final class MainActivity extends Activity {
         UpdateCenter.lastCheckOk(this),
         UpdateCenter.lastSuccessMs(this),
         UpdateCenter.checkHistory(this),
-        UpdateHistory.cancelElapsedText(UpdateCenter.lastCancelMs(this)));
+        UpdateHistory.cancelElapsedText(UpdateCenter.lastCancelMs(this)),
+        UpdateCenter.downloadHistory(this));
   }
 
   /** v0.1.30: [진단 복사] — copies the update-check diagnostics; a failed copy shows the failure toast. */
@@ -6352,6 +6412,23 @@ public final class MainActivity extends Activity {
           UpdateCenter.clearCheckHistory(this);
           clearHistoryOpenPref();
           toast(Lang.t("update_history_cleared_toast"));
+          render();
+        },
+        null,
+        false);
+  }
+
+  private void confirmClearDownloadHistory() {
+    final int count = UpdateCenter.downloadHistory(this).size();
+    if (count <= 0) return;
+    showGlassDialog(
+        Lang.t("update_dl_history_clear_title"),
+        Lang.f("update_dl_history_clear_body", count),
+        Lang.t("update_history_clear_ok"),
+        Lang.t("power_cancel"),
+        () -> {
+          UpdateCenter.clearDownloadHistory(this);
+          toast(Lang.t("update_dl_history_cleared_toast"));
           render();
         },
         null,
@@ -6624,22 +6701,77 @@ public final class MainActivity extends Activity {
         release,
         release.version,
         this::handleUpdateDownloadResult,
-        (done, total) -> {
-          // v0.1.31: after [다운로드 취소] a late progress callback must not overwrite the frozen
-          // "취소하는 중…" state (the percentage stays frozen until the result arrives).
-          if (!alive() || updateCancelRequested || UpdateCenter.isDownloadCancelling()) return;
-          updateProgressText = AppUpdater.progressText(done, total);
-          if (updateProgressView != null) {
-            updateProgressView.setText(Lang.f("update_download_progress", updateProgressText));
-          }
-        },
-        (retry, totalRetries) -> {
-          // v0.1.31: a retry line must not overwrite "취소하는 중…" either.
-          if (!alive() || updateCancelRequested || UpdateCenter.isDownloadCancelling()) return;
-          // v0.1.30: "다시 시도 1/2" goes into the busy line while the retry pause runs.
-          updateBusyText = Lang.f("update_download_retry", retry, totalRetries);
-          if (updateBusyView != null) updateBusyView.setText(updateBusyText);
-        });
+        updateProgressCallback(),
+        updateRetryCallback());
+  }
+
+  /**
+   * v0.1.32: throttled download progress listener — reads the immutable UpdateCenter snapshot
+   * (UpdateProgress.progressLine over AppUpdater.progressText(done, total) and the retry prefix)
+   * so a recreated screen continues the same percentage. Late callbacks after [다운로드 취소]
+   * are ignored (v0.1.31 freeze).
+   */
+  private UpdateCenter.ProgressCallback updateProgressCallback() {
+    return (done, total) -> {
+      // v0.1.31: after [다운로드 취소] a late progress callback must not overwrite the frozen
+      // "취소하는 중…" state (the percentage stays frozen until the result arrives).
+      if (!alive() || updateCancelRequested || UpdateCenter.isDownloadCancelling()) return;
+      updateProgressText = UpdateCenter.downloadProgressText();
+      if (updateProgressView != null && updateProgressText != null) {
+        if (updateProgressText.isEmpty()) {
+          updateProgressView.setText("");
+          updateProgressView.setVisibility(View.GONE);
+        } else {
+          updateProgressView.setVisibility(View.VISIBLE);
+          updateProgressView.setText(Lang.f("update_download_progress", updateProgressText));
+        }
+      }
+      applyUpdateProgressBar();
+    };
+  }
+
+  /** v0.1.32: retry notice listener — the snapshot already carries retry/retryMax ("다시 시도 1/2"). */
+  private UpdateCenter.RetryCallback updateRetryCallback() {
+    return (retry, totalRetries) -> {
+      // v0.1.31: a retry line must not overwrite "취소하는 중…" either.
+      if (!alive() || updateCancelRequested || UpdateCenter.isDownloadCancelling()) return;
+      // v0.1.30: "다시 시도 1/2" goes into the busy line while the retry pause runs.
+      updateBusyText = Lang.f("update_download_retry", retry, totalRetries);
+      if (updateBusyView != null) updateBusyView.setText(updateBusyText);
+      updateProgressText = UpdateCenter.downloadProgressText();
+      if (updateProgressView != null && updateProgressText != null) {
+        if (updateProgressText.isEmpty()) {
+          updateProgressView.setText("");
+          updateProgressView.setVisibility(View.GONE);
+        } else {
+          updateProgressView.setVisibility(View.VISIBLE);
+          updateProgressView.setText(Lang.f("update_download_progress", updateProgressText));
+        }
+      }
+      applyUpdateProgressBar();
+    };
+  }
+
+  /**
+   * v0.1.32: updates the UPDATE card's horizontal progress bar in place from UpdateCenter's
+   * snapshot — determinate 0..100, indeterminate while the total is unknown, GONE when idle or
+   * canceling (UpdateProgress.barState). No-op when the card is not showing the bar.
+   */
+  private void applyUpdateProgressBar() {
+    final ProgressBar bar = updateProgressBarView;
+    if (bar == null) return;
+    int state = UpdateCenter.downloadProgressBarState(updateBusy && UpdateCenter.isDownloadInFlight());
+    if (state == UpdateProgress.BAR_HIDDEN) {
+      bar.setVisibility(View.GONE);
+      return;
+    }
+    bar.setVisibility(View.VISIBLE);
+    if (state == UpdateProgress.BAR_INDETERMINATE) {
+      if (!bar.isIndeterminate()) bar.setIndeterminate(true);
+    } else {
+      if (bar.isIndeterminate()) bar.setIndeterminate(false);
+      if (bar.getProgress() != state) bar.setProgress(state);
+    }
   }
 
   /**

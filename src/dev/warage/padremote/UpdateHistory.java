@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.31 — update-check results (success/failure, time, elapsed ms, classified
+// PadRemote v0.1.32 — update-check results (success/failure, time, elapsed ms, classified
 // reason, token-masked text, full 400-char failure detail), the last five results, recent success
 // rate, 전체/성공/실패 filter chips with counts, per-failure next steps, the 16 s timeout-budget
 // label, collapsible history (3+ rows → newest one + 자세히 보기/접기), the failure-detail dialog
@@ -71,6 +71,13 @@ import java.util.regex.Pattern;
  *       #cancelDoneLine(long)}, {@link #cancelTooLateLine()} and {@link #cancelElapsedText(long)}
  *       freeze the canceling state and report the cancel outcome; {@link #MAX_RAW_CHARS} is 8,192
  *       so five worst-case records still round-trip.</li>
+ *   <li>v0.1.32 (PadCTS v1.3.14 · PadGuard v0.3.7 · PayCal v0.5.9 cross-patch): {@link
+ *       #maskTokens(String)} normalises an already GitHub-masked header value ({@code
+ *       Authorization: Bearer ghp_***}) to one {@code Bearer ***} instead of double-masking it to
+ *       {@code Bearer ******} (idempotent); {@link #lastDownloadLine(String, String, String,
+ *       String)} formats one download-history row; {@link #diagnosticText(String, long, boolean,
+ *       long, List, String, java.util.List)} adds the last three structured download records
+ *       ({@link DownloadHistory}) to the diagnostics report and share body.</li>
  * </ul>
  */
 public final class UpdateHistory {
@@ -263,13 +270,28 @@ public final class UpdateHistory {
    * or {@code X-Auth-Token: z} slipped past the mask and reached the card, detail dialog and
    * diagnostics. An already-masked {@code ***} is re-masked to the same shape (idempotent).
    */
+  /**
+   * v0.1.32 (PadCTS v1.3.14 · PayCal v0.5.9 · PadGuard v0.3.7 cross-patch): the GitHub-token rule
+   * masks {@code ghp_…} first to {@code ghp_***}; this header rule then saw only {@code ghp_} as
+   * the value and masked the trailing stars again, producing {@code Authorization: Bearer ******}.
+   * Now a prefix+stars value ({@code ghp_***}) or a run of stars ({@code ******}) is consumed as
+   * one value and normalised to the single canonical {@code Bearer ***}.
+   */
   private static final Pattern AUTH_HEADER =
       Pattern.compile(
           "(?i)\\b((?:proxy-)?authorization\\s*[:=]\\s*|(?:x-api-key|x-auth-token)\\s*[:=]\\s*)"
-              + "(?:(bearer|token|basic)\\s+)?(?:[A-Za-z0-9._~+/=-]{1,}|\\*{3})");
-  /** A bare "Bearer <token>" anywhere in the text (an already-masked "Bearer ***" is left as is). */
+              + "(?:(bearer|token|basic)\\s+)?"
+              + "(?:[A-Za-z0-9._~+/=-]+\\*{3,}|[A-Za-z0-9._~+/=-]{1,}|\\*{3,})");
+  /**
+   * A bare "Bearer <token>" anywhere in the text (an already-masked "Bearer ***" is left as is).
+   * v0.1.32: a prefix+stars value ({@code ghp_***}) and several stars ({@code ******}) collapse to
+   * one {@code Bearer ***} (same double-mask normalisation as {@link #AUTH_HEADER}).
+   */
   private static final Pattern BEARER =
-      Pattern.compile("(?i)\\b(bearer)\\s+(?:[A-Za-z0-9._~+/=-]{8,}|\\*{3})");
+      Pattern.compile(
+          "(?i)\\b(bearer)\\s+"
+              + "(?:[A-Za-z0-9._~+/=-]{8,}\\*{3,}|[A-Za-z0-9._~+/=-]{8,}"
+              + "|[A-Za-z0-9._~+/=-]+\\*{3,}|\\*{3,})");
   /** Credentials inside a URL: https://user:pass@host → https://***@host. */
   private static final Pattern URL_USERINFO =
       Pattern.compile("(?i)\\b(https?://)[^/\\s:@]+:[^/\\s@]+@");
@@ -943,6 +965,30 @@ public final class UpdateHistory {
     }
   }
 
+  /**
+   * v0.1.32 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): one download-history row — {@code
+   * 성공 · 12-29 21:40 · 275 ms · PadRemote-0.1.32.apk}, {@code 취소 · 12-29 21:40 · 124 ms},
+   * {@code 실패 · 12-29 21:40 · 1,003 ms · 저장 공간 부족} or {@code 실패 · 12-29 21:40 · HTTP 503}.
+   * The token-masked detail is classified with {@link #reasonLabel(String)} (raw text when no
+   * class matches); an empty time yields "". Never null.
+   */
+  public static String lastDownloadLine(
+      String result, String fileName, String detail, String timeText) {
+    String r = result == null ? "" : result.trim().toLowerCase(Locale.ROOT);
+    String time = cleanLine(timeText);
+    if (r.isEmpty() || time.isEmpty()) return "";
+    if ("ok".equals(r)) {
+      String file = sanitizeError(fileName);
+      return Lang.f("update_last_dl_ok", time, file.isEmpty() ? "?" : file);
+    }
+    if ("canceled".equals(r)) return Lang.f("update_last_dl_canceled", time);
+    if ("space".equals(r)) return Lang.f("update_last_dl_space", time);
+    if (!"sha".equals(r) && !"failed".equals(r)) return "";
+    String why = reasonLabel(sanitizeDetail(detail));
+    if (why.isEmpty()) why = Lang.t("update_error_unknown");
+    return Lang.f("update_last_dl_failed", time, why);
+  }
+
   /** Local date/time of a check stamp for the report ("2026-12-29 17:40"), or "" when invalid. */
   public static String formatTime(long ms) {
     long at = cleanAt(ms);
@@ -982,6 +1028,37 @@ public final class UpdateHistory {
       long lastSuccessMs,
       List<Record> records,
       String cancelElapsed) {
+    return buildDiagnosticText(
+        appVersion, lastCheckMs, lastCheckOk, lastSuccessMs, records, cancelElapsed, null);
+  }
+
+  /**
+   * v0.1.32 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): the same report with the last three
+   * structured download records ({@link DownloadHistory}) under their own heading ({@code 다운로드
+   * 기록 (최근 3건):}) right after the {@code 다운로드 취소} line. A null or empty list adds
+   * nothing (identical to the 6-argument report); the whole report stays capped at {@link
+   * #MAX_REPORT_CHARS}.
+   */
+  public static String diagnosticText(
+      String appVersion,
+      long lastCheckMs,
+      boolean lastCheckOk,
+      long lastSuccessMs,
+      List<Record> records,
+      String cancelElapsed,
+      List<DownloadHistory.Record> downloads) {
+    return buildDiagnosticText(
+        appVersion, lastCheckMs, lastCheckOk, lastSuccessMs, records, cancelElapsed, downloads);
+  }
+
+  private static String buildDiagnosticText(
+      String appVersion,
+      long lastCheckMs,
+      boolean lastCheckOk,
+      long lastSuccessMs,
+      List<Record> records,
+      String cancelElapsed,
+      List<DownloadHistory.Record> downloads) {
     StringBuilder out = new StringBuilder(256);
     out.append(Lang.t("update_diag_title"));
     String ver = cleanLine(appVersion);
@@ -1001,6 +1078,12 @@ public final class UpdateHistory {
     String cancelText = cleanLine(cancelElapsed);
     if (!cancelText.isEmpty()) {
       out.append('\n').append(Lang.t("update_diag_cancel")).append(": ").append(cancelText);
+    }
+    // v0.1.32: the recent structured download records (heading + up to three bullet lines).
+    List<String> downloadLines = DownloadHistory.reportLines(downloads);
+    for (String dlLine : downloadLines) {
+      String cleanDl = cleanLine(dlLine);
+      if (!cleanDl.isEmpty()) out.append('\n').append(cleanDl);
     }
     // v0.1.30 cross-patch: the counted check summary (chips + recent success rate) as one line.
     String checkSummary = historySummary(records);
@@ -1158,7 +1241,7 @@ public final class UpdateHistory {
   }
 
   /** An integral JSON number inside the sane time range, or -1 (booleans, strings, NaN/Infinity refused). */
-  private static long wholeNumber(Object v) {
+  static long wholeNumber(Object v) {
     if (v instanceof Long || v instanceof Integer || v instanceof Short || v instanceof Byte) {
       return ((Number) v).longValue();
     }
@@ -1216,7 +1299,7 @@ public final class UpdateHistory {
   }
 
   /** Minimal JSON string literal (only control / quote / backslash need escaping after sanitizeError). */
-  private static String jsonString(String s) {
+  static String jsonString(String s) {
     if (s == null) return "\"\"";
     StringBuilder b = new StringBuilder("\"");
     for (int i = 0; i < s.length(); i++) {

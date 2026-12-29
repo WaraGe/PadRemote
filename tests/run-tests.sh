@@ -28,6 +28,8 @@ mkdir -p build/test-classes
   src/dev/warage/padremote/UpdateCheck.java \
   src/dev/warage/padremote/AccordionPrefs.java \
   src/dev/warage/padremote/UpdateHistory.java \
+  src/dev/warage/padremote/UpdateProgress.java \
+  src/dev/warage/padremote/DownloadHistory.java \
   src/dev/warage/padremote/RemoteProtocol.java \
   src/dev/warage/padremote/PairingCode.java \
   src/dev/warage/padremote/RemoteLink.java \
