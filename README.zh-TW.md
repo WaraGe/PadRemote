@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 最新版本：**v0.1.25**（`versionCode 35`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.25.apk`、`PadRemote-0.1.25.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.1.26**（`versionCode 36`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.26.apk`、`PadRemote-0.1.26.apk.sha256`、`PadRemote-pc-server.zip`
 - 簽署憑證指紋（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，僅 v3）
-- v0.1.25 變更：**更新檢查記錄 [清除記錄] 按鈕（顯示數量的確認視窗）** · **失敗原因分類（離線·逾時·HTTP 403·安全連線失敗·回應格式錯誤·重新導向被阻擋，6 種語言）** · **startCheck 失敗路徑 prefs 寫入保護 · 清理錯誤提示文字** · **update_notes_version/update_sha_apk pref 清理 · 類型安全的 pref** · **PWA 對明文 http:// LAN 的 QR 掃描提示單獨顯示（保留 6 位代碼輸入）** — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.26 變更：**檢查記錄 [詳情]/[收起] 展開（遮蔽後的失敗原文·下一步）** · **失敗原因數量彙總一行 · 上次成功檢查時間** · **離線·HTTP 403·逾時的下一步提示** · **[複製診斷]/[分享診斷]（ACTION_SEND，失敗時回退到剪貼簿，不新增權限）** · **digest 僅接受 sha256: 或 64-hex · JSON 深度 64 · 規範 v 標籤解析器交叉補丁** — [CHANGELOG.md](CHANGELOG.md) · 保留 6 位配對代碼輸入
 
 </div>
 
@@ -30,7 +30,7 @@
 在 Safari 開啟 QR/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 加入主畫面**。
 
 ### 3) Android（OPD2515 等）
-安裝 `PadRemote-0.1.25.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
+安裝 `PadRemote-0.1.26.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
 
 ### 1. 觸控板
 <div align="left">
@@ -106,7 +106,7 @@
 |---|---|---|
 | Windows PC 伺服器 | `pc-server/` | 僅使用 Python 3.9+ 標準函式庫（零第三方套件）。透過 Win32 `ctypes` 實際控制滑鼠移動/點擊/捲動、鍵盤、音量與媒體鍵、剪貼簿讀寫、開啟 URL、螢幕鎖定/關閉/睡眠/重新啟動/關機。在主控台與設定頁面顯示 QR 碼與區網 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一鍵啟動。 |
 | iPhone 網頁應用程式（PWA） | `pc-server/web/` | 直接由 PC 伺服器提供。含 `manifest.webmanifest`、iOS 加入主畫面、三個分頁（觸控板 · 媒體/傳送 · 連線/設定）、純中性淺色/深色。 |
-| Android 平板應用程式 | `src/` → `PadRemote-0.1.25.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
+| Android 平板應用程式 | `src/` → `PadRemote-0.1.26.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
 
 ## PC 伺服器 API（皆需 `X-PadRemote-Token` 標頭）
 
@@ -134,7 +134,7 @@
 # Android（JDK 17 + Android SDK 35 build-tools 35.0.0，不使用 Gradle）
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# 測試（JVM 8,149 項檢查 + Python 401 個測試）
+# 測試（JVM 8,472 項檢查 + Python 404 個測試）
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # 單獨執行 PC 伺服器（開發用；非 Windows 主機上輸入控制回傳 501）

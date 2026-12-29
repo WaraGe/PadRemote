@@ -1,17 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.25 — last three update-check results (success/failure, time, reason) + failure classification, pure Java.
+// PadRemote v0.1.26 — last three update-check results (success/failure, time, classified reason),
+// per-failure next-step guidance, a failure-reason count summary and the diagnostics report, pure Java.
 package dev.warage.padremote;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 /**
- * v0.1.25 (SmoothOS v0.4.5 · PayCal v0.4.9 cross-patch): the last three update-check results
- * shown on the update card — success or failure, the check time and the failure reason. Pure
- * Java (only the strict {@link AppUpdater#parseJsonDocument(String)} parser), so the JVM tests
- * pin every boundary:
+ * v0.1.25–v0.1.26 (SmoothOS v0.4.5 · PayCal v0.4.9/v0.5.2 · PadCTS v1.3.8 · PadFont v1.3.6
+ * cross-patch): the last three update-check results shown on the update card — success or
+ * failure, the check time, a classified failure reason and a one-line next step — plus the
+ * summary line and the diagnostics report copied or shared from the card. Pure Java (only the
+ * strict {@link AppUpdater#parseJsonDocument(String)} parser), so the JVM tests pin every
+ * boundary:
  *
  * <ul>
  *   <li>{@link #append(String, boolean, long, String)} puts the newest result first and keeps at
@@ -24,13 +30,15 @@ import java.util.Map;
  *       FORMAT characters are dropped, newlines fold to one space and the text is clipped to
  *       {@link #MAX_ERROR_CHARS} (surrogate safe) — remote or device text never reaches the card
  *       or TalkBack raw;</li>
- *   <li>{@link #line(Record)} is one card line: {@code "성공 · 12-29 17:40" } or
- *       {@code "실패 · 12-29 17:40 — reason"} built by the caller from {@link #sanitizeError}.</li>
- *   <li>v0.1.25 (NextStop v0.1.26 cross-patch): {@link #failureClass(String)} sorts a cleaned failure
- *       reason into a short label — offline (DNS / unreachable), timeout, HTTP 403, another HTTP
- *       status, TLS, response format or blocked redirect — so the card shows
- *       {@code 실패 · 12-29 17:40 — 오프라인} instead of a raw exception string. The labels live in
- *       {@code Lang} (six languages); {@link #httpStatus(String)} returns the 3-digit HTTP code.</li>
+ *   <li>{@link #line(Record, String)} is one card line: {@code "성공 · 12-29 17:40"} or
+ *       {@code "실패 · 12-29 17:40 — HTTP 403 (한도 초과·접근 거부)"} built from {@link
+ *       #failureClass(String)} and {@link #httpStatus(String)}. The labels live in {@code Lang}
+ *       (six languages); HTTP is checked before offline/timeout;</li>
+ *   <li>v0.1.26: {@link #nextAction(Record)} gives the one-line next step for offline · HTTP 403 ·
+ *       timed out; {@link #summaryLine(List)} summarises success/failure counts and each failure
+ *       reason count; {@link #redactDetail(String)} cleans and redacts the raw failure text for
+ *       the expanded detail; {@link #diagnosticText(String, long, boolean, long, List)} builds the
+ *       [진단 복사]/[진단 공유] report (capped at {@link #MAX_REPORT_CHARS}).</li>
  * </ul>
  */
 public final class UpdateHistory {
@@ -46,8 +54,19 @@ public final class UpdateHistory {
   static final int MAX_RAW_ERROR_CHARS = 4096;
   /** Sane upper bound for a stored check time (year 3000) — anything beyond is a damaged value. */
   static final long MAX_TIME_MS = 32503680000000L;
+  /**
+   * v0.1.26 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): public alias of the same
+   * upper bound, so a crafted {@code "at":1e300} or a far-future stored time is refused by
+   * {@link #parse(String)} / {@link #append(String, boolean, long, String)} and by
+   * {@link #cleanAt(long)} instead of being shown as a bogus date.
+   */
+  public static final long MAX_AT_MS = MAX_TIME_MS;
+  /** Longest single line of the diagnostics report (surrogate-safe clip with an ellipsis). */
+  public static final int MAX_LINE_CHARS = 200;
+  /** Longest whole diagnostics report shared or copied (surrogate-safe clip with an ellipsis). */
+  public static final int MAX_REPORT_CHARS = 2000;
 
-  // ---- v0.1.25: failure classes (0 = not classified) ----
+  // ---- v0.1.26: failure classes (0 = not classified) ----
   public static final int FAIL_NONE = 0;
   public static final int FAIL_OFFLINE = 1;
   public static final int FAIL_TIMEOUT = 2;
@@ -75,6 +94,25 @@ public final class UpdateHistory {
     }
   }
 
+  /** v0.1.26: a sane stored/derived check time — 0 or below and anything past MAX_AT_MS → 0. */
+  public static long cleanAt(long atMs) {
+    return atMs > 0L && atMs <= MAX_AT_MS ? atMs : 0L;
+  }
+
+  /**
+   * v0.1.26: time of the newest successful check in the list (0 when there is none). A damaged
+   * entry (null, zero / negative / far-future time) is skipped.
+   */
+  public static long lastSuccessMs(List<Record> records) {
+    if (records == null) return 0L;
+    for (Record r : records) {
+      if (r == null || !r.ok) continue;
+      long at = cleanAt(r.atMs);
+      if (at > 0L) return at;
+    }
+    return 0L;
+  }
+
   /**
    * One safe line of a failure reason: the input is capped first, then {@link TextLimits#clean}
    * drops ANSI escapes, control/FORMAT characters and lone surrogates and folds whitespace runs
@@ -94,20 +132,21 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.25 (NextStop v0.1.26 cross-patch): classifies a failure reason into one short category
+   * v0.1.26 (NextStop v0.1.26 cross-patch): classifies a failure reason into one short category
    * so the card can show a readable label instead of the raw error text. The reason is cleaned
    * with {@link #sanitizeError(String)} first; the checks run in this order:
    *
    * <ol>
+   *   <li>HTTP — the first {@code HTTP <3-digit>} code (400–599, at a word start): 403 is its own
+   *       class, any other code {@link #FAIL_HTTP}; {@link #httpStatus(String)} returns the code.
+   *       Checked before everything else (v0.1.26): the checker joins the API error and the
+   *       web-fallback error with " / ", so {@code HTTP 403 / timed out} is a rate-limited API
+   *       first;</li>
    *   <li>offline — DNS failure ("unable to resolve host", "unknownhost", "no address
    *       associated", "could not resolve host", or an error text that is only a GitHub host
    *       name such as {@code api.github.com} — the JVM UnknownHostException message),
    *       "failed to connect", "network is unreachable", "no route to host", "enetcunnreach",
    *       "enetunreach", "errname not resolved";</li>
-   *   <li>HTTP — the first {@code HTTP <3-digit>} code (400–599): 403 is its own class, any other
-   *       code {@link #FAIL_HTTP}; {@link #httpStatus(String)} returns the code. (Checked before
-   *       timeout: the checker joins the API error and the web-fallback error with " / ", so
-   *       {@code HTTP 403 / timed out} is a rate-limited API first.)</li>
    *   <li>timeout — "timed out", "timeout", "time out";</li>
    *   <li>TLS — "ssl", "handshake", "certificate", "trust anchor";</li>
    *   <li>format — "invalid release json", "bad release tag", "not found in page", "invalid
@@ -122,17 +161,18 @@ public final class UpdateHistory {
     String error = sanitizeError(rawError);
     if (error.isEmpty()) return FAIL_NONE;
     String lower = error.toLowerCase(Locale.ROOT);
+    // v0.1.26 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8): the HTTP status is checked before
+    // every other rule. The checker joins the API error and the web-fallback error with " / ",
+    // so "HTTP 403 / timed out" is a rate-limited API first (and an HTTP 503 keeps its status).
+    int code = httpStatus(error);
+    if (code == 403) return FAIL_HTTP_403;
+    if (code > 0) return FAIL_HTTP;
     if (containsAny(lower, "unable to resolve host", "unknownhost", "no address associated",
         "failed to connect", "network is unreachable", "network unreachable", "no route to host",
         "enetcunnreach", "enetunreach", "errname not resolved", "could not resolve host")
         || isHostOnlyOffline(lower)) {
       return FAIL_OFFLINE;
     }
-    // v0.1.25: an HTTP status is checked before timeout — the checker joins the API error and
-    // the web-fallback error with " / ", so "HTTP 403 / timed out" is a rate-limited API first.
-    int code = httpStatus(error);
-    if (code == 403) return FAIL_HTTP_403;
-    if (code > 0) return FAIL_HTTP;
     if (containsAny(lower, "timed out", "timeout", "time out")) return FAIL_TIMEOUT;
     if (containsAny(lower, "ssl", "handshake", "certificate", "trust anchor")) return FAIL_TLS;
     if (containsAny(lower, "invalid release json", "bad release tag", "not found in page",
@@ -152,17 +192,25 @@ public final class UpdateHistory {
    * message is only the host name on a desktop JVM ({@code UnknownHostException: api.github.com}).
    */
   private static boolean isHostOnlyOffline(String lower) {
+    // v0.1.26 audit: at least one GitHub host must actually be present. Before, any error made
+    // only of separators ("/", ",", spaces) was left empty by the strip below and misreported
+    // as offline.
+    boolean anyHost = false;
     String rest = lower;
     for (String host : new String[] {"api.github.com", "github.com",
         "objects.githubusercontent.com", "release-assets.githubusercontent.com"}) {
-      rest = rest.replace(host, " ");
+      if (rest.contains(host)) {
+        anyHost = true;
+        rest = rest.replace(host, " ");
+      }
     }
+    if (!anyHost) return false;
     rest = rest.replace("/", " ").replace(",", " ").replace(" ", "");
     return rest.isEmpty();
   }
 
   /**
-   * v0.1.25: the first {@code HTTP <3-digit>} status code (400–599) in the cleaned reason — also
+   * v0.1.26: the first {@code HTTP <3-digit>} status code (400–599) in the cleaned reason — also
    * matches the checker's {@code redirect HTTP 404} wording — or 0 when there is none.
    */
   public static int httpStatus(String rawError) {
@@ -171,6 +219,12 @@ public final class UpdateHistory {
     while (from < lower.length()) {
       int i = lower.indexOf("http ", from);
       if (i < 0) return 0;
+      // v0.1.26 audit: "http " inside a longer word ("myhttp 500") is not an HTTP status.
+      boolean wordStart = i == 0 || !isWordChar(lower.charAt(i - 1));
+      if (!wordStart) {
+        from = i + 5;
+        continue;
+      }
       int p = i + 5;
       if (p + 3 <= lower.length()) {
         char a = lower.charAt(p);
@@ -188,11 +242,250 @@ public final class UpdateHistory {
     return 0;
   }
 
+  private static boolean isWordChar(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+  }
+
   private static boolean containsAny(String text, String... needles) {
     for (String n : needles) {
       if (n != null && !n.isEmpty() && text.contains(n)) return true;
     }
     return false;
+  }
+
+  /**
+   * v0.1.26: localized short label for a failure class ("오프라인" · "HTTP 403 (한도 초과·접근
+   * 거부)" · "시간 초과" …), or "" for {@link #FAIL_NONE}.
+   */
+  public static String failureClassLabel(int failureClass) {
+    switch (failureClass) {
+      case FAIL_OFFLINE:
+        return Lang.t("update_fail_offline");
+      case FAIL_TIMEOUT:
+        return Lang.t("update_fail_timeout");
+      case FAIL_HTTP_403:
+        return Lang.t("update_fail_http403");
+      case FAIL_HTTP:
+        return Lang.t("update_fail_http_label");
+      case FAIL_TLS:
+        return Lang.t("update_fail_tls");
+      case FAIL_FORMAT:
+        return Lang.t("update_fail_format");
+      case FAIL_REDIRECT:
+        return Lang.t("update_fail_redirect");
+      default:
+        return "";
+    }
+  }
+
+  /**
+   * v0.1.26: localized reason for the card / summary — the classified label (with the HTTP code
+   * for another status) when one matches, otherwise the cleaned error text itself. Never null.
+   */
+  public static String reasonLabel(String rawError) {
+    String clean = sanitizeError(rawError);
+    int cls = failureClass(rawError);
+    if (cls == FAIL_HTTP) return Lang.f("update_fail_http", String.valueOf(httpStatus(rawError)));
+    String label = failureClassLabel(cls);
+    return label.isEmpty() ? clean : label;
+  }
+
+  /**
+   * v0.1.26: one localized card line — {@code 성공 · 12-29 17:40} or {@code 실패 · 12-29 17:40 —
+   * HTTP 403 (한도 초과·접근 거부)}. When {@code timeText} is empty the time is omitted.
+   */
+  public static String line(Record rec, String timeText) {
+    if (rec == null) return "";
+    String t = cleanLine(timeText);
+    StringBuilder sb = new StringBuilder();
+    sb.append(Lang.t(rec.ok ? "update_hist_ok" : "update_hist_fail"));
+    if (!t.isEmpty()) sb.append(" \u00b7 ").append(t);
+    if (rec.hasError()) {
+      String why = reasonLabel(rec.error);
+      if (!why.isEmpty()) sb.append(" \u2014 ").append(why);
+    }
+    return sb.toString();
+  }
+
+  /**
+   * v0.1.26 (PadCTS v1.3.8 cross-patch): Lang key of the one-line next step for a failure reason —
+   * the three failures a user can act on (offline · HTTP 403 · timed out), or "" for anything
+   * else.
+   */
+  public static String nextActionKey(String rawError) {
+    switch (failureClass(rawError)) {
+      case FAIL_OFFLINE:
+        return "update_next_offline";
+      case FAIL_HTTP_403:
+        return "update_next_http_403";
+      case FAIL_TIMEOUT:
+        return "update_next_timeout";
+      default:
+        return "";
+    }
+  }
+
+  /** v0.1.26: localized one-line next step for a raw failure reason, or "" when none applies. */
+  public static String nextAction(String rawError) {
+    String key = nextActionKey(rawError);
+    return key.isEmpty() ? "" : Lang.t(key);
+  }
+
+  /** v0.1.26: next step for a failed record only (null / successful records give ""). */
+  public static String nextAction(Record rec) {
+    if (rec == null || rec.ok) return "";
+    return nextAction(rec.error);
+  }
+
+  /**
+   * v0.1.26 (PadCTS v1.3.8 · PayCal v0.5.2 cross-patch): one localized summary line of the stored
+   * records — success/failure counts plus how many times each failure reason occurred, e.g.
+   * {@code 성공 1 · 실패 2 · HTTP 403 (한도 초과·접근 거부) ×1, 오프라인 ×1}. Reasons keep their
+   * first-seen order. Empty when there is no valid record. Never null.
+   */
+  public static String summaryLine(List<Record> records) {
+    if (records == null || records.isEmpty()) return "";
+    int ok = 0;
+    int fail = 0;
+    Map<String, Integer> reasons = new LinkedHashMap<>();
+    for (Record r : records) {
+      if (r == null) continue;
+      if (r.ok) {
+        ok++;
+        continue;
+      }
+      fail++;
+      if (!r.hasError()) continue;
+      String why = reasonLabel(r.error);
+      if (why.isEmpty()) continue;
+      Integer prev = reasons.get(why);
+      reasons.put(why, prev == null ? 1 : prev + 1);
+    }
+    if (ok + fail == 0) return "";
+    StringBuilder sb = new StringBuilder(Lang.f("update_hist_summary", ok, fail));
+    if (!reasons.isEmpty()) {
+      sb.append(" \u00b7 ");
+      boolean first = true;
+      for (Map.Entry<String, Integer> e : reasons.entrySet()) {
+        if (!first) sb.append(", ");
+        first = false;
+        sb.append(e.getKey()).append(" \u00d7").append(e.getValue());
+      }
+    }
+    return sb.toString();
+  }
+
+  /** One safe value line for the card detail / diagnostics (capped first, cleaned, clipped to 200). */
+  public static String cleanLine(String raw) {
+    if (raw == null) return "";
+    String bounded = TextLimits.cut(raw, MAX_RAW_ERROR_CHARS);
+    String clean = TextLimits.clean(bounded);
+    if (clean.length() > MAX_LINE_CHARS) {
+      int end = MAX_LINE_CHARS - 1;
+      if (end > 0 && Character.isHighSurrogate(clean.charAt(end - 1))) end--;
+      clean = TextLimits.cut(clean, end).trim() + "\u2026";
+    }
+    return clean;
+  }
+
+  /**
+   * v0.1.26 audit: the raw failure text shown in the expanded detail and the diagnostics report —
+   * cleaned to one safe line and then passed through {@link DiagnosticReport#redactSecrets} so a
+   * URL token, auth header or long hex run that slipped into an exception message never reaches
+   * the screen, clipboard or a shared message.
+   */
+  public static String redactDetail(String rawError) {
+    String clean = sanitizeError(rawError);
+    if (clean.isEmpty()) return "";
+    try {
+      return cleanLine(DiagnosticReport.redactSecrets(clean));
+    } catch (RuntimeException e) {
+      return clean;
+    }
+  }
+
+  /** Local date/time of a check stamp for the report ("2026-12-29 17:40"), or "" when invalid. */
+  public static String formatTime(long ms) {
+    long at = cleanAt(ms);
+    if (at <= 0L) return "";
+    try {
+      return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(new Date(at));
+    } catch (RuntimeException e) {
+      return "";
+    }
+  }
+
+  /**
+   * v0.1.26 (PayCal v0.5.2 · PadFont v1.3.6 cross-patch): the [진단 복사]/[진단 공유] report — a
+   * title line, the app version, the last check, the last successful check and the up to three
+   * history lines (with the next step and the redacted raw reason of each failure). Every value
+   * goes through {@link #cleanLine} / {@link #redactDetail}, no token or PC address is a
+   * parameter, and the whole text is capped at {@link #MAX_REPORT_CHARS} (surrogate safe).
+   */
+  public static String diagnosticText(
+      String appVersion,
+      long lastCheckMs,
+      boolean lastCheckOk,
+      long lastSuccessMs,
+      List<Record> records) {
+    StringBuilder out = new StringBuilder(256);
+    out.append(Lang.t("update_diag_title"));
+    String ver = cleanLine(appVersion);
+    if (!ver.isEmpty()) out.append('\n').append(Lang.t("update_diag_app")).append(": v").append(ver);
+    long last = cleanAt(lastCheckMs);
+    String lastLine =
+        last > 0L
+            ? formatTime(last) + " \u00b7 " + Lang.t(lastCheckOk ? "update_hist_ok" : "update_hist_fail")
+            : Lang.t("update_diag_none");
+    out.append('\n').append(Lang.t("update_diag_last")).append(": ").append(cleanLine(lastLine));
+    long okAt = cleanAt(lastSuccessMs);
+    if (okAt <= 0L) okAt = lastSuccessMs(records);
+    out.append('\n')
+        .append(Lang.t("update_last_success_label"))
+        .append(": ")
+        .append(okAt > 0L ? formatTime(okAt) : Lang.t("update_diag_none"));
+    if (records != null && !records.isEmpty()) {
+      int shown = 0;
+      StringBuilder hist = new StringBuilder();
+      for (Record r : records) {
+        if (shown >= MAX_RECORDS) break;
+        if (r == null) continue;
+        String line = cleanLine(line(r, formatTime(r.atMs)));
+        if (line.isEmpty()) continue;
+        if (hist.length() > 0) hist.append('\n');
+        hist.append("\u2022 ").append(line);
+        if (r.hasError()) {
+          String next = nextAction(r.error);
+          if (!next.isEmpty()) {
+            hist.append('\n').append("  ").append(cleanLine(Lang.f("update_hist_detail_next", next)));
+          }
+          String raw = redactDetail(r.error);
+          if (!raw.isEmpty()) {
+            hist.append('\n').append("  ").append(cleanLine(Lang.f("update_hist_detail_raw", raw)));
+          }
+        }
+        shown++;
+      }
+      if (shown > 0) {
+        out.append('\n').append(Lang.f("update_diag_history", shown)).append(":\n").append(hist);
+      }
+    }
+    out.append('\n').append(Lang.t("update_diag_note"));
+    return clipReport(out.toString());
+  }
+
+  /** Surrogate-safe length cap of the whole diagnostics report ({@link #MAX_REPORT_CHARS}). */
+  public static String clipReport(String raw) {
+    if (raw == null) return "";
+    if (raw.length() <= MAX_REPORT_CHARS) return raw;
+    int end = MAX_REPORT_CHARS - 1;
+    if (end > 0 && Character.isHighSurrogate(raw.charAt(end - 1))) end--;
+    return raw.substring(0, end) + "\u2026";
+  }
+
+  /** Toast when the OS share sheet could not be opened and the clipboard was used instead. */
+  public static String shareFallbackMessage(boolean copied) {
+    return Lang.t(copied ? "update_diag_share_fallback_copied" : "update_diag_share_fallback_failed");
   }
 
   /** Reads the stored history (newest first, at most MAX_RECORDS). A damaged value is an empty list. */

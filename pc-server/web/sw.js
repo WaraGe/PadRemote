@@ -32,10 +32,12 @@
  * The cache name is bumped every release and the old one is deleted on activate.
  * v0.1.24: cache bumped for the server 0.1.24 build (PWA pairing QR scan, release-path asset
  * binding, update check history).
- * v0.1.25: cache bumped for the server 0.1.25 build (http:// LAN QR-scan guide, update check
+ * v0.1.26: cache bumped for the server 0.1.25 build (http:// LAN QR-scan guide, update check
  * history clear + classified failure reasons, guarded check prefs write).
+ * v0.1.26: cache bumped for the server 0.1.26 build (update check history detail + last success
+ * + next steps, diagnostics copy/share, strict digest/canonical tag cross-patch).
  */
-const CACHE = "padremote-v0.1.25";
+const CACHE = "padremote-v0.1.26";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

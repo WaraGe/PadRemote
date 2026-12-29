@@ -62,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.25 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.26 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -4083,7 +4083,7 @@ public final class MainActivity extends Activity {
   }
 
   private void buildPowerCard(LinearLayout page) {
-    // v0.1.25: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
+    // v0.1.26: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
     // on the main remote surface.
     LinearLayout card = Views.disclosure(page, Lang.t("more_details"), "media_power", false);
     LinearLayout r1 = hrow(card, 0);
@@ -4181,7 +4181,7 @@ public final class MainActivity extends Activity {
     name.setTypeface(Views.medium());
     name.setTextColor(ink(R.color.op_text));
     name.setSingleLine(false);
-    // v0.1.25: 3 lines instead of clipping a long Thai/Russian title at large font scales.
+    // v0.1.26: 3 lines instead of clipping a long Thai/Russian title at large font scales.
     name.setMaxLines(3);
     name.setEllipsize(TextUtils.TruncateAt.END);
     final String subText = subtitle == null ? "" : subtitle;
@@ -5827,9 +5827,9 @@ public final class MainActivity extends Activity {
     final boolean hasNewer = UpdateCenter.available(this) && !latest.isEmpty();
     final String pending = UpdateCenter.pendingApk(this);
     final String pendingSha = pending.isEmpty() ? "" : UpdateCenter.pendingSha(this);
-    // v0.1.25 pref hygiene (NextStop v0.1.26 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch):
+    // v0.1.26 pref hygiene (NextStop v0.1.26 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch):
     // update_notes_open / update_sha_open belong to one newer version / one pending APK file.
-    // The pure AppUpdater.toggleHygiene decides; legacy v0.1.21–v0.1.25 key names are dropped.
+    // The pure AppUpdater.toggleHygiene decides; legacy v0.1.21–v0.1.26 key names are dropped.
     UpdateCenter.hygieneUpdatePrefs(
         this,
         hasNewer,
@@ -5849,11 +5849,15 @@ public final class MainActivity extends Activity {
       }
       Views.caption(card, Lang.f("update_last_checked", formatCheckTime(last)));
     }
-    // v0.1.25 (SmoothOS v0.4.5 · PayCal v0.4.9 cross-patch): the last three check results —
+    // v0.1.26 (SmoothOS v0.4.5 · PayCal v0.4.9 cross-patch): the last three check results —
     // success/failure, time and a cleaned failure reason — so a flaky connection is visible.
-    // v0.1.25 (NextStop v0.1.26 cross-patch): the reason is classified (오프라인 · 시간 초과 ·
+    // v0.1.26 (NextStop v0.1.26 cross-patch): the reason is classified (오프라인 · 시간 초과 ·
     // HTTP 403 …) and a [기록 비우기] button clears the stored history after a count confirm.
+    // v0.1.26: [상세 보기] expands each failure to its redacted raw reason and next step, the
+    // card adds a failure-reason count summary, the last successful check time, a next-step
+    // callout for the newest failure and [진단 복사]/[진단 공유] (ACTION_SEND, clipboard fallback).
     List<UpdateHistory.Record> checkHistory = UpdateCenter.checkHistory(this);
+    final boolean historyOpen = UpdateCenter.historyExpanded(this);
     if (!checkHistory.isEmpty()) {
       Views.caption(card, Lang.f("update_history_title", checkHistory.size()));
       for (UpdateHistory.Record rec : checkHistory) {
@@ -5866,11 +5870,60 @@ public final class MainActivity extends Activity {
           histLine += " \u2014 " + (why.isEmpty() ? rec.error : why);
         }
         Views.caption(card, "\u2022 " + histLine);
+        if (historyOpen && rec.hasError()) {
+          String raw = UpdateHistory.redactDetail(rec.error);
+          if (!raw.isEmpty()) {
+            Views.caption(card, "  " + Lang.f("update_hist_detail_raw", raw));
+          }
+          String next = UpdateHistory.nextAction(rec.error);
+          if (!next.isEmpty()) {
+            Views.caption(card, "  " + Lang.f("update_hist_detail_next", next));
+          }
+        }
       }
+      String summary = UpdateHistory.summaryLine(checkHistory);
+      if (!summary.isEmpty()) Views.caption(card, summary);
+      String newestNext = UpdateHistory.nextAction(checkHistory.get(0));
+      if (!newestNext.isEmpty()) {
+        Views.callout(card, Views.Tone.WARNING, Lang.t("update_next_title"), newestNext);
+      }
+      long lastSuccess = UpdateCenter.lastSuccessMs(this);
+      Views.caption(
+          card,
+          lastSuccess > 0L
+              ? Lang.f("update_last_success", formatCheckTime(lastSuccess))
+              : Lang.t("update_last_success_none"));
+      LinearLayout detailRow = Views.actions(card);
+      Button detailBtn =
+          Views.button(
+              detailRow,
+              Lang.t(historyOpen ? "update_history_detail_hide" : "update_history_detail_show"),
+              () -> {
+                UpdateCenter.setHistoryExpanded(this, !historyOpen);
+                render();
+              });
+      detailBtn.setContentDescription(
+          Lang.t(
+              historyOpen
+                  ? "update_history_detail_a11y_hide"
+                  : "update_history_detail_a11y_show"));
       LinearLayout histRow = Views.actions(card);
       Button clearHistory =
           Views.button(histRow, Lang.t("update_history_clear_btn"), this::confirmClearCheckHistory);
       clearHistory.setContentDescription(Lang.f("update_history_clear_a11y", checkHistory.size()));
+    }
+    if (last > 0L || !checkHistory.isEmpty()) {
+      LinearLayout diagRow = Views.actions(card);
+      final Button[] diagButtons = new Button[1];
+      diagButtons[0] =
+          Views.button(
+              diagRow,
+              Lang.t("update_diag_copy_btn"),
+              () -> copyUpdateDiagnostics(diagButtons[0]));
+      diagButtons[0].setContentDescription(Lang.t("update_diag_copy_a11y"));
+      Button shareDiag =
+          Views.button(diagRow, Lang.t("update_diag_share_btn"), this::shareUpdateDiagnostics);
+      shareDiag.setContentDescription(Lang.t("update_diag_share_a11y"));
     }
 
     // v0.1.20 (PadCTS v1.3.0 parity): latest release-notes summary (AppUpdater.summarizeLine) and
@@ -6053,7 +6106,47 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.25 (NextStop v0.1.26 cross-patch): maps a cleaned check failure to its short 6-language
+   * v0.1.26: the [진단 복사]/[진단 공유] report body — app version, last check, last successful
+   * check and the up to three history lines (redacted raw reasons + next steps). No token or PC
+   * address is passed to the builder.
+   */
+  private String updateDiagnosticText() {
+    return UpdateHistory.diagnosticText(
+        UpdateCenter.currentVersion(this),
+        UpdateCenter.lastCheckedMs(this),
+        UpdateCenter.lastCheckOk(this),
+        UpdateCenter.lastSuccessMs(this),
+        UpdateCenter.checkHistory(this));
+  }
+
+  /** v0.1.26: [진단 복사] — copies the update-check diagnostics; a failed copy shows the failure toast. */
+  private void copyUpdateDiagnostics(Button b) {
+    copyFromButton(b, updateDiagnosticText(), Lang.t("update_diag_copied_toast"));
+  }
+
+  /**
+   * v0.1.26 (PayCal v0.5.2 cross-patch): [진단 공유] — shares the same text through the system
+   * share sheet (ACTION_SEND, text/plain, no new permission). When the share sheet cannot be
+   * opened, the text is copied to the clipboard instead and the toast says which happened
+   * ({@link UpdateHistory#shareFallbackMessage(boolean)}).
+   */
+  private void shareUpdateDiagnostics() {
+    final String text = updateDiagnosticText();
+    if (text == null || text.isEmpty()) return;
+    try {
+      Intent send = new Intent(Intent.ACTION_SEND);
+      send.setType("text/plain");
+      send.putExtra(Intent.EXTRA_SUBJECT, Lang.t("update_diag_title"));
+      send.putExtra(Intent.EXTRA_TEXT, text);
+      startActivity(Intent.createChooser(send, Lang.t("update_diag_share_chooser")));
+    } catch (RuntimeException e) {
+      boolean copied = copyToClipboard(text);
+      toast(UpdateHistory.shareFallbackMessage(copied));
+    }
+  }
+
+  /**
+   * v0.1.26 (NextStop v0.1.26 cross-patch): maps a cleaned check failure to its short 6-language
    * label (오프라인 · 시간 초과 · HTTP 403 · HTTP code · 보안 연결 실패 · 응답 형식 오류 ·
    * 리다이렉트 차단). "" when the reason is not classified.
    */
@@ -6079,7 +6172,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.25: [기록 비우기] — clears only the stored check history after a dialog that names the
+   * v0.1.26: [기록 비우기] — clears only the stored check history after a dialog that names the
    * count (the shared glass dialog, no new dialog builder). The last result and a pending APK
    * stay.
    */
@@ -6109,7 +6202,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.25 audit: a successful check clears a previous failure callout (a quiet automatic retry
+   * v0.1.26 audit: a successful check clears a previous failure callout (a quiet automatic retry
    * used to leave "업데이트를 확인하지 못했어요" on the update card) and forgets a retry target
    * whose version is no longer the latest.
    */

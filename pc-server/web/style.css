@@ -198,7 +198,7 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
 .pair-code-input { text-align: center; letter-spacing: 0.28em; font-variant-numeric: tabular-nums; }
 .pair-code-input.is-invalid { border-color: var(--danger); color: var(--danger); }
 #pairCodeErr[hidden] { display: none; }
-/* v0.1.25: pairing QR scan — full-width 48px button, camera preview in a hairline box; fits the
+/* v0.1.26: pairing QR scan — full-width 48px button, camera preview in a hairline box; fits the
    360px layout (8/16/24 spacing, no gradients, solid surfaces only). */
 .qr-scan-row { margin-top: 8px; }
 .qr-scan-row .btn { width: 100%; min-height: 48px; }
@@ -752,7 +752,7 @@ html[data-theme="dark"] .dock-tab.is-selected { color: #FFFFFF; }
   .topbar-inner { padding-left: max(24px, env(safe-area-inset-left, 0)); padding-right: max(24px, env(safe-area-inset-right, 0)); }
 }
 
-/* ---------- v0.1.25 minimal remote layout (Apple TV Remote · Things 3 · Raycast feel) ---------- */
+/* ---------- v0.1.26 minimal remote layout (Apple TV Remote · Things 3 · Raycast feel) ---------- */
 /* First screen: one status line (dot + state + PC name · latency) directly above a single wide
    glass touch surface; everything else sits in collapsible 자세히 보기 disclosures. */
 .page .status-card {

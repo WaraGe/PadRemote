@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.25";
+  public static final String USER_AGENT = "PadRemote/0.1.26";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -109,7 +109,7 @@ public final class AppUpdater {
   public static final String APK_PREFIX = "PadRemote-";
   public static final String APK_SUFFIX = ".apk";
   public static final String SHA_SUFFIX = ".apk.sha256";
-  /** v0.1.25: the only non-APK asset this repository publishes on a release (PC server zip). */
+  /** v0.1.26: the only non-APK asset this repository publishes on a release (PC server zip). */
   public static final String PC_SERVER_ZIP = "PadRemote-pc-server.zip";
   /** Authority of the app-private ContentProvider that serves only cache/updates/*.apk. */
   public static final String PROVIDER_AUTHORITY = "dev.warage.padremote.updates";
@@ -234,6 +234,24 @@ public final class AppUpdater {
       if (!isTagChar(c)) return false;
     }
     return digit;
+  }
+
+  /**
+   * v0.1.26 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): true only for a
+   * canonical release tag — lower-case {@code v} followed by the exact normalized version
+   * ({@code "v" + normalizeVersion(tag) == tag}) that {@link #isVersionToken(String)} accepts.
+   * {@link #fallbackRelease(String)} and {@link #releaseDownloadPath(String)} share this one
+   * rule, so every URL a fallback release builds passes {@link #isAllowedDownloadUrl(String)}.
+   * Before, a tag such as {@code "0.1.26"} (no v) or {@code "V0.1.26"} (upper-case) still built a
+   * fallback release whose asset download policy then refused.
+   */
+  public static boolean canonicalReleaseTag(String tag) {
+    if (tag == null) return false;
+    if (!tag.startsWith("v")) return false;
+    String version = normalizeVersion(tag);
+    if (version.startsWith("v") || version.startsWith("V")) return false;
+    if (!isVersionToken(version)) return false;
+    return ("v" + version).equals(tag);
   }
 
   /** Builds the APK file name for a version ("1.0.0" → "PadRemote-1.0.0.apk"). */
@@ -783,12 +801,16 @@ public final class AppUpdater {
         // v0.1.23: a missing, zero, negative, non-integral, overflowing or over-cap size rejects
         // the asset (sizeOf returns -1 for all of those).
         if (size <= 0L) continue;
+        // v0.1.26 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): only a sha256:
+        // digest (any case) or a bare 64-hex value is a SHA-256; sha512:, md5: and any other
+        // algorithm or malformed value is dropped (null) instead of being read later as one.
+        String digestHex = strictSha256Digest(digestRaw == null ? null : (String) digestRaw);
         assets.add(
             new Asset(
                 assetName,
                 urlRaw == null ? "" : (String) urlRaw,
                 size,
-                digestRaw == null ? "" : (String) digestRaw));
+                digestHex == null ? null : "sha256:" + digestHex));
       }
     }
     return new ReleaseInfo(
@@ -803,7 +825,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.25: strict JSON document parse shared with {@link UpdateHistory} (trailing data,
+   * v0.1.26: strict JSON document parse shared with {@link UpdateHistory} (trailing data,
    * duplicate keys and depth over {@link #MAX_JSON_DEPTH} are refused). Returns null when the
    * text is not one valid JSON value; never throws.
    */
@@ -1210,14 +1232,33 @@ public final class AppUpdater {
   }
 
   /**
+   * v0.1.26 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): strict SHA-256 hex from
+   * a GitHub API {@code digest} value. Only {@code sha256:<64 hex>} (algorithm case-insensitive)
+   * or a bare 64-hex string is accepted and returned lower-cased; {@code sha512:…}, {@code md5:…}
+   * and any other algorithm or malformed value return null — another algorithm is never misread
+   * as SHA-256 (the .sha256 asset becomes the only source then).
+   */
+  public static String strictSha256Digest(String raw) {
+    if (raw == null) return null;
+    String d = raw.trim();
+    if (d.isEmpty()) return null;
+    int colon = d.indexOf(':');
+    if (colon >= 0) {
+      String algo = d.substring(0, colon).trim().toLowerCase(Locale.ROOT);
+      if (!"sha256".equals(algo)) return null;
+      d = d.substring(colon + 1).trim();
+    }
+    return isSha256Hex(d) ? d.toLowerCase(Locale.ROOT) : null;
+  }
+
+  /**
    * Resolves the expected SHA-256 hex digest: the API {@code digest} field ("sha256:…") when
    * present, otherwise the first 64-hex token from the downloaded {@code .sha256} file.
    */
   public static String expectedSha(Asset apk, String shaFileText) {
     if (apk != null && apk.digest != null) {
-      String d = apk.digest.trim();
-      if (d.toLowerCase(Locale.ROOT).startsWith("sha256:")) d = d.substring(7).trim();
-      if (isSha256Hex(d)) return d.toLowerCase(Locale.ROOT);
+      String d = strictSha256Digest(apk.digest);
+      if (d != null) return d;
     }
     if (shaFileText != null) {
       String fromFile = parseSha256File(shaFileText);
@@ -3158,8 +3199,11 @@ public final class AppUpdater {
   public static ReleaseInfo fallbackRelease(String tag) {
     if (tag == null || tag.trim().isEmpty()) return null;
     String t = tag.trim();
-    // v0.1.15: digit-less tags ("v", "vv", "v-", "v.", "v+") are not versions.
-    if (!isVersionToken(t)) return null;
+    // v0.1.26 cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2): the fallback
+    // release must produce exactly the URLs the download policy accepts. Only the canonical
+    // lower-case v<version> tag is accepted now ("0.1.26" without v, "V0.1.26" or "vv0.1.26"
+    // are refused), the same rule releaseDownloadPath and the release page URL follow.
+    if (!canonicalReleaseTag(t)) return null;
     String version = normalizeVersion(t);
     if (version.isEmpty()) return null;
     String apkName = apkFileName(version);
@@ -3179,7 +3223,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.25 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): whether the update card's saved
+   * v0.1.26 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): whether the update card's saved
    * expand states (notes_open / sha_open) must be cleared — when the latest release is not
    * newer than the installed app, or when the latest version changed to a different one (a
    * stale open state of an older release must not carry over to the next one).
@@ -3191,7 +3235,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.25 (NextStop v0.1.26 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch): which remembered
+   * v0.1.26 (NextStop v0.1.26 · PadCTS v1.3.6 · PadFont v1.3.5 cross-patch): which remembered
    * expand/collapse toggles on the update card belong to an outdated state and must be cleared.
    *
    * <ul>
@@ -3222,7 +3266,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.25: decides which update-card expansion prefs must be cleared when the newer version or
+   * v0.1.26: decides which update-card expansion prefs must be cleared when the newer version or
    * the pending APK changed (or disappeared). Pure so the JVM tests pin every transition.
    */
   public static ToggleHygiene toggleHygiene(
@@ -3880,7 +3924,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.25 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): the github.com release-download path
+   * v0.1.26 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): the github.com release-download path
    * after {@code /WaraGe/PadRemote/releases/download/} must be exactly {@code tag/asset} for one
    * of this project's own release assets: {@code v<ver>/PadRemote-<ver>.apk},
    * {@code v<ver>/PadRemote-<ver>.apk.sha256} or {@code v<ver>/PadRemote-pc-server.zip}
@@ -3895,11 +3939,9 @@ public final class AppUpdater {
     if (slash <= 0 || slash == rest.length() - 1 || rest.indexOf('/', slash + 1) >= 0) return false;
     String tag = rest.substring(0, slash);
     String asset = rest.substring(slash + 1);
-    if (!tag.startsWith("v")) return false;
-    if (!isVersionToken(tag)) return false;
+    // v0.1.26: same canonical v<ver> rule as fallbackRelease (no "V0.1.26", no stray spaces).
+    if (!canonicalReleaseTag(tag)) return false;
     String ver = normalizeVersion(tag);
-    // Only the canonical lowercase "v<ver>" tag (no "V0.1.25", no stray "v v0.1.25").
-    if (!("v" + ver).equals(tag)) return false;
     return asset.equals(APK_PREFIX + ver + APK_SUFFIX)
         || asset.equals(APK_PREFIX + ver + SHA_SUFFIX)
         || asset.equals(PC_SERVER_ZIP);
@@ -3947,13 +3989,13 @@ public final class AppUpdater {
       int port = u.getPort();
       if (port != -1 && port != 443) return false;
       if (host.equals("github.com")) {
-        // v0.1.25 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): bind the release path to exactly
+        // v0.1.26 (SmoothOS v0.4.5 · PayCal v0.5.0 cross-patch): bind the release path to exactly
         // <tag>/<asset> for this project's own assets — PadRemote-<ver>.apk, its .apk.sha256 and
         // PadRemote-pc-server.zip. The old prefix-only check admitted any file of any release.
         return releaseDownloadPath(path);
       }
       if (host.equals("api.github.com")) {
-        // v0.1.25 audit: only this repository's releases endpoints (e.g. releases/assets/<id>) —
+        // v0.1.26 audit: only this repository's releases endpoints (e.g. releases/assets/<id>) —
         // issues / other API paths are not update downloads.
         return (path.equals("/repos/" + REPO) || path.startsWith("/repos/" + REPO + "/"))
             && (path.equals("/repos/" + REPO + "/releases") || path.startsWith("/repos/" + REPO + "/releases/"));
@@ -4129,7 +4171,7 @@ public final class AppUpdater {
   }
 
   private static String megabytes(long bytes) {
-    // v0.1.25 audit: decimal MB (1,000,000 bytes) like formatBytes — the old 1,048,576 divisor
+    // v0.1.26 audit: decimal MB (1,000,000 bytes) like formatBytes — the old 1,048,576 divisor
     // printed binary-unit values under a "MB" label, against the user's decimal-only size rule.
     return String.format(Locale.ROOT, "%.1f", bytes / 1000000.0);
   }

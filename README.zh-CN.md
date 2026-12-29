@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 最新版本：**v0.1.25**（`versionCode 35`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.25.apk`、`PadRemote-0.1.25.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.1.26**（`versionCode 36`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.26.apk`、`PadRemote-0.1.26.apk.sha256`、`PadRemote-pc-server.zip`
 - 签名证书指纹（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，仅 v3）
-- v0.1.25 变更：**更新检查记录 [清除记录] 按钮（显示数量的确认窗口）** · **失败原因分类（离线·超时·HTTP 403·安全连接失败·响应格式错误·重定向被阻止，6 种语言）** · **startCheck 失败路径 prefs 写入保护 · 清理错误提示文字** · **update_notes_version/update_sha_apk pref 清理 · 类型安全的 pref** · **PWA 对明文 http:// LAN 的 QR 扫描提示单独显示（保留 6 位代码输入）** — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.26 变更：**检查记录 [详情]/[收起] 展开（遮蔽后的失败原文·下一步）** · **失败原因数量汇总一行 · 上次成功检查时间** · **离线·HTTP 403·超时的下一步提示** · **[复制诊断]/[分享诊断]（ACTION_SEND，失败时回退到剪贴板，不新增权限）** · **digest 仅接受 sha256: 或 64-hex · JSON 深度 64 · 规范 v 标签解析器交叉补丁** — [CHANGELOG.md](CHANGELOG.md) · 保留 6 位配对代码输入
 
 </div>
 
@@ -30,7 +30,7 @@
 在 Safari 打开二维码/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 添加到主屏幕**。
 
 ### 3) Android（OPD2515 等）
-安装 `PadRemote-0.1.25.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
+安装 `PadRemote-0.1.26.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
 
 ### 1. 触控板
 <div align="left">
@@ -106,7 +106,7 @@
 |---|---|---|
 | Windows PC 服务器 | `pc-server/` | 仅 Python 3.9+ 标准库（零第三方依赖）。通过 Win32 `ctypes` 实现真实的鼠标移动/点击/滚动、键盘、音量与媒体键、剪贴板读写、打开 URL、屏幕锁定/关闭/睡眠/重启/关机。在控制台与设置页面显示二维码和局域网 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一键启动。 |
 | iPhone 网页应用（PWA） | `pc-server/web/` | 直接由 PC 服务器托管。包含 `manifest.webmanifest`、iOS 添加到主屏幕、三个标签页（触控板 · 媒体/传输 · 连接/设置）、纯中性浅色/深色。 |
-| Android 平板应用 | `src/` → `PadRemote-0.1.25.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
+| Android 平板应用 | `src/` → `PadRemote-0.1.26.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
 
 ## PC 服务器 API（均需 `X-PadRemote-Token` 请求头）
 
@@ -134,7 +134,7 @@
 # Android（JDK 17 + Android SDK 35 build-tools 35.0.0，不使用 Gradle）
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# 测试（JVM 8,149 项检查 + Python 401 个测试）
+# 测试（JVM 8,472 项检查 + Python 404 个测试）
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # 单独运行 PC 服务器（开发用；非 Windows 主机上输入控制返回 501）

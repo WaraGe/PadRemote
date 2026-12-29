@@ -515,11 +515,11 @@ public final class Lang {
     row("update_available", "새 버전 {1}이(가) 있어요 (현재 {2}).", "New version {1} is available (current {2}).", "有新版本 {1}（当前 {2}）。", "新しいバージョン {1} があります（現在 {2}）。", "Доступна новая версия {1} (сейчас {2}).", "มีเวอร์ชันใหม่ {1} (ปัจจุบัน {2})");
     row("update_failed", "업데이트를 확인하지 못했어요. ({1})", "Could not check for updates. ({1})", "无法检查更新。（{1}）", "アップデートを確認できませんでした。（{1}）", "Не удалось проверить обновления. ({1})", "ตรวจสอบอัปเดตไม่สำเร็จ ({1})");
     row("update_last_checked", "마지막 확인: {1}", "Last checked: {1}", "上次检查：{1}", "最後の確認: {1}", "Последняя проверка: {1}", "ตรวจสอบล่าสุด: {1}");
-    // ---- v0.1.25: update check history (last three results on the update card) ----
+    // ---- v0.1.26: update check history (last three results on the update card) ----
     row("update_history_title", "확인 기록 (최근 {1}건)", "Check history (last {1})", "检查记录（最近 {1} 条）", "確認履歴（最近 {1} 件）", "История проверок (последние {1})", "ประวัติการตรวจสอบ (ล่าสุด {1} รายการ)");
     row("update_hist_ok", "성공", "OK", "成功", "成功", "Успешно", "สำเร็จ");
     row("update_hist_fail", "실패", "Failed", "失败", "失敗", "Ошибка", "ล้มเหลว");
-    // ---- v0.1.25: check-history [기록 비우기] + classified failure reasons (NextStop v0.1.26 cross-patch) ----
+    // ---- v0.1.26: check-history [기록 비우기] + classified failure reasons (NextStop v0.1.26 cross-patch) ----
     row("update_history_clear_btn", "기록 비우기", "Clear history", "清除记录", "履歴を消去", "Очистить историю", "ล้างประวัติ");
     row("update_history_clear_a11y", "업데이트 확인 기록 {1}건 비우기", "Clear {1} update check history entries", "清除 {1} 条更新检查记录", "アップデート確認履歴 {1} 件を消去", "Очистить историю проверок ({1})", "ล้างประวัติการตรวจสอบอัปเดต {1} รายการ");
     row("update_history_clear_title", "확인 기록을 비울까요?", "Clear the check history?", "要清除检查记录吗？", "確認履歴を消去しますか？", "Очистить историю проверок?", "ล้างประวัติการตรวจสอบหรือไม่?");
@@ -533,6 +533,37 @@ public final class Lang {
     row("update_fail_tls", "보안 연결 실패", "Secure connection failed", "安全连接失败", "セキュア接続に失敗", "Ошибка защищённого соединения", "การเชื่อมต่อแบบปลอดภัยล้มเหลว");
     row("update_fail_format", "응답 형식 오류", "Unexpected response format", "响应格式错误", "応答形式のエラー", "Неверный формат ответа", "รูปแบบการตอบกลับผิดพลาด");
     row("update_fail_redirect", "리다이렉트 차단", "Redirect blocked", "重定向被阻止", "リダイレクトを遮断", "Редирект заблокирован", "บล็อกการเปลี่ยนเส้นทาง");
+    // v0.1.26: check-history detail expansion, last success, next steps, summary and diagnostics
+    row("update_hist_summary", "성공 {1} · 실패 {2}", "OK {1} · Failed {2}", "成功 {1} · 失败 {2}", "成功 {1} · 失敗 {2}", "успех {1} · ошибка {2}", "สำเร็จ {1} · ล้มเหลว {2}");
+    row("update_next_title", "다음 행동", "Next step", "下一步", "次の行動", "Что сделать", "สิ่งที่ควรทำต่อ");
+    row("update_next_offline", "인터넷 연결을 확인한 뒤 [업데이트 확인]을 다시 눌러 주세요.", "Check your internet connection, then tap [Check for updates] again.", "请检查网络连接后再次点按 [检查更新]。", "インターネット接続を確認してから [アップデートを確認] をもう一度押してください。", "Проверьте подключение к интернету и снова нажмите [Проверить обновления].", "ตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วแตะ [ตรวจสอบอัปเดต] อีกครั้ง");
+    row("update_next_http_403", "GitHub 요청 한도일 수 있어요. 15분 뒤 다시 확인하거나 [릴리스 페이지 열기]로 직접 받아 주세요.", "GitHub may be limiting requests. Try again in 15 minutes, or tap [Open release page] to download it directly.", "可能是 GitHub 请求次数受限。请 15 分钟后再试，或点按 [打开发布页面] 直接下载。", "GitHub のリクエスト上限の可能性があります。15 分後に再確認するか、[リリースページを開く] から直接ダウンロードしてください。", "Возможно, исчерпан лимит запросов GitHub. Повторите попытку через 15 минут или нажмите [Открыть страницу релиза], чтобы скачать вручную.", "อาจถึงขีดจำกัดคำขอของ GitHub ลองใหม่อีกครั้งใน 15 นาที หรือแตะ [เปิดหน้ารีลีส] เพื่อดาวน์โหลดเอง");
+    row("update_next_timeout", "네트워크가 느려요. 연결을 확인한 뒤 [업데이트 확인]을 다시 눌러 주세요.", "The network is slow. Check the connection, then tap [Check for updates] again.", "网络较慢。请检查连接后再次点按 [检查更新]。", "ネットワークが遅いようです。接続を確認してから [アップデートを確認] をもう一度押してください。", "Сеть работает медленно. Проверьте подключение и снова нажмите [Проверить обновления].", "เครือข่ายช้า ลองตรวจสอบการเชื่อมต่อแล้วแตะ [ตรวจสอบอัปเดต] อีกครั้ง");
+    row("update_fail_http_label", "HTTP", "HTTP", "HTTP", "HTTP", "HTTP", "HTTP");
+    row("update_fail_other", "기타 오류", "Other error", "其他错误", "その他", "Другая ошибка", "ข้อผิดพลาดอื่น");
+    row("update_last_success", "마지막 성공 확인: {1}", "Last successful check: {1}", "上次成功检查：{1}", "最後に成功した確認: {1}", "Последняя успешная проверка: {1}", "ตรวจสอบสำเร็จล่าสุด: {1}");
+    row("update_last_success_label", "마지막 성공 확인", "Last successful check", "上次成功检查", "最後に成功した確認", "Последняя успешная проверка", "ตรวจสอบสำเร็จล่าสุด");
+    row("update_last_success_none", "마지막 성공 확인: 없음", "Last successful check: never", "上次成功检查：无", "最後に成功した確認: なし", "Последняя успешная проверка: нет", "ตรวจสอบสำเร็จล่าสุด: ไม่มี");
+    row("update_history_detail_show", "상세 보기", "Details", "详情", "詳細", "Подробнее", "รายละเอียด");
+    row("update_history_detail_hide", "접기", "Hide", "收起", "閉じる", "Свернуть", "ย่อ");
+    row("update_history_detail_a11y_show", "확인 기록 상세 보기, 실패 사유 원문과 다음 행동 안내", "Show check history details: raw failure reasons and next steps", "查看检查记录详情：失败原因原文和下一步", "確認履歴の詳細（失敗理由の原文と次の行動）を表示", "Показать подробности истории: текст ошибок и что делать", "แสดงรายละเอียดประวัติการตรวจสอบ ข้อความสาเหตุและขั้นตอนถัดไป");
+    row("update_history_detail_a11y_hide", "확인 기록 상세 접기", "Hide check history details", "收起检查记录详情", "確認履歴の詳細を閉じる", "Скрыть подробности истории проверок", "ย่อรายละเอียดประวัติการตรวจสอบ");
+    row("update_hist_detail_next", "다음 행동: {1}", "Next step: {1}", "下一步：{1}", "次の行動: {1}", "Что делать: {1}", "ขั้นตอนถัดไป: {1}");
+    row("update_hist_detail_raw", "원문: {1}", "Raw: {1}", "原文：{1}", "原文: {1}", "Текст ошибки: {1}", "ข้อความต้นทาง: {1}");
+    row("update_diag_title", "[PadRemote 업데이트 진단]", "[PadRemote update diagnostics]", "[PadRemote 更新诊断]", "[PadRemote アップデート診断]", "[Диагностика обновлений PadRemote]", "[ข้อมูลวินิจฉัยการอัปเดต PadRemote]");
+    row("update_diag_app", "앱", "App", "应用", "アプリ", "Приложение", "แอป");
+    row("update_diag_last", "마지막 확인", "Last check", "上次检查", "最後の確認", "Последняя проверка", "การตรวจล่าสุด");
+    row("update_diag_none", "없음", "none", "无", "なし", "нет", "ไม่มี");
+    row("update_diag_history", "확인 기록 (최근 {1}건)", "Check history (last {1})", "检查记录（最近 {1} 条）", "確認履歴（最近 {1} 件）", "История проверок (последние {1})", "ประวัติการตรวจ (ล่าสุด {1} รายการ)");
+    row("update_diag_note", "※ 업데이트 확인 기록만 담았고 토큰·PC 주소는 넣지 않았어요.", "Note: this only carries update-check records — no tokens or PC addresses.", "注：仅包含更新检查记录，不含令牌或 PC 地址。", "※ アップデート確認の履歴のみで、トークンや PC アドレスは含みません。", "※ Только история проверок обновлений — без токенов и адресов ПК.", "※ มีเฉพาะประวัติการตรวจสอบอัปเดต ไม่มีโทเคนหรือที่อยู่ PC");
+    row("update_diag_copy_btn", "진단 복사", "Copy log", "复制诊断", "診断コピー", "Копировать", "คัดลอก");
+    row("update_diag_share_btn", "진단 공유", "Share log", "分享诊断", "診断共有", "Поделиться", "แชร์");
+    row("update_diag_copy_a11y", "업데이트 확인 기록 진단을 클립보드에 복사", "Copy the update check diagnostics to the clipboard", "将更新检查诊断复制到剪贴板", "アップデート確認の診断をクリップボードにコピー", "Копировать диагностику проверки обновлений в буфер обмена", "คัดลอกการวินิจฉัยการตรวจสอบอัปเดตไปยังคลิปบอร์ด");
+    row("update_diag_share_a11y", "업데이트 확인 기록 진단을 다른 앱으로 공유", "Share the update check diagnostics with another app", "将更新检查诊断分享到其他应用", "アップデート確認の診断を他のアプリへ共有", "Поделиться диагностикой проверки обновлений с другим приложением", "แชร์การวินิจฉัยการตรวจสอบอัปเดตไปยังแอปอื่น");
+    row("update_diag_copied_toast", "업데이트 확인 진단을 복사했어요", "Update check diagnostics copied", "已复制更新检查诊断", "アップデート確認の診断をコピーしました", "Диагностика проверки обновлений скопирована", "คัดลอกการวินิจฉัยการตรวจสอบอัปเดตแล้ว");
+    row("update_diag_share_chooser", "업데이트 확인 진단 공유", "Share update check diagnostics", "分享更新检查诊断", "アップデート確認の診断を共有", "Поделиться диагностикой проверки обновлений", "แชร์การวินิจฉัยการตรวจสอบอัปเดต");
+    row("update_diag_share_fallback_copied", "공유 화면을 열 수 없어 진단을 복사했어요", "Could not open the share sheet, so the diagnostics were copied", "无法打开分享面板，已复制诊断信息", "共有画面を開けないため、診断をコピーしました", "Не удалось открыть меню «Поделиться» — диагностика скопирована", "เปิดหน้าจอแชร์ไม่ได้ จึงคัดลอกการวินิจฉัยไว้แทน");
+    row("update_diag_share_fallback_failed", "공유 화면을 열 수 없고 진단도 복사하지 못했어요", "Could not open the share sheet or copy the diagnostics", "无法打开分享面板，也无法复制诊断信息", "共有画面を開けず、診断もコピーできませんでした", "Не удалось открыть меню «Поделиться» и скопировать диагностику", "เปิดหน้าจอแชร์ไม่ได้และคัดลอกการวินิจฉัยก็ไม่สำเร็จ");
     row("update_never_checked", "아직 확인한 적이 없어요.", "Not checked yet.", "尚未检查。", "まだ確認していません。", "Ещё не проверялось.", "ยังไม่เคยตรวจสอบ");
     row("update_auto_caption", "앱을 열 때 새 버전을 자동으로 확인해요. 오프라인·403이면 조용히 넘어가요.", "Automatically checks for a new version when the app opens. Offline or 403 responses are skipped silently.", "打开应用时自动检查新版本。离线或 403 会直接跳过。", "アプリを開くと新しい版を自動で確認します。オフラインや 403 はそのままスキップします。", "При открытии приложения автоматически проверяет новую версию. Офлайн или 403 просто пропускаются.", "เปิดแอปแล้วจะตรวจหาเวอร์ชันใหม่อัตโนมัติ หากออฟไลน์หรือ 403 จะข้ามไปเงียบ ๆ");
     row("update_perm_caption", "요청 권한은 4개예요: 인터넷(INTERNET), 네트워크 상태(ACCESS_NETWORK_STATE), 진동(VIBRATE), 알 수 없는 앱 설치(REQUEST_INSTALL_PACKAGES). 다른 권한은 요청하지 않아요.", "4 permissions are requested: INTERNET, network state (ACCESS_NETWORK_STATE), VIBRATE and install unknown apps (REQUEST_INSTALL_PACKAGES). No other permissions.", "共请求 4 个权限：INTERNET（网络）、ACCESS_NETWORK_STATE（网络状态）、VIBRATE（振动）、REQUEST_INSTALL_PACKAGES（安装未知应用）。不请求其他权限。", "要求する権限は 4 つです: INTERNET、ACCESS_NETWORK_STATE（ネットワーク状態）、VIBRATE（振動）、REQUEST_INSTALL_PACKAGES（不明なアプリのインストール）。その他の権限は要求しません。", "Запрашиваются 4 разрешения: INTERNET, ACCESS_NETWORK_STATE (состояние сети), VIBRATE, REQUEST_INSTALL_PACKAGES (установка неизвестных приложений). Других разрешений нет.", "ขอสิทธิ์ 4 รายการ: INTERNET, ACCESS_NETWORK_STATE (สถานะเครือข่าย), VIBRATE (สั่น), REQUEST_INSTALL_PACKAGES (ติดตั้งแอปที่ไม่รู้จัก) ไม่ขอสิทธิ์อื่น");

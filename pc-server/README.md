@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.21.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.26.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,14 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback. Since v0.1.16 the console banner, `/setup`, the pairing QR and the browser auto-open all read one `AccessPlan`: a loopback-only bind (`127.0.0.1`, `::1`, `localhost`) says this PC only and hides the remote QR; a specified address (`--host 192.168.0.5`) is used as-is instead of the auto-detected LAN IP; `0.0.0.0` / `::` picks the route-preferred LAN address and lists every adapter with its name.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.26 additions
+
+- **Server version 0.1.26** (`GET /api/status` → `version: "0.1.26"`, `GET /api/ping` → `serverVersion: "0.1.26"`, `Server: PadRemote/0.1.26`). Service worker cache `padremote-v0.1.26` (`v0.1.26: cache bumped for the server 0.1.26 build`), `APP_VERSION = "0.1.26"`. The Android APK for this release is `PadRemote-0.1.26.apk` (versionCode 36). No `/api/*` route, token format, `/setup` layout or server configuration changed.
+- **Android-only changes in this release**: update-card check history `[상세 보기]`/`[접기]` detail expansion (`update_history_open`, `UpdateHistory.redactDetail` with `DiagnosticReport.redactSecrets`), failure-reason count summary (`UpdateHistory.summaryLine`), last successful check time (`UpdateCenter.KEY_LAST_SUCCESS_MS` / `lastSuccessMs`, `UpdateHistory.cleanAt`), per-failure next steps (`UpdateHistory.nextAction` — `update_next_offline`, `update_next_http_403`, `update_next_timeout`) shown in a `Views.callout` and in the expanded lines, `[진단 복사]`/`[진단 공유]` (`UpdateHistory.diagnosticText`, `Intent.ACTION_SEND` text/plain with no new permission, clipboard fallback toast via `UpdateHistory.shareFallbackMessage`), and guarded prefs writes (`putBool`).
+- **Earlier contracts kept**: PWA 6-digit pairing code field (`#pairCodeInput`, `POST /api/pair`), `AppUpdater.summarizeBody` `stripLeadingMarker` linear pass, `#qrScanBtn` QR scan guide — all unchanged.
+- **Parser cross-patch (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2)**: `AppUpdater.strictSha256Digest` accepts only `sha256:<64 hex>` or a bare 64-hex API `digest` (`sha512:` / `md5:` / `sha1:` are dropped so the `.sha256` asset decides); `MAX_JSON_DEPTH = 64` nesting cap verified for `parseReleaseJson`, `parseJsonDocument` and `RemoteProtocol.parseObject`; `AppUpdater.canonicalReleaseTag` makes `fallbackRelease` and `releaseDownloadPath` accept only the canonical lower-case `v<version>` tag.
+- **Audit fixes**: separator-only errors (`/`, `,`) no longer classified as offline (`isHostOnlyOffline` requires a GitHub host); `httpStatus` requires a word boundary (`myhttp 500` is not HTTP 500); HTTP status is checked before offline/timeout; damaged `last_check_ms` reads as 0; raw failure detail and diagnostics redact tokens/headers/long hex runs. Existing contracts from `AccessPlan` / `lan_addresses()` / `is_virtual_adapter()` / `_api_guard()` / `qrTooLong` / `canonical_bind_host`, `PairingCodes`, `/api/pair` remain unchanged.
 
 ## v0.1.25 additions
 

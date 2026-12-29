@@ -2,6 +2,37 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.26) — 확인 기록 상세 펼침 · 마지막 성공 시각 · 실패별 다음 행동 · 진단 복사/공유 · 파서 보안 교차 패치 · 심층 감사 (36번째 릴리스)
+
+**업데이트 카드의 확인 기록에 `[상세 보기]`/`[접기]` 펼침(가린 실패 사유 원문·다음 행동 안내), 실패 사유 개수 요약 한 줄, 마지막 성공 확인 시각, 최신 실패의 다음 행동 콜아웃, `[진단 복사]`/`[진단 공유]`(`ACTION_SEND`, 새 권한 0개, 실패 시 클립보드 폴백 토스트)를 더하고, `AppUpdater`의 `digest`를 `sha256:` 또는 순수 64-hex만 인정하도록 엄격 검증하며(`strictSha256Digest`), JSON 파서 중첩 깊이 상한(`MAX_JSON_DEPTH = 64`)을 회귀 테스트로 고정하고, `fallbackRelease`·`releaseDownloadPath`가 정규 소문자 `v<버전>` 태그만 수용(`canonicalReleaseTag`)하게 맞춘 릴리스입니다.** 4개 권한·기존 서명키(v3-only)·`/api/*` 계약은 그대로입니다.
+
+### 1) 확인 기록 상세 펼침 · 마지막 성공 시각 · 실패별 다음 행동 (v0.1.25 다음 후보 3)
+- `UpdateHistory.summaryLine(List<Record>)` + Lang `update_hist_summary`: `성공 1 · 실패 2 · HTTP 403 (한도 초과·접근 거부) ×1, 오프라인 ×1` 한 줄 요약(최신 기록에 처음 나온 순서).
+- `UpdateHistory.nextActionKey` / `nextAction` / `nextAction(Record)` + Lang `update_next_offline`·`update_next_http_403`·`update_next_timeout`·`update_next_title`: 오프라인·HTTP 403·시간 초과에 대한 한 줄 다음 행동. 카드에서는 최신 실패에 `Views.callout(WARNING)`으로, 펼친 상세에서는 실패 기록마다 표시.
+- `UpdateHistory.redactDetail` + Lang `update_hist_detail_raw`·`update_hist_detail_next`: 펼침(`update_history_open`, `UpdateCenter.historyExpanded`/`setHistoryExpanded`)에서 실패 기록마다 `sanitizeError` 뒤 `DiagnosticReport.redactSecrets`로 비밀값을 가린 원문과 다음 행동을 보여 줌. `[상세 보기]`/`[접기]` 버튼에 TalkBack 설명(`update_history_detail_a11y_show`/`_hide`).
+- `UpdateCenter.KEY_LAST_SUCCESS_MS = "last_success_check_ms"`·`lastSuccessMs(Context)` + Lang `update_last_success`·`update_last_success_none`: 성공 확인 시각을 기록(기존 v0.1.25 설치는 기록에서 최신 성공으로 폴백). 성공 경로가 `.putLong(KEY_LAST_SUCCESS_MS, now)`를 저장.
+- `UpdateHistory.diagnosticText(appVersion, lastCheckMs, lastCheckOk, lastSuccessMs, records)`·`clipReport`·`shareFallbackMessage` + Lang `update_diag_*` 15개 키: 앱 버전·마지막 확인·마지막 성공·기록 3줄(다음 행동·가린 원문 포함) 보고서(`MAX_REPORT_CHARS = 2000`, 서로게이트 안전). MainActivity `updateDiagnosticText()`·`copyUpdateDiagnostics(Button)`(기존 `copyFromButton`)·`shareUpdateDiagnostics()`(`Intent.ACTION_SEND`, `text/plain`, `EXTRA_SUBJECT`/`EXTRA_TEXT`, `Intent.createChooser`, 새 권한 0개, `RuntimeException`이면 클립보드 폴백 + `shareFallbackMessage(copied)` 토스트). 버튼 TalkBack 설명 `update_diag_copy_a11y`·`update_diag_share_a11y`.
+- `UpdateHistory.line(Record, String)`·`reasonLabel(String)`·`failureClassLabel(int)`·`cleanLine(String)`·`formatTime(long)`로 카드·요약·진단이 같은 규칙을 공유. `clearCheckHistory`는 `update_history_open`도 함께 제거.
+
+### 2) 파서 보안 교차 패치 (PadFont v1.3.6 · PadCTS v1.3.8 · PayCal v0.5.2)
+- `AppUpdater.strictSha256Digest(String)`: `sha256:<64 hex>`(대소문자 무관) 또는 순수 64-hex만 SHA-256으로 인정·소문자 정규화. `sha512:`·`md5:`·`sha1:`·잘못된 길이·잡문자열은 `null` → `parseReleaseJson`은 자산 `digest`를 `null`로 두고 `.sha256` 자산만 검증 근거로 사용. `expectedSha`도 같은 규칙.
+- `MAX_JSON_DEPTH = 64`(AppUpdater) · `RemoteProtocol.MAX_JSON_DEPTH = 64`: 5,000단 중첩 입력을 `StackOverflowError` 없이 `null`로 거부(테스트 고정).
+- `AppUpdater.canonicalReleaseTag(String)`: 소문자 `v<버전>`(`"v" + normalizeVersion(tag) == tag` + `isVersionToken`)만 수용 — `fallbackRelease`와 `releaseDownloadPath`가 같은 규칙을 공유해 `0.1.26`(v 없음)·`V0.1.26`·`vv0.1.26`은 폴백 릴리스/다운로드 경로에서 거부.
+
+### 3) 심층 감사 — 발견·수정
+- `UpdateHistory.isHostOnlyOffline`: 호스트가 없는 구분자-only 오류(`/`, `,`, ` / `)를 오프라인으로 오분류하던 버그 수정(`anyHost` 요구).
+- `UpdateHistory.httpStatus`: `myhttp 500` 등 단어 안의 `http `를 HTTP 코드로 읽던 문제 수정(단어 경계 `wordStart`).
+- `UpdateHistory.failureClass`: HTTP 코드를 오프라인·시간 초과보다 먼저 판정(PadFont/PadCTS 동일).
+- `UpdateCenter.lastCheckedMs`: 손상된 `last_check_ms`를 `UpdateHistory.cleanAt`으로 0 처리(비정상 날짜 표시·자동 확인 영구 차단 방지).
+- `UpdateCenter` prefs 쓰기 가드: `available()`의 `KEY_AVAILABLE` 초기화, `setNotesExpanded`·`setShaExpanded`·`setHistoryExpanded`·`setWaitingInstallPermission`·`setPopupEnabled`·`snoozeVersion`·`pendingApk` 제거를 `putBool`/`try-catch`로 감쌈.
+- 펼친 상세·진단 보고서의 실패 원문은 `DiagnosticReport.redactSecrets`로 토큰·인증 헤더·긴 hex/토큰 런을 `[REDACTED]` 처리. 앱 버전 줄바꿈은 한 줄로 접음.
+- 접근성 예산: `[상세 보기]`·`[접기]`·`[진단 복사]`·`[진단 공유]` 라벨이 360dp 전폭(256dp)과 600dp 2-up(168dp)에서 한 줄, 요약 3줄·마지막 성공 3줄·다음 행동 콜아웃 8줄·원문 120자 8줄 이내(6개 언어, 1.15×).
+
+### 4) 버전·문서
+- `RemoteProtocol.VERSION 0.1.26`, `AppUpdater.USER_AGENT PadRemote/0.1.26`, manifest `versionCode 36`/`versionName 0.1.26`, `padremote_core.py VERSION 0.1.26`, `sw.js` 캐시 `padremote-v0.1.26`, `APP_VERSION 0.1.26`. 권한 정확히 4개·기존 서명키(v3-only) 유지.
+- 6개 언어 README · `pc-server/README.md`의 `## v0.1.26 additions` · `docs/releases/v0.1.26.md` 갱신.
+- 테스트: JVM 8,472체크(+323) + Python 404테스트(+3) PASS. APK 975,180 bytes (975.18 KB) · SHA-256 `b2f8ae7d3a0eb5360259ffb4830c1cb4859f6575b58b3ac29341731194d594cd` · PC 서버 zip 227,993 bytes (227.99 KB) · SHA-256 `2cd4ce6c951196a88279dc705f48a0be4a364bfdb5521e2f785014cde46d7261`.
+
 ## 변경점 (v0.1.25) — 확인 기록 비우기 · 실패 사유 분류 · 타입 안전 pref · HTTP LAN QR 안내 · 심층 감사 (35번째 릴리스)
 
 **업데이트 카드 확인 기록에 `[기록 비우기]` 버튼(개수 표시 확인 창)을 더하고, 확인 실패 사유를 오프라인 · 시간 초과 · HTTP 403 · 보안 연결 실패 · 응답 형식 오류 · 리다이렉트 차단으로 분류해 보여 주며, `UpdateCenter.startCheck`의 실패 경로 prefs 쓰기를 가드하고, `update_notes_open`/`update_sha_open`/`update_notes_version`/`update_sha_apk` 키로 펼침 상태 위생을 정리하며, PWA가 평문 `http://` LAN 주소에서 카메라를 막는 이유를 따로 안내하는 릴리스입니다.** 4개 권한·기존 서명키(v3-only)·`/api/*` 계약은 그대로입니다.
