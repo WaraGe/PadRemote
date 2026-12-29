@@ -166,8 +166,13 @@ final class UpdateCenter {
     return state(c).getString(KEY_LATEST_BODY, "");
   }
 
+  /**
+   * v0.1.19 audit: the stored release page URL is re-validated on read, so an old saved value
+   * (written before html_url was filtered) can never be handed to a browser either.
+   */
   static String latestUrl(Context c) {
-    return state(c).getString(KEY_LATEST_URL, "");
+    String u = state(c).getString(KEY_LATEST_URL, "");
+    return AppUpdater.isAllowedCheckUrl(u) ? u : "";
   }
 
   /**

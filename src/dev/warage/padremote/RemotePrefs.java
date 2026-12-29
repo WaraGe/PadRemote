@@ -36,6 +36,10 @@ final class RemotePrefs {
   static final String KEY_LAST_BACKUP = "last_backup_ms";
   /** v0.1.6: RemoteBackup.backupSignature() of the last successful export (empty = none). */
   static final String KEY_LAST_BACKUP_SIG = "last_backup_sig";
+  /** v0.1.19: saved PC profile id the home-screen media widget controls (empty = not chosen). */
+  static final String KEY_WIDGET_PROFILE = "widget_profile";
+  /** v0.1.19: last widget status code (HomeWidget.STATUS_*). */
+  static final String KEY_WIDGET_STATUS = "widget_status";
 
   private RemotePrefs() {}
 
@@ -248,6 +252,51 @@ final class RemotePrefs {
 
   static void setHistoryRaw(Context c, String raw) {
     p(c).edit().putString(KEY_HISTORY, raw).apply();
+  }
+
+  // ---- v0.1.19: home-screen media widget target PC + last status ----
+
+  /** Saved profile id the widget controls (explicitly chosen — never follows the active PC). */
+  static String widgetProfile(Context c) {
+    try {
+      String id = snap(c).getString(KEY_WIDGET_PROFILE, "");
+      if (id == null) return "";
+      String s = id.trim();
+      if (s.length() > 64) s = s.substring(0, 64);
+      for (int i = 0; i < s.length(); i++) {
+        char ch = s.charAt(i);
+        boolean ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+            || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
+        if (!ok) return "";
+      }
+      return s;
+    } catch (RuntimeException e) {
+      return "";
+    }
+  }
+
+  static void setWidgetProfile(Context c, String id) {
+    String s = id == null ? "" : id.trim();
+    if (s.length() > 64) s = s.substring(0, 64);
+    for (int i = 0; i < s.length(); i++) {
+      char ch = s.charAt(i);
+      boolean ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+          || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
+      if (!ok) {
+        s = "";
+        break;
+      }
+    }
+    p(c).edit().putString(KEY_WIDGET_PROFILE, s).apply();
+  }
+
+  static int widgetStatus(Context c) {
+    int s = getInt(c, KEY_WIDGET_STATUS, HomeWidget.STATUS_IDLE);
+    return s < HomeWidget.STATUS_IDLE || s > HomeWidget.STATUS_MISSING ? HomeWidget.STATUS_IDLE : s;
+  }
+
+  static void setWidgetStatus(Context c, int status) {
+    p(c).edit().putInt(KEY_WIDGET_STATUS, status).apply();
   }
 
   private static int getInt(Context c, String key, int def) {

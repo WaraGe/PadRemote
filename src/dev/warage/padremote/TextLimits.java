@@ -64,6 +64,112 @@ public final class TextLimits {
   }
 
   /**
+   * v0.1.19 audit (PadCTS v1.2.8 / PadFont v1.2.8 parity): a character that must never be shown
+   * from external text such as a GitHub release body — C0 controls (incl. ESC, \r, \n, \t), DEL,
+   * C1 controls and every Unicode FORMAT character (Character.FORMAT: bidi overrides/isolates,
+   * zero-width space/joiners, word joiner, soft hyphen, BOM, Mongolian vowel separator…).
+   */
+  public static boolean isUnsafe(char c) {
+    if (c < 0x20 || c == 0x7F) return true;
+    if (c >= 0x80 && c <= 0x9F) return true;
+    return Character.getType(c) == Character.FORMAT;
+  }
+
+  /**
+   * v0.1.19: sanitizes untrusted external text (release notes, labels) before it reaches the
+   * screen: removes ANSI/VT escape sequences (fixed point, so nested or doubled escapes cannot
+   * leave a bare {@code [31m} behind), drops unsafe controls/format characters, maps tabs, line
+   * breaks, NBSP, ideographic space and U+2028/U+2029 to a single space, collapses whitespace runs
+   * and keeps well-formed surrogate pairs (dropping unpaired halves). Never null.
+   */
+  public static String clean(String raw) {
+    if (raw == null) return "";
+    String s = raw;
+    String prev;
+    int guard = 0;
+    do {
+      prev = s;
+      s = stripEscapes(s);
+      if (++guard > 8) break;
+    } while (!s.equals(prev));
+    StringBuilder out = new StringBuilder(s.length());
+    boolean pendingSpace = false;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c == '\n' || c == '\r' || c == '\t' || c == ' ' || c == 0x00A0 || c == 0x3000
+          || c == '\u2028' || c == '\u2029') {
+        if (out.length() > 0) pendingSpace = true;
+        continue;
+      }
+      if (isUnsafe(c)) continue;
+      if (Character.isSurrogate(c)) {
+        if (Character.isHighSurrogate(c)
+            && i + 1 < s.length()
+            && Character.isLowSurrogate(s.charAt(i + 1))) {
+          if (pendingSpace) {
+            out.append(' ');
+            pendingSpace = false;
+          }
+          out.append(c).append(s.charAt(++i));
+        }
+        continue;
+      }
+      if (pendingSpace) {
+        out.append(' ');
+        pendingSpace = false;
+      }
+      out.append(c);
+    }
+    return out.toString();
+  }
+
+  /** Removes ESC-introduced sequences (CSI, OSC, two-char escapes) in one pass. */
+  private static String stripEscapes(String s) {
+    int n = s.length();
+    if (s.indexOf('\u001b') < 0) return s;
+    StringBuilder b = new StringBuilder(n);
+    for (int i = 0; i < n; i++) {
+      char c = s.charAt(i);
+      if (c != '\u001b') {
+        b.append(c);
+        continue;
+      }
+      if (i + 1 >= n) break;
+      char next = s.charAt(i + 1);
+      if (next == '[') {
+        // CSI: parameters 0x30–0x3F, intermediates 0x20–0x2F, final 0x40–0x7E.
+        int j = i + 2;
+        while (j < n && s.charAt(j) >= 0x20 && s.charAt(j) <= 0x3F) j++;
+        if (j < n && s.charAt(j) >= 0x40 && s.charAt(j) <= 0x7E) j++;
+        i = j - 1;
+      } else if (next == ']') {
+        // OSC: terminated by BEL or ST (ESC \\); bounded to avoid swallowing the whole line.
+        int j = i + 2;
+        int limit = Math.min(n, i + 256);
+        while (j < limit) {
+          char cj = s.charAt(j);
+          if (cj == '\u0007') {
+            j++;
+            break;
+          }
+          if (cj == '\u001b' && j + 1 < n && s.charAt(j + 1) == '\\') {
+            j += 2;
+            break;
+          }
+          j++;
+        }
+        i = j - 1;
+      } else if (next == '\u001b') {
+        // Nested ESC (ESC ESC [ 3 1 m): drop only this ESC; the next pass handles the rest.
+        continue;
+      } else {
+        i++; // two-character escape: drop ESC and the following char
+      }
+    }
+    return b.toString();
+  }
+
+  /**
    * v0.1.12: removes unpaired UTF-16 surrogates from {@code s}. A lone high or low surrogate
    * (for example a broken {@code \uD83D} escape in JSON, or the remainder of a value cut by
    * something other than {@link #cut}) is not a character: it shows as a broken glyph in the UI,

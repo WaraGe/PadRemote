@@ -2,8 +2,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.warage.padremote"
-    android:versionCode="28"
-    android:versionName="0.1.18">
+    android:versionCode="29"
+    android:versionName="0.1.19">
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
 
   <!-- Exactly four permissions: local Wi-Fi control of the PC server (INTERNET +
@@ -104,5 +104,19 @@
         android:authorities="dev.warage.padremote.updates"
         android:exported="false"
         android:grantUriPermissions="true"/>
+    <!-- v0.1.19 home-screen media widget (prev · play/pause · next for one chosen PC).
+         Non-exported receiver driven only by the widget's own PendingIntent broadcasts; no new
+         permission is added. -->
+    <receiver
+        android:name=".MediaWidgetProvider"
+        android:exported="false"
+        android:label="@string/widget_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data
+          android:name="android.appwidget.provider"
+          android:resource="@xml/padremote_widget_info"/>
+    </receiver>
   </application>
 </manifest>

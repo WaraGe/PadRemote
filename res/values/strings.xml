@@ -2,4 +2,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <resources>
   <string name="app_name">PadRemote</string>
+  <!-- v0.1.19 home-screen media widget (launcher label + provider description). -->
+  <string name="widget_label">PadRemote 미디어</string>
+  <string name="widget_desc">이전 · 재생/일시정지 · 다음 — 고른 PC 한 대만 제어해요</string>
 </resources>

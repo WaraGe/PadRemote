@@ -102,11 +102,18 @@ button { cursor: pointer; }
   position: sticky;
   top: 0;
   z-index: 20;
+  padding: calc(env(safe-area-inset-top, 0) + 8px) 0 8px;
+  background: var(--bg);
+}
+/* v0.1.19: the bar lives in the same 960px centered column as .pages (same left start line in
+   landscape: 1280px → (1280−960)/2 + 24 = 184px instead of 16px). */
+.topbar-inner {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: calc(env(safe-area-inset-top, 0) + 8px) max(16px, env(safe-area-inset-right, 0)) 8px max(16px, env(safe-area-inset-left, 0));
-  background: var(--bg);
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 max(16px, env(safe-area-inset-right, 0)) 0 max(16px, env(safe-area-inset-left, 0));
 }
 .logo { border-radius: 8px; display: block; }
 .brand { font-size: 18px; font-weight: 600; flex: 1; letter-spacing: -0.01em; }
@@ -408,6 +415,14 @@ html[data-theme="dark"] .card { background: rgba(var(--card-rgb), var(--card-alp
 
 /* ---------- sliders ---------- */
 .slider-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; font-weight: 600; font-size: 14px; }
+/* v0.1.19 unified numeric fields: [−] [number] [+] [선택] + inline range error (8/16/24 grid, 48px touch). */
+.num-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.num-step { min-width: 48px; min-height: 48px; padding: 0 8px; flex: 0 0 auto; border-radius: 999px; }
+.num-input { flex: 1 1 auto; min-width: 0; margin: 0; text-align: center; font-size: 16px; font-variant-numeric: tabular-nums; }
+.num-pick { padding: 0 16px; }
+.num-input.is-invalid { border-color: var(--danger); color: var(--danger); }
+.num-error { margin: 8px 0 0; color: var(--danger); font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.num-picker-row { margin-top: 16px; }
 .badge { padding: 8px 8px; border-radius: 999px; background: var(--primary-container); color: var(--primary); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .range {
   -webkit-appearance: none;
@@ -717,9 +732,11 @@ html[data-theme="dark"] .dock-tab.is-selected { color: #FFFFFF; }
   /* v0.1.15 (kept from v0.1.9): on an iPhone in landscape the notch / home indicator takes ~44 px on each side —
      the old fixed 28 px padding overrode the safe-area inset and put cards under the notch. */
   .pages { padding-left: max(24px, env(safe-area-inset-left, 0)); padding-right: max(24px, env(safe-area-inset-right, 0)); }
+  /* v0.1.19: the top bar uses the same 24px side padding as .pages on wide screens. */
+  .topbar-inner { padding-left: max(24px, env(safe-area-inset-left, 0)); padding-right: max(24px, env(safe-area-inset-right, 0)); }
 }
 
-/* ---------- v0.1.18 minimal remote layout (Apple TV Remote · Things 3 · Raycast feel) ---------- */
+/* ---------- v0.1.19 minimal remote layout (Apple TV Remote · Things 3 · Raycast feel) ---------- */
 /* First screen: one status line (dot + state + PC name · latency) directly above a single wide
    glass touch surface; everything else sits in collapsible 자세히 보기 disclosures. */
 .page .status-card {

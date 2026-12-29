@@ -408,7 +408,17 @@ public final class LiquidGlassDrawable extends Drawable {
     }
   }
 
-  /** Builds flat solid fill/rim colors from the current alpha — never called from draw(). */
+  /**
+   * Builds flat solid fill/rim colors from the current transparency percent and the Drawable
+   * alpha multiplier — never called from draw().
+   *
+   * <p>v0.1.19 audit (PadCTS v1.2.8 parity): {@link #setAlpha(int)} used to call
+   * {@code Paint.setAlpha(alpha)} on every paint, which REPLACED the translucent crystal alpha
+   * (capsule fill 0.22–0.35, pill 0x24 / 0x3D, rim, lens, hairline) with 255 and turned the glass
+   * opaque. {@code alpha} is now a multiplier: every base alpha goes through
+   * {@link UiSpec#scaleColorAlpha(int, int)}, so {@code setAlpha(255)} restores the exact
+   * translucent colour and {@code setAlpha(0)} makes the surface fully transparent.
+   */
   private void updateColors() {
     boolean capsule = style == STYLE_CAPSULE;
     boolean pill = style == STYLE_INDICATOR;
@@ -429,39 +439,47 @@ public final class LiquidGlassDrawable extends Drawable {
       fillRgb = dark ? UiSpec.DARK_SURFACE : UiSpec.LIGHT_SURFACE;
       fillAlpha = GlassOpacity.fillAlpha(STYLE_CARD, percent);
     }
-    fillPaint.setColor(withAlpha(fillRgb, fillAlpha));
+    int fillColor = withAlpha(fillRgb, fillAlpha);
+    int rimColor;
+    int highlightColor;
+    int lensColor;
 
     if (pill) {
       // Translucent glass pill: one step denser than the capsule + white rim highlight + lens.
-      rimPaint.setColor(dark ? 0x99FFFFFF : 0x66FFFFFF);
-      highlightPaint.setColor(dark ? 0xF2FFFFFF : 0xE6FFFFFF);
-      lensPaint.setColor(dark ? 0x4DFFFFFF : 0x99FFFFFF);
+      rimColor = dark ? 0x99FFFFFF : 0x66FFFFFF;
+      highlightColor = dark ? 0xF2FFFFFF : 0xE6FFFFFF;
+      lensColor = dark ? 0x4DFFFFFF : 0x99FFFFFF;
     } else if (capsule) {
       // Crystal glass rim: a visible hairline on the pure white canvas (light) and a bright
       // specular edge on the pure black canvas (dark); the top edge is highlighted in draw().
-      rimPaint.setColor(dark ? 0x52FFFFFF : 0xB3C4CBD4);
-      highlightPaint.setColor(dark ? 0xB3FFFFFF : 0xF2FFFFFF);
-      lensPaint.setColor(dark ? 0x2EFFFFFF : 0x99FFFFFF);
-    } else if (dialog) {
-      rimPaint.setColor(dark ? UiSpec.DARK_HAIRLINE : UiSpec.LIGHT_HAIRLINE);
-      highlightPaint.setColor(0x00000000);
-      lensPaint.setColor(0x00000000);
+      rimColor = dark ? 0x52FFFFFF : 0xB3C4CBD4;
+      highlightColor = dark ? 0xB3FFFFFF : 0xF2FFFFFF;
+      lensColor = dark ? 0x2EFFFFFF : 0x99FFFFFF;
     } else {
-      rimPaint.setColor(dark ? UiSpec.DARK_HAIRLINE : UiSpec.LIGHT_HAIRLINE);
-      highlightPaint.setColor(0x00000000);
-      lensPaint.setColor(0x00000000);
+      rimColor = dark ? UiSpec.DARK_HAIRLINE : UiSpec.LIGHT_HAIRLINE;
+      highlightColor = 0x00000000;
+      lensColor = 0x00000000;
     }
 
-    // Shadow paint (dialogs only): two solid translucent layers, no blur.
-    shadowPaint.setColor(dark ? 0xFF000000 : 0xFF0B2540);
+    // Shadow paint (dialogs only): two solid translucent layers, no blur. The layer alpha is set
+    // in draw() through UiSpec.scaleAlpha so the Drawable alpha multiplier still applies.
+    int shadowColor = dark ? 0xFF000000 : 0xFF0B2540;
+
+    fillPaint.setColor(UiSpec.scaleColorAlpha(fillColor, alpha));
+    rimPaint.setColor(UiSpec.scaleColorAlpha(rimColor, alpha));
+    highlightPaint.setColor(UiSpec.scaleColorAlpha(highlightColor, alpha));
+    lensPaint.setColor(UiSpec.scaleColorAlpha(lensColor, alpha));
+    shadowPaint.setColor(UiSpec.scaleColorAlpha(shadowColor, alpha));
 
     // Legacy built-in sliding pill (STYLE_CAPSULE with indicatorCount > 1): translucent glass
     // pill one step denser than the capsule (never opaque).
     if (capsule) {
       double scale = 0.85 + 0.15 * (1.0 - GlassOpacity.clamp(percent) / 100.0);
       int base = dark ? UiSpec.DARK_PILL_FILL : UiSpec.LIGHT_PILL_FILL;
-      indicatorPaint.setColor(withAlpha(base, (int) Math.round(((base >>> 24) & 0xFF) * scale)));
-      indicatorRimPaint.setColor(dark ? 0x99FFFFFF : 0x66FFFFFF);
+      indicatorPaint.setColor(
+          UiSpec.scaleColorAlpha(
+              withAlpha(base, (int) Math.round(((base >>> 24) & 0xFF) * scale)), alpha));
+      indicatorRimPaint.setColor(UiSpec.scaleColorAlpha(dark ? 0x99FFFFFF : 0x66FFFFFF, alpha));
     }
   }
 
@@ -499,12 +517,12 @@ public final class LiquidGlassDrawable extends Drawable {
           glass.top + grow * 0.6f,
           glass.right + grow * 0.25f,
           glass.bottom + grow);
-      shadowPaint.setAlpha(dark ? 26 : 14);
+      shadowPaint.setAlpha(UiSpec.scaleAlpha(dark ? 26 : 14, alpha));
       canvas.drawRoundRect(shadowRect, radius + grow * 0.4f, radius + grow * 0.4f, shadowPaint);
       // Layer 1: contact shadow hugging the glass edge.
       shadowRect.set(
           glass.left, glass.top + d * 0.8f, glass.right, glass.bottom + d * 0.8f);
-      shadowPaint.setAlpha(dark ? 38 : 22);
+      shadowPaint.setAlpha(UiSpec.scaleAlpha(dark ? 38 : 22, alpha));
       canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint);
       canvas.restore();
     }
@@ -513,9 +531,11 @@ public final class LiquidGlassDrawable extends Drawable {
     //    capsule falls back to an opaque solid surface (readable without hardware compositing).
     int savedColor = fillPaint.getColor();
     if (style == STYLE_CAPSULE && currentTier == UiSpec.GLASS_OPAQUE_FALLBACK) {
-      fillPaint.setColor(dark ? UiSpec.DARK_SURFACE : UiSpec.LIGHT_SURFACE);
+      fillPaint.setColor(
+          UiSpec.scaleColorAlpha(dark ? UiSpec.DARK_SURFACE : UiSpec.LIGHT_SURFACE, alpha));
     } else if (style == STYLE_CARD && !hardware) {
-      fillPaint.setColor(dark ? UiSpec.DARK_SURFACE : UiSpec.LIGHT_SURFACE);
+      fillPaint.setColor(
+          UiSpec.scaleColorAlpha(dark ? UiSpec.DARK_SURFACE : UiSpec.LIGHT_SURFACE, alpha));
     }
     if (Color.alpha(fillPaint.getColor()) > 0) {
       canvas.drawRoundRect(glass, radius, radius, fillPaint);
@@ -576,16 +596,15 @@ public final class LiquidGlassDrawable extends Drawable {
     }
   }
 
+  /**
+   * v0.1.19 audit: Drawable alpha is a MULTIPLIER over the translucent base colours, never a
+   * replacement for them. Rebuilds every paint colour through {@link UiSpec#scaleColorAlpha}
+   * (the old Paint.setAlpha(alpha) wiped the crystal glass alpha to 255 and made the bar opaque).
+   */
   @Override
   public void setAlpha(int value) {
     alpha = Math.max(0, Math.min(255, value));
-    fillPaint.setAlpha(alpha);
-    rimPaint.setAlpha(alpha);
-    highlightPaint.setAlpha(alpha);
-    lensPaint.setAlpha(alpha);
-    shadowPaint.setAlpha(alpha);
-    indicatorPaint.setAlpha(alpha);
-    indicatorRimPaint.setAlpha(alpha);
+    updateColors();
     invalidateSelf();
   }
 

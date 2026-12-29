@@ -42,6 +42,7 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.NumberPicker;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -61,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.18 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.19 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -986,6 +987,12 @@ public final class MainActivity extends Activity {
   private void runOneTapRecovery() {
     if (recoveryBusy) return;
     saveInputs();
+    String portMsg = portError();
+    if (!portMsg.isEmpty()) {
+      toast(portMsg);
+      render();
+      return;
+    }
     if (!RemoteLink.isValidHost(hostText)) {
       toast(Lang.t("conn_err_host"));
       return;
@@ -1333,17 +1340,37 @@ public final class MainActivity extends Activity {
     String raw = hostText == null ? "" : hostText.trim();
     RemoteLink.Target parsed = RemoteLink.parsePairingLink(raw);
     String host = parsed.hasHost() ? parsed.host : "";
-    int port = RemoteLink.portInHostInput(raw);
-    if (port < 0) port = RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT);
+    int portFromHost = RemoteLink.portInHostInput(raw);
+    if (portFromHost > 0) portText = String.valueOf(portFromHost);
     String token = !parsed.token.isEmpty() ? parsed.token : (tokenText == null ? "" : tokenText.trim());
     hostText = host;
-    portText = String.valueOf(port);
     tokenText = token;
+  }
+
+  /**
+   * v0.1.19: blocks connection actions while the port field holds an invalid value (empty,
+   * non-numeric or outside 1~65535) and reports the localized range error instead of silently
+   * falling back to the default port.
+   */
+  private String portError() {
+    NumberRules.Result r = NumberRules.parse(portText, NumberRules.PORT_MIN, NumberRules.PORT_MAX);
+    return r.valid
+        ? ""
+        : NumberRules.errorMessage(r, NumberRules.PORT_MIN, NumberRules.PORT_MAX);
   }
 
   private void verifyConnection(final boolean manual, final VerifyDone done) {
     userPausedConnection = false;
     saveInputs();
+    String portMsg = portError();
+    if (!portMsg.isEmpty()) {
+      if (manual) {
+        toast(portMsg);
+        render();
+      }
+      if (done != null) done.done(false, portMsg);
+      return;
+    }
     if (!RemoteLink.isValidHost(hostText)) {
       if (manual) {
         toast(Lang.t("conn_err_host"));
@@ -2110,14 +2137,21 @@ public final class MainActivity extends Activity {
   /**
    * v0.1.18 minimal status header (Apple TV Remote / Things 3 feel): one line — state pill
    * (dot + state) + PC name · latency ms — tappable to open 연결 · 설정, plus the theme toggle.
+   *
+   * <p>v0.1.19 (PadCTS v1.2.8 parity): the bar is clamped to the same 960 dp centered page as the
+   * body and padded with the page side padding, so on a landscape 1280 dp tablet the status pill
+   * and theme button share the page's left/right start lines instead of hugging the screen edge.
    */
   private View topBar() {
-    LinearLayout bar = new LinearLayout(this);
+    LinearLayout bar = Views.clamped(this, NarrowLayout.READABLE_WIDTH_DP);
+    bar.setOrientation(LinearLayout.HORIZONTAL);
     bar.setGravity(Gravity.CENTER_VERTICAL);
     bar.setMinimumHeight(Views.dp(this, UiSpec.TOUCH_MIN + UiSpec.GROUP_GAP));
+    final int side =
+        Views.wide(this) ? UiSpec.PAGE_SIDE_WIDE : UiSpec.PAGE_SIDE_NARROW;
     bar.setPadding(
-        Views.dp(this, UiSpec.TWO), Views.dp(this, UiSpec.GROUP_GAP),
-        Views.dp(this, UiSpec.GROUP_GAP), 0);
+        Views.dp(this, side), Views.dp(this, UiSpec.GROUP_GAP),
+        Views.dp(this, side), 0);
     LinearLayout statusArea = new LinearLayout(this);
     statusArea.setOrientation(LinearLayout.HORIZONTAL);
     statusArea.setGravity(Gravity.CENTER_VERTICAL);
@@ -2153,7 +2187,11 @@ public final class MainActivity extends Activity {
               ThemePreference.setDark(this, !dark);
               recreate();
             }));
-    return bar;
+    // Centered wrapper: a MATCH_PARENT child that the Clamped bar shrinks to 960 dp is laid out
+    // at the horizontal center with this gravity.
+    FrameLayout wrap = new FrameLayout(this);
+    wrap.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL));
+    return wrap;
   }
 
   /** One-line header subtitle: PC name (or PadRemote) · live latency in ms when connected. */
@@ -2467,6 +2505,441 @@ public final class MainActivity extends Activity {
     return t;
   }
 
+  // ------------------------------------------------ v0.1.19 unified numeric fields
+  // Every numeric input in the app (port, cursor/scroll sensitivity, volume, glass transparency)
+  // uses the same three ways to change it:
+  //   1) tap the number → wheel picker dialog (NumberPicker; its own number stays directly
+  //      editable with the numeric keypad — FOCUS_AFTER_DESCENDANTS, never FOCUS_BLOCK_DESCENDANTS)
+  //   2) [−] / [+] buttons or the wheel → one-step ±1 adjust
+  //   3) the number itself is an editable numeric EditText (tap → numeric keypad)
+  // A typed value outside the allowed range is NEVER silently clamped: the field shows
+  // "잘못된 값입니다 (허용 범위: 1~65535)" inline (NumberRules.errorMessage) and the value is not
+  // applied until it is valid; 확인 / 연결 / 저장 are blocked with the same message.
+
+  /** Receives a validated number from a numeric field or its picker. */
+  private interface IntCallback {
+    void apply(int value);
+  }
+
+  /** v0.1.19: one numeric field — editable number + [−]/[+] 1-step + picker + inline range error. */
+  private final class NumField {
+    final int min;
+    final int max;
+    final String title;
+    final String suffix;
+    final String a11yKey;
+    EditText edit;
+    TextView error;
+    IntCallback onValid;
+    int lastValid;
+    boolean valid = true;
+    boolean quiet;
+
+    NumField(int min, int max, String title, String suffix, String a11yKey, int value) {
+      this.min = min;
+      this.max = max;
+      this.title = title == null ? "" : title;
+      this.suffix = suffix == null ? "" : suffix;
+      this.a11yKey = a11yKey == null ? "" : a11yKey;
+      this.lastValid = Math.max(min, Math.min(max, value));
+    }
+
+    String raw() {
+      return edit == null || edit.getText() == null ? "" : edit.getText().toString();
+    }
+
+    NumberRules.Result result() {
+      return NumberRules.parse(raw(), min, max);
+    }
+
+    /**
+     * Validates the typed text: shows the inline range error and returns false (nothing is
+     * applied) while the value is empty / not a number / out of range.
+     */
+    boolean validate() {
+      NumberRules.Result r = result();
+      valid = r.valid;
+      String msg = r.valid ? "" : NumberRules.errorMessage(r, min, max);
+      if (error != null) {
+        error.setText(msg);
+        error.setVisibility(msg.isEmpty() ? View.GONE : View.VISIBLE);
+      }
+      if (edit != null) edit.setTextColor(ink(r.valid ? R.color.op_text : R.color.op_danger));
+      if (r.valid) {
+        lastValid = r.value;
+        String shown = r.value + suffix;
+        if (edit != null) {
+          edit.setContentDescription(
+              a11yKey.isEmpty() ? (title + " " + shown) : Lang.f(a11yKey, shown));
+        }
+        if (!quiet && onValid != null) onValid.apply(r.value);
+      }
+      return r.valid;
+    }
+
+    /** Writes a clamped value into the field and applies it once it validates. */
+    void setValue(int value) {
+      int v = Math.max(min, Math.min(max, value));
+      quiet = true;
+      if (edit.getText() == null || !String.valueOf(v).contentEquals(edit.getText())) {
+        edit.setText(String.valueOf(v));
+      } else if (edit.getSelectionStart() < 0) {
+        edit.setSelection(edit.getText().length());
+      }
+      quiet = false;
+      lastValid = v;
+      validate();
+    }
+
+    /** [−] / [+] (or the dialog's step buttons): move ±1 inside the range and apply. */
+    void stepBy(int delta) {
+      NumberRules.Result r = result();
+      int current = r.valid ? r.value : lastValid;
+      setValue(NumberRules.step(current, delta, min, max));
+    }
+  }
+
+  /** Compact 48dp [−]/[+] or picker button for numeric fields. */
+  private Button numStepButton(String label, String desc, Runnable action) {
+    Button b = new Button(this);
+    b.setText(label);
+    b.setAllCaps(false);
+    Views.cappedText(b, this, UiScale.BUTTON_SP, UiScale.BUTTON_MAX_FONT_SCALE);
+    b.setTypeface(Views.medium());
+    b.setTextColor(ink(R.color.op_on_primary_container));
+    b.setStateListAnimator(null);
+    b.setBackgroundTintList(null);
+    b.setBackground(
+        new android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(0x33000000),
+            Views.rounded(this, ink(R.color.op_primary_container), UiSpec.INNER_RADIUS),
+            null));
+    b.setMinHeight(Views.dp(this, UiSpec.BUTTON_HEIGHT));
+    b.setMinimumHeight(Views.dp(this, UiSpec.BUTTON_HEIGHT));
+    b.setMinWidth(Views.dp(this, UiSpec.TOUCH_MIN));
+    b.setMinimumWidth(Views.dp(this, UiSpec.TOUCH_MIN));
+    b.setPadding(
+        Views.dp(this, UiSpec.GROUP_GAP), 0, Views.dp(this, UiSpec.GROUP_GAP), 0);
+    b.setSingleLine(true);
+    b.setEllipsize(null);
+    b.setContentDescription(desc);
+    b.setOnClickListener(
+        v -> {
+          haptic(8);
+          action.run();
+        });
+    return b;
+  }
+
+  private LinearLayout.LayoutParams numStepLp(boolean gapAfter) {
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+    if (gapAfter) p.setMargins(0, 0, Views.dp(this, UiSpec.BUTTON_GAP), 0);
+    return p;
+  }
+
+  /** Numeric EditText shared by every numeric field (numeric keypad, select-all on focus). */
+  private EditText numEditText(int value, String hint) {
+    EditText edit = new EditText(this);
+    edit.setHint(hint);
+    edit.setText(String.valueOf(value));
+    edit.setInputType(InputType.TYPE_CLASS_NUMBER);
+    edit.setImeOptions(EditorInfo.IME_ACTION_DONE);
+    edit.setSingleLine(true);
+    edit.setSelectAllOnFocus(true);
+    edit.setGravity(Gravity.CENTER);
+    Views.cappedText(edit, this, UiScale.INPUT_SP, UiScale.BUTTON_MAX_FONT_SCALE);
+    edit.setTextColor(ink(R.color.op_text));
+    edit.setHintTextColor(ink(R.color.op_text_muted));
+    android.graphics.drawable.GradientDrawable bg =
+        Views.rounded(this, ink(R.color.op_surface_high), UiSpec.INNER_RADIUS);
+    bg.setStroke(Math.max(1, Views.dp(this, 1)), ink(R.color.op_choice_stroke));
+    edit.setBackground(bg);
+    edit.setPadding(
+        Views.dp(this, UiSpec.GROUP_GAP), Views.dp(this, UiSpec.GROUP_GAP),
+        Views.dp(this, UiSpec.GROUP_GAP), Views.dp(this, UiSpec.GROUP_GAP));
+    edit.setMinHeight(Views.dp(this, UiScale.FIELD_MIN_HEIGHT_DP));
+    edit.setMinimumHeight(Views.dp(this, UiScale.FIELD_MIN_HEIGHT_DP));
+    edit.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+    return edit;
+  }
+
+  /**
+   * v0.1.19: builds one unified numeric field row: [−] [editable number] (suffix) [+] [선택],
+   * followed by an inline error line (polite live region) that appears only while the typed
+   * value is invalid. The field starts at {@code value} clamped into [min, max].
+   */
+  private NumField numField(
+      LinearLayout parent,
+      String title,
+      String suffix,
+      int value,
+      final int min,
+      final int max,
+      final String a11yKey,
+      final IntCallback onValid,
+      boolean withPicker) {
+    final NumField f = new NumField(min, max, title, suffix, a11yKey, value);
+    f.onValid = onValid;
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+
+    row.addView(numStepButton("−", Lang.t("num_dec"), () -> f.stepBy(-1)), numStepLp(true));
+
+    EditText edit = numEditText(f.lastValid, title);
+    f.edit = edit;
+    LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0, -2, 1f);
+    elp.setMargins(0, 0, Views.dp(this, UiSpec.BUTTON_GAP), 0);
+    row.addView(edit, elp);
+
+    if (!f.suffix.isEmpty()) {
+      TextView sfx = new TextView(this);
+      sfx.setText(f.suffix);
+      Views.cappedText(sfx, this, Views.BODY, UiScale.BUTTON_MAX_FONT_SCALE);
+      sfx.setTypeface(Views.medium());
+      sfx.setTextColor(ink(R.color.op_text_secondary));
+      LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
+      slp.setMargins(0, 0, Views.dp(this, UiSpec.BUTTON_GAP), 0);
+      row.addView(sfx, slp);
+    }
+
+    row.addView(numStepButton("+", Lang.t("num_inc"), () -> f.stepBy(+1)), numStepLp(withPicker));
+
+    if (withPicker) {
+      Button pick =
+          numStepButton(Lang.t("num_pick_btn"), Lang.t("num_pick"), () -> openNumberPicker(f));
+      row.addView(pick, new LinearLayout.LayoutParams(-2, -2));
+    }
+
+    LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+    rp.setMargins(0, Views.dp(this, UiSpec.GROUP_GAP), 0, 0);
+    parent.addView(row, rp);
+
+    TextView error = new TextView(this);
+    Views.cappedText(error, this, Views.CAPTION, UiScale.BUTTON_MAX_FONT_SCALE);
+    error.setTextColor(ink(R.color.op_danger));
+    error.setVisibility(View.GONE);
+    error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-1, -2);
+    ep.setMargins(0, Views.dp(this, UiSpec.GROUP_GAP), 0, 0);
+    parent.addView(error, ep);
+    f.error = error;
+
+    edit.addTextChangedListener(
+        new TextWatcher() {
+          @Override
+          public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+          @Override
+          public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+          @Override
+          public void afterTextChanged(Editable s) {
+            if (f.quiet) return;
+            f.validate();
+          }
+        });
+    f.quiet = true;
+    f.validate();
+    f.quiet = false;
+    return f;
+  }
+
+  /** Recursively finds the first EditText inside a view tree (the NumberPicker's own input). */
+  private static EditText findEditText(View v) {
+    if (v instanceof EditText) return (EditText) v;
+    if (v instanceof ViewGroup) {
+      ViewGroup g = (ViewGroup) v;
+      for (int i = 0; i < g.getChildCount(); i++) {
+        EditText e = findEditText(g.getChildAt(i));
+        if (e != null) return e;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * v0.1.19: wheel picker for one numeric field — NumberPicker wheel (scroll = ±1), [−]/[+] step
+   * buttons, a direct-entry numeric field (tap the number → keypad) and [취소]/[확인]. The
+   * NumberPicker's own text input stays editable (FOCUS_AFTER_DESCENDANTS) and BOTH that input and
+   * the direct-entry field are validated with NumberRules: an out-of-range number shows
+   * "잘못된 값입니다 (허용 범위: …)" and [확인] refuses to apply it until it is valid again.
+   */
+  private void openNumberPicker(final NumField field) {
+    if (field == null || !alive()) return;
+    final int start = field.result().valid ? field.result().value : field.lastValid;
+    final DialogFrame tf = startDialogFrame(Lang.f("num_pick_title", field.title));
+    final Dialog dialog = tf.dialog;
+    final LinearLayout body = tf.body;
+
+    final NumberPicker wheel = new NumberPicker(this);
+    wheel.setMinValue(field.min);
+    wheel.setMaxValue(field.max);
+    wheel.setValue(Math.max(field.min, Math.min(field.max, start)));
+    wheel.setWrapSelectorWheel(false);
+    wheel.setFormatter(v -> String.valueOf(v));
+    wheel.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+    wheel.setContentDescription(field.title);
+    body.addView(wheel, new LinearLayout.LayoutParams(-1, Views.dp(this, 168)));
+
+    final EditText direct = trackDialogField(editField(
+        body,
+        String.valueOf(start),
+        Lang.t("num_direct_hint"),
+        InputType.TYPE_CLASS_NUMBER,
+        false,
+        1));
+    direct.setGravity(Gravity.CENTER);
+    direct.setSelectAllOnFocus(true);
+    direct.setContentDescription(Lang.t("num_direct_hint"));
+
+    LinearLayout stepRow = new LinearLayout(this);
+    stepRow.setOrientation(LinearLayout.HORIZONTAL);
+    stepRow.setGravity(Gravity.CENTER_VERTICAL);
+    Button dec =
+        numStepButton(
+            "−",
+            Lang.t("num_dec"),
+            () -> wheel.setValue(NumberRules.step(wheel.getValue(), -1, field.min, field.max)));
+    stepRow.addView(dec, numStepLp(true));
+    Button inc =
+        numStepButton(
+            "+",
+            Lang.t("num_inc"),
+            () -> wheel.setValue(NumberRules.step(wheel.getValue(), +1, field.min, field.max)));
+    stepRow.addView(inc, new LinearLayout.LayoutParams(-2, -2));
+    LinearLayout.LayoutParams srp = new LinearLayout.LayoutParams(-1, -2);
+    srp.setMargins(0, Views.dp(this, UiSpec.GROUP_GAP), 0, 0);
+    body.addView(stepRow, srp);
+
+    final TextView err = new TextView(this);
+    Views.cappedText(err, this, Views.CAPTION, UiScale.DIALOG_MAX_FONT_SCALE);
+    err.setTextColor(ink(R.color.op_danger));
+    err.setVisibility(View.GONE);
+    err.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    LinearLayout.LayoutParams erp = new LinearLayout.LayoutParams(-1, -2);
+    erp.setMargins(0, Views.dp(this, UiSpec.GROUP_GAP), 0, 0);
+    body.addView(err, erp);
+
+    TextView hint = new TextView(this);
+    Views.cappedText(hint, this, Views.CAPTION, UiScale.DIALOG_MAX_FONT_SCALE);
+    hint.setText(Lang.f("num_pick_hint", NumberRules.rangeText(field.min, field.max)));
+    hint.setTextColor(ink(R.color.op_text_secondary));
+    LinearLayout.LayoutParams hrp = new LinearLayout.LayoutParams(-1, -2);
+    hrp.setMargins(0, Views.dp(this, UiSpec.GROUP_GAP), 0, 0);
+    body.addView(hint, hrp);
+
+    final boolean[] syncing = {false};
+    final Button[] okRef = new Button[1];
+    final Runnable validate =
+        () -> {
+          String dText = direct.getText() == null ? "" : direct.getText().toString();
+          NumberRules.Result dr = NumberRules.parse(dText, field.min, field.max);
+          EditText inner = findEditText(wheel);
+          String iText = inner == null || inner.getText() == null ? "" : inner.getText().toString();
+          NumberRules.Result bad = !dr.valid ? dr : null;
+          if (bad == null && inner != null && !iText.trim().isEmpty()) {
+            NumberRules.Result ir = NumberRules.parse(iText, field.min, field.max);
+            if (!ir.valid) bad = ir;
+          }
+          String msg = bad == null ? "" : NumberRules.errorMessage(bad, field.min, field.max);
+          err.setText(msg);
+          err.setVisibility(msg.isEmpty() ? View.GONE : View.VISIBLE);
+          direct.setTextColor(ink(dr.valid ? R.color.op_text : R.color.op_danger));
+          if (okRef[0] != null) {
+            okRef[0].setEnabled(bad == null);
+            okRef[0].setAlpha(bad == null ? 1f : 0.45f);
+          }
+        };
+
+    wheel.setOnValueChangedListener(
+        (picker, oldVal, newVal) -> {
+          if (!syncing[0]) {
+            syncing[0] = true;
+            direct.setText(String.valueOf(newVal));
+            if (direct.getText() != null) direct.setSelection(direct.getText().length());
+            syncing[0] = false;
+          }
+          validate.run();
+        });
+    direct.addTextChangedListener(
+        new TextWatcher() {
+          @Override
+          public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+          @Override
+          public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+          @Override
+          public void afterTextChanged(Editable s) {
+            if (syncing[0]) return;
+            NumberRules.Result r =
+                NumberRules.parse(s == null ? "" : s.toString(), field.min, field.max);
+            if (r.valid) {
+              syncing[0] = true;
+              wheel.setValue(r.value);
+              syncing[0] = false;
+            }
+            validate.run();
+          }
+        });
+    EditText innerInput = findEditText(wheel);
+    if (innerInput != null) {
+      innerInput.addTextChangedListener(
+          new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+              validate.run();
+            }
+          });
+    }
+
+    LinearLayout row = Views.actions(tf.box);
+    dialogButton(row, Lang.t("power_cancel"), false, () -> dialog.dismiss());
+    final Button ok =
+        dialogButton(
+            row,
+            Lang.t("num_ok"),
+            true,
+            () -> {
+              validate.run();
+              String dText = direct.getText() == null ? "" : direct.getText().toString();
+              NumberRules.Result dr = NumberRules.parse(dText, field.min, field.max);
+              EditText inner = findEditText(wheel);
+              if (inner != null && inner.getText() != null
+                  && !inner.getText().toString().trim().isEmpty()) {
+                NumberRules.Result ir =
+                    NumberRules.parse(inner.getText().toString(), field.min, field.max);
+                if (!ir.valid) {
+                  String msg = NumberRules.errorMessage(ir, field.min, field.max);
+                  err.setText(msg);
+                  err.setVisibility(View.VISIBLE);
+                  toast(msg);
+                  return;
+                }
+              }
+              if (!dr.valid) {
+                String msg = NumberRules.errorMessage(dr, field.min, field.max);
+                err.setText(msg);
+                err.setVisibility(View.VISIBLE);
+                toast(msg);
+                return;
+              }
+              int v = dr.value;
+              dialog.dismiss();
+              field.setValue(v);
+            });
+    okRef[0] = ok;
+    validate.run();
+    showDialogFrame(tf);
+  }
+
   // ---------------------------------------------------------------- TAB 1: 트랙패드
 
   private void buildPadPage(LinearLayout page) {
@@ -2607,7 +3080,8 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * One sensitivity slider (20–300 %): label + live pill, glass SeekBar, slow/fast endpoints.
+   * One sensitivity slider (20–300 %): label + unified numeric field (− / direct keypad /
+   * + / wheel picker, inline range error), glass SeekBar, slow/fast endpoints.
    * {@code cursor} true persists the cursor value, false the scroll value.
    */
   private SeekBar addSensitivitySlider(
@@ -2628,30 +3102,37 @@ public final class MainActivity extends Activity {
     name.setSingleLine(false);
     name.setMaxLines(2);
     name.setEllipsize(TextUtils.TruncateAt.END);
-    LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1f);
-    np.setMargins(0, 0, Views.dp(this, UiSpec.TWO), 0);
+    LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, -2);
+    np.setMargins(0, Views.dp(this, topDp), 0, 0);
     head.addView(name, np);
-    final TextView value = new TextView(this);
-    value.setText(GlassOpacity.label(saved));
-    value.setTextSize(Views.BODY);
-    value.setTypeface(Views.medium());
-    value.setTextColor(ink(R.color.op_primary));
-    value.setBackground(Views.rounded(this, ink(R.color.op_primary_container), UiSpec.PILL_RADIUS));
-    value.setPadding(
-        Views.dp(this, UiSpec.GROUP_GAP), Views.dp(this, UiSpec.GROUP_GAP),
-        Views.dp(this, UiSpec.GROUP_GAP), Views.dp(this, UiSpec.GROUP_GAP));
-    value.setSingleLine(true);
-    value.setGravity(Gravity.CENTER);
-    value.setContentDescription(Lang.f(a11yKey, GlassOpacity.label(saved)));
-    head.addView(value, new LinearLayout.LayoutParams(-2, -2));
-    LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
-    hp.setMargins(0, Views.dp(this, topDp), 0, Views.dp(this, UiSpec.GROUP_GAP));
-    card.addView(head, hp);
+    card.addView(head, new LinearLayout.LayoutParams(-1, -2));
 
     final SeekBar bar = new SeekBar(this);
     int span = TrackpadMath.SENS_MAX - TrackpadMath.SENS_MIN;
     Views.styleGlassSlider(this, bar, saved - TrackpadMath.SENS_MIN, span);
     bar.setContentDescription(Lang.f(a11yKey, GlassOpacity.label(saved)));
+    final boolean[] syncing = {false};
+    final NumField f =
+        numField(
+            card,
+            labelText,
+            "%",
+            TrackpadMath.clampSensitivity(saved),
+            NumberRules.SENS_MIN,
+            NumberRules.SENS_MAX,
+            a11yKey,
+            value -> {
+              int pct = TrackpadMath.clampSensitivity(value);
+              if (bar.getProgress() != pct - TrackpadMath.SENS_MIN) {
+                syncing[0] = true;
+                bar.setProgress(pct - TrackpadMath.SENS_MIN);
+                syncing[0] = false;
+              }
+              bar.setContentDescription(Lang.f(a11yKey, GlassOpacity.label(pct)));
+              if (cursor) RemotePrefs.setCursorSens(MainActivity.this, pct);
+              else RemotePrefs.setScrollSens(MainActivity.this, pct);
+            },
+            true);
     card.addView(bar, new LinearLayout.LayoutParams(-1, -2));
 
     LinearLayout ends = new LinearLayout(this);
@@ -2675,9 +3156,11 @@ public final class MainActivity extends Activity {
         new SeekBar.OnSeekBarChangeListener() {
           private void apply(int progress) {
             int pct = TrackpadMath.clampSensitivity(TrackpadMath.SENS_MIN + progress);
-            value.setText(GlassOpacity.label(pct));
-            value.setContentDescription(Lang.f(a11yKey, GlassOpacity.label(pct)));
             bar.setContentDescription(Lang.f(a11yKey, GlassOpacity.label(pct)));
+            if (syncing[0]) return;
+            syncing[0] = true;
+            f.setValue(pct);
+            syncing[0] = false;
             if (cursor) RemotePrefs.setCursorSens(MainActivity.this, pct);
             else RemotePrefs.setScrollSens(MainActivity.this, pct);
           }
@@ -2761,32 +3244,46 @@ public final class MainActivity extends Activity {
     name.setTextSize(Views.BODY);
     name.setTypeface(Views.medium());
     name.setTextColor(ink(R.color.op_text));
-    head.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
-    final TextView value = new TextView(this);
-    value.setText(GlassOpacity.label(volumeValue));
-    value.setTextSize(Views.BODY);
-    value.setTypeface(Views.medium());
-    value.setTextColor(ink(R.color.op_primary));
-    value.setBackground(Views.rounded(this, ink(R.color.op_primary_container), UiSpec.PILL_RADIUS));
-    value.setPadding(
-        Views.dp(this, UiSpec.GROUP_GAP), Views.dp(this, UiSpec.GROUP_GAP),
-        Views.dp(this, UiSpec.GROUP_GAP), Views.dp(this, UiSpec.GROUP_GAP));
-    head.addView(value, new LinearLayout.LayoutParams(-2, -2));
+    head.addView(name, new LinearLayout.LayoutParams(-1, -2));
     LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
-    hp.setMargins(0, Views.dp(this, UiSpec.TWO), 0, Views.dp(this, UiSpec.GROUP_GAP));
+    hp.setMargins(0, Views.dp(this, UiSpec.TWO), 0, 0);
     card.addView(head, hp);
 
     final SeekBar bar = new SeekBar(this);
     Views.styleGlassSlider(this, bar, volumeValue, 100);
     bar.setContentDescription(Lang.f("vol_slider_a11y", GlassOpacity.label(volumeValue)));
+    final boolean[] syncing = {false};
+    final NumField f =
+        numField(
+            card,
+            Lang.t("vol_sec_title"),
+            "%",
+            volumeValue,
+            NumberRules.PERCENT_MIN,
+            NumberRules.PERCENT_MAX,
+            "vol_slider_a11y",
+            value -> {
+              volumeValue = value;
+              if (bar.getProgress() != value) {
+                syncing[0] = true;
+                bar.setProgress(value);
+                syncing[0] = false;
+              }
+              bar.setContentDescription(Lang.f("vol_slider_a11y", GlassOpacity.label(value)));
+              RemotePrefs.setVolume(MainActivity.this, value);
+            },
+            true);
     card.addView(bar, new LinearLayout.LayoutParams(-1, -2));
     bar.setOnSeekBarChangeListener(
         new SeekBar.OnSeekBarChangeListener() {
           @Override
           public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
             volumeValue = Math.max(0, Math.min(100, progress));
-            value.setText(GlassOpacity.label(volumeValue));
             bar.setContentDescription(Lang.f("vol_slider_a11y", GlassOpacity.label(volumeValue)));
+            if (syncing[0]) return;
+            syncing[0] = true;
+            f.setValue(volumeValue);
+            syncing[0] = false;
           }
 
           @Override
@@ -3373,7 +3870,7 @@ public final class MainActivity extends Activity {
   }
 
   private void buildPowerCard(LinearLayout page) {
-    // v0.1.18: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
+    // v0.1.19: PC power actions live in a collapsible 자세히 보기 — restart / shutdown are not
     // on the main remote surface.
     LinearLayout card = Views.disclosure(page, Lang.t("more_details"), "media_power", false);
     LinearLayout r1 = hrow(card, 0);
@@ -3471,7 +3968,8 @@ public final class MainActivity extends Activity {
     name.setTypeface(Views.medium());
     name.setTextColor(ink(R.color.op_text));
     name.setSingleLine(false);
-    name.setMaxLines(2);
+    // v0.1.19: 3 lines instead of clipping a long Thai/Russian title at large font scales.
+    name.setMaxLines(3);
     name.setEllipsize(TextUtils.TruncateAt.END);
     final String subText = subtitle == null ? "" : subtitle;
     TextView sub = new TextView(this);
@@ -3624,28 +4122,26 @@ public final class MainActivity extends Activity {
         });
 
     fieldLabel(card, Lang.t("conn_port_hint"));
-    portField =
-        editField(
+    // v0.1.19: unified numeric field — [−] [editable number] [+] [선택(wheel picker)] + inline
+    // range error. A typed port outside 1~65535 shows "잘못된 값입니다 (허용 범위: 1~65535)" and
+    // 연결/테스트 block with the same message until it is fixed (never silently 8765).
+    final NumberRules.Result initialPort =
+        NumberRules.parse(portText, NumberRules.PORT_MIN, NumberRules.PORT_MAX);
+    final NumField portNum =
+        numField(
             card,
-            portText,
             Lang.t("conn_port_hint"),
-            InputType.TYPE_CLASS_NUMBER,
-            false,
-            1);
+            "",
+            initialPort.valid
+                ? initialPort.value
+                : RemoteLink.parsePort(portText, RemoteProtocol.DEFAULT_PORT),
+            NumberRules.PORT_MIN,
+            NumberRules.PORT_MAX,
+            "",
+            value -> portText = String.valueOf(value),
+            true);
+    portField = portNum.edit;
     portField.setContentDescription(Lang.t("conn_port_hint"));
-    portField.addTextChangedListener(
-        new TextWatcher() {
-          @Override
-          public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
-          @Override
-          public void onTextChanged(CharSequence s, int start, int before, int count) {}
-
-          @Override
-          public void afterTextChanged(Editable s) {
-            portText = s == null ? "" : s.toString();
-          }
-        });
 
     fieldLabel(card, Lang.t("conn_token_hint"));
     // v0.1.10: the token is masked by default (password transformation); 보기/숨기기 flips it.
@@ -3768,6 +4264,37 @@ public final class MainActivity extends Activity {
           Lang.f("profile_delete_btn", activeProfile.displayLabel()),
           () -> confirmDeleteProfile(activeProfile));
     }
+    // ---- v0.1.19 home-screen media widget target: one explicitly chosen saved PC. Changing the
+    // active PC never changes the widget's target; a removed profile / cleared token asks to
+    // re-set up instead of switching to another PC (HomeWidget rules).
+    Views.caption(more, Lang.t("widget_target_sec"));
+    final String widgetChosen = RemotePrefs.widgetProfile(this);
+    if (!profiles.isEmpty()) {
+      final int wcols =
+          NarrowLayout.languageColumns(getResources().getConfiguration().screenWidthDp);
+      for (int start = 0; start < profiles.size(); start += wcols) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+        rp.setMargins(0, Views.dp(this, start == 0 ? UiSpec.GROUP_GAP : UiSpec.GROUP_GAP), 0, 0);
+        more.addView(row, rp);
+        int end = Math.min(start + wcols, profiles.size());
+        for (int i = start; i < end; i++) {
+          final PcProfiles.Profile wp = profiles.get(i);
+          final boolean picked = wp.id.equals(widgetChosen);
+          LinearLayout cell =
+              Views.langChoiceCell(row, wp.displayLabel(), picked, () -> pickWidgetProfile(wp));
+          cell.setContentDescription(
+              Lang.f(
+                  picked ? "a11y_profile_selected" : "a11y_profile_unselected",
+                  wp.displayLabel()));
+        }
+        for (int i = end - start; i < wcols; i++) {
+          row.addView(new View(this), new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+      }
+    }
+    Views.caption(more, Lang.t("widget_target_caption"));
     Views.divider(more);
 
     // ---- v0.0.3 MAC address + Wake-on-LAN (optional, pure-Java UDP broadcast on port 9).
@@ -4159,6 +4686,7 @@ public final class MainActivity extends Activity {
     sum.add(backup.parseSummary);
     profiles = RemoteBackup.mergeProfiles(profiles, backup.profiles, sum);
     RemotePrefs.saveProfiles(this, profiles);
+    MediaWidgetProvider.refreshAll(this);
     chips = RemoteBackup.mergeChips(chips, backup.urlChips, true, sum);
     chips = RemoteBackup.mergeChips(chips, backup.keyChips, false, sum);
     RemotePrefs.saveChips(this, chips);
@@ -4255,6 +4783,19 @@ public final class MainActivity extends Activity {
         });
   }
 
+  /**
+   * v0.1.19: chooses the one saved PC the home-screen media widget controls. Stored by profile id,
+   * independent from the active connection, then every placed widget is re-rendered.
+   */
+  private void pickWidgetProfile(final PcProfiles.Profile p) {
+    if (p == null) return;
+    RemotePrefs.setWidgetProfile(this, p.id);
+    RemotePrefs.setWidgetStatus(this, HomeWidget.STATUS_IDLE);
+    MediaWidgetProvider.refreshAll(this);
+    toast(Lang.f("widget_target_set_toast", p.displayLabel()));
+    render();
+  }
+
   /** Saves the current fields as a profile (updates an existing host:port, else asks a name). */
   private void saveCurrentProfile() {
     saveInputs();
@@ -4272,6 +4813,7 @@ public final class MainActivity extends Activity {
           PcProfiles.upsert(
               profiles, new PcProfiles.Profile(existing.id, existing.label, host, port, token, mac));
       RemotePrefs.saveProfiles(this, profiles);
+      MediaWidgetProvider.refreshAll(this);
       toast(Lang.f("profile_updated_toast", existing.displayLabel()));
       render();
       return;
@@ -4288,6 +4830,7 @@ public final class MainActivity extends Activity {
               new PcProfiles.Profile(PcProfiles.newId(profiles), name, host, port, token, mac);
           profiles = PcProfiles.upsert(profiles, created);
           RemotePrefs.saveProfiles(this, profiles);
+          MediaWidgetProvider.refreshAll(this);
           toast(Lang.f("profile_saved_toast", created.displayLabel()));
           render();
         });
@@ -4507,16 +5050,22 @@ public final class MainActivity extends Activity {
                 1));
     hostF.setContentDescription(Lang.t("conn_host_hint"));
     trackDialogLabel(fieldLabel(body, Lang.t("conn_port_hint")), R.color.op_text_secondary);
-    final EditText portF =
-        trackDialogField(
-            editField(
-                body,
-                String.valueOf(source.port),
-                Lang.t("conn_port_hint"),
-                InputType.TYPE_CLASS_NUMBER,
-                false,
-                1));
+    // v0.1.19: unified numeric field in the dialog too — [−] number [+] 선택 + inline range error.
+    final NumField portNum =
+        numField(
+            body,
+            Lang.t("conn_port_hint"),
+            "",
+            source.port,
+            NumberRules.PORT_MIN,
+            NumberRules.PORT_MAX,
+            "",
+            null,
+            true);
+    final EditText portF = portNum.edit;
     portF.setContentDescription(Lang.t("conn_port_hint"));
+    rememberDialogText(portF, UiScale.INPUT_SP, UiScale.BUTTON_MAX_FONT_SCALE);
+    dialogPaletteHooks.add(() -> applyDialogFieldPalette(portF));
 
     LinearLayout row = Views.actions(box);
     dialogButton(row, Lang.t("power_cancel"), false, () -> dialog.dismiss());
@@ -4532,7 +5081,16 @@ public final class MainActivity extends Activity {
             return;
           }
           String portRaw = portF.getText() == null ? "" : portF.getText().toString();
-          int port = RemoteLink.parsePort(portRaw, -1);
+          NumberRules.Result pr =
+              NumberRules.parse(portRaw, NumberRules.PORT_MIN, NumberRules.PORT_MAX);
+          if (!pr.valid) {
+            String msg =
+                NumberRules.errorMessage(pr, NumberRules.PORT_MIN, NumberRules.PORT_MAX);
+            portNum.validate();
+            toast(msg);
+            return;
+          }
+          int port = pr.value;
           if (!RemoteLink.isValidPort(port)) {
             toast(Lang.t("profile_edit_port_bad"));
             return;
@@ -4551,6 +5109,7 @@ public final class MainActivity extends Activity {
           boolean wasActive = !asCopy && profileMatchesInputs(source);
           profiles = PcProfiles.upsert(profiles, edited);
           RemotePrefs.saveProfiles(this, profiles);
+          MediaWidgetProvider.refreshAll(this);
           if (wasActive) {
             // Keep the connection fields in sync with the edited profile.
             hostText = edited.host;
@@ -4590,6 +5149,7 @@ public final class MainActivity extends Activity {
         () -> {
           profiles = PcProfiles.remove(profiles, p.id);
           RemotePrefs.saveProfiles(this, profiles);
+          MediaWidgetProvider.refreshAll(this);
           toast(Lang.t("profile_deleted_toast"));
           render();
         },
@@ -4778,30 +5338,42 @@ public final class MainActivity extends Activity {
     name.setSingleLine(false);
     name.setMaxLines(2);
     name.setEllipsize(TextUtils.TruncateAt.END);
-    LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1f);
-    np.setMargins(0, 0, Views.dp(this, UiSpec.TWO), 0);
+    LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, -2);
+    np.setMargins(0, Views.dp(this, first ? UiSpec.TWO : 0), 0, 0);
     head.addView(name, np);
-
-    final TextView value = new TextView(this);
-    value.setText(GlassOpacity.label(saved));
-    value.setTextSize(Views.BODY);
-    value.setTypeface(Views.medium());
-    value.setTextColor(ink(R.color.op_primary));
-    value.setBackground(Views.rounded(this, ink(R.color.op_primary_container), UiSpec.PILL_RADIUS));
-    value.setPadding(
-        Views.dp(this, UiSpec.GROUP_GAP), Views.dp(this, UiSpec.GROUP_GAP),
-        Views.dp(this, UiSpec.GROUP_GAP), Views.dp(this, UiSpec.GROUP_GAP));
-    value.setSingleLine(true);
-    value.setGravity(Gravity.CENTER);
-    value.setContentDescription(Lang.f(a11yValueKey, GlassOpacity.label(saved)));
-    head.addView(value, new LinearLayout.LayoutParams(-2, -2));
-    LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
-    hp.setMargins(0, Views.dp(this, first ? UiSpec.TWO : 0), 0, Views.dp(this, UiSpec.GROUP_GAP));
-    card.addView(head, hp);
+    card.addView(head, new LinearLayout.LayoutParams(-1, -2));
 
     final SeekBar bar = new SeekBar(this);
     Views.styleGlassSlider(this, bar, saved, GlassOpacity.MAX);
     bar.setContentDescription(Lang.f(a11ySliderKey, GlassOpacity.label(saved)));
+    final boolean[] syncing = {false};
+    final NumField f =
+        numField(
+            card,
+            labelText,
+            "%",
+            GlassOpacity.clamp(saved),
+            NumberRules.PERCENT_MIN,
+            NumberRules.PERCENT_MAX,
+            a11yValueKey,
+            value -> {
+              int pct = GlassOpacity.clamp(value);
+              if (bar.getProgress() != pct) {
+                syncing[0] = true;
+                bar.setProgress(pct);
+                syncing[0] = false;
+              }
+              bar.setContentDescription(Lang.f(a11ySliderKey, GlassOpacity.label(pct)));
+              if (dock) {
+                LiquidGlassDrawable.saveDockPercent(MainActivity.this, pct);
+                LiquidGlassDrawable.previewDockTransparency(pct);
+                GlassDock.previewTransparency(pct);
+              } else {
+                LiquidGlassDrawable.saveCardPercent(MainActivity.this, pct);
+                LiquidGlassDrawable.previewCardTransparency(pct);
+              }
+            },
+            true);
     card.addView(bar, new LinearLayout.LayoutParams(-1, -2));
 
     LinearLayout ends = new LinearLayout(this);
@@ -4825,9 +5397,11 @@ public final class MainActivity extends Activity {
         new SeekBar.OnSeekBarChangeListener() {
           private void apply(int progress) {
             int pct = GlassOpacity.clamp(progress);
-            value.setText(GlassOpacity.label(pct));
-            value.setContentDescription(Lang.f(a11yValueKey, GlassOpacity.label(pct)));
             bar.setContentDescription(Lang.f(a11ySliderKey, GlassOpacity.label(pct)));
+            if (syncing[0]) return;
+            syncing[0] = true;
+            f.setValue(pct);
+            syncing[0] = false;
             if (dock) {
               LiquidGlassDrawable.saveDockPercent(MainActivity.this, pct);
               LiquidGlassDrawable.previewDockTransparency(pct);

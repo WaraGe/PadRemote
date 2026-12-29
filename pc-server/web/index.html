@@ -18,9 +18,11 @@
 <body>
 <div class="app">
   <header class="topbar">
-    <img class="logo" src="/icon-192.png" alt="" width="24" height="24">
-    <span class="brand">PadRemote</span>
-    <button class="icon-btn" id="themeBtn" type="button" aria-label="테마 전환"></button>
+    <div class="topbar-inner">
+      <img class="logo" src="/icon-192.png" alt="" width="24" height="24">
+      <span class="brand">PadRemote</span>
+      <button class="icon-btn" id="themeBtn" type="button" aria-label="테마 전환"></button>
+    </div>
   </header>
 
   <main class="pages">
@@ -61,11 +63,25 @@
           </div>
           <div class="divider"></div>
           <div class="slider-head"><span>커서 감도</span><span class="badge" id="cursorSensVal">100%</span></div>
-          <input class="range" type="range" id="cursorSens" min="20" max="300" step="5" value="100">
+          <div class="num-row" role="group" aria-label="커서 감도">
+            <button class="btn tonal num-step" id="cursorSensDec" type="button" aria-label="1 줄이기">−</button>
+            <input class="field num-input" id="cursorSensNum" type="text" inputmode="numeric" value="100" aria-label="커서 감도 (20~300)">
+            <button class="btn tonal num-step" id="cursorSensInc" type="button" aria-label="1 늘리기">+</button>
+            <button class="btn tonal num-step num-pick" id="cursorSensPick" type="button" aria-label="숫자 선택기 열기">선택</button>
+          </div>
+          <p class="num-error" id="cursorSensErr" role="alert" hidden></p>
+          <input class="range" type="range" id="cursorSens" min="20" max="300" step="1" value="100">
           <div class="ends"><span>느리게</span><span>빠르게</span></div>
           <div class="divider"></div>
           <div class="slider-head"><span>스크롤 감도</span><span class="badge" id="scrollSensVal">100%</span></div>
-          <input class="range" type="range" id="scrollSens" min="20" max="300" step="5" value="100">
+          <div class="num-row" role="group" aria-label="스크롤 감도">
+            <button class="btn tonal num-step" id="scrollSensDec" type="button" aria-label="1 줄이기">−</button>
+            <input class="field num-input" id="scrollSensNum" type="text" inputmode="numeric" value="100" aria-label="스크롤 감도 (20~300)">
+            <button class="btn tonal num-step" id="scrollSensInc" type="button" aria-label="1 늘리기">+</button>
+            <button class="btn tonal num-step num-pick" id="scrollSensPick" type="button" aria-label="숫자 선택기 열기">선택</button>
+          </div>
+          <p class="num-error" id="scrollSensErr" role="alert" hidden></p>
+          <input class="range" type="range" id="scrollSens" min="20" max="300" step="1" value="100">
           <div class="ends"><span>느리게</span><span>빠르게</span></div>
         </div>
       </details>
@@ -101,7 +117,14 @@
           <button class="btn tonal" data-media="vol_up" type="button">+</button>
         </div>
         <div class="slider-head"><span>볼륨</span><span class="badge" id="volVal">50%</span></div>
-        <input class="range" type="range" id="volSlider" min="0" max="100" step="2" value="50" aria-label="PC 볼륨">
+        <div class="num-row" role="group" aria-label="볼륨">
+          <button class="btn tonal num-step" id="volDec" type="button" aria-label="1 줄이기">−</button>
+          <input class="field num-input" id="volNum" type="text" inputmode="numeric" value="50" aria-label="PC 볼륨 (0~100)">
+          <button class="btn tonal num-step" id="volInc" type="button" aria-label="1 늘리기">+</button>
+          <button class="btn tonal num-step num-pick" id="volPick" type="button" aria-label="숫자 선택기 열기">선택</button>
+        </div>
+        <p class="num-error" id="volErr" role="alert" hidden></p>
+        <input class="range" type="range" id="volSlider" min="0" max="100" step="1" value="50" aria-label="PC 볼륨">
       </div>
 
       <div class="card section">
@@ -231,7 +254,13 @@
         <label class="field-label" for="hostInput">IP</label>
         <input class="field" id="hostInput" type="text" placeholder="PC IP (예: 192.168.0.12)" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false">
         <label class="field-label" for="portInput">포트 (기본 8765)</label>
-        <input class="field" id="portInput" type="text" inputmode="numeric" placeholder="포트 (기본 8765)" autocomplete="off">
+        <div class="num-row" role="group" aria-label="포트">
+          <button class="btn tonal num-step" id="portDec" type="button" aria-label="1 줄이기">−</button>
+          <input class="field num-input" id="portInput" type="text" inputmode="numeric" placeholder="포트 (기본 8765)" autocomplete="off" aria-label="포트 (1~65535)">
+          <button class="btn tonal num-step" id="portInc" type="button" aria-label="1 늘리기">+</button>
+          <button class="btn tonal num-step num-pick" id="portPick" type="button" aria-label="숫자 선택기 열기">선택</button>
+        </div>
+        <p class="num-error" id="portError" role="alert" hidden></p>
         <label class="field-label" for="tokenInput">페어링 토큰</label>
         <input class="field" id="tokenInput" type="password" placeholder="페어링 토큰" autocomplete="off" autocapitalize="off" spellcheck="false">
         <div class="token-row">
@@ -296,11 +325,25 @@
         <div class="group-body" id="grpPadBody">
         <p class="summary">커서·스크롤 감도와 탭 클릭, 자연 스크롤, 햅틱 피드백, 연결 중 화면 켜짐 유지.</p>
         <div class="slider-head"><span>커서 감도</span><span class="badge" id="cursorSensVal2">100%</span></div>
-        <input class="range" type="range" id="cursorSens2" min="20" max="300" step="5" value="100" aria-label="커서 감도">
+        <div class="num-row" role="group" aria-label="커서 감도">
+          <button class="btn tonal num-step" id="cursorSens2Dec" type="button" aria-label="1 줄이기">−</button>
+          <input class="field num-input" id="cursorSens2Num" type="text" inputmode="numeric" value="100" aria-label="커서 감도 (20~300)">
+          <button class="btn tonal num-step" id="cursorSens2Inc" type="button" aria-label="1 늘리기">+</button>
+          <button class="btn tonal num-step num-pick" id="cursorSens2Pick" type="button" aria-label="숫자 선택기 열기">선택</button>
+        </div>
+        <p class="num-error" id="cursorSens2Err" role="alert" hidden></p>
+        <input class="range" type="range" id="cursorSens2" min="20" max="300" step="1" value="100" aria-label="커서 감도">
         <div class="ends"><span>느리게</span><span>빠르게</span></div>
         <div class="divider"></div>
         <div class="slider-head"><span>스크롤 감도</span><span class="badge" id="scrollSensVal2">100%</span></div>
-        <input class="range" type="range" id="scrollSens2" min="20" max="300" step="5" value="100" aria-label="스크롤 감도">
+        <div class="num-row" role="group" aria-label="스크롤 감도">
+          <button class="btn tonal num-step" id="scrollSens2Dec" type="button" aria-label="1 줄이기">−</button>
+          <input class="field num-input" id="scrollSens2Num" type="text" inputmode="numeric" value="100" aria-label="스크롤 감도 (20~300)">
+          <button class="btn tonal num-step" id="scrollSens2Inc" type="button" aria-label="1 늘리기">+</button>
+          <button class="btn tonal num-step num-pick" id="scrollSens2Pick" type="button" aria-label="숫자 선택기 열기">선택</button>
+        </div>
+        <p class="num-error" id="scrollSens2Err" role="alert" hidden></p>
+        <input class="range" type="range" id="scrollSens2" min="20" max="300" step="1" value="100" aria-label="스크롤 감도">
         <div class="ends"><span>느리게</span><span>빠르게</span></div>
         <div class="divider"></div>
         <div class="toggle-row">
@@ -356,10 +399,24 @@
         <div class="group-body" id="grpGlassBody">
         <p class="summary">하단 바와 카드의 투명도를 따로 조절해요. 확인 창은 항상 불투명해요.</p>
         <div class="slider-head"><span>하단 바 투명도</span><span class="badge" id="dockGlassVal">50%</span></div>
+        <div class="num-row" role="group" aria-label="하단 바 투명도">
+          <button class="btn tonal num-step" id="dockGlassDec" type="button" aria-label="1 줄이기">−</button>
+          <input class="field num-input" id="dockGlassNum" type="text" inputmode="numeric" value="50" aria-label="하단 바 투명도 (0~100)">
+          <button class="btn tonal num-step" id="dockGlassInc" type="button" aria-label="1 늘리기">+</button>
+          <button class="btn tonal num-step num-pick" id="dockGlassPick" type="button" aria-label="숫자 선택기 열기">선택</button>
+        </div>
+        <p class="num-error" id="dockGlassErr" role="alert" hidden></p>
         <input class="range" type="range" id="dockGlass" min="0" max="100" step="1" value="50" aria-label="하단 바 투명도">
         <div class="ends"><span>0% · 불투명</span><span>100% · 가장 투명</span></div>
         <div class="divider"></div>
         <div class="slider-head"><span>카드 투명도</span><span class="badge" id="cardGlassVal">20%</span></div>
+        <div class="num-row" role="group" aria-label="카드 투명도">
+          <button class="btn tonal num-step" id="cardGlassDec" type="button" aria-label="1 줄이기">−</button>
+          <input class="field num-input" id="cardGlassNum" type="text" inputmode="numeric" value="20" aria-label="카드 투명도 (0~100)">
+          <button class="btn tonal num-step" id="cardGlassInc" type="button" aria-label="1 늘리기">+</button>
+          <button class="btn tonal num-step num-pick" id="cardGlassPick" type="button" aria-label="숫자 선택기 열기">선택</button>
+        </div>
+        <p class="num-error" id="cardGlassErr" role="alert" hidden></p>
         <input class="range" type="range" id="cardGlass" min="0" max="100" step="1" value="20" aria-label="카드 투명도">
         <div class="ends"><span>0% · 불투명</span><span>100% · 가장 투명</span></div>
       </div>
@@ -403,6 +460,23 @@
 </div>
 
 <!-- Opaque confirmation dialog (restart / shutdown) -->
+<div class="modal-backdrop" id="numPickerBackdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="numPickerTitle">
+    <h3 id="numPickerTitle"></h3>
+    <div class="num-row num-picker-row">
+      <button class="btn tonal num-step" id="numPickerDec" type="button" aria-label="1 줄이기">−</button>
+      <input class="field num-input" id="numPickerInput" type="text" inputmode="numeric" aria-label="숫자 직접 입력">
+      <button class="btn tonal num-step" id="numPickerInc" type="button" aria-label="1 늘리기">+</button>
+    </div>
+    <p class="num-error" id="numPickerError" role="alert" hidden></p>
+    <p class="caption" id="numPickerHint"></p>
+    <div class="modal-actions">
+      <button class="btn" id="numPickerCancel" type="button">취소</button>
+      <button class="btn primary" id="numPickerOk" type="button">확인</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="confirmBackdrop" hidden>
   <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
     <h3 id="confirmTitle"></h3>

@@ -41,6 +41,9 @@ public final class NarrowLayout {
   /** Full-width tablet layout threshold, the same 600 dp used by {@code Views.wide()}. */
   public static final int WIDE_MIN_DP = 600;
 
+  /** v0.1.19: the page body is capped at 960 dp and centered on wide screens (Views.READABLE_WIDTH). */
+  public static final int READABLE_WIDTH_DP = 960;
+
   /** Narrow (multi-window) range checked by the tests: 360 dp … 480 dp. */
   public static final int NARROW_MIN_DP = 360;
   public static final int NARROW_MAX_DP = 480;
@@ -75,6 +78,17 @@ public final class NarrowLayout {
   /** Horizontal padding of the page body for the given screen width (Views.page: 16 / 28 dp). */
   public static int pageSideDp(int screenWidthDp) {
     return screenWidthDp >= WIDE_MIN_DP ? 28 : 16;
+  }
+
+  /**
+   * v0.1.19 (PadCTS v1.2.8 parity): left edge in dp where the page content starts on a screen of
+   * the given width — the centered 960 dp page plus its side padding. The top bar must use the
+   * same left start line, otherwise on a landscape 1280 dp tablet it sits at 16 dp while the page
+   * begins at 188 dp (1280 − 960)/2 + 28. 1280 → 188, 800 → 28, 360 → 16.
+   */
+  public static float contentLeftDp(int screenWidthDp) {
+    float pageLeft = Math.max(0f, (screenWidthDp - READABLE_WIDTH_DP) / 2f);
+    return pageLeft + pageSideDp(screenWidthDp);
   }
 
   /** Width of a card's inner content area (page side padding + card 20 dp padding on both sides, v1.2). */

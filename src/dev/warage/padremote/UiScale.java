@@ -146,6 +146,17 @@ public final class UiScale {
   public static final float DIALOG_MAX_FONT_SCALE = 1.25f;
   /** 버튼·칸·입력칸·설정 머리줄 글자가 따르는 시스템 글꼴 배율 상한. */
   public static final float BUTTON_MAX_FONT_SCALE = 1.20f;
+  /**
+   * v0.1.19 (PadCTS v1.2.8 parity): above this system font scale the narrow check-row label and
+   * the horizontal language/theme cell switch from 2-line/ellipsized to 3-line / 2-line wrapping
+   * so large-font users never lose part of the label.
+   */
+  public static final float LARGE_FONT_THRESHOLD = 1.3f;
+
+  /** True when the system font scale is above {@link #LARGE_FONT_THRESHOLD} (1.3×–2.0×). */
+  public static boolean isLargeFont(float fontScale) {
+    return fontScale > LARGE_FONT_THRESHOLD;
+  }
 
   /** 한 줄 높이 근사 계수(TextView 기본 font padding 포함). */
   public static final float LINE_HEIGHT_FACTOR = 1.32f;

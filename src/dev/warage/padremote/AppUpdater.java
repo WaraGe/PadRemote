@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.18";
+  public static final String USER_AGENT = "PadRemote/0.1.19";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -727,6 +727,10 @@ public final class AppUpdater {
     String name = str(map.get("name"));
     String body = str(map.get("body"));
     String htmlUrl = str(map.get("html_url"));
+    // v0.1.19 audit (PadCTS v1.2.8 parity): html_url is remote metadata that may later be opened
+    // in a browser — keep it only when it is an https GitHub URL (api.github.com / github.com,
+    // no user-info, no unusual port, no backslash/control). Anything else is dropped.
+    if (!htmlUrl.isEmpty() && !isAllowedCheckUrl(htmlUrl)) htmlUrl = "";
     // v0.1.14: prerelease / draft must be JSON booleans — "true" (string) and 1 (number) are
     // rejected instead of being read as true / silently as false.
     if (!isOptionalBoolean(map.get("prerelease")) || !isOptionalBoolean(map.get("draft"))) {
@@ -3275,7 +3279,10 @@ public final class AppUpdater {
     StringBuilder sb = new StringBuilder();
     String[] lines = body.replace("\r\n", "\n").replace('\r', '\n').split("\n");
     for (String raw : lines) {
-      String line = raw.trim();
+      // v0.1.19 audit (PadCTS v1.2.8 parity): the GitHub release body is remote text. Clean every
+      // line first — ANSI/VT escape sequences, C0/C1 controls, bidi/zero-width FORMAT characters
+      // and U+2028/U+2029 never reach the update popup — then strip the markdown markers.
+      String line = TextLimits.clean(raw);
       if (line.isEmpty()) continue;
       // v0.1.11: skip markdown table dividers (|:--|--:|) and horizontal rules (---, ***) so they
       // no longer show up as garbage lines inside the update popup.
@@ -3370,28 +3377,46 @@ public final class AppUpdater {
   private static CheckResult fetchLatestApi(String apiUrl) {
     HttpURLConnection conn = null;
     try {
-      URL url = new URL(apiUrl);
-      conn = (HttpURLConnection) url.openConnection();
-      conn.setConnectTimeout(TIMEOUT_MS);
-      conn.setReadTimeout(TIMEOUT_MS);
-      conn.setRequestMethod("GET");
-      conn.setRequestProperty("User-Agent", USER_AGENT);
-      conn.setRequestProperty("Accept", "application/vnd.github+json");
-      conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
-      conn.setInstanceFollowRedirects(true);
-      int code = conn.getResponseCode();
-      if (code != HttpURLConnection.HTTP_OK) {
-        return CheckResult.error("HTTP " + code);
+      // v0.1.19 audit (PadCTS v1.2.8 parity): follow redirects manually (at most 5 hops) and
+      // require every hop to stay on an https GitHub host. HttpURLConnection's built-in
+      // follower (setInstanceFollowRedirects(true)) would silently chase a tampered Location
+      // to any host/scheme and parse whatever JSON it returned as a release.
+      String target = apiUrl;
+      for (int hop = 0; hop < 5; hop++) {
+        conn = (HttpURLConnection) new URL(target).openConnection();
+        conn.setConnectTimeout(TIMEOUT_MS);
+        conn.setReadTimeout(TIMEOUT_MS);
+        conn.setRequestMethod("GET");
+        conn.setRequestProperty("User-Agent", USER_AGENT);
+        conn.setRequestProperty("Accept", "application/vnd.github+json");
+        conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
+        conn.setInstanceFollowRedirects(false);
+        int code = conn.getResponseCode();
+        if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+          String loc = conn.getHeaderField("Location");
+          if (loc == null) loc = conn.getHeaderField("location");
+          conn.disconnect();
+          conn = null;
+          if (loc == null || loc.isEmpty()) return CheckResult.error("HTTP " + code);
+          URL next = new URL(new URL(target), loc);
+          if (!isAllowedCheckUrl(next.toString())) return CheckResult.error("blocked redirect");
+          target = next.toString();
+          continue;
+        }
+        if (code != HttpURLConnection.HTTP_OK) {
+          return CheckResult.error("HTTP " + code);
+        }
+        String body = readText(conn.getInputStream());
+        ReleaseInfo info = parseReleaseJson(body);
+        if (info == null || info.version.isEmpty()) return CheckResult.error("invalid release JSON");
+        // v0.0.6: /releases/latest never returns a draft/prerelease normally; if a proxy or a
+        // mis-tagged release does, refuse it and let the web-tag fallback decide instead of
+        // offering an unstable build as the update.
+        if (info.draft) return CheckResult.error("draft release");
+        if (info.prerelease) return CheckResult.error("prerelease release");
+        return CheckResult.ok(info);
       }
-      String body = readText(conn.getInputStream());
-      ReleaseInfo info = parseReleaseJson(body);
-      if (info == null || info.version.isEmpty()) return CheckResult.error("invalid release JSON");
-      // v0.0.6: /releases/latest never returns a draft/prerelease normally; if a proxy or a
-      // mis-tagged release does, refuse it and let the web-tag fallback decide instead of
-      // offering an unstable build as the update.
-      if (info.draft) return CheckResult.error("draft release");
-      if (info.prerelease) return CheckResult.error("prerelease release");
-      return CheckResult.ok(info);
+      return CheckResult.error("too many redirects");
     } catch (Exception e) {
       String msg = e.getMessage();
       return CheckResult.error(msg == null ? e.getClass().getSimpleName() : msg);
@@ -3416,7 +3441,12 @@ public final class AppUpdater {
       int code = c.getResponseCode();
       String location = c.getHeaderField("Location");
       if (location == null) location = c.getHeaderField("location");
-      String tag = tagFromReleaseLocation(location);
+      // v0.1.19 audit (PadCTS v1.2.8 parity): a redirect to another host/scheme is not a GitHub
+      // release tag location (the old code pulled a tag out of https://evil.example/…/releases/tag/v…).
+      String tag =
+          location != null && isAllowedTagLocation(location)
+              ? tagFromReleaseLocation(location)
+              : null;
       if (tag != null && (code == 301 || code == 302 || code == 303 || code == 307 || code == 308)) {
         return tag;
       }
@@ -3441,16 +3471,102 @@ public final class AppUpdater {
     }
   }
 
+  /**
+   * v0.1.19 audit (PadCTS v1.2.8 parity): release metadata and API redirect targets may only use
+   * https on GitHub's two API/web hosts (api.github.com, github.com) — no user-info, unusual
+   * port, other host/scheme, backslash, whitespace or invisible format character.
+   */
+  public static boolean isAllowedCheckUrl(String url) {
+    if (url == null) return false;
+    String s = url.trim();
+    if (s.isEmpty() || s.length() > 2048 || !hasUrlSafeChars(s)) return false;
+    try {
+      URL u = new URL(s);
+      if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
+      if (u.getUserInfo() != null) return false;
+      int port = u.getPort();
+      if (port != -1 && port != 443) return false;
+      String host = u.getHost();
+      if (host == null || host.isEmpty()) return false;
+      host = host.toLowerCase(Locale.ROOT);
+      return host.equals("api.github.com") || host.equals("github.com");
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  /**
+   * v0.1.19 audit: a {@code /releases/latest} redirect Location must be a root-relative path
+   * (single leading slash, no protocol-relative {@code //host}) or an https GitHub URL, and it must
+   * really point at {@code /releases/tag/<tag>}.
+   */
+  static boolean isAllowedTagLocation(String location) {
+    if (location == null) return false;
+    String l = location.trim();
+    if (l.isEmpty() || l.length() > 2048 || !hasUrlSafeChars(l)) return false;
+    if (l.startsWith("/")) {
+      if (l.startsWith("//")) return false;
+      return l.indexOf("/releases/tag/") >= 0 && tagFromReleaseLocation(l) != null;
+    }
+    return isAllowedCheckUrl(l) && l.indexOf("/releases/tag/") >= 0
+        && tagFromReleaseLocation(l) != null;
+  }
+
+  /**
+   * v0.1.19 audit (PadCTS v1.2.7 / PadFont v1.2.8 parity): update downloads (and every redirect
+   * hop) must be https on GitHub's release hosts only: github.com, api.github.com,
+   * objects.githubusercontent.com, release-assets.githubusercontent.com and
+   * *.githubusercontent.com — no user-info, unusual port, other scheme or host. The loopback
+   * seam stays open only for the desktop JVM tests (the same exception downloadBytes always had).
+   */
+  public static boolean isAllowedDownloadUrl(String url) {
+    if (url == null) return false;
+    String s = url.trim();
+    if (s.isEmpty() || s.length() > 2048 || !hasUrlSafeChars(s)) return false;
+    try {
+      URL u = new URL(s);
+      if (u.getUserInfo() != null) return false;
+      String host = u.getHost();
+      if (host == null || host.isEmpty()) return false;
+      host = host.toLowerCase(Locale.ROOT);
+      String proto = u.getProtocol();
+      if (isLoopbackHost(host)) {
+        return "http".equalsIgnoreCase(proto) || "https".equalsIgnoreCase(proto);
+      }
+      if (!"https".equalsIgnoreCase(proto)) return false;
+      int port = u.getPort();
+      if (port != -1 && port != 443) return false;
+      return host.equals("github.com")
+          || host.equals("api.github.com")
+          || host.equals("objects.githubusercontent.com")
+          || host.equals("release-assets.githubusercontent.com")
+          || host.endsWith(".githubusercontent.com");
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  /** Rejects whitespace, C0/C1 controls, invisible FORMAT characters and backslashes in a URL. */
+  private static boolean hasUrlSafeChars(String s) {
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c <= 0x20 || c == 0x7F || c == '\\' || (c >= 0x80 && c <= 0x9F)
+          || Character.getType(c) == Character.FORMAT) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** Downloads a URL into memory (redirects followed, timeout, size cap). Never throws. */
   public static byte[] downloadBytes(String url) {
     HttpURLConnection conn = null;
     try {
       String target = url;
       for (int hop = 0; hop < 5; hop++) {
+        // v0.1.19 audit: every hop (start URL and each redirect) must pass isAllowedDownloadUrl.
+        if (!isAllowedDownloadUrl(target)) return null;
         URL u = new URL(target);
-        // v0.0.4: never follow a redirect down to plain http (a release asset is always https;
-        // loopback is allowed only so the desktop tests can serve one locally).
-        if (!"https".equalsIgnoreCase(u.getProtocol()) && !isLoopbackHost(u.getHost())) return null;
         conn = (HttpURLConnection) u.openConnection();
         conn.setConnectTimeout(TIMEOUT_MS);
         conn.setReadTimeout(DOWNLOAD_TIMEOUT_MS);
@@ -3607,10 +3723,12 @@ public final class AppUpdater {
       }
       String target = url;
       for (int hop = 0; hop < 5; hop++) {
-        URL u = new URL(target);
-        if (!"https".equalsIgnoreCase(u.getProtocol()) && !isLoopbackHost(u.getHost())) {
+        // v0.1.19 audit: every hop must stay on the GitHub release hosts (https) — or loopback for
+        // the desktop tests. Other https hosts, plain http and scheme tricks are refused.
+        if (!isAllowedDownloadUrl(target)) {
           return new DownloadOutcome(false, "unsafe_url", 0L, 0L, null);
         }
+        URL u = new URL(target);
         conn = (HttpURLConnection) u.openConnection();
         conn.setConnectTimeout(TIMEOUT_MS);
         conn.setReadTimeout(DOWNLOAD_TIMEOUT_MS);

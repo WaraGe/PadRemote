@@ -167,4 +167,21 @@ public final class UiSpec {
     if (tier == GLASS_CLEAR) return "clear";
     return "opaque";
   }
+
+  /**
+   * v0.1.19 audit (same root cause as PadCTS v1.2.8): {@code Drawable.setAlpha()} must scale the
+   * base alpha, never replace it. The crystal capsule/pill fills are translucent by design
+   * (0x24 / 0x3D …); {@code paint.setAlpha(255)} would turn the glass opaque. Multiplies an
+   * 8-bit alpha channel by a Drawable alpha multiplier (0..255) with rounding and clamps.
+   */
+  public static int scaleAlpha(int baseAlpha, int drawableAlpha) {
+    int a = Math.max(0, Math.min(255, baseAlpha));
+    int m = Math.max(0, Math.min(255, drawableAlpha));
+    return (int) Math.round(a * m / 255.0);
+  }
+
+  /** Multiplies the alpha channel of {@code argb} by {@code drawableAlpha} (0..255), keeping RGB. */
+  public static int scaleColorAlpha(int argb, int drawableAlpha) {
+    return (scaleAlpha((argb >>> 24) & 0xFF, drawableAlpha) << 24) | (argb & 0x00FFFFFF);
+  }
 }

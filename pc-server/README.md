@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.18.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.19.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -48,12 +48,18 @@ A random 32-character token is created once per Windows user and stored in
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
 
-## v0.1.18 additions
+## v0.1.19 additions
+
+- **PWA unified numeric fields**: every numeric control — port, cursor & scroll sensitivity (both the trackpad page and the settings group), volume and the two glass transparency sliders — is now a `[−] [number] [+] [선택]` row with an inline range error. The range sliders are `step="1"`; `선택` opens the number picker dialog (step ±1 + direct numeric input). Typed text is validated strictly (`numParse` / `numErrorText`): an out-of-range value shows `잘못된 값입니다 (허용 범위: 1~65535)` (or `20~300` / `0~100`) and is NOT applied; 연결 / 연결 테스트 / 원터치 복구 / 실행 명령 복사 refuse to run until the port is valid (the old silent `8765` fallback is gone).
+- **Landscape top-bar alignment**: the PWA top bar content lives in `.topbar-inner` (max-width 960 px, same side padding as `.pages`), so on wide landscape screens it shares the page's left start line (matching Android `NarrowLayout.contentLeftDp` / `Views.clamped`).
+- **Server**: no `/api/*` route, token format, `/?token=` pairing URL or Android client contract changed. `padremote_core.VERSION` / `GET /api/ping` `serverVersion` = `0.1.19`; service worker cache `padremote-v0.1.19`, `APP_VERSION = "0.1.19"`. The Android APK for this release is `PadRemote-0.1.19.apk` (versionCode 29). The address plan (`AccessPlan`, `lan_addresses()`, `is_virtual_adapter()`, `_api_guard()`, `#qrTooLong` QR overflow safety) is unchanged from v0.1.16–v0.1.17.
+
+## v0.1.19 additions
 
 - **Crystal-glass dock, no frost blur**: the PWA dock (and the Android floating tab bar) dropped `backdrop-filter` / `RenderEffect` blur and the opaque selection pill. The outer capsule and the selection pill are both translucent crystal glass (light pill `rgba(0,0,0,.14)`, dark pill `rgba(255,255,255,.24)`) with a thin white specular rim, a top lens glint, 28 px outer radius / 4 px padding / 24 px pill radius (concentric), 72 px height, 16 px bottom margin, drag-to-select with 1.07× pill magnification, overshoot spring snap and haptics.
 - **Minimal remote layout**: pure solid `#FFFFFF` / `#000000` background, flat solid cards (`#F5F6F8` / `#141414`) with a 1 px hairline, 8 · 16 · 24 px spacing only, 48 px touch targets, 8 px gaps, one filled accent CTA per section. The first screen is a one-line status (dot + state + PC name · latency), one wide glass touchpad (52 vh), three pill buttons and a collapsible `자세히 보기` (drag lock + sensitivity). Media sections are borderless; PC power and the connection group's advanced parts (status, diagnostics, backup) live in `자세히 보기` — all features kept.
 - **Audit fixes**: `is_valid_bind_host` now accepts ASCII host-name labels only (Unicode letters / fullwidth digits were accepted by `str.isalnum()` but then refused by the ASCII-only `/setup` Host guard → 403 and a non-ASCII QR); Windows `_windows_adapter_addresses` no longer passes the invalid multi-value `Get-NetIPAddress -AddressFamily IPv4,IPv6` (the cmdlet takes a single value, so adapter enumeration always failed and fell back to the hostname); `reportRedactSecrets` now redacts whole `Authorization` / `Proxy-Authorization` header values (any scheme such as `Token` or `Digest`) to the end of the line, matching Android `DiagnosticReport.AUTH_HEADER`.
-- **Server version 0.1.18** (`GET /api/status` → `version: "0.1.18"`, `GET /api/ping` → `serverVersion: "0.1.18"`). Service worker cache `padremote-v0.1.18`, `APP_VERSION = "0.1.18"`. No `/api/*` route, token format, `/?token=` pairing URL or Android client contract changed.
+- **Server version 0.1.19** (`GET /api/status` → `version: "0.1.19"`, `GET /api/ping` → `serverVersion: "0.1.19"`). Service worker cache `padremote-v0.1.19`, `APP_VERSION = "0.1.19"`. No `/api/*` route, token format, `/?token=` pairing URL or Android client contract changed.
 - **Next-version candidates (v0.1.19)**: one-tap Allow/Deny for AI coding sessions (`ersinkoc/phonebox`, MIT), USB/Wi-Fi automatic fallback (KDE Connect), home-screen widget cards.
 
 ## v0.1.17 additions

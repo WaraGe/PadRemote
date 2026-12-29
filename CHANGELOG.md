@@ -2,6 +2,33 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.19) — 홈 화면 미디어 위젯 · 숫자 입력칸 통일(피커·−/+·직접 입력·범위 오류) · 교차 감사 (29번째 릴리스)
+
+**안드로이드 홈 화면에 미디어 위젯(이전 · 재생/일시정지 · 다음 — 고른 PC 한 대만)을 추가하고, 앱 안의 모든 숫자 입력칸(포트·커서/스크롤 감도·볼륨·리퀴드 글래스 투명도)을 같은 방식으로 통일한 릴리스입니다.** 각 칸은 ① 눌러서 피커(NumberPicker 휠 또는 선택 대화상자) ② −/+ 1단위 스텝(휠 포함) ③ 숫자를 탭해 숫자 키패드로 직접 입력·편집할 수 있고, 허용 범위를 벗어난 값은 조용히 잘라 넣지 않고 **`잘못된 값입니다 (허용 범위: 1~65535)`** 처럼 즉시 안내한 뒤 고칠 때까지 적용·확인·연결을 막습니다. PadCTS/PadFont v1.2.8 교차 감사 항목(크리스탈 유리 `setAlpha` 알파 배율, `AppUpdater` 리다이렉트·`html_url`·릴리스 본문 정제, 가로모드 상단 바 정렬, 큰 글꼴 줄바꿈)도 함께 수정했습니다. 기능·4개 권한·기존 서명키(v3-only)·프로토콜은 그대로입니다.
+
+### 1) 홈 화면 미디어 위젯 (Android · `HomeWidget` · `MediaWidgetProvider`)
+- **2×1 미디어 카드**: 대상 PC 이름 + 상태 줄 + 세 버튼(이전 · 재생/일시정지 · 다음). 화면 잠금·종료·클립보드는 위젯에 넣지 않았고 새 서버 명령도 없습니다(기존 `/api/media` 그대로).
+- **PC 한 대를 명시적으로 선택**: 연결 · 설정 → 저장된 PC 안의 `홈 화면 위젯 PC`에서 고르고 프로필 id로 저장합니다. 앱에서 다른 PC를 연결해도 위젯 대상은 바뀌지 않으며, 프로필이 삭제되거나 토큰이 사라지면 다른 PC로 넘어가지 않고 `PC를 다시 설정하세요`를 보여 줍니다.
+- **연결 확인 필요**: 위젯을 누르면 한 번만 요청하고, 응답이 없거나 실패하면 `연결 확인 필요`로 바뀝니다. 대기열·재시도가 없어 연결이 돌아와도 실패했던 키를 뒤늦게 보내지 않습니다.
+- **6개 언어**: 위젯 버튼·상태·대상 안내 문자열을 앱과 같은 6개 언어 표로 제공합니다.
+
+### 2) 모든 숫자 입력칸 통일 (`NumberRules` · `NumField` · `showNumberPicker`)
+- **점검/적용한 칸**: ① 연결 그룹 **포트**(1~65535) ② PC 프로필 편집 대화상자의 **포트** ③ 트랙패드 **커서 감도**(20~300%) ④ **스크롤 감도**(20~300%) ⑤ 미디어 탭 **볼륨**(0~100%) ⑥ 리퀴드 글래스 **하단 바 투명도**(0~100%) ⑦ **카드 투명도**(0~100%) — 날짜·시간 칸은 이 앱에 없습니다.
+- **세 가지 입력 방식**: 모든 칸이 `[−] [숫자 입력칸] (단위) [+] [선택]` 줄로 바뀌었습니다. −/+는 1단위, 숫자 입력칸은 탭하면 숫자 키패드가 열리고(select-all), `선택`은 `NumberPicker` 휠 대화상자를 엽니다. 휠의 숫자 자체도 `FOCUS_AFTER_DESCENDANTS`로 직접 편집할 수 있고(차단 없음), 대화상자에는 −/+, 직접 입력칸, `취소`/`확인`이 있습니다.
+- **명시적 범위 오류**: `NumberRules.parse`는 ASCII 숫자만 허용하고 빈 값·숫자 아님·범위 초과를 구분해 `값을 입력하세요` / `숫자만 입력하세요` / `잘못된 값입니다 (허용 범위: 1~65535)`를 6개 언어로 표시합니다(인라인 오류 줄은 `ACCESSIBILITY_LIVE_REGION_POLITE`). 범위 밖 값은 절대 조용히 클램프되지 않으며, 직접 입력칸·`NumberPicker` 내부 EditText·`확인` 버튼 모두에서 검증하고 유효해질 때까지 적용하지 않습니다. 포트가 잘못되면 연결·연결 테스트·원터치 복구가 같은 안내와 함께 막히고, 예전의 조용한 `8765` 폴백은 없어졌습니다.
+- **PWA 동일 적용**: 포트·감도(트랙패드/설정 두 곳)·볼륨·투명도 슬라이더(step 1)마다 `−`/숫자 입력칸/`+`/`선택` 줄과 인라인 오류를 넣었고, 선택 대화상자(스텝·직접 입력·확인)를 추가했습니다. 포트가 범위 밖이면 `잘못된 값입니다 (허용 범위: 1~65535)`를 보여 주고 연결·연결 테스트·원터치 복구·실행 명령 복사를 막습니다.
+
+### 3) 교차 감사 수정 (PadCTS/PadFont v1.2.8 · PadRemote 추가 발굴)
+- **`LiquidGlassDrawable.setAlpha()` 알파 덮어쓰기**: 모든 Paint에 `setAlpha(alpha)`를 그대로 넣어 반투명 유리 채움(0x24/0x3D)·림·렌즈·헤어라인 알파를 255로 덮어쓰던 버그 → 이제 `UiSpec.scaleAlpha`/`scaleColorAlpha`로 기본 알파에 **곱하는 배수**로 동작합니다. `setAlpha(255)`로 되돌리면 원래 반투명 값이 정확히 복원되고, 그림자 레이어 알파와 소프트웨어 렌더링 불투명 폴백도 같은 배율을 따릅니다.
+- **`AppUpdater` URL·리다이렉트 검증**: 새 `isAllowedCheckUrl`(https + `api.github.com`/`github.com`, user-info·비표준 포트·백슬래시·제어/포맷 문자 거부), `fetchLatestApi`의 수동 5홉 리다이렉트 추적(각 홉 검증, 위반 시 `blocked redirect`, 5홉 초과 `too many redirects`), `fetchLatestTag`의 `isAllowedTagLocation`(루트 상대 또는 https GitHub `/releases/tag/…`만), `parseReleaseJson`의 `html_url` 필터, `UpdateCenter.latestUrl()` 읽기 재검증, `isAllowedDownloadUrl`(GitHub 릴리스 호스트만, 데스크톱 테스트용 loopback 예외)로 `downloadBytes`·`downloadToPartFile`의 모든 홉 검증.
+- **릴리스 본문 정제**: `TextLimits.clean`(ANSI/VT 이스케이프 고정점 제거, C0/DEL/C1, `Character.FORMAT` 전부 — bidi/제로폭/워드조이너/소프트하이픈/BOM, U+2028/U+2029 공백 접기, 서로게이트 페어 유지)을 `AppUpdater.summarizeBody`가 줄마다 적용하고 서로게이트 안전 절단을 유지합니다. `TextLimits.cut(max<=0)`·`ConnectionDiagnostics.oneLine(max<=0)`은 빈 문자열을 돌려줌을 회귀 고정했습니다(PadCTS `tail` 변형과 같은 뿌리의 점검).
+- **가로모드 상단 바 정렬**: `NarrowLayout.contentLeftDp`(1280dp → 188dp, 800 → 28, 360 → 16)와 `Views.clamped`를 추가해 Android 상단 바를 페이지와 같은 960dp 가운데 정렬 컬럼 + 페이지 좌우 패딩으로 맞췄고, PWA는 `.topbar-inner`(max-width 960px)로 같은 시작선을 씁니다.
+- **큰 글꼴 잘림**: 설정 아코디언 제목 3줄 허용, 좁은 STATUS 행 라벨 1.3× 초과에서 3줄, 가로배치 언어/테마 셀 1.3× 초과에서 2줄 줄바꿈(`UiScale.isLargeFont`). (`?` 도움말 버튼은 PadRemote에 없는 기능이라 해당 없음 — `자세히 보기` 행의 펼침/접힘 설명과 제목 표시는 유지.)
+
+### 4) 버전·문서
+- `RemoteProtocol.VERSION 0.1.19`, `AppUpdater.USER_AGENT PadRemote/0.1.19`, manifest `versionCode 29`/`versionName 0.1.19`, `padremote_core.py VERSION 0.1.19`, `sw.js` 캐시 `padremote-v0.1.19`, `APP_VERSION 0.1.19`. 권한 정확히 4개·기존 서명키(`f6f996…19d2`) v3-only·순수 단색 배경·접이식 설정·6개 언어 README·용량 표기 `KB`/`MB`/`GB` 유지.
+- 6개 언어 README · `pc-server/README.md` · 이 문서 · `docs/releases/v0.1.19.md` 갱신. 새 파일: `HomeWidget.java`, `MediaWidgetProvider.java`, `NumberRules.java`, 아이콘 외 위젯 레이아웃(`res/layout/padremote_widget.xml`, `res/xml/padremote_widget_info.xml`, 위젯 drawable 2개).
+
 ## 변경점 (v0.1.18) — 리퀴드 글래스 크리스탈 하단바 · 릴스 1·2탄 9대 공식 · 미니멀 리모트 · 심층 감사 (28번째 릴리스)
 
 **v0.1.17의 뉴트럴 UI를 사용자 실기기 피드백에 맞춰 “서리 블러 0%의 선명한 반투명 크리스탈 유리 하단바 + Apple TV 리모트 · Things 3 · Raycast 풍 미니멀 리모트”로 전면 개편하고, 실제 버그 3건을 감사·수정한 릴리스입니다.** 기능·4개 권한·기존 서명키(v3-only)·프로토콜은 100% 그대로입니다.

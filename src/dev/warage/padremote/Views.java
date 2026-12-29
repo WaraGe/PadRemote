@@ -118,13 +118,22 @@ final class Views {
 
   /** A page body whose width is capped for readable line lengths on large screens. */
   static LinearLayout page(Context c) {
-    LinearLayout l = new Clamped(c, dp(c, READABLE_WIDTH));
+    LinearLayout l = clamped(c, READABLE_WIDTH);
     l.setOrientation(LinearLayout.VERTICAL);
     int side = wide(c) ? UiSpec.PAGE_SIDE_WIDE : UiSpec.PAGE_SIDE_NARROW;
     // v0.1.18: bottom padding 120 dp (5 × 24) clears the 72 dp floating bar + 16 dp margin.
     l.setPadding(
         dp(c, side), dp(c, UiSpec.GROUP_GAP), dp(c, side), dp(c, UiSpec.PAGE_BOTTOM_PADDING));
     return l;
+  }
+
+  /**
+   * v0.1.19: a container capped at {@code maxDp} (measured EXACTLY at the cap when the parent
+   * offers more), centered by a parent with CENTER_HORIZONTAL gravity. The top bar uses this so
+   * it shares the page's 960 dp left start line on landscape tablets.
+   */
+  static LinearLayout clamped(Context c, int maxDp) {
+    return new Clamped(c, dp(c, Math.max(1, maxDp)));
   }
 
   static ScrollView scroll(LinearLayout l) {
@@ -656,7 +665,9 @@ final class Views {
       LinearLayout words = new LinearLayout(c);
       words.setOrientation(LinearLayout.VERTICAL);
       name.setSingleLine(false);
-      name.setMaxLines(2);
+      // v0.1.19: at large system font scales (1.3×–2.0×) the stacked STATUS label gets a third
+      // line instead of being cut after two.
+      name.setMaxLines(UiScale.isLargeFont(c.getResources().getConfiguration().fontScale) ? 3 : 2);
       words.addView(name, new LinearLayout.LayoutParams(-1, -2));
       LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
       pp.setMargins(0, dp(c, UiSpec.GROUP_GAP), 0, 0);
@@ -837,7 +848,14 @@ final class Views {
     cell.addView(name, new LinearLayout.LayoutParams(-2, -2));
     LinearLayout.LayoutParams lp;
     if (row.getOrientation() == LinearLayout.HORIZONTAL) {
-      name.setSingleLine(true);
+      // v0.1.19: on large system fonts the horizontal cell wraps to two lines instead of
+      // ellipsizing ("Englis…", "Русск…") — PadCTS v1.2.8 parity.
+      if (UiScale.isLargeFont(c.getResources().getConfiguration().fontScale)) {
+        name.setSingleLine(false);
+        name.setMaxLines(2);
+      } else {
+        name.setSingleLine(true);
+      }
       lp = new LinearLayout.LayoutParams(0, -2, 1f);
       lp.setMargins(0, 0, dp(c, UiSpec.BUTTON_GAP), 0);
     } else {

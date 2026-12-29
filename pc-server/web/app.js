@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.18";
+  var APP_VERSION = "0.1.19";
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -763,6 +763,7 @@
   function runOneTapRecovery() {
     if (recoveryBusy) return;
     var t = readConnInputs();
+    if (!t) { toast(portInputErrorText()); return; }
     if (!t.host) { toast("PC IP 주소를 확인하세요."); return; }
     if (!t.token) { toast("페어링 토큰을 입력하세요. PC 서버 화면에서 확인할 수 있어요."); return; }
     conn.host = t.host; conn.port = t.port; conn.token = t.token;
@@ -1322,24 +1323,163 @@
     toast(on ? "드래그 잠금 켜짐 — 왼쪽 버튼을 누른 상태예요." : "드래그 잠금 꺼짐 — 왼쪽 버튼을 놓았어요.");
   });
 
+  // ------------------------------------------------------------------ v0.1.19 unified numeric fields
+  // Every numeric field in the PWA (port, cursor/scroll sensitivity, volume, glass transparency)
+  // works the same way: 1) pick — the range slider (drag/tap) or the 선택 button (number picker
+  // dialog), 2) step ±1 — the −/+ buttons (the range sliders are step=1 now), 3) direct keypad
+  // edit — the number input itself (inputmode=numeric). A typed value outside the allowed range
+  // is NEVER clamped silently: the inline message "잘못된 값입니다 (허용 범위: 1~65535)" is shown and
+  // the value is not applied / 연결·확인 are blocked until it is valid again.
+
+  function numParse(raw, min, max) {
+    var s = String(raw === null || raw === undefined ? "" : raw).trim();
+    if (!s) return { valid: false, error: "empty" };
+    if (!/^[0-9]+$/.test(s)) return { valid: false, error: "digits" };
+    if (s.length > 9) return { valid: false, error: "range" };
+    var v = parseInt(s, 10);
+    if (!(v >= min && v <= max)) return { valid: false, error: "range" };
+    return { valid: true, value: v };
+  }
+
+  function numRangeText(min, max) { return min + "~" + max; }
+
+  function numErrorText(r, min, max) {
+    if (!r || r.valid) return "";
+    var range = numRangeText(min, max);
+    if (r.error === "empty") return "값을 입력하세요 (허용 범위: " + range + ")";
+    if (r.error === "digits") return "숫자만 입력하세요 (허용 범위: " + range + ")";
+    return "잘못된 값입니다 (허용 범위: " + range + ")";
+  }
+
+  /** One-step ±1 move clamped to the range (button stepping; typed input is validated strictly). */
+  function numStepValue(current, delta, min, max) {
+    var v = Number(current) + Number(delta);
+    if (!isFinite(v)) v = min;
+    return Math.max(min, Math.min(max, v));
+  }
+
+  var NUM_CONTROLS = [];
+  var numPickerCurrent = null;
+
+  /** One numeric control: [−] [number input] [+] [선택] + inline range error. */
+  function bindNumControl(cfg) {
+    var el = $(cfg.input);
+    var err = cfg.err ? $(cfg.err) : null;
+    if (!el) return null;
+    function showError(msg) {
+      if (err) { err.textContent = msg; err.hidden = !msg; }
+      if (msg) el.classList.add("is-invalid"); else el.classList.remove("is-invalid");
+    }
+    function sync(v) {
+      if (el.value !== String(v)) el.value = String(v);
+    }
+    function validate() {
+      var r = numParse(el.value, cfg.min, cfg.max);
+      showError(numErrorText(r, cfg.min, cfg.max));
+      if (r.valid) cfg.set(r.value);
+      return r;
+    }
+    el.addEventListener("input", validate);
+    el.addEventListener("blur", validate);
+    el.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); validate(); }
+    });
+    var dec = cfg.dec ? $(cfg.dec) : null;
+    var inc = cfg.inc ? $(cfg.inc) : null;
+    var pick = cfg.pick ? $(cfg.pick) : null;
+    if (dec) dec.addEventListener("click", function () {
+      haptic(8);
+      var r = numParse(el.value, cfg.min, cfg.max);
+      var next = numStepValue(r.valid ? r.value : cfg.get(), -1, cfg.min, cfg.max);
+      showError(""); sync(next); cfg.set(next);
+    });
+    if (inc) inc.addEventListener("click", function () {
+      haptic(8);
+      var r = numParse(el.value, cfg.min, cfg.max);
+      var next = numStepValue(r.valid ? r.value : cfg.get(), +1, cfg.min, cfg.max);
+      showError(""); sync(next); cfg.set(next);
+    });
+    if (pick) pick.addEventListener("click", function () { openNumberPicker(cfg); });
+    var api = { validate: validate, sync: sync, showError: showError, cfg: cfg };
+    NUM_CONTROLS.push(api);
+    sync(cfg.get());
+    return api;
+  }
+
+  function openNumberPicker(cfg) {
+    var el = $(cfg.input);
+    var r = numParse(el ? el.value : "", cfg.min, cfg.max);
+    numPickerCurrent = { cfg: cfg, value: r.valid ? r.value : cfg.get() };
+    $("numPickerTitle").textContent = cfg.title + " 선택";
+    $("numPickerInput").value = String(numPickerCurrent.value);
+    $("numPickerHint").textContent =
+        "숫자를 눌러 직접 입력하거나 −/+로 1씩 조절하세요 (허용 범위: " +
+        numRangeText(cfg.min, cfg.max) + ").";
+    numPickerValidate();
+    $("numPickerBackdrop").hidden = false;
+  }
+  function closeNumberPicker() {
+    numPickerCurrent = null;
+    $("numPickerBackdrop").hidden = true;
+  }
+  function numPickerValidate() {
+    if (!numPickerCurrent) return { valid: false };
+    var cfg = numPickerCurrent.cfg;
+    var r = numParse($("numPickerInput").value, cfg.min, cfg.max);
+    var msg = numErrorText(r, cfg.min, cfg.max);
+    $("numPickerError").textContent = msg;
+    $("numPickerError").hidden = !msg;
+    $("numPickerInput").classList.toggle("is-invalid", !!msg);
+    $("numPickerOk").disabled = !!msg;
+    $("numPickerOk").style.opacity = msg ? "0.45" : "1";
+    if (r.valid) numPickerCurrent.value = r.value;
+    return r;
+  }
+
+  /** Re-syncs every numeric field with its current value (theme / backup restore / settings sync). */
+  function syncNumericUI() {
+    for (var i = 0; i < NUM_CONTROLS.length; i++) {
+      var c = NUM_CONTROLS[i];
+      try {
+        var v = c.cfg.get();
+        if (typeof v === "number" && isFinite(v)) {
+          c.sync(v);
+          c.showError("");
+        }
+      } catch (e) {}
+    }
+  }
+
   // ------------------------------------------------------------------ sliders / toggles
 
   function bindSens(rangeId, inputId, valId, valId2, key) {
     var r1 = $(rangeId), r2 = $(inputId);
-    function sync(source) {
-      var v = Number(source.value);
+    var num1 = null, num2 = null;
+    var title = key === "cursorSens" ? "커서 감도" : "스크롤 감도";
+    function applySens(v) {
+      if (!(v >= 20 && v <= 300)) return;
       settings[key] = v;
       saveSettings();
       r1.value = v; r2.value = v;
       $(valId).textContent = v + "%"; $(valId2).textContent = v + "%";
       updateRangeFill(r1); updateRangeFill(r2);
       updateSettingsSubtitles();
+      if (num1) num1.sync(v);
+      if (num2) num2.sync(v);
     }
-    r1.addEventListener("input", function () { sync(r1); });
-    r2.addEventListener("input", function () { sync(r2); });
+    r1.addEventListener("input", function () { applySens(Number(r1.value)); });
+    r2.addEventListener("input", function () { applySens(Number(r2.value)); });
+    num1 = bindNumControl({ input: rangeId + "Num", dec: rangeId + "Dec", inc: rangeId + "Inc",
+      pick: rangeId + "Pick", err: rangeId + "Err", min: 20, max: 300, title: title,
+      get: function () { return settings[key]; }, set: applySens });
+    num2 = bindNumControl({ input: inputId + "Num", dec: inputId + "Dec", inc: inputId + "Inc",
+      pick: inputId + "Pick", err: inputId + "Err", min: 20, max: 300, title: title,
+      get: function () { return settings[key]; }, set: applySens });
     r1.value = settings[key]; r2.value = settings[key];
     $(valId).textContent = settings[key] + "%"; $(valId2).textContent = settings[key] + "%";
     updateRangeFill(r1); updateRangeFill(r2);
+    if (num1) num1.sync(settings[key]);
+    if (num2) num2.sync(settings[key]);
   }
   bindSens("cursorSens", "cursorSens2", "cursorSensVal", "cursorSensVal2", "cursorSens");
   bindSens("scrollSens", "scrollSens2", "scrollSensVal", "scrollSensVal2", "scrollSens");
@@ -1377,10 +1517,23 @@
 
   $("dockGlass").addEventListener("input", function (e) {
     settings.dockGlass = Number(e.target.value); saveSettings(); applyGlass();
+    if (dockNumCtl) dockNumCtl.sync(settings.dockGlass);
   });
   $("cardGlass").addEventListener("input", function (e) {
     settings.cardGlass = Number(e.target.value); saveSettings(); applyGlass();
+    if (cardNumCtl) cardNumCtl.sync(settings.cardGlass);
   });
+  // v0.1.19: unified numeric fields for the glass transparency sliders (− / direct keypad / + / 선택).
+  var dockNumCtl = bindNumControl({ input: "dockGlassNum", dec: "dockGlassDec", inc: "dockGlassInc",
+    pick: "dockGlassPick", err: "dockGlassErr", min: 0, max: 100, title: "하단 바 투명도",
+    get: function () { return settings.dockGlass; },
+    set: function (v) { settings.dockGlass = v; saveSettings(); applyGlass(); } });
+  var cardNumCtl = bindNumControl({ input: "cardGlassNum", dec: "cardGlassDec", inc: "cardGlassInc",
+    pick: "cardGlassPick", err: "cardGlassErr", min: 0, max: 100, title: "카드 투명도",
+    get: function () { return settings.cardGlass; },
+    set: function (v) { settings.cardGlass = v; saveSettings(); applyGlass(); } });
+  if (dockNumCtl) dockNumCtl.sync(settings.dockGlass);
+  if (cardNumCtl) cardNumCtl.sync(settings.cardGlass);
 
   // ------------------------------------------------------------------ media / volume
 
@@ -1396,7 +1549,20 @@
     $("volSlider").value = volume;
     updateRangeFill($("volSlider"));
     $("volSlider").setAttribute("aria-label", "PC 볼륨 " + volume + "%");
+    if (typeof volNumCtl !== "undefined" && volNumCtl) volNumCtl.sync(volume);
   }
+  var volumeSendTimer = 0;
+  function queueVolumeSend() {
+    if (volumeSendTimer) clearTimeout(volumeSendTimer);
+    volumeSendTimer = setTimeout(function () {
+      volumeSendTimer = 0;
+      api("/api/volume", { value: volume });
+    }, 350);
+  }
+  var volNumCtl = bindNumControl({ input: "volNum", dec: "volDec", inc: "volInc", pick: "volPick",
+    err: "volErr", min: 0, max: 100, title: "볼륨",
+    get: function () { return volume; },
+    set: function (v) { volume = v; saveJSON("volume", volume); paintVolume(); queueVolumeSend(); } });
   $("volSlider").addEventListener("input", function (e) {
     volume = Number(e.target.value);
     paintVolume();
@@ -1408,6 +1574,47 @@
     api("/api/volume", { value: volume });
   });
   paintVolume();
+
+  // Modal listeners for the number picker dialog (picker: step ±1 + direct numeric input + 확인).
+  if ($("numPickerDec")) {
+    $("numPickerDec").addEventListener("click", function () {
+      if (!numPickerCurrent) return;
+      haptic(8);
+      var cfg = numPickerCurrent.cfg;
+      numPickerCurrent.value = numStepValue(numPickerCurrent.value, -1, cfg.min, cfg.max);
+      $("numPickerInput").value = String(numPickerCurrent.value);
+      numPickerValidate();
+    });
+    $("numPickerInc").addEventListener("click", function () {
+      if (!numPickerCurrent) return;
+      haptic(8);
+      var cfg = numPickerCurrent.cfg;
+      numPickerCurrent.value = numStepValue(numPickerCurrent.value, +1, cfg.min, cfg.max);
+      $("numPickerInput").value = String(numPickerCurrent.value);
+      numPickerValidate();
+    });
+    $("numPickerInput").addEventListener("input", numPickerValidate);
+    $("numPickerCancel").addEventListener("click", closeNumberPicker);
+    $("numPickerBackdrop").addEventListener("click", function (e) {
+      if (e.target === $("numPickerBackdrop")) closeNumberPicker();
+    });
+    $("numPickerOk").addEventListener("click", function () {
+      var r = numPickerValidate();
+      if (!numPickerCurrent) return;
+      if (!r.valid) {
+        var cfg = numPickerCurrent.cfg;
+        toast(numErrorText(r, cfg.min, cfg.max));
+        return;
+      }
+      var current = numPickerCurrent;
+      closeNumberPicker();
+      current.cfg.set(r.value);
+      var input = $(current.cfg.input);
+      if (input) input.value = String(r.value);
+      if (current.cfg.err) $(current.cfg.err).hidden = true;
+      if (input) input.classList.remove("is-invalid");
+    });
+  }
 
   // ------------------------------------------------------------------ clipboard / link
 
@@ -1996,6 +2203,10 @@
     $("hostInput").value = conn.host || "";
     $("portInput").value = conn.port || 8765;
     $("tokenInput").value = conn.token || "";
+    if (typeof portNumCtl !== "undefined" && portNumCtl) {
+      portNumCtl.sync(conn.port || 8765);
+      portNumCtl.showError("");
+    }
     renderTokenField();
   }
 
@@ -2040,24 +2251,58 @@
     var parsed = parsePairingLink(raw);
     if (!parsed.token) return;
     $("hostInput").value = parsed.host;
-    if (parsed.port > 0) $("portInput").value = String(parsed.port);
+    if (parsed.port > 0) {
+      $("portInput").value = String(parsed.port);
+      if (typeof portNumCtl !== "undefined" && portNumCtl) {
+        portNumCtl.sync(parsed.port);
+        portNumCtl.showError("");
+      }
+    }
     $("tokenInput").value = parsed.token;
     tokenRevealed = false;
     renderTokenField();
+  }
+
+  /**
+   * v0.1.19: unified port field — [−] [editable number] [+] [선택] with inline range error.
+   * The typed port is strictly validated (1~65535): an invalid value shows
+   * "잘못된 값입니다 (허용 범위: 1~65535)" and 연결 / 연결 테스트 / 원터치 복구 refuse to run.
+   */
+  var portNumCtl = bindNumControl({
+    input: "portInput", dec: "portDec", inc: "portInc", pick: "portPick", err: "portError",
+    min: 1, max: 65535, title: "포트",
+    get: function () { return conn.port || 8765; },
+    set: function (v) { /* the field is the source until 연결 */ }
+  });
+
+  function portInputErrorText() {
+    var r = numParse($("portInput").value, 1, 65535);
+    return numErrorText(r, 1, 65535);
   }
 
   function readConnInputs() {
     var rawHost = $("hostInput").value.trim();
     var parsed = parsePairingLink(rawHost);
     var host = parsed.host;
-    var port = parsed.port > 0 ? parsed.port : Number($("portInput").value.trim() || 8765);
-    if (!(port >= 1 && port <= 65535)) port = 8765;
+    var port;
+    if (parsed.port > 0) {
+      port = parsed.port;
+    } else {
+      // v0.1.19: no silent 8765 fallback — an invalid port returns null and shows the range error.
+      var pr = numParse($("portInput").value, 1, 65535);
+      if (!pr.valid) {
+        if (portNumCtl) portNumCtl.showError(numErrorText(pr, 1, 65535));
+        return null;
+      }
+      port = pr.value;
+    }
     var token = parsed.token || $("tokenInput").value.trim();
     return { host: host, port: port, token: token };
   }
 
   function testConnection(manual) {
     var t = readConnInputs();
+    if (!t) { toast(portInputErrorText()); return; }
     if (!t.host) { toast("PC IP 주소를 확인하세요."); return; }
     if (!t.token) { toast("페어링 토큰을 입력하세요. PC 서버 화면에서 확인할 수 있어요."); return; }
     recoveryStep = REC_STEP_NONE;
@@ -2089,6 +2334,7 @@
 
   $("connConnect").addEventListener("click", function () {
     var t = readConnInputs();
+    if (!t) { toast(portInputErrorText()); return; }
     if (!t.host) { toast("PC IP 주소를 확인하세요."); return; }
     if (!t.token) { toast("페어링 토큰을 입력하세요. PC 서버 화면에서 확인할 수 있어요."); return; }
     recoveryStep = REC_STEP_NONE;
@@ -2164,8 +2410,9 @@
   }
 
   $("connCopyCmd").addEventListener("click", function () {
-    var port = Number(($("portInput").value || "8765").trim()) || 8765;
-    var cmd = "py -3 padremote_server.py --port " + port;
+    var t = readConnInputs();
+    if (!t) { toast(portInputErrorText()); return; }
+    var cmd = "py -3 padremote_server.py --port " + t.port;
     // v0.1.4: the button itself shows "✓ 복사됨" (COPY_FEEDBACK_MS) on success.
     copyFromButton($("connCopyCmd"), cmd, "명령을 복사했어요: " + cmd);
   });
@@ -2418,6 +2665,7 @@
     if ($("setNaturalScroll")) $("setNaturalScroll").checked = !!settings.naturalScroll;
     if ($("setHaptics")) $("setHaptics").checked = !!settings.haptics;
     if ($("setKeepAwake")) $("setKeepAwake").checked = !!settings.keepAwake;
+    if (typeof syncNumericUI === "function") syncNumericUI();
   }
 
   /**
