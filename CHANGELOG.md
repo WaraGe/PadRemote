@@ -49,7 +49,7 @@ PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [READM
 - `RemoteProtocol.VERSION 0.1.34`, `AppUpdater.USER_AGENT PadRemote/0.1.34`, manifest `versionCode 44`/`versionName 0.1.34`, `padremote_core.py VERSION 0.1.34`, `sw.js` 캐시 `padremote-v0.1.34`, `APP_VERSION 0.1.34`. 권한 4개·기존 서명키(v3-only) 유지.
 - 6개 언어 README · `pc-server/README.md`(`## v0.1.34 additions`) · `docs/releases/v0.1.34.md` · 이 항목 갱신.
 - 테스트: JVM 10,022체크 (v0.1.33 9,798 → +224 · `releaseV0134Invariants`) + Python 419테스트 (+2 · `V0134ReleaseDocsTests`) 전체 통과. `apksigner verify`: v3-only(인증서 SHA-256 `f6f996…19d2`), `zipalign -c 4` OK, `aapt dump badging`: versionCode 44 / versionName 0.1.34 / 권한 4개.
-- 라이브 `AppUpdater`(실제 GitHub): 게시 직후 `fetchLatest` · 실제 302 `Location` 통과 · 다운로드 SHA-256 일치를 측정해 반영합니다.
+- 라이브 `AppUpdater`(실제 GitHub): `fetchLatest()` ok=true **1,185 ms** · tag `v0.1.34` · `isNewer("0.1.33","v0.1.34")=true` · 실제 GitHub 302 `Location` **951자**(`release-assets.githubusercontent.com`) 통과 · `downloadBytes` 1,007,948 B **135 ms** SHA-256 일치 · `downloadToPartFile` attempts=1/retryCalls=0/**62** 이벤트/**138 ms** · commit dest 1,007,948 B partLeft=false actualShaMatches=true · mismatchCommit=`sha_mismatch` actualOutMatches=true · `statsLine`=`최근 3건 중 성공 1건 (33%) · 평균 189 ms` · `digestTitle`=`다운로드 실패 상세 · API 다이제스트 불일치` · `UpdateProgress.size`=`0 B`/`500 KB`/`1.0 MB`/`1.5 MB`/`1.5 GB` · `wholeElapsed` 1e3/1.9/275=`0`/`0`/`275` · `bucketMax`=`10`/`9`/`0`/`64` · `releases/latest` → `v0.1.34` · 공개 URL 다운로드 200·1,007,948 B·0.24 s·SHA 일치·`sha256sum -c` OK.
 
 ## 변경점 (v0.1.33) — 실패/취소 다운로드 상세 다이얼로그 · [다시 다운로드] · SHA 앞부분 요약 · TalkBack 진행률 버킷 · 단일 finishedAt · 심층 감사 (43번째 릴리스)
 
