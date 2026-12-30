@@ -109,21 +109,28 @@ public final class DownloadHistory {
   public static final String FILTER_SHA_ASSET = "shaasset";
   /** v0.1.39: download-history filter key — storage-space failures. */
   public static final String FILTER_SPACE = "space";
-  /** v0.1.39: download-history filter key — every remaining failure (offline · TLS · 4xx other than 403 · blocked · bad response). */
+  /**
+   * v0.1.42 (PayCal · PadFont · PadGuard · PadCTS parity): download-history filter key — TLS /
+   * certificate / handshake failures, split out of 그 밖의 실패.
+   */
+  public static final String FILTER_TLS = "tls";
+  /** v0.1.42: download-history filter key — every remaining failure (offline · 4xx other than 403 · blocked · bad response). */
   public static final String FILTER_OTHER = "other";
   private static final String[] FILTER_KEYS = {
     FILTER_ALL, FILTER_OK, FILTER_HTTP_403, FILTER_HTTP_5XX, FILTER_TIMEOUT, FILTER_CHECKSUM,
-    FILTER_SHA_ASSET, FILTER_SPACE, FILTER_OTHER
+    FILTER_SHA_ASSET, FILTER_SPACE, FILTER_TLS, FILTER_OTHER
   };
   public static final String[] FILTERS = FILTER_KEYS;
   /**
-   * v0.1.41 (SmoothOS v0.6.3 · PadCTS v1.3.23 parity): the seven download failure-class chip
+   * v0.1.41 (SmoothOS v0.6.3 · PadCTS v1.3.23 parity): the download failure-class chip
    * keys in chip order — 전체 · 성공 are the two base chips, every other key is a class chip whose
    * second tap clears back to 전체.
+   * v0.1.42 (PayCal · PadFont · PadGuard · PadCTS parity): TLS joins the class chips — eight class
+   * keys before 전체 · 성공 (ten filter keys total).
    */
   public static final String[] CLASS_FILTERS = {
     FILTER_HTTP_403, FILTER_HTTP_5XX, FILTER_TIMEOUT, FILTER_CHECKSUM, FILTER_SHA_ASSET,
-    FILTER_SPACE, FILTER_OTHER
+    FILTER_SPACE, FILTER_TLS, FILTER_OTHER
   };
   /** v0.1.41: longest stored filter value accepted from prefs. */
   public static final int MAX_FILTER_CHARS = 16;
@@ -1021,6 +1028,7 @@ public final class DownloadHistory {
     if (FILTER_CHECKSUM.equals(f)) return Lang.t("update_dl_class_checksum");
     if (FILTER_SHA_ASSET.equals(f)) return Lang.t("update_dl_class_sha_asset");
     if (FILTER_SPACE.equals(f)) return Lang.t("update_dl_class_space");
+    if (FILTER_TLS.equals(f)) return Lang.t("update_dl_class_tls");
     if (FILTER_OTHER.equals(f)) return Lang.t("update_dl_class_other");
     return Lang.t("update_filter_all");
   }
@@ -1073,6 +1081,9 @@ public final class DownloadHistory {
     }
     if (cls == UpdateHistory.FAIL_HTTP && status >= 500 && status <= 599) return FILTER_HTTP_5XX;
     if (cls == UpdateHistory.FAIL_TIMEOUT) return FILTER_TIMEOUT;
+    // v0.1.42 (PayCal · PadFont · PadGuard · PadCTS parity): TLS failures have their own class
+    // (HTTP status · timeout · space · checksum still win when they match first).
+    if (cls == UpdateHistory.FAIL_TLS) return FILTER_TLS;
     return FILTER_OTHER;
   }
 
@@ -1126,6 +1137,46 @@ public final class DownloadHistory {
   /** v0.1.39: how many records match the filter (chip count). */
   public static int countFilter(List<Record> records, String filter) {
     return filter(records, filter).size();
+  }
+
+  /**
+   * v0.1.42 (PadGuard v0.3.15 · PadCTS v1.3.24 · PadFont v1.3.21 parity): number of failed
+   * download records in the newest {@link #MAX_RECORDS} window — canceled and ok records and
+   * unknown result codes are skipped (the same window as the filter chips).
+   */
+  public static int failureCount(List<Record> records) {
+    int n = 0;
+    int seen = 0;
+    if (records == null) return n;
+    for (Record r : records) {
+      if (r == null) continue;
+      String res = normalizeResult(r.result);
+      if (res.isEmpty()) continue;
+      if (seen >= MAX_RECORDS) break;
+      seen++;
+      if (RESULT_OK.equals(res) || RESULT_CANCELED.equals(res)) continue;
+      n++;
+    }
+    return n;
+  }
+
+  /**
+   * v0.1.42 (PadGuard v0.3.15 · PadCTS v1.3.24 · PadFont v1.3.21 parity): the compact [기록 요약]
+   * download failure-class line — only the classes that actually have records, in chip order
+   * (e.g. {@code HTTP 5xx 1 · TLS 1}). "" when nothing failed. The zero-padded list stays in
+   * {@link #categoryCountsLine} for the [진단 공유] header.
+   */
+  public static String summaryCategoryLine(List<Record> records) {
+    if (failureCount(records) == 0) return "";
+    StringBuilder sb = new StringBuilder();
+    for (int i = 2; i < FILTER_KEYS.length; i++) {
+      String k = FILTER_KEYS[i];
+      int n = countFilter(records, k);
+      if (n <= 0) continue;
+      if (sb.length() > 0) sb.append(" \u00b7 ");
+      sb.append(filterLabel(k)).append(' ').append(n);
+    }
+    return sb.toString();
   }
 
   /**

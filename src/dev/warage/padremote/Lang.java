@@ -1246,6 +1246,12 @@ public final class Lang {
     row("update_pending_warn_minsdk", "이 APK는 Android API {1} 이상이 필요해 이 기기(API {2})에는 설치할 수 없어요.", "This APK needs Android API {1} or newer, so it can't be installed on this device (API {2}).", "此 APK 需要 Android API {1} 或更高版本，无法安装到本机（API {2}）。", "この APK は Android API {1} 以上が必要なため、この端末 (API {2}) にはインストールできません。", "Этот APK требует Android API {1} или новее, поэтому его нельзя установить на это устройство (API {2}).", "APK นี้ต้องใช้ Android API {1} ขึ้นไป จึงติดตั้งบนเครื่องนี้ (API {2}) ไม่ได้");
     row("update_pending_warn_same", "이미 설치된 버전과 versionCode가 같아요({1}). 설치해도 버전이 바뀌지 않아요.", "The versionCode matches the installed app ({1}), so installing won't change the version.", "与已安装版本的 versionCode 相同（{1}），安装后版本不会改变。", "インストール済みの版と同じ versionCode ({1}) なので、インストールしても版は変わりません。", "Код версии совпадает с установленным приложением ({1}), поэтому установка ничего не изменит.", "versionCode เท่ากับเวอร์ชันที่ติดตั้งอยู่ ({1}) จึงติดตั้งแล้วเวอร์ชันจะไม่เปลี่ยน");
     row("update_dl_meta_line", "대기 APK 정보 · {1}", "Pending APK info · {1}", "待安装 APK 信息 · {1}", "待機 APK 情報 · {1}", "Данные ожидающего APK · {1}", "ข้อมูล APK รอติดตั้ง · {1}");
+    // ---- v0.1.42: TLS 전용 분류 칩 · 요약 다운로드 분류 줄 · 차단된 대기 APK 카드/접근성 ----
+    row("update_dl_class_tls", "TLS", "TLS", "TLS", "TLS", "TLS", "TLS");
+    row("update_summary_dl_classes", "다운로드 실패 분류 · {1}", "Download failure classes · {1}", "下载失败分类 · {1}", "ダウンロード失敗分類 · {1}", "Ошибки загрузки · {1}", "ความล้มเหลวดาวน์โหลด · {1}");
+    row("update_install_blocked_btn", "설치할 수 없어요", "Can't install", "无法安装", "インストールできません", "Установить нельзя", "ติดตั้งไม่ได้");
+    row("update_pending_delete_hint", "[파일 지우기]로 지우고 공식 릴리스를 다시 확인해 주세요.", "Delete it with [Delete file] and check the official release again.", "请用 [删除文件] 删除后重新确认官方发布。", "[ファイルを削除] で削除し、公式リリースをもう一度確認してください。", "Удалите его через [Удалить файл] и ещё раз проверьте официальный релиз.", "ลบด้วย [ลบไฟล์] แล้วตรวจสอบรีลีสทางการอีกครั้ง");
+    row("update_summary_shortcut_a11y", "필터 적용: {1}", "Apply filter: {1}", "应用筛选：{1}", "フィルターを適用: {1}", "Применить фильтр: {1}", "ใช้ตัวกรอง: {1}");
     row("update_notes_more", "더 보기", "Show more", "展开更多", "もっと見る", "Показать больше", "แสดงเพิ่มเติม");
     row("update_notes_less", "접기", "Show less", "收起", "折りたたむ", "Свернуть", "ย่อ");
     row("update_signer_fingerprint", "서명 키 지문: {1}", "Signing key fingerprint: {1}", "签名密钥指纹：{1}", "署名キーの指紋: {1}", "Отпечаток ключа подписи: {1}", "ลายนิ้วมือคีย์ลงนาม: {1}");

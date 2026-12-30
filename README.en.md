@@ -8,10 +8,10 @@ Turn your Android device or iPhone into a trackpad and media remote for a Window
 
 <div align="left">
 
-- Latest version: **v0.1.41** (`versionCode 51`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.41.apk`, `PadRemote-0.1.41.apk.sha256`, `PadRemote-pc-server.zip`
+- Latest version: **v0.1.42** (`versionCode 52`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.42.apk`, `PadRemote-0.1.42.apk.sha256`, `PadRemote-pc-server.zip`
 - Signer fingerprint (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- What's new in v0.1.41: **filter prefs cleaned and migrated once at start-up (`cleanUpdateFilterPrefs` · `migrateStoredFilter`; padded valid keys migrated, damaged/unknown values removed) · tapping the selected check/download failure-class chip again clears to All · the [Undo] confirmation survives screen recreation (`undoDialogKind` · `canUndo` · `dialogDismissHook`) · wider waiting-APK metadata use — advance notice when its minSdk is above the device API or its versionCode equals the installed app (`pendingCompatNotice`) · success detail `Pending APK info · versionCode 51 · minSdk 28` line · deep audit (check-history TalkBack fold count limited to the 10-record window · installed versionCode cached)** · 4 permissions · existing v3-only signing key · pure white/black solid background · real GitHub 302 `Location` check · 6-digit pairing code — [CHANGELOG.md](CHANGELOG.md)
+- What's new in v0.1.42: **dedicated TLS (secure connection) failure-class chip and counts (`FILTER_TLS` · `update_dl_class_tls`) · `[Records summary]` download failure-class line (`summaryCategoryLine`, zero-count classes hidden) and shortcut allocation (one free slot goes to the more recent failure side, two or more alternate check↔download) · blocked waiting-APK card — disabled `[Can't install]` button with a `[Delete file]` hint (`InstallCheck.pendingBlock` · `isBlocked`, minSdk above the device API or identical versionCode) · TalkBack focus restore for chips and shortcuts (`pendingChipFocusTag` · `focusChipView` · `update_summary_shortcut_a11y`) · deep audit** · 4 permissions · existing v3-only signing key · pure white/black solid background · real GitHub 302 `Location` check · 6-digit pairing code — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@ Turn your Android device or iPhone into a trackpad and media remote for a Window
 Open the QR/URL (`http://<PC IP>:8765/?token=...`) in Safari → **Share → Add to Home Screen**.
 
 ### 3) Android (OPD2515 etc.)
-Install `PadRemote-0.1.41.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
+Install `PadRemote-0.1.42.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
 
 ### 1. Trackpad
 <div align="left">
@@ -85,7 +85,7 @@ Install `PadRemote-0.1.41.apk` → **Connect · Settings → PC connection**: pa
 
 - Every `/api/*` call requires the **pairing token** (random once per install, `%APPDATA%\PadRemote\config.json`) in the `X-PadRemote-Token` header, checked with a **constant-time comparison**. Missing or wrong → 401.
 - Binds to the LAN by default (`0.0.0.0:8765`). **Use it only on a trusted home Wi‑Fi** and never open it to the internet with router port forwarding.
-- The `/setup` page that shows the QR code and token is served to **this computer only** — loopback IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1` (checked with `ipaddress`) plus this PC's own bound/adapter addresses (`AccessPlan.is_same_pc`, v0.1.41).
+- The `/setup` page that shows the QR code and token is served to **this computer only** — loopback IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1` (checked with `ipaddress`) plus this PC's own bound/adapter addresses (`AccessPlan.is_same_pc`, v0.1.42).
 
 </div>
 
@@ -106,7 +106,7 @@ Install `PadRemote-0.1.41.apk` → **Connect · Settings → PC connection**: pa
 |---|---|---|
 | Windows PC server | `pc-server/` | Python 3.9+ standard library only (zero third-party packages). Real mouse move/click/scroll, keyboard, volume & media keys, clipboard read/write, open URL, screen lock/off/sleep/restart/shutdown through Win32 `ctypes`. Shows the QR code and LAN IP in the console and setup page. One-click `start-windows.bat` / `setup-windows.ps1`. |
 | iPhone web app (PWA) | `pc-server/web/` | Served by the PC server itself. `manifest.webmanifest`, Add to Home Screen on iOS, three tabs (Trackpad · Media/Share · Connect/Settings), pure neutral light/dark. |
-| Android tablet app | `src/` → `PadRemote-0.1.41.apk` | PadFont/PadCTS v1.2.2+ Liquid Glass frame (3-tab floating dock, 5 launcher icons, in-app updater). |
+| Android tablet app | `src/` → `PadRemote-0.1.42.apk` | PadFont/PadCTS v1.2.2+ Liquid Glass frame (3-tab floating dock, 5 launcher icons, in-app updater). |
 
 ## PC server API (all require the `X-PadRemote-Token` header)
 

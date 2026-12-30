@@ -2,6 +2,49 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.42) — TLS 전용 분류 칩·건수 분리 · [기록 요약] 다운로드 분류 줄·최근 실패 우선 교대 배분 · 차단된 대기 APK 카드([설치할 수 없어요] 비활성·[파일 지우기] 안내) · 칩·바로가기 포커스 복귀·TalkBack 문구 · 심층 감사 (52번째 릴리스)
+
+**TLS(보안 연결) 실패가 `그 밖의 실패`에서 빠져 자기 분류 칩·건수·전용 다음 행동을 갖고, `[기록 요약]`은 실제로 실패가 있는 분류만 짧게 적으며(다운로드 쪽 `다운로드 실패 분류 · …` 줄 추가) 남는 바로가기 칸이 1개면 더 최근 실패 쪽, 2개 이상이면 확인 ↔ 다운로드를 번갈아 배분하는 릴리스입니다.** 설치할 수 없는 대기 APK(서명 불일치 · 다운그레이드 · 패키지 불일치 · minSdk가 기기 API보다 높음 · 설치본과 같은 versionCode)는 카드의 `[설치]`가 `[설치할 수 없어요]` 비활성 버튼으로 바뀌고 `[파일 지우기]` 안내가 붙습니다(`InstallCheck.pendingBlock` · `isBlocked`). 칩·바로가기를 누르면 다시 그려진 칩으로 TalkBack 포커스가 돌아오고(`pendingChipFocusTag` · `focusChipView`), 바로가기 버튼은 `필터 적용: 확인 · TLS 1` 문구를 읽습니다. 감사로 minSdk·같은 versionCode 차단의 빈 상태 문구·빈 다이얼로그 제목을 고쳤습니다. 4개 권한 · 기존 서명키(v3-only) · 순수 `#FFFFFF`/`#000000` 단색 배경 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.
+
+- 기준: `v0.1.41` (`83b23bf` / 문서 `1c52b87`, `versionCode 51`, APK `1.04 MB` / `1,036,620 B`, PC 서버 ZIP `240.11 KB` / `240,108 B`, JVM 10,858체크 · Python 463테스트) 위에 그대로 덮어쓰기 업데이트됩니다.
+- 버전: `versionName="0.1.42"` · `versionCode="52"` · `RemoteProtocol.VERSION 0.1.42` · User-Agent `PadRemote/0.1.42`
+- 서명: 기존 `padremote-release.jks` (RSA 2048, v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`)
+- 권한: 정확히 4개(`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) — 추가 0, `CAMERA` 없음
+- APK: `PadRemote-0.1.42.apk` · 1040716 bytes (1040.72 KB = 1.04 MB) · SHA-256 `136ffa3ab2868affc3d879c25918eb8003734d72b4f0616a468013f7425aea3a`
+- PC 서버 ZIP: `PadRemote-pc-server.zip` · 240677 bytes (240.68 KB = 0.24 MB) · SHA-256 `421d5a32900e128bfdd144b2f1db907ee54cd113f5c4a82adc7a1e9a171dbef2`
+- 릴리스: https://github.com/WaraGe/PadRemote/releases/tag/v0.1.42 · 상세는 [docs/releases/v0.1.42.md](docs/releases/v0.1.42.md)
+
+### 1) 패리티 — TLS 전용 분류 칩·건수 분리 `FILTER_TLS` · `update_dl_class_tls`
+
+- `UpdateHistory.FILTER_TLS` · `DownloadHistory.FILTER_TLS = "tls"` (PayCal · PadFont · PadGuard · PadCTS 패리티): 확인 분류 6개(`HTTP 403 · HTTP 5xx · 시간 초과 · 오프라인 · TLS · 그 밖의 실패`), 다운로드 분류 8개(키 10개). `failureClassOf`가 `FAIL_TLS`를 `tls`로 보내며, HTTP 상태·시간 초과·다운로드 `sha`/`space` 결과 코드가 먼저입니다(`HTTP 503 / SSL` → HTTP 5xx, `connect timed out / SSL` → 시간 초과). 칩 `TLS 1`, 건수 줄, `[진단 공유]` 줄, 바로가기(`확인 · TLS 1`), `categoryNextAction("tls")` → `update_next_tls`, `filterLabel("tls")` → `TLS`, `migrateStoredFilter(" tls ")` → `tls`. 새 문자열 `update_dl_class_tls` 6개 언어.
+
+### 2) 패리티 — [기록 요약] 바로가기 최근 실패 우선·교대 배분 + `summaryCategoryLine` 0건 숨김
+
+- `UpdateHistory.SummaryShortcut` · `summaryFilterShortcuts(checks, downloads, checkFilter, downloadFilter, max)` (PadGuard v0.3.15 패리티): 남는 칸 1개면 더 최근 실패 쪽(동시각은 확인), 2개 이상은 확인 → 다운로드 → 확인 … 교대. 1건 이상인 분류만(칩 순서), 10건 창 밖 실패 제외. 바로가기는 필터 저장 + 기록 영역·그 쪽 접힘을 함께 펼치고 그 칩으로 포커스를 옮깁니다.
+- `UpdateHistory.summaryCategoryLine` · `DownloadHistory.summaryCategoryLine` · `DownloadHistory.failureCount`: 실제로 기록이 있는 분류만(`HTTP 5xx 1 · TLS 1`). `[기록 요약]` 확인 분류 줄을 이 압축 줄로 바꾸고, 다운로드 블록에 `다운로드 실패 분류 · …`(`update_summary_dl_classes`) 줄 추가. 0건 분류는 숨기고 실패가 없으면 두 줄 모두 없습니다.
+
+### 3) 패리티 — 차단된 대기 APK 카드 `[설치할 수 없어요]` 비활성·`[파일 지우기]` 안내
+
+- `InstallCheck.MIN_SDK` · `SAME_VERSION` · `pendingBlock(blockReason, minSdk, archiveVersionCode, deviceSdk, installedVersionCode)` · `isBlocked` (SmoothOS v0.6.4 · PadCTS v1.3.25 패리티): 설치 호환성 검사가 먼저, 그다음 `minsdk`, 마지막 `same`; 모르는 값(0)은 막지 않습니다. `MainActivity.installCompatibility`가 이 결정을 쓰고, 카드의 `[설치]`가 `update_install_blocked_btn`(`설치할 수 없어요`) 비활성 버튼(`0.45f` 흐림) + 경고 콜아웃(`update_pending_delete_hint`, `[파일 지우기]` 안내)으로 바뀝니다. `showInstallBlockedDialog`도 minSdk·같은 versionCode를 대기 APK 메타 안내로 설명하고 `[파일 지우기]` 안내를 붙입니다.
+
+### 4) 패리티 — 칩·바로가기 포커스 복귀·TalkBack 문구
+
+- `MainActivity.pendingChipFocusTag` · `focusChipView` · 칩 태그 `check-chip:<필터>` / `dl-chip:<필터>`: 칩을 누르면 다시 그려진 칩(분류 칩을 풀면 `전체`)에 TalkBack 포커스와 `requestRectangleOnScreen` 스크롤을 복원합니다.
+- `showGlassDialog(..., String[] extraDescriptions, ...)` 오버로드 + `update_summary_shortcut_a11y`(`필터 적용: 확인 · TLS 1`): `[기록 요약]` 바로가기 버튼이 동작을 말하고, 누르면 같은 태그로 포커스를 옮깁니다. 새 문자열 `update_install_blocked_btn` · `update_pending_delete_hint` · `update_summary_shortcut_a11y` 6개 언어.
+
+### 5) 심층 감사 — 발견·수정한 실제 버그
+
+1. `MainActivity.launchPendingInstall` — minSdk·같은 versionCode 차단은 `InstallCheck.statusKey`가 비어 상태 줄이 `""`가 되던 문제 → `pendingCompatNotice`/차단 제목 폴백.
+2. `MainActivity.showInstallBlockedDialog` — `InstallCheck.titleText(reason)`이 `minsdk`·`same`에서 빈 제목이 되던 문제 → `update_install_block_title` 고정 + 메타 안내 본문 + `[파일 지우기]` 안내.
+3. TLS 실패가 `그 밖의 실패`에 섞이고 `categoryNextAction("tls")`가 비어 있던 문제 → `FILTER_TLS` 전용 분류·칩·다음 행동.
+4. 확인·다운로드 기록이 둘 다 있으면 남는 칸 1개에서 다운로드 분류 바로가기가 결코 나오지 않던 문제 → `summaryFilterShortcuts` 최근 실패 우선·교대 배분.
+5. `[기록 요약]` 확인 분류 줄이 0건 분류를 늘어놓고 다운로드 블록에는 분류 줄이 없던 문제 → `summaryCategoryLine` 압축 + `update_summary_dl_classes`.
+6. 후보 점검 — AI 코딩 세션 원탭 허용/거절(PC 서버 라우트·1회용 토큰·훅 설치 필요)과 `.part` HTTP Range 이어받기(NOFOLLOW/CREATE_NEW 경계·206 검증 부담)는 이번에도 보류(서버 변경 0), v0.1.43 후보 유지.
+
+### 6) 이전 버전 맥락
+
+- `v0.1.41`: 필터 pref 시작 시 1회 정리·이전 · 분류 칩 다시 탭 시 전체 해제 · `[되돌리기]` 확인 창 재생성 유지 · 대기 APK 메타 사전 안내·성공 상세 메타 줄 · 심층 감사. APK `1036620` B `1.04 MB`, ZIP `240108` B, SHA-256 `79247d3c720e29ce3ede8d6a7d492479fae877a5bca977d61e99e2c8f2a7eb69` · `d988237fc36c2b7fc693cd18bb26cf2776c07fdebaf03e2be5e4da699723ff6c`.
+
 ## 변경점 (v0.1.41) — 필터 pref 시작 시 1회 정리·이전 · 분류 칩 다시 탭 시 전체 해제 · [되돌리기] 확인 창 재생성 유지 · 대기 APK 메타 사전 안내·성공 상세 메타 줄 · 심층 감사 (51번째 릴리스)
 
 **확인·다운로드 필터 pref를 시작 시 한 번 정리·이전하고, 이미 선택된 실패 분류 칩을 다시 누르면 `전체`로 풀리는 릴리스입니다.** `[되돌리기]` 확인 창은 화면이 다시 만들어져도 한 번용 보관분이 유효하면 다시 뜨고, 대기 APK의 `minSdk`가 기기 API보다 높거나 `versionCode`가 설치본과 같으면 카드에 사전 안내(`pendingCompatNotice`)를 붙이며 성공 상세에는 `대기 APK 정보 · versionCode 51 · minSdk 28` 줄이 붙습니다. 감사로 확인 기록 접기 TalkBack 건수가 10건 창 밖 기록을 세던 문제와 설치된 versionCode를 매번 조회하던 문제를 고쳤습니다. 4개 권한 · 기존 서명키(v3-only) · 순수 `#FFFFFF`/`#000000` 단색 배경 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.

@@ -20,6 +20,16 @@ public final class InstallCheck {
   public static final String DOWNGRADE = "downgrade";
   /** 받아 둔 APK가 다른 패키지다. */
   public static final String PACKAGE_MISMATCH = "package_mismatch";
+  /**
+   * v0.1.42 (SmoothOS v0.6.4 · PadCTS v1.3.25 parity): 받아 둔 APK의 minSdk가 이 기기 Android API보다
+   * 높아 시스템 설치기가 설치할 수 없다.
+   */
+  public static final String MIN_SDK = "minsdk";
+  /**
+   * v0.1.42 (SmoothOS v0.6.4 · PadCTS v1.3.25 parity): 받아 둔 APK의 versionCode가 설치된 앱과 같아
+   * 설치해도 바뀌는 것이 없다.
+   */
+  public static final String SAME_VERSION = "same";
 
   private InstallCheck() {}
 
@@ -114,6 +124,39 @@ public final class InstallCheck {
     }
     if (isDowngrade(installedVersionCode, archiveVersionCode)) return DOWNGRADE;
     return OK;
+  }
+
+  /**
+   * v0.1.42 (SmoothOS v0.6.4 · PadCTS v1.3.25 parity): one decision for whether the waiting APK
+   * can be installed at all. An install-check block ({@link #SIGNER_MISMATCH} ·
+   * {@link #DOWNGRADE} · {@link #PACKAGE_MISMATCH}) comes first, then a minSdk newer than the
+   * device SDK ({@link #MIN_SDK}) and finally a versionCode equal to the installed app's
+   * ({@link #SAME_VERSION}); unknown values (0) never raise a false block and minSdk is checked
+   * before the same versionCode. Returns {@link #OK} when the install may proceed.
+   */
+  public static String pendingBlock(
+      String blockReason,
+      int minSdk,
+      long archiveVersionCode,
+      int deviceSdk,
+      long installedVersionCode) {
+    if (blockReason != null
+        && !blockReason.trim().isEmpty()
+        && !OK.equals(blockReason.trim())) {
+      return blockReason.trim();
+    }
+    if (minSdk > 0 && deviceSdk > 0 && minSdk > deviceSdk) return MIN_SDK;
+    if (archiveVersionCode > 0L
+        && installedVersionCode > 0L
+        && archiveVersionCode == installedVersionCode) {
+      return SAME_VERSION;
+    }
+    return OK;
+  }
+
+  /** v0.1.42: true when {@code block} is any blocking reason (not null, not blank, not OK). */
+  public static boolean isBlocked(String block) {
+    return block != null && !block.trim().isEmpty() && !OK.equals(block.trim());
   }
 
   /** 설치를 막는 이유를 설명하는 Lang 키(막는 이유가 아니면 빈 문자열). */
