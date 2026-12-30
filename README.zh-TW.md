@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 最新版本：**v0.1.35**（`versionCode 45`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.35.apk`、`PadRemote-0.1.35.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.1.36**（`versionCode 46`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.36.apk`、`PadRemote-0.1.36.apk.sha256`、`PadRemote-pc-server.zip`
 - 簽署憑證指紋（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，僅 v3）
-- v0.1.35 變更：**已下載更新檔案摘要（檔名 · 十進位大小 · SHA-256 前 12 位）與 [刪除檔案]（符號連結只刪連結本身 · 下載中拒絕）· 點按成功的下載記錄可開啟成功詳情對話框（[複製] · [關閉] · [刪除檔案]）· `.sha256` 校驗檔自身損壞原因細分（`65 位十六進位` · `檔名中的摘要` · `兩個不同摘要` · `空檔案` · `格式錯誤` — `校驗檔損壞` 標籤）· 已知大小的下載進度也顯示十進位 `已接收 / 全部`（`45% · 621 KB / 1.4 MB`）· 阻擋空時間的下載列 · 下載記錄 全部/成功/失敗 篩選標籤（統計與平均耗時依篩選重算，3 筆以上摺疊/展開，診斷分享標題 `最近下載摘要`）· 深度稽核（PWA 清除網址列中的 `#token=` 片段 · 待安裝 APK 中繼資料/簽章/安裝的 NOFOLLOW 符號連結檢查）** · 4 個權限 · 原 v3-only 簽章金鑰 · 純白/黑純色背景 · 實際 GitHub 302 `Location` 通過 · 6 位配對碼 — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.36 變更：**依平均速度的剩餘時間（`正在下載 45% · 621 KB / 1.0 MB · 剩餘約 3 秒`；不足 1 秒、已完成、chunked、超過 1 小時、重試時省略）· [刪除檔案] 確認視窗（檔名 · 十進位大小 · SHA-256 前 12 位 + 警告，再按一次才刪除）· 記錄 3 筆以上摺疊（`檢查 N 筆(成功率 P%) · 下載 N 筆(成功率 P%)` · [展開記錄]/[收起記錄]，診斷按鈕保留在外）· 統一 [記錄摘要] 對話框（[複製] · [分享] · [關閉]，正文可選取）· 下載結果計數列（`成功 1 · 取消 1 · 失敗 1 · SHA-256 不符 ×1`）與診斷 `下載次數` 列 · 待安裝 APK SHA-256 快取（`ShaMatchCache`）與 NOFOLLOW 驗證 · 成功詳情簽章金鑰列（`待安裝 APK 簽章金鑰 · f6f996bc…9d19d2 · 一致`）· 深度稽核（待安裝 APK SHA 比對 · `sha256File` NOFOLLOW · `resolveApk` 拒絕連結 · PWA 配對網址/連線表單權杖驗證）** · 4 個權限 · 原 v3-only 簽章金鑰 · 純白/黑純色背景 · 實際 GitHub 302 `Location` 通過 · 6 位配對碼 — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 在 Safari 開啟 QR/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 加入主畫面**。
 
 ### 3) Android（OPD2515 等）
-安裝 `PadRemote-0.1.35.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
+安裝 `PadRemote-0.1.36.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
 
 ### 1. 觸控板
 <div align="left">
@@ -106,7 +106,7 @@
 |---|---|---|
 | Windows PC 伺服器 | `pc-server/` | 僅使用 Python 3.9+ 標準函式庫（零第三方套件）。透過 Win32 `ctypes` 實際控制滑鼠移動/點擊/捲動、鍵盤、音量與媒體鍵、剪貼簿讀寫、開啟 URL、螢幕鎖定/關閉/睡眠/重新啟動/關機。在主控台與設定頁面顯示 QR 碼與區網 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一鍵啟動。 |
 | iPhone 網頁應用程式（PWA） | `pc-server/web/` | 直接由 PC 伺服器提供。含 `manifest.webmanifest`、iOS 加入主畫面、三個分頁（觸控板 · 媒體/傳送 · 連線/設定）、純中性淺色/深色。 |
-| Android 平板應用程式 | `src/` → `PadRemote-0.1.35.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
+| Android 平板應用程式 | `src/` → `PadRemote-0.1.36.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
 
 ## PC 伺服器 API（皆需 `X-PadRemote-Token` 標頭）
 

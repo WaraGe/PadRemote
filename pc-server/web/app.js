@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.35";
+  var APP_VERSION = "0.1.36";
   // v0.1.23: length of the short one-time pairing code shown on the PC-only /setup page.
   var PAIR_CODE_LEN = 6;
   var $ = function (id) { return document.getElementById(id); };
@@ -198,7 +198,7 @@
     try {
       var params = new URLSearchParams(location.search);
       var t = params.get("token");
-      // v0.1.35 audit: a pairing link can carry the token in the fragment too (#token=…).
+      // v0.1.36 audit: a pairing link can carry the token in the fragment too (#token=…).
       // parsePairingLink already accepts that form, so a direct browser open takes the token
       // the same way and strips it from the address bar / browser history.
       var hashText = location.hash ? String(location.hash) : "";
@@ -218,7 +218,7 @@
         var pairField = $("pairCodeInput");
         if (pairField) pairField.value = cleanPairCode(t);
         cleanUrl = true;
-      } else if (t) {
+      } else if (t && isUsablePairToken(t)) {
         conn.token = t.trim();
         // The PWA is served by the PC itself: its origin is the PC address. Without this the
         // first scan on an iPhone saved the token but left host empty, so every tap asked for
@@ -234,9 +234,13 @@
           conn.port = lp;
           saveConn();
         }
-        // v0.1.35 audit: a fragment token that is not a usable value is still stripped from
+        // v0.1.36 audit: a fragment token that is not a usable value is still stripped from
         // the address bar instead of lingering in the URL / history.
-        if (hashToken) cleanUrl = true;
+        // v0.1.36 audit: a token in the pairing URL that is not 16..128 URL/header-safe
+        // characters (e.g. a link cut in the middle, a newline or space, a non-ASCII copy) is
+        // never saved as conn.token — it would make every request fail after the token had
+        // already been removed from the address bar. Keep the existing connection and strip it.
+        if (t || hashToken) cleanUrl = true;
       }
       // v0.1.30 audit: the local clipboard-history array shadows the global `history` object in
       // this scope, so `history.replaceState` threw (swallowed below) and the secret token/code
@@ -2426,6 +2430,18 @@
     return true;
   }
 
+  /**
+   * v0.1.36 audit: a token typed / pasted into the connection form (or taken from a pasted
+   * pairing URL) must satisfy the same rule the PC server enforces (16..128 URL/header-safe
+   * characters) or be a 6-digit pairing code. Returns "" when acceptable, else the toast text.
+   */
+  function connectionTokenProblem(raw) {
+    var t = String(raw === null || raw === undefined ? "" : raw).trim();
+    if (!t) return "페어링 토큰을 입력하세요. PC 서버 화면에서 확인할 수 있어요.";
+    if (isPairCode(t) || isUsablePairToken(t)) return "";
+    return "페어링 토큰 형식이 올바르지 않아요 — PC 화면의 주소나 토큰을 다시 복사하세요.";
+  }
+
   function postPairCode(code) {
     var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 3500) : null;
@@ -2866,7 +2882,8 @@
     if (!t) { toast(portInputErrorText()); return; }
     if (!t.host) { toast("PC IP 주소를 확인하세요."); return; }
     if (routeTokenFieldPairCode(t)) return;
-    if (!t.token) { toast("페어링 토큰을 입력하세요. PC 서버 화면에서 확인할 수 있어요."); return; }
+    var tokenErr = connectionTokenProblem(t.token);
+    if (tokenErr) { toast(tokenErr); return; }
     recoveryStep = REC_STEP_NONE;
     conn.host = t.host; conn.port = t.port; conn.token = t.token;
     saveConn();
@@ -2899,7 +2916,8 @@
     if (!t) { toast(portInputErrorText()); return; }
     if (!t.host) { toast("PC IP 주소를 확인하세요."); return; }
     if (routeTokenFieldPairCode(t)) return;
-    if (!t.token) { toast("페어링 토큰을 입력하세요. PC 서버 화면에서 확인할 수 있어요."); return; }
+    var tokenErr2 = connectionTokenProblem(t.token);
+    if (tokenErr2) { toast(tokenErr2); return; }
     recoveryStep = REC_STEP_NONE;
     conn.host = t.host; conn.port = t.port; conn.token = t.token;
     conn.connected = true; conn.error = "";

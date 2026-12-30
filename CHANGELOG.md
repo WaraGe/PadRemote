@@ -2,6 +2,58 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.36) — 평균 속도 남은 시간 · [파일 지우기] 확인 창 · 기록 3건 압축·[기록 요약] · 결과별 건수 요약 · 대기 APK SHA-256 캐시·서명 키 줄 · 심층 감사 (46번째 릴리스)
+
+**진행 줄에 평균 속도 기반 남은 시간(`다운로드 중 45% · 621 KB / 1.0 MB · 남은 시간 약 3초`)이 붙고, `[파일 지우기]`는 파일 이름 · 십진 크기 · SHA-256 앞 12자 + 경고를 확인 창으로 한 번 더 묻는 릴리스입니다.** 확인 기록과 다운로드 기록이 둘 다 3건 이상이면 기록 영역을 `확인 N건(성공률 P%) · 다운로드 N건(성공률 P%)` 한 줄로 접어 `[기록 펼치기]`/`[기록 접기]`로 열고(진단 버튼은 압축 밖 유지), 통합 `[기록 요약]` 다이얼로그(`[복사]` · `[공유]` · `[닫기]`, 선택 가능 본문)를 더했습니다. 다운로드 기록에 `성공 1 · 취소 1 · 실패 1 · SHA-256 불일치 ×1` 결과별 건수 줄과 진단 보고서 `다운로드 건수:` 줄이 붙고, 대기 APK는 `ShaMatchCache`로 한 번만 해시해 기록된 SHA-256과 대조하며(NOFOLLOW), 성공 상세에 `대기 APK 서명 키 · f6f996bc…9d19d2 · 일치` 서명 키 줄이 붙습니다. 4개 권한 · 기존 서명키(v3-only) · `/api/*` 계약 · 순수 `#FFFFFF`/`#000000` 단색 배경 · 불투명 알약 없는 반투명 크리스탈 유리 하단바 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.
+
+- 기준: `v0.1.35` (`6181804` / 문서 `c1dd56c`, `versionCode 45`, JVM 10,128체크 · Python 427테스트) 위에 그대로 덮어쓰기 업데이트됩니다.
+- 버전: `versionName="0.1.36"` · `versionCode="46"` (versionCode 46) · `RemoteProtocol.VERSION 0.1.36` · User-Agent `PadRemote/0.1.36`
+- 서명: 기존 `/workspace/padremote-keystore/padremote-release.jks` (RSA 2048, v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`)
+- 권한: 정확히 4개(`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) — 추가 0, `CAMERA` 없음
+- APK: `PadRemote-0.1.36.apk` · 1020236 bytes (1020.24 KB = 1.02 MB) · SHA-256 `61721ee1cc82a001935466514272adc33cc6f2d9673ef80f8ebd2386f80932d8`
+- PC 서버 zip: `PadRemote-pc-server.zip` · 236685 bytes (236.69 KB = 0.24 MB) · SHA-256 `96fc657cc4bc6488a6380313e122b77554eb3f496563af13b60bda5188ae401d`
+- 릴리스: https://github.com/WaraGe/PadRemote/releases/tag/v0.1.36
+
+### 1) 평균 속도 기반 남은 시간 (`UpdateProgress.etaSeconds` · `etaText` · `progressBody` · `UpdateCenter.downloadProgressText`)
+
+- `etaSeconds(done, total, elapsedMs)`: 평균 속도로 남은 초를 올림 계산. chunked · 0 B · 완료 · 1초 미만(`ETA_MIN_ELAPSED_MS = 1000`) · 1시간 초과(`ETA_MAX_SECONDS = 3600`)는 -1로 생략합니다. `etaText`는 `update_download_eta` 6개 언어(`남은 시간 약 3초`).
+- `progressBody` + 6인자 `progressLine`: `45% · 621 KB / 1.0 MB · 남은 시간 약 3초`(기존 `다운로드 중 {1}` 접두어 유지). 5인자 `progressLine`은 ETA 없음, `retry > 0` 재시도 중에는 ETA 생략. `UpdateCenter.downloadStartedNanos`가 현재 시도 시작을 기억하고 0 B로 리셋될 때 재시작합니다.
+
+### 2) `[파일 지우기]` 확인 창 (`DownloadHistory.deleteConfirmBody` · `MainActivity.confirmDeletePendingApk`)
+
+- `deleteConfirmBody(name, sizeBytes, sha256)` = 대기 파일 요약(이름 · 십진 크기 · SHA-256 앞 12자) + `지우면 [업데이트 설치]가 사라지고 다시 내려받아야 합니다.`(`update_dl_delete_body`). 카드와 성공 상세의 `[파일 지우기]` 모두 `update_dl_delete_title` 확인 창을 먼저 띄우고 `update_dl_delete_confirm` `지우기`를 한 번 더 눌러야 실행되며, 다운로드 · 확인 중이면 창 전에 거부합니다.
+
+### 3) 기록 3건 이상 압축 + 통합 `[기록 요약]` 다이얼로그 (`UpdateHistory` · `MainActivity`)
+
+- 확인 기록과 다운로드 기록이 둘 다 3건 이상이면 `확인 5건(성공률 60%) · 다운로드 3건(성공률 33%)`(`update_records_summary`) 한 줄과 `[기록 펼치기]`/`[기록 접기]`만 두고, 열림 상태는 ui prefs `update_records_open`. `[진단 복사]` · `[진단 공유]` · `[기록 요약]` 버튼은 압축 밖에 유지합니다.
+- `summaryDialogBody(checks, downloads)`가 확인 · 다운로드 양쪽의 성공률 · 평균 ms(`checkStatsLine`), 건수, 최신 실패(`newestFailureLabel`)를 한 화면에 모으고, `showUpdateSummaryDialog()`는 `showGlassDialog` 12인자 오버로드로 `[복사]` · `[공유]` · `[닫기]` 세로 버튼과 선택 가능한 본문(`setTextIsSelectable(true)`)을 제공합니다. `[공유]`는 `ACTION_SEND text/plain`, 실패 시 클립보드 폴백 + 정직한 토스트.
+
+### 4) 다운로드 결과별 건수 요약 + 진단 `다운로드 건수:` (`DownloadHistory.countsLine`)
+
+- `countsLine(records)` = `성공 1 · 취소 1 · 실패 1` + 실패 사유별 횟수(`· SHA-256 불일치 ×1, 저장 공간 부족 ×1`). 카드의 통계 줄 아래와 진단 보고서 `다운로드 건수:`(`update_diag_dl_counts`) 줄에 표시합니다. `newestFailure` · `newestFailureLabel`을 추가했습니다.
+
+### 5) 대기 APK SHA-256 캐시 · NOFOLLOW + 성공 상세 서명 키 줄 (`AppUpdater.ShaMatchCache` · `UpdateProvider.resolveApk` · `DownloadHistory.signerLine`)
+
+- `ShaMatchCache`(경로 · 크기 · 수정 시각 · 기대 해시 키, `hits`/`misses`)와 `fileMatchesSha256`, `sha256File`의 NOFOLLOW 스트림(`LinkOption.NOFOLLOW_LINKS` + 연 뒤 재확인). `UpdateCenter.pendingShaCache`가 `pendingApk()`에서 대기 APK를 기록된 SHA-256과 대조하고 불일치 · 다이제스트 없음이면 지우고 prefs · 캐시를 정리합니다.
+- `UpdateProvider.resolveApk`가 원래 항목 `raw`의 심링크 · 특수 파일을 NOFOLLOW로 거부합니다.
+- `DownloadHistory.signerLine(fingerprint, signerState)` = `대기 APK 서명 키 · f6f996bc…9d19d2 · 일치`(`update_dl_signer_line`, `update_signer_match`/`update_signer_mismatch`/`update_signer_unknown`), 7인자 `detailMessage`가 대기 파일 요약 아래에 서명 줄을 붙입니다.
+
+### 6) 교차 패치 · 심층 감사 — 발견·수정
+
+1. **대기 APK 바이트가 기록된 SHA-256과 대조되지 않음** (`UpdateCenter.pendingApk`): 구조 검사만 통과하면 대기 APK로 인정 → `pendingShaCache.matches(file, sha)`로 기록된 다이제스트까지 확인, 불일치면 일반 파일만 삭제 · prefs 정리(`releaseV0136Invariants`).
+2. **`AppUpdater.sha256File` TOCTOU** → NOFOLLOW 스트림 + 연 뒤 `isRegularNoFollow` 재확인(`releaseV0136Invariants`).
+3. **`UpdateProvider.resolveApk` 심링크 추적** → 원래 항목 `raw` NOFOLLOW 확인(소스 계약).
+4. **PWA 페어링 URL의 잘못된 토큰 저장** (`pc-server/web/app.js` `takeTokenFromUrl`): `?token=`/`#token=`을 검증 없이 저장해 주소에서는 지워지고 요청은 실패 → `isUsablePairToken`일 때만 저장, 쓰지 못하는 값은 주소에서만 제거(`V0136PwaTokenUrlTests`).
+5. **PWA 연결 폼 토큰 검증 부재** (`connectionTokenProblem`): `short token` 같은 값을 저장하던 문제 → 서버 규칙(16..128 URL 안전 문자, 또는 6자리 코드)으로 거부 + 안내 토스트(`V0136PwaConnectTokenTests`).
+6. **PC 서버(Python) 점검**: `/api/*` 가드 · `AuthThrottle` · `PairingCodes` · `config.json` NOFOLLOW 원자 쓰기 · 요청 프레이밍 · `/setup` Host 가드 · 로그 경로 정리는 회귀 없음(신규 결함 없음).
+
+### 7) 버전·문서·검증
+
+- `RemoteProtocol.VERSION 0.1.36`, `AppUpdater.USER_AGENT PadRemote/0.1.36`, manifest `versionCode 46`/`versionName 0.1.36`, `padremote_core.py VERSION 0.1.36`, `sw.js` 캐시 `padremote-v0.1.36`, `APP_VERSION 0.1.36`. 권한 4개·기존 서명키(v3-only) 유지.
+- 6개 언어 README · `pc-server/README.md`(`## v0.1.36 additions`) · `docs/releases/v0.1.36.md` · 이 항목 갱신.
+- 테스트: JVM 전체 통과(신규 `releaseV0136Invariants`) + Python 전체 통과(`V0136PwaTokenUrlTests` · `V0136PwaConnectTokenTests` · `V0136ReleaseDocsTests`). `apksigner verify`: v3-only(인증서 SHA-256 `f6f996…19d2`), `zipalign -c 4` OK, `aapt dump badging`: versionCode 46 / versionName 0.1.36 / 권한 4개(`CAMERA` 없음).
+- 라이브 `AppUpdater`(실제 GitHub): `fetchLatest()` ok=true · tag `v0.1.36` · 실제 GitHub 302 `Location` 통과 · 1,020,236 B 다운로드·SHA 일치 · `commitVerifiedPart` actualShaMatches=true · ETA·건수 줄·확인 창·요약 본문 · 공개 URL 다운로드 200·1,020,236 B·SHA 일치·`sha256sum -c` OK(APK·ZIP) · `releases/latest` → `v0.1.36`.
+
 ## 변경점 (v0.1.35) — 대기 APK 요약·[파일 지우기]·성공 상세 · .sha256 자산 손상 세분화 · 크기 아는 진행 십진 수신/전체 · 빈 시각 줄 차단 · 다운로드 필터/접기/공유 요약 · 심층 감사 (45번째 릴리스)
 
 **받아 둔 업데이트 파일 요약(`받아 둔 업데이트 파일 · PadRemote-0.1.35.apk · 1.01 MB · SHA-256 cbe9903d5265…`)과 `[파일 지우기]`(다운로드 중 거부 · 심볼릭 링크는 링크만 삭제), 성공 다운로드 기록을 탭하면 여는 성공 상세 다이얼로그(`[복사]` · `[닫기]` · `[파일 지우기]`)가 붙는 릴리스입니다.** `.sha256` 체크섬 자산 자체가 손상되면 원인을 `len65` · `name` · `two` · `empty` · `format`으로 나눠 `체크섬 파일 손상 · 원인: 65자 해시`로 보여 주고, 크기를 아는 다운로드 진행도 십진 `수신 / 전체`(`45% · 621 KB / 1.4 MB`)로 표시합니다. 빈 시각 다운로드 줄은 숨기고, 다운로드 기록에 전체/성공/실패 필터 칩(통계·평균 재계산)·3건 이상 접기/펼치기·진단 공유 머리말 `최근 받기 요약`을 더했습니다. 4개 권한 · 기존 서명키(v3-only) · `/api/*` 계약 · 순수 `#FFFFFF`/`#000000` 단색 배경 · 불투명 알약 없는 반투명 크리스탈 유리 하단바 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.

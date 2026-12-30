@@ -305,11 +305,11 @@ final class Views {
   }
 
   /**
-   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.35 parity): a tappable check-history row — the same
+   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.36 parity): a tappable check-history row — the same
    * caption look as {@link #caption}, with a 48 dp minimum touch height, ripple feedback, focus
    * support and a TalkBack description. The whole row is one touch target; the label wraps freely
    * (no singleLine) so a long reason stays readable at 360 dp × 1.15×.
-   * v0.1.35 (PadCTS v1.3.16 · SmoothOS v0.5.4 parity): an optional long-press action — a failed
+   * v0.1.36 (PadCTS v1.3.16 · SmoothOS v0.5.4 parity): an optional long-press action — a failed
    * download row long-pressed copies its masked detail body (TalkBack exposes the long click as
    * a standard action).
    */
@@ -926,7 +926,7 @@ final class Views {
   static final int GLASS_THUMB_DP = 26;
   /** Rounded slider track thickness in dp. */
   static final int GLASS_TRACK_DP = 8;
-  /** v0.1.35: thickness of the UPDATE card's horizontal progress bar (solid track + fill). */
+  /** v0.1.36: thickness of the UPDATE card's horizontal progress bar (solid track + fill). */
   static final int UPDATE_BAR_DP = 8;
 
   /**
@@ -1048,7 +1048,7 @@ final class Views {
   }
 
   /**
-   * v0.1.35 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): solid horizontal progress bar drawable
+   * v0.1.36 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): solid horizontal progress bar drawable
    * for the UPDATE card — a single-colour rounded track (op_slider_track) and a single-colour
    * rounded fill (op_primary), 0% gradient and no blur. The bar's level (0..10000 from
    * ProgressBar.setProgress(0..100)) decides the fill width; the indeterminate animation and the
