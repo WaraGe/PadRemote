@@ -52,7 +52,7 @@ PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [READM
 - `RemoteProtocol.VERSION 0.1.36`, `AppUpdater.USER_AGENT PadRemote/0.1.36`, manifest `versionCode 46`/`versionName 0.1.36`, `padremote_core.py VERSION 0.1.36`, `sw.js` 캐시 `padremote-v0.1.36`, `APP_VERSION 0.1.36`. 권한 4개·기존 서명키(v3-only) 유지.
 - 6개 언어 README · `pc-server/README.md`(`## v0.1.36 additions`) · `docs/releases/v0.1.36.md` · 이 항목 갱신.
 - 테스트: JVM 전체 통과(신규 `releaseV0136Invariants`) + Python 전체 통과(`V0136PwaTokenUrlTests` · `V0136PwaConnectTokenTests` · `V0136ReleaseDocsTests`). `apksigner verify`: v3-only(인증서 SHA-256 `f6f996…19d2`), `zipalign -c 4` OK, `aapt dump badging`: versionCode 46 / versionName 0.1.36 / 권한 4개(`CAMERA` 없음).
-- 라이브 `AppUpdater`(실제 GitHub): `fetchLatest()` ok=true · tag `v0.1.36` · 실제 GitHub 302 `Location` 통과 · 1,020,236 B 다운로드·SHA 일치 · `commitVerifiedPart` actualShaMatches=true · ETA·건수 줄·확인 창·요약 본문 · 공개 URL 다운로드 200·1,020,236 B·SHA 일치·`sha256sum -c` OK(APK·ZIP) · `releases/latest` → `v0.1.36`.
+- 라이브 `AppUpdater`(실제 GitHub): `fetchLatest()` ok=true **710 ms** · tag `v0.1.36` · 실제 GitHub 302 `Location` **949자**(`release-assets.githubusercontent.com`) 통과 · `downloadBytes` 1,020,236 B **251 ms** SHA 일치 · `downloadToPartFile` attempts=1/retryCalls=0/63 이벤트/200 ms · `commitVerifiedPart` actualShaMatches=true · `ShaMatchCache` hits=1/misses=1 · ETA(`남은 시간 약 3초`)·`countsLine`·`deleteConfirmBody`·`signerLine`·`summaryDialogBody`·`다운로드 건수:` 확인 · 공개 URL 다운로드 200·1,020,236 B·0.24 s·SHA 일치·ZIP 236,685 B SHA 일치·`sha256sum -c` OK(APK·ZIP) · `releases/latest` → `v0.1.36`.
 
 ## 변경점 (v0.1.35) — 대기 APK 요약·[파일 지우기]·성공 상세 · .sha256 자산 손상 세분화 · 크기 아는 진행 십진 수신/전체 · 빈 시각 줄 차단 · 다운로드 필터/접기/공유 요약 · 심층 감사 (45번째 릴리스)
 
