@@ -62,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.42 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.43 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -592,6 +592,10 @@ public final class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     resumedActivity = true;
+    // v0.1.43 (SmoothOS v0.6.5 패리티 — 설치 상태 캐시 수명주기): 한 번의 PackageInfo 읽기로 설치본의
+    // versionCode · lastUpdateTime이 바뀌었는지 보고, 바뀌었으면 설치된 서명 · 버전 캐시와 대기 APK 캐시를
+    // 버립니다. 카드의 잦은 다시 그리기는 여전히 PackageManager를 부르지 않습니다.
+    UpdateCenter.refreshInstalledState(this);
     applyKeepAwake();
     // v0.1.5: coming back from the background never leaves a copy button stuck on "✓ 복사됨".
     restoreCopyFeedback();
@@ -6521,12 +6525,7 @@ public final class MainActivity extends Activity {
       } else if (pendingBlocked) {
         // v0.1.42 (SmoothOS v0.6.4 · PadCTS v1.3.25 parity): blocked — explain the reason, keep
         // [설치] disabled and point the user at the [파일 지우기] button.
-        String blockWhy =
-            InstallCheck.MIN_SDK.equals(pendingBlock)
-                    || InstallCheck.SAME_VERSION.equals(pendingBlock)
-                ? pendingCompat
-                : Lang.t(InstallCheck.messageKey(pendingBlock));
-        if (blockWhy.isEmpty()) blockWhy = Lang.t("update_install_block_title");
+        String blockWhy = pendingBlockReasonText(pendingBlock, pending);
         Views.callout(
             card,
             Views.Tone.WARNING,
@@ -6552,6 +6551,34 @@ public final class MainActivity extends Activity {
       boolean installEnabled = !updateBusy && !updateChecking;
       installBtn.setEnabled(installEnabled);
       installBtn.setAlpha(installEnabled ? 1f : 0.45f);
+    }
+
+    // v0.1.43 (NextStop v0.1.42 · PadFont v1.3.23 · PadGuard v0.3.16 · PadCTS v1.3.26 · SmoothOS
+    // v0.6.5 패리티): 저장 공간 정리 안내 — 받아 둔 업데이트 파일과 cache/updates에 남은 오래된
+    // .idsig/.part 잔존 용량을 십진 KB/MB로 보여 주고, 잔존이 있을 때만 [오래된 파일 정리]를
+    // 보입니다(진행 중 확인·다운로드 중에는 비활성). 스캔·정리는 NOFOLLOW·디렉터리 안전.
+    final long storagePendingBytes =
+        pending.isEmpty() ? 0L : UpdateCenter.pendingSizeBytes(this, pending);
+    final List<UpdateStorage.Leftover> storageLeftovers =
+        UpdateCenter.staleUpdateLeftovers(this, pending);
+    final int storageLeftoverCount = storageLeftovers.size();
+    final long storageLeftoverBytes = UpdateStorage.totalBytes(storageLeftovers);
+    final String storageLine =
+        UpdateStorage.spaceLine(
+            !pending.isEmpty(), storagePendingBytes, storageLeftoverCount, storageLeftoverBytes);
+    if (!storageLine.isEmpty()) Views.caption(card, storageLine);
+    if (storageLeftoverCount > 0) {
+      Button cleanStorageBtn =
+          Views.button(
+              Views.actions(card),
+              Lang.t("update_storage_clean_btn"),
+              this::cleanStaleUpdateFiles);
+      cleanStorageBtn.setContentDescription(
+          UpdateStorage.cleanButtonA11y(storageLeftoverCount, storageLeftoverBytes));
+      boolean storageBusy =
+          updateBusy || updateChecking || UpdateCenter.isDownloadInFlight();
+      cleanStorageBtn.setEnabled(!storageBusy);
+      cleanStorageBtn.setAlpha(storageBusy ? 0.45f : 1f);
     }
 
     LinearLayout row = Views.actions(card);
@@ -6886,12 +6913,37 @@ public final class MainActivity extends Activity {
     if (updateBusy || updateChecking || UpdateCenter.isDownloadInFlight()) {
       toast(Lang.t("update_dl_delete_busy_toast"));
       return;
-    }
-    boolean deleted = UpdateCenter.deletePendingApk(this);
+    }    boolean deleted = UpdateCenter.deletePendingApk(this);
     updateNotice = null;
     updateNoticeInfo = false;
     updateNoticeError = false;
     toast(Lang.t(deleted ? "update_dl_deleted_toast" : "update_dl_delete_failed_toast"));
+    render();
+  }
+
+  /**
+   * v0.1.43 (NextStop v0.1.42 · PadFont v1.3.23 · PadGuard v0.3.16 · PadCTS v1.3.26 · SmoothOS
+   * v0.6.5 패리티): [오래된 파일 정리] — cache/updates의 오래된 .idsig/.part 잔존을 NOFOLLOW·
+   * 디렉터리 안전하게 원탭 정리하고, 실제 제거 건수와 십진 해방 용량을 그대로 토스트로 알립니다.
+   * 확인·다운로드 중에는 거절합니다.
+   */
+  private void cleanStaleUpdateFiles() {
+    if (!alive()) return;
+    if (updateChecking || updateBusy || UpdateCenter.isDownloadInFlight()) {
+      Toast.makeText(this, Lang.t("update_storage_toast_failed"), Toast.LENGTH_SHORT).show();
+      return;
+    }
+    String pendingNow = UpdateCenter.pendingApk(this);
+    UpdateStorage.CleanResult res = UpdateCenter.cleanStaleUpdateFiles(this, pendingNow);
+    if (res == null) {
+      Toast.makeText(this, Lang.t("update_storage_toast_failed"), Toast.LENGTH_SHORT).show();
+      return;
+    }
+    Toast.makeText(
+            this,
+            UpdateStorage.cleanToast(res.removedCount, res.freedBytes, res.failedCount),
+            Toast.LENGTH_LONG)
+        .show();
     render();
   }
 
@@ -7382,6 +7434,34 @@ public final class MainActivity extends Activity {
     int limit = UiScale.popupSummaryLimit(cfg.screenWidthDp, cfg.screenHeightDp, cfg.fontScale);
     String summary = AppUpdater.summarizeBody(release.body, limit);
     if (!summary.isEmpty()) msg = msg + "\n\n" + summary;
+    // v0.1.43 (SmoothOS v0.6.5 패리티): 차단된 대기 APK가 있으면 팝업 본문에 차단 안내를 붙이고
+    // [파일 지우기] 바로가기를 더합니다. 바로가기는 이 팝업을 닫고 카드와 같은 확인 창
+    // (confirmDeletePendingApk — 이름 · 십진 크기 · SHA-256 앞 12자리)을 열며, 확인 후에만 지웁니다.
+    final String popupPending = UpdateCenter.pendingApk(this);
+    final String popupBlock = popupPending.isEmpty() ? "" : installCompatibility(popupPending);
+    if (InstallCheck.isBlocked(popupBlock)) {
+      msg =
+          msg
+              + "\n\n"
+              + Lang.t("update_install_block_title")
+              + "\n"
+              + pendingBlockReasonText(popupBlock, popupPending)
+              + "\n"
+              + Lang.t("update_pending_delete_hint");
+      showGlassDialog(
+          Lang.f("update_dialog_title", newer),
+          msg,
+          Lang.t("update_now"),
+          Lang.t("update_later"),
+          () -> startUpdateDownload(release),
+          () -> UpdateCenter.snoozeVersion(this, release.version),
+          true,
+          new String[] {Lang.t("update_dl_delete_btn")},
+          new Runnable[] {this::confirmDeletePendingApk},
+          new String[] {Lang.f("update_dl_delete_a11y", popupPending)},
+          false);
+      return;
+    }
     showGlassDialog(
         Lang.f("update_dialog_title", newer),
         msg,
@@ -7979,6 +8059,35 @@ public final class MainActivity extends Activity {
     long code = archiveCode > 0L ? archiveCode : (meta == null ? 0L : meta.versionCode);
     return InstallCheck.pendingBlock(
         base, minSdk, code, Build.VERSION.SDK_INT, UpdateCenter.currentVersionCode(this));
+  }
+
+  /**
+   * v0.1.43 (SmoothOS v0.6.5 패리티): 차단된 대기 APK의 이유를 사람이 읽을 문장으로 돌려줍니다 —
+   * minSdk · 같은 versionCode는 대기 APK 메타의 호환성 안내(pendingCompatNotice), 서명 · 다운그레이드 ·
+   * 패키지 불일치는 설치 검사 문장, 모르면 차단 제목. 카드 · 업데이트 팝업 · 차단 다이얼로그가
+   * 같은 문장을 나눠 씁니다.
+   */
+  private String pendingBlockReasonText(String block, String pendingName) {
+    if (InstallCheck.MIN_SDK.equals(block) || InstallCheck.SAME_VERSION.equals(block)) {
+      String pending = pendingName == null ? "" : pendingName;
+      AppUpdater.PendingMeta meta = pending.isEmpty() ? null : UpdateCenter.pendingMeta(this, pending);
+      String compat =
+          meta == null
+              ? ""
+              : UpdateHistory.pendingCompatNotice(
+                  meta.minSdk,
+                  meta.versionCode,
+                  Build.VERSION.SDK_INT,
+                  UpdateCenter.currentVersionCode(this));
+      if (!compat.isEmpty()) return compat;
+    } else {
+      String key = InstallCheck.messageKey(block);
+      if (!key.isEmpty()) {
+        String text = Lang.t(key);
+        if (!text.isEmpty() && !key.equals(text)) return text;
+      }
+    }
+    return Lang.t("update_install_block_title");
   }
 
   /**

@@ -929,7 +929,7 @@ public final class UpdateHistory {
         String fs = cleanLine(filterStateLine(checkFilter, checks));
         if (!fs.isEmpty()) sb.append('\n').append(fs);
       }
-      String counts = cleanLine(summaryLine(checks));
+      String counts = cleanLine(summaryCountsLine(checks));
       if (!counts.isEmpty()) {
         sb.append('\n').append(Lang.f("update_summary_counts", counts));
       }
@@ -957,7 +957,9 @@ public final class UpdateHistory {
         String dfs = cleanLine(DownloadHistory.filterStateLine(downloadFilter, downloads));
         if (!dfs.isEmpty()) sb.append('\n').append(dfs);
       }
-      String counts = cleanLine(DownloadHistory.countsLine(downloads));
+      // v0.1.43 (PadGuard v0.3.16 parity): compact counts line — no per-reason breakdown in the
+      // summary dialog (the download failure-class line right under it names every class).
+      String counts = cleanLine(DownloadHistory.summaryCountsLine(downloads));
       if (!counts.isEmpty()) {
         sb.append('\n').append(Lang.f("update_summary_counts", counts));
       }
@@ -1264,6 +1266,32 @@ public final class UpdateHistory {
   }
 
   /**
+   * v0.1.43 (PadGuard v0.3.16 패리티 — [기록 요약] 줄 나눔 최적화): the compact check counts line
+   * for the [기록 요약] dialog — {@code 성공 3 · 실패 2} without the per-reason breakdown. The
+   * failure-class line already names every class, so repeating long reason labels only padded
+   * the summary. The card and the share text keep {@link #summaryLine(List)}. "" when there is
+   * no valid record.
+   */
+  public static String summaryCountsLine(List<Record> records) {
+    if (records == null || records.isEmpty()) return "";
+    int ok = 0;
+    int fail = 0;
+    int seen = 0;
+    for (Record r : records) {
+      if (r == null) continue;
+      if (seen >= MAX_RECORDS) break;
+      seen++;
+      if (r.ok) {
+        ok++;
+      } else {
+        fail++;
+      }
+    }
+    if (ok + fail == 0) return "";
+    return Lang.f("update_hist_summary", ok, fail);
+  }
+
+  /**
    * v0.1.30 (NextStop v0.1.30 · PadCTS v1.3.10 cross-patch): recent success-rate line — {@code
    * 최근 3건 중 성공 2건 (67%)} over the newest {@link #MAX_RECORDS} valid records. Null records
    * are skipped; the percentage is rounded to an integer and clamped to 0..100. Empty when there
@@ -1312,6 +1340,9 @@ public final class UpdateHistory {
   public static String normalizeFilter(String filter) {
     if (filter == null) return FILTER_ALL;
     String v = filter.trim();
+    // v0.1.43 audit (PadCTS v1.3.26 · PadFont v1.3.21 parity): reject an over-long value before
+    // comparing it against the filter keys instead of scanning a huge trimmed string on every render.
+    if (v.isEmpty() || v.length() > MAX_FILTER_CHARS) return FILTER_ALL;
     if (FILTER_FAILURE.equals(v)) return FILTER_FAILURE;
     for (String k : FILTER_KEYS) if (k.equals(v)) return k;
     return FILTER_ALL;
@@ -1383,7 +1414,10 @@ public final class UpdateHistory {
    */
   public static boolean canUndo(String stashRaw, int count, String storedRaw) {
     if (stashRaw == null || stashRaw.isEmpty() || count <= 0) return false;
-    return storedRaw == null || storedRaw.trim().isEmpty();
+    // v0.1.43 audit (PadGuard v0.3.16 · SmoothOS v0.6.4 parity): a stored value that parses to
+    // no valid record ("[]", "[{}]" or damaged JSON) does not block the undo — only a real new
+    // record does.
+    return parse(storedRaw).isEmpty();
   }
 
   /**

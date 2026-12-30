@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- เวอร์ชันล่าสุด: **v0.1.42** (`versionCode 52`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.42.apk`, `PadRemote-0.1.42.apk.sha256`, `PadRemote-pc-server.zip`
+- เวอร์ชันล่าสุด: **v0.1.43** (`versionCode 53`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.43.apk`, `PadRemote-0.1.43.apk.sha256`, `PadRemote-pc-server.zip`
 - ลายนิ้วมือใบรับรองที่ใช้ลงนาม (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3 เท่านั้น)
-- การเปลี่ยนแปลง v0.1.42: **แยกชิปและตัวนับประเภทความล้มเหลว TLS (การเชื่อมต่อที่ปลอดภัย) เป็นของตัวเอง (`FILTER_TLS` · `update_dl_class_tls`) · บรรทัดประเภทความล้มเหลวการดาวน์โหลดใน [สรุปประวัติ] (`summaryCategoryLine` ซ่อนประเภทที่ 0 รายการ) และการจัดปุ่มทางลัด (เหลือ 1 ช่องให้ฝั่งที่ล้มเหลวล่าสุดมากกว่า, 2 ช่องขึ้นไปสลับตรวจ↔ดาวน์โหลด) · การ์ด APK รอติดตั้งที่ถูกบล็อก — ปุ่ม `[ติดตั้งไม่ได้]` ปิดใช้งานพร้อมบอก `[ลบไฟล์]` (`InstallCheck.pendingBlock` · `isBlocked`, minSdk สูงกว่าเครื่องหรือ versionCode เท่ากัน) · คืนโฟกัส TalkBack ให้ชิปและทางลัด (`pendingChipFocusTag` · `focusChipView` · `update_summary_shortcut_a11y`) · ตรวจลึก** · สิทธิ์ 4 รายการ · คีย์ลงนาม v3-only เดิม · พื้นหลังขาว/ดำล้วน · ผ่านการตรวจ `Location` 302 จาก GitHub จริง · รหัสจับคู่ 6 หลัก — [CHANGELOG.md](CHANGELOG.md)
+- การเปลี่ยนแปลง v0.1.43: **คำแนะนำจัดการพื้นที่จัดเก็บ (`UpdateStorage` · `spaceLine`, KB/MB แบบทศนิยม · ล้างด้วย NOFOLLOW ในแตะเดียว · ปลอดภัยกับไดเรกทอรี) · ทางลัด `[ลบไฟล์]` ในป๊อปอัปอัปเดตเมื่อ APK รอติดตั้งถูกบล็อก (เปิดหน้าต่างยืนยัน) · ปรับบรรทัดจำนวนใน [สรุปประวัติ] ให้กระชับ (`summaryCountsLine` ตัดรายการเหตุผลออก) · วงจรชีวิตแคชสถานะการติดตั้ง (`installedStamp` · `installedStateStale` · `refreshInstalledState` ล้างเมื่อ `lastUpdateTime` เปลี่ยน) · ตรวจลึก (ย้อนกลับได้เมื่อค่าที่เก็บเป็น `[]` ว่างหรือเสียหาย)** · สิทธิ์ 4 รายการ · คีย์ลงนาม v3-only เดิม · พื้นหลังขาว/ดำล้วน · ผ่านการตรวจ `Location` 302 จาก GitHub จริง · รหัสจับคู่ 6 หลัก — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 เปิด QR/URL (`http://<PC IP>:8765/?token=...`) ใน Safari → **แชร์ → เพิ่มไปยังหน้าจอโฮม**
 
 ### 3) Android (OPD2515 ฯลฯ)
-ติดตั้ง `PadRemote-0.1.42.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
+ติดตั้ง `PadRemote-0.1.43.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
 
 ### 1. แทร็กแพด
 <div align="left">

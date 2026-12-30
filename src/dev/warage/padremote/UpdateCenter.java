@@ -465,11 +465,16 @@ final class UpdateCenter {
     if (c == null) return false;
     synchronized (DOWNLOAD_HISTORY_LOCK) {
       String stash = lastClearedDownloadRaw;
+      int count = lastClearedDownloadCount;
       lastClearedDownloadRaw = "";
       lastClearedDownloadCount = 0;
       if (stash == null || stash.isEmpty()) return false;
       try {
-        if (!state(c).getString(KEY_DOWNLOAD_HISTORY, "").isEmpty()) return false;
+        // v0.1.43 audit (PadGuard v0.3.16 · SmoothOS v0.6.4 parity): the same rule as canUndo —
+        // only a real new download record blocks the undo (an empty "[]" or damaged value does not).
+        if (!DownloadHistory.canUndo(stash, count, state(c).getString(KEY_DOWNLOAD_HISTORY, ""))) {
+          return false;
+        }
         prefs(c).edit().putString(KEY_DOWNLOAD_HISTORY, stash).apply();
         return true;
       } catch (RuntimeException ignored) {
@@ -904,6 +909,37 @@ final class UpdateCenter {
   }
 
   /**
+   * v0.1.43 (NextStop v0.1.42 · PadFont v1.3.23 · PadGuard v0.3.16 · PadCTS v1.3.26 · SmoothOS
+   * v0.6.5 패리티): cache/updates에 남은 오래된 .idsig/.part 잔존 목록 — NOFOLLOW·디렉터리 안전
+   * 스캔. updates 디렉터리가 없거나 링크·손상이면 빈 목록.
+   */
+  static List<UpdateStorage.Leftover> staleUpdateLeftovers(Context c, String pendingFileName) {
+    if (c == null) return java.util.Collections.emptyList();
+    try {
+      File dir = UpdateProvider.safeUpdatesDir(c);
+      if (dir == null) return java.util.Collections.emptyList();
+      return UpdateStorage.scan(dir, pendingFileName, System.currentTimeMillis());
+    } catch (RuntimeException e) {
+      return java.util.Collections.emptyList();
+    }
+  }
+
+  /**
+   * v0.1.43 (NextStop v0.1.42 · PadFont v1.3.23 · PadGuard v0.3.16 · PadCTS v1.3.26 · SmoothOS
+   * v0.6.5 패리티): [오래된 파일 정리] 원탭 정리 — 다운로드 중이면 null(거절), 아니면 NOFOLLOW·
+   * 디렉터리 안전하게 잔존만 지운 결과.
+   */
+  static UpdateStorage.CleanResult cleanStaleUpdateFiles(Context c, String pendingFileName) {
+    if (c == null) return new UpdateStorage.CleanResult(0, 0L, 0);
+    File dir = UpdateProvider.safeUpdatesDir(c);
+    if (dir == null) return new UpdateStorage.CleanResult(0, 0L, 0);
+    synchronized (CANCEL_LOCK) {
+      if (DOWNLOAD.isBusy()) return null;
+    }
+    return UpdateStorage.clean(dir, pendingFileName, System.currentTimeMillis());
+  }
+
+  /**
    * True when the latest known release is still newer than the installed version. v1.1.2: once
    * the update has been installed the stale flag is cleared here, instead of the card claiming
    * "new version v1.1.2 available (current v1.1.2)" until the next daily check (up to 24h).
@@ -981,11 +1017,16 @@ final class UpdateCenter {
     if (c == null) return false;
     synchronized (CHECK_HISTORY_LOCK) {
       String stash = lastClearedCheckRaw;
+      int count = lastClearedCheckCount;
       lastClearedCheckRaw = "";
       lastClearedCheckCount = 0;
       if (stash == null || stash.isEmpty()) return false;
       try {
-        if (!state(c).getString(KEY_CHECK_HISTORY, "").isEmpty()) return false;
+        // v0.1.43 audit (PadGuard v0.3.16 · SmoothOS v0.6.4 parity): the same rule as canUndo —
+        // only a real new check record blocks the undo (an empty "[]" or damaged value does not).
+        if (!UpdateHistory.canUndo(stash, count, state(c).getString(KEY_CHECK_HISTORY, ""))) {
+          return false;
+        }
         prefs(c).edit().putString(KEY_CHECK_HISTORY, stash).apply();
         return true;
       } catch (RuntimeException ignored) {
@@ -1261,6 +1302,62 @@ final class UpdateCenter {
       return code;
     } catch (PackageManager.NameNotFoundException | RuntimeException e) {
       return 0L;
+    }
+  }
+
+  /**
+   * v0.1.43 (SmoothOS v0.6.5 패리티 — 설치 상태 캐시 수명주기): stamp of the installed package
+   * state the caches were filled from (versionCode · lastUpdateTime, see
+   * {@link InstallCheck#installedStamp}) — empty until the first resume read.
+   */
+  private static volatile String installedStateStamp = "";
+  private static final Object INSTALLED_STATE_LOCK = new Object();
+
+  /**
+   * v0.1.43 (SmoothOS v0.6.5 패리티): drops the installed-state caches (installed signer ·
+   * signing fingerprints · versionCode · waiting-APK SHA/signer/meta/install caches) when the
+   * package's lastUpdateTime or versionCode changed since they were filled. The pure comparison
+   * rule is {@link InstallCheck#installedStateStale}; a cold stamp only records the stamp, an
+   * unreadable stamp (empty) never drops anything.
+   */
+  static void noteInstalledState(long versionCode, long lastUpdateTime) {
+    String stamp = InstallCheck.installedStamp(versionCode, lastUpdateTime);
+    if (stamp.isEmpty()) return;
+    synchronized (INSTALLED_STATE_LOCK) {
+      if (installedStateStamp.isEmpty()) {
+        installedStateStamp = stamp;
+        return;
+      }
+      if (!InstallCheck.installedStateStale(installedStateStamp, stamp)) return;
+      installedFingerprintCache = "";
+      installedFingerprintsCache = "";
+      installedVersionCodeCache = 0L;
+      pendingShaCache.clear();
+      pendingSignerCache.clear();
+      pendingMetaCache.clear();
+      pendingInstallCache.clear();
+      installedStateStamp = stamp;
+    }
+  }
+
+  /**
+   * v0.1.43 (SmoothOS v0.6.5 패리티): reads the installed package's versionCode · lastUpdateTime
+   * once and invalidates the installed-state caches if the package changed (called from
+   * MainActivity.onResume, so the once-a-second card refresh still never calls PackageManager).
+   */
+  static void refreshInstalledState(Context c) {
+    if (c == null) return;
+    try {
+      PackageInfo info =
+          Build.VERSION.SDK_INT >= 33
+              ? c.getPackageManager()
+                  .getPackageInfo(c.getPackageName(), PackageManager.PackageInfoFlags.of(0))
+              : c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+      long code =
+          Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : (long) info.versionCode;
+      noteInstalledState(code, info.lastUpdateTime);
+    } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+      // unreadable package info leaves the caches and the last stamp as they are
     }
   }
 

@@ -1252,6 +1252,17 @@ public final class Lang {
     row("update_install_blocked_btn", "설치할 수 없어요", "Can't install", "无法安装", "インストールできません", "Установить нельзя", "ติดตั้งไม่ได้");
     row("update_pending_delete_hint", "[파일 지우기]로 지우고 공식 릴리스를 다시 확인해 주세요.", "Delete it with [Delete file] and check the official release again.", "请用 [删除文件] 删除后重新确认官方发布。", "[ファイルを削除] で削除し、公式リリースをもう一度確認してください。", "Удалите его через [Удалить файл] и ещё раз проверьте официальный релиз.", "ลบด้วย [ลบไฟล์] แล้วตรวจสอบรีลีสทางการอีกครั้ง");
     row("update_summary_shortcut_a11y", "필터 적용: {1}", "Apply filter: {1}", "应用筛选：{1}", "フィルターを適用: {1}", "Применить фильтр: {1}", "ใช้ตัวกรอง: {1}");
+    // ---- v0.1.43: 저장 공간 정리 안내(UpdateStorage) · 요약 건수 줄 최적화(summaryCountsLine) ----
+    row("update_storage_title", "저장 공간 정리", "Storage cleanup", "存储空间清理", "ストレージ整理", "Очистка хранилища", "จัดการพื้นที่จัดเก็บ");
+    row("update_storage_pending", "받아 둔 업데이트 파일 {1}", "Downloaded update file {1}", "已下载的更新文件 {1}", "ダウンロード済みのアップデートファイル {1}", "Загруженный файл обновления {1}", "ไฟล์อัปเดตที่โหลดไว้ {1}");
+    row("update_storage_leftovers", "오래된 .idsig/.part {1}건 {2}", "old .idsig/.part: {1} file(s), {2}", "旧的 .idsig/.part {1} 个，共 {2}", "古い .idsig/.part {1} 件 {2}", "старые .idsig/.part: {1} шт., {2}", ".idsig/.part เก่า {1} ไฟล์ {2}");
+    row("update_storage_none_left", "오래된 .idsig/.part 없음", "no old .idsig/.part", "没有旧的 .idsig/.part", "古い .idsig/.part なし", "старых .idsig/.part нет", "ไม่มี .idsig/.part เก่า");
+    row("update_storage_clean_btn", "오래된 파일 정리", "Clean old files", "清理旧文件", "古いファイルを整理", "Очистить старые файлы", "ล้างไฟล์เก่า");
+    row("update_storage_clean_a11y", "오래된 .idsig·.part 파일 {1}건 ({2}) 정리", "Clean {1} old .idsig/.part file(s) ({2})", "清理 {1} 个旧的 .idsig/.part 文件（{2}）", "古い .idsig/.part ファイル {1} 件 ({2}) を整理", "Очистить старые файлы .idsig/.part: {1} ({2})", "ล้างไฟล์ .idsig/.part เก่า {1} ไฟล์ ({2})");
+    row("update_storage_toast_none", "정리할 오래된 파일이 없어요.", "There are no old files to clean.", "没有可清理的旧文件。", "整理する古いファイルはありません。", "Нет старых файлов для очистки.", "ไม่มีไฟล์เก่าให้ล้าง");
+    row("update_storage_toast_failed", "오래된 파일을 지우지 못했습니다", "Could not delete the old files", "无法删除旧文件", "古いファイルを削除できませんでした", "Не удалось удалить старые файлы", "ลบไฟล์เก่าไม่สำเร็จ");
+    row("update_storage_toast_partial", "오래된 파일 {1}건 정리 · {2}건은 지우지 못했습니다", "Cleaned {1} old file(s) · {2} could not be deleted", "已清理 {1} 个旧文件 · {2} 个无法删除", "古いファイル {1} 件を整理 · {2} 件は削除できませんでした", "Очищено старых файлов: {1} · не удалось удалить: {2}", "ล้างไฟล์เก่าแล้ว {1} ไฟล์ · ลบไม่ได้ {2} ไฟล์");
+    row("update_storage_toast_cleaned", "오래된 파일 {1}건 · {2}를 정리했습니다", "Cleaned {1} old file(s) · {2}", "已清理 {1} 个旧文件 · {2}", "古いファイル {1} 件 · {2} を整理しました", "Очищено старых файлов: {1} · {2}", "ล้างไฟล์เก่าแล้ว {1} ไฟล์ · {2}");
     row("update_notes_more", "더 보기", "Show more", "展开更多", "もっと見る", "Показать больше", "แสดงเพิ่มเติม");
     row("update_notes_less", "접기", "Show less", "收起", "折りたたむ", "Свернуть", "ย่อ");
     row("update_signer_fingerprint", "서명 키 지문: {1}", "Signing key fingerprint: {1}", "签名密钥指纹：{1}", "署名キーの指紋: {1}", "Отпечаток ключа подписи: {1}", "ลายนิ้วมือคีย์ลงนาม: {1}");

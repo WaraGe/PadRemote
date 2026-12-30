@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 최신 버전: **v0.1.42** (`versionCode 52`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.42.apk`, `PadRemote-0.1.42.apk.sha256`, `PadRemote-pc-server.zip`
+- 최신 버전: **v0.1.43** (`versionCode 53`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.43.apk`, `PadRemote-0.1.43.apk.sha256`, `PadRemote-pc-server.zip`
 - 서명 지문 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- v0.1.42 변경점: **TLS(보안 연결) 전용 분류 칩·건수 분리(`FILTER_TLS`·`update_dl_class_tls`) · `[기록 요약]` 다운로드 실패 분류 줄(`summaryCategoryLine`, 0건 분류 숨김)과 바로가기 배치(남는 칸 1개는 더 최근 실패 쪽, 2개 이상은 확인↔다운로드 교대) · 차단된 대기 APK 카드 — `[설치할 수 없어요]` 비활성·`[파일 지우기]` 안내(`InstallCheck.pendingBlock`·`isBlocked`, minSdk 초과·같은 versionCode) · 칩·바로가기 TalkBack 포커스 복귀(`pendingChipFocusTag`·`focusChipView`·`update_summary_shortcut_a11y`) · 심층 감사** · 4개 권한 · 기존 서명키 v3-only · 순수 화이트/블랙 단색 배경 · 실제 GitHub 302 `Location` 통과 · 6자리 페어링 코드 — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.43 변경점: **저장 공간 정리 안내(`UpdateStorage` · `spaceLine` · 십진 KB/MB · NOFOLLOW 원탭 정리 · 디렉터리 안전) · 차단된 대기 APK 업데이트 팝업 `[파일 지우기]` 바로가기(확인 창 연결) · `[기록 요약]` 건수 줄 최적화(`summaryCountsLine`, 사유 나열 제거) · 설치 상태 캐시 수명주기(`installedStamp` · `installedStateStale` · `refreshInstalledState`, `lastUpdateTime` 기반 무효화) · 심층 감사(`canUndo`/`undoClear` 빈 `[]`·손상 값 허용)** · 4개 권한 · 기존 서명키 v3-only · 순수 화이트/블랙 단색 배경 · 실제 GitHub 302 `Location` 통과 · 6자리 페어링 코드 — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -34,7 +34,7 @@
 Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 화면에 추가**.
 
 ### 3) Android (OPD2515 등)
-`PadRemote-0.1.42.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
+`PadRemote-0.1.43.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
 
 ## 주요 기능
 
@@ -75,7 +75,7 @@ PC 프로필과 단축키, 트랙패드 설정은 JSON으로 백업해 Android�
 |---|---|---|
 | Windows PC 서버 | `pc-server/` | Python 3.9+ 표준 라이브러리만 사용(서드파티 패키지 0). Win32 `ctypes`로 실제 마우스 이동/클릭/스크롤, 키보드, 볼륨·미디어 키, 클립보드 읽기/쓰기, URL 열기, 화면 잠금/끄기/절전/재시작/종료. 콘솔과 설정 페이지에 QR 코드·LAN IP 표시. `start-windows.bat` / `setup-windows.ps1` 원클릭 실행. |
 | iPhone 웹 앱 (PWA) | `pc-server/web/` | PC 서버가 그대로 서빙. `manifest.webmanifest`, 홈 화면 추가(iOS), 트랙패드·미디어·전송·설정 3탭, 순수 뉴트럴 라이트/다크. |
-| Android 태블릿 앱 | `src/` → `PadRemote-0.1.42.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
+| Android 태블릿 앱 | `src/` → `PadRemote-0.1.43.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
 
 ## PC 서버 API (모두 `X-PadRemote-Token` 헤더 필요)
 

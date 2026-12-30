@@ -69,8 +69,10 @@
  * re-tap clears to All, undo dialog survives recreation, pending APK compat notice + meta line).
  * v0.1.42: cache bumped for the server 0.1.42 build (TLS failure-class chip, compact summary
  * class lines + recent-first shortcut allocation, blocked pending APK card, chip/shortcut focus).
+ * v0.1.43: cache bumped for the server 0.1.43 build (storage cleanup UpdateStorage, blocked waiting-APK
+ * popup [Delete file] shortcut, compact summary counts line, installed-state cache lifecycle).
  */
-const CACHE = "padremote-v0.1.42";
+const CACHE = "padremote-v0.1.43";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

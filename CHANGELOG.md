@@ -2,6 +2,46 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.43) — 저장 공간 정리 안내(UpdateStorage·십진 KB/MB·NOFOLLOW 원탭 정리) · 차단된 대기 APK 업데이트 팝업 [파일 지우기] 바로가기 · [기록 요약] 건수 줄 최적화 · 설치 상태 캐시 수명주기 · 심층 감사 (53번째 릴리스)
+
+**카드의 UPDATE 영역에 `저장 공간 정리 · 받아 둔 업데이트 파일 1.04 MB · 오래된 .idsig/.part 2건 3.15 KB` 한 줄과 `[오래된 파일 정리]` 원탭 버튼이 붙는 릴리스입니다.** 오래된 `.idsig`/`.part`는 십진 KB/MB로만 세고(NOFOLLOW·디렉터리 안전, 링크는 링크 자신만, 진행 중 `.part`와 대기 APK 동반 파일 보존), 업데이트 팝업이 차단된 대기 APK(서명 불일치 · 다운그레이드 · 패키지 불일치 · minSdk 초과 · 같은 versionCode)를 만나면 본문에 사유와 `[파일 지우기]` 안내를 붙이고 `[파일 지우기]` 바로가기로 카드와 같은 확인 창(이름 · 십진 크기 · SHA-256 앞 12자)을 엽니다. `[기록 요약]`의 건수 줄은 사유 나열 없이 `성공 3 · 실패 2` / `성공 1 · 취소 1 · 실패 2`로 압축하고(카드·진단·공유는 기존 상세 유지), 설치 상태 캐시는 `lastUpdateTime`·versionCode가 바뀌면 resume 한 번으로 스스로 비웁니다(`InstallCheck.installedStamp` · `installedStateStale` · `refreshInstalledState`). 감사로 `canUndo`·`undoClear*`가 `[]`/손상 값 때문에 되돌리기를 막던 문제와 필터 정규화의 길이 상한 누락을 고쳤습니다. 4개 권한 · 기존 서명키(v3-only) · 순수 `#FFFFFF`/`#000000` 단색 배경 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.
+
+- 기준: `v0.1.42` (`2d0fe22` / 문서 `7861be3`, `versionCode 52`, APK `1.04 MB` / `1,040,716 B`, PC 서버 ZIP `240.68 KB` / `240,677 B`, JVM 10,986체크 · Python 466테스트) 위에 그대로 덮어쓰기 업데이트됩니다.
+- 버전: `versionName="0.1.43"` · `versionCode="53"` · `RemoteProtocol.VERSION 0.1.43` · User-Agent `PadRemote/0.1.43`
+- 서명: 기존 `padremote-release.jks` (RSA 2048, v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`)
+- 권한: 정확히 4개(`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) — 추가 0, `CAMERA` 없음
+- APK: `PadRemote-0.1.43.apk` · 1044812 bytes (1044.81 KB = 1.04 MB) · SHA-256 `71fe2257b58f4e9fd86469d58d0731e04910145c9f9f096a4f393d4b5cd28e0a`
+- PC 서버 ZIP: `PadRemote-pc-server.zip` · 241199 bytes (241.20 KB = 0.24 MB) · SHA-256 `c6234b21cdf99869b5b9c8b428a8b76e74538c5c3f84c195472bd501dfa2e543`
+- 릴리스: https://github.com/WaraGe/PadRemote/releases/tag/v0.1.43 · 상세는 [docs/releases/v0.1.43.md](docs/releases/v0.1.43.md)
+
+### 1) 패리티 — 저장 공간 정리 안내 `UpdateStorage` · `spaceLine` · `update_storage_*` (NextStop v0.1.42 · PadFont v1.3.23 · PadGuard v0.3.16 · PadCTS v1.3.26 · SmoothOS v0.6.5 패리티)
+
+- `UpdateStorage`(새 순수 Java 파일): `scan`(`PadRemote-*.apk.idsig`·`PadRemote-*.apk.part`만, 이름 순, `MAX_SCAN_FILES = 512`, 대기 APK 동반 파일·6시간 이내 `.part` 보존, NOFOLLOW 링크 0바이트, 디렉터리·특수 파일 제외) · `clean`(새 스캔이 찾는 링크/정규 파일만 삭제, `CleanResult(removed, freed, failed)`) · `spaceLine`(십진 `B/KB/MB/GB/TB`만, 대기 파일만/잔존만/둘 다 없음 분기) · `cleanButtonA11y` · `cleanToast`(없음/전부 실패/부분 실패/완료). `UpdateCenter.staleUpdateLeftovers`·`cleanStaleUpdateFiles`(다운로드 중 `null` 거절), 카드의 한 줄 + `[오래된 파일 정리]` 버튼(확인·다운로드 중 비활성).
+
+### 2) 패리티 — 차단된 대기 APK 업데이트 팝업 `[파일 지우기]` 바로가기 `pendingBlockReasonText` (SmoothOS v0.6.5 패리티)
+
+- 차단 사유 문장을 `pendingBlockReasonText` 하나로 통일(카드·팝업·차단 다이얼로그). `showUpdateDialog`가 차단된 대기 APK에서 본문에 사유+`[파일 지우기]` 안내를 붙이고 세로 버튼 열에 `[파일 지우기]`를 더해 팝업을 닫고 `confirmDeletePendingApk()` 확인 창(이름·십진 크기·SHA-256 앞 12자)을 엽니다.
+
+### 3) 패리티 — [기록 요약] 건수 줄 최적화 `summaryCountsLine` (PadGuard v0.3.16 패리티)
+
+- `UpdateHistory.summaryCountsLine`(`성공 3 · 실패 2`) · `DownloadHistory.summaryCountsLine`(`성공 1 · 취소 1 · 실패 2`)가 `summaryDialogBody`의 `건수 · …` 줄을 대신합니다(사유 라벨 제거, 10건 창, 모르는 값 제외). 카드·`summaryLine`·`countsLine`·진단·공유 문구는 기존 상세 유지.
+
+### 4) 패리티 — 설치 상태 캐시 수명주기 `installedStamp` · `installedStateStale` · `noteInstalledState` · `refreshInstalledState` (SmoothOS v0.6.5 패리티)
+
+- 스탬프 `"versionCode|lastUpdateTime"`(둘 다 모르면 `""`), 콜드/읽기 실패는 아무것도 버리지 않고 알려진 서로 다른 스탬프에서만 설치 서명·지문·versionCode·대기 APK SHA/서명/메타/설치 캐시를 함께 비웁니다. `MainActivity.onResume`이 한 번 읽어 갱신 — 카드 재그리기는 `PackageManager`를 부르지 않습니다.
+
+### 5) 심층 감사 — 발견·수정한 실제 버그
+
+1. `canUndo`가 `[]`·`[{}]`·손상 값에서 되돌리기를 막던 문제 → `parse(storedRaw).isEmpty()` 기준(실제 새 기록만 차단).
+2. `undoClearCheckHistory`·`undoClearDownloadHistory`가 `canUndo` 규칙을 쓰지 않던 문제 → 같은 규칙 + 스태시 count 보관.
+3. `UpdateHistory.normalizeFilter`·`DownloadHistory.normalizeFilter`가 길이 상한 없이 비교하던 문제 → `MAX_FILTER_CHARS = 16` 초과·빈 값은 `전체`.
+4. 차단 사유 문장이 카드·팝업·다이얼로그에서 중복 계산되던 문제 → `pendingBlockReasonText` 하나로 통일.
+5. AI 코딩 세션 원탭 허용/거절과 `.part` HTTP Range 이어받기는 이번에도 보류(서버 변경 0), `v0.1.44` 후보 유지.
+
+### 6) 이전 버전 맥락
+
+- `v0.1.42`: TLS 전용 분류 칩·건수 분리 · [기록 요약] 다운로드 분류 줄·최근 실패 우선 교대 배분 · 차단된 대기 APK 카드 · 칩·바로가기 포커스 복귀 · 심층 감사. APK `1040716` B `1.04 MB`, ZIP `240677` B, SHA-256 `136ffa3ab2868affc3d879c25918eb8003734d72b4f0616a468013f7425aea3a` · `421d5a32900e128bfdd144b2f1db907ee54cd113f5c4a82adc7a1e9a171dbef2`.
+
 ## 변경점 (v0.1.42) — TLS 전용 분류 칩·건수 분리 · [기록 요약] 다운로드 분류 줄·최근 실패 우선 교대 배분 · 차단된 대기 APK 카드([설치할 수 없어요] 비활성·[파일 지우기] 안내) · 칩·바로가기 포커스 복귀·TalkBack 문구 · 심층 감사 (52번째 릴리스)
 
 **TLS(보안 연결) 실패가 `그 밖의 실패`에서 빠져 자기 분류 칩·건수·전용 다음 행동을 갖고, `[기록 요약]`은 실제로 실패가 있는 분류만 짧게 적으며(다운로드 쪽 `다운로드 실패 분류 · …` 줄 추가) 남는 바로가기 칸이 1개면 더 최근 실패 쪽, 2개 이상이면 확인 ↔ 다운로드를 번갈아 배분하는 릴리스입니다.** 설치할 수 없는 대기 APK(서명 불일치 · 다운그레이드 · 패키지 불일치 · minSdk가 기기 API보다 높음 · 설치본과 같은 versionCode)는 카드의 `[설치]`가 `[설치할 수 없어요]` 비활성 버튼으로 바뀌고 `[파일 지우기]` 안내가 붙습니다(`InstallCheck.pendingBlock` · `isBlocked`). 칩·바로가기를 누르면 다시 그려진 칩으로 TalkBack 포커스가 돌아오고(`pendingChipFocusTag` · `focusChipView`), 바로가기 버튼은 `필터 적용: 확인 · TLS 1` 문구를 읽습니다. 감사로 minSdk·같은 versionCode 차단의 빈 상태 문구·빈 다이얼로그 제목을 고쳤습니다. 4개 권한 · 기존 서명키(v3-only) · 순수 `#FFFFFF`/`#000000` 단색 배경 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.
