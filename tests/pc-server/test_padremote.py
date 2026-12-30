@@ -12638,6 +12638,7 @@ class V0138ReleaseDocsTests(unittest.TestCase):
                        "update_dl_class_http_5xx", "update_dl_class_other", "update_diag_dl_classes",
                        "update_dl_no_failures", "CappedScrollView", "setTextIsSelectable",
                        "V0138PwaBackupPortTests", "v0.1.39", "실기기 미검증",
+                       "LiveCheck38", "locationLen=955", "hits=1 misses=1", "10488", "454",
                        "releases/tag/v0.1.38", "1028428", "1028.43 KB", "1.03 MB",
                        "2a430cbba3c01a6f3f6d31bd09b40cc1c2427070fdbff7b89aa13e9746c93d75",
                        "238484", "238.48 KB",
