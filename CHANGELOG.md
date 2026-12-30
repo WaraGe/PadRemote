@@ -2,6 +2,39 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.37) — 다운로드 실패 분류 필터 칩 · 최근 실패만 [다시 다운로드] · 대기 APK 서명 키 캐시 · [기록 요약] 지우기 바로가기·성공률 추세 · 4버튼 선택 복사 · 심층 감사 (47번째 릴리스)
+
+**다운로드 기록에 실패 분류별 필터 칩(전체 · 성공 · HTTP 403 · 시간 초과 · 체크섬 불일치 · 체크섬 파일 손상 · 저장 공간 부족, 건수 배지)이 붙고 `[다시 다운로드]`는 가장 최근 실패에만 나타나는 릴리스입니다.** 대기 APK 서명 키 지문·일치 상태는 `AppUpdater.SignerCache`(경로·크기·수정 시각 키)로 캐시하고, `[기록 요약]`에는 `[확인 기록 지우기]`·`[다운로드 기록 지우기]` 바로가기와 성공률 추세 줄이 들어갑니다. 실패 상세(재시도 가능 + 대기 파일)는 `[다시 다운로드]`·`[닫기]`·`[복사]`·`[파일 지우기]` 네 버튼을 세로 한 열로 쌓고 본문을 선택해 복사할 수 있습니다(`setTextIsSelectable`). PWA 백업 가져오기의 토큰 검증과 기본 포트 페어링 링크를 고쳤습니다. 4개 권한 · 기존 서명키(v3-only) · 순수 `#FFFFFF`/`#000000` 단색 배경 · 불투명 알약 없는 반투명 크리스탈 유리 하단바 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.
+
+- 기준: `v0.1.36` (`1ab585f` / 문서 `b42e56b`, `versionCode 46`, APK `1.02 MB` / `1,020,236 B`, PC 서버 ZIP `236.69 KB` / `236,685 B`, JVM 10,240체크 · Python 438테스트) 위에 그대로 덮어쓰기 업데이트됩니다.
+- 버전: `versionName="0.1.37"` · `versionCode="47"` · `RemoteProtocol.VERSION 0.1.37` · User-Agent `PadRemote/0.1.37`
+- 서명: 기존 `padremote-release.jks` (RSA 2048, v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`)
+- 권한: 정확히 4개(`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) — 추가 0, `CAMERA` 없음
+- 릴리스: https://github.com/WaraGe/PadRemote/releases/tag/v0.1.37 · 상세는 [docs/releases/v0.1.37.md](docs/releases/v0.1.37.md)
+
+### 1) 다운로드 기록 실패 분류별 필터 칩 (`DownloadHistory` · `MainActivity` · `UpdateCenter` · `Lang`)
+
+- 일곱 필터 키 `FILTER_ALL`·`FILTER_OK`·`FILTER_HTTP_403`·`FILTER_TIMEOUT`·`FILTER_CHECKSUM`·`FILTER_SHA_ASSET`·`FILTER_SPACE`, `failureClassOf(Record)`(space · sha-asset · checksum · HTTP 403 · timeout), `filter`/`countFilter`/`chipLabel`/`filterChipLabel`/`filterLabel`/`filterCount`/`filterKeyAt`/`isFilterKey`/`visibleFilters`/`effectiveFilter`/`filteredTitle`/`emptyFilterText`. 6개 언어 `update_dl_class_*` · `update_dl_filter_empty` · `update_dl_history_filtered`. 은퇴한 `failure` 필터는 `전체`로, 사라진 분류 필터는 `UpdateCenter.downloadFilter`에서 `전체`로 되돌립니다.
+
+### 2) 최근 실패에만 `[다시 다운로드]` · 대기 APK 서명 키 캐시
+
+- `DownloadHistory.isNewestFailure` — 가장 최근 실패에만 재시도(취소 행은 유지, 새 버전이 알려져 있을 때만). `AppUpdater.SignerCache`(matches/fingerprint/state/store/clear/cacheKey) + `UpdateCenter.pendingSignerCache` — 대기 APK의 서명 지문과 일치 상태를 한 번만 읽어 캐시하고 `pendingShaCache`와 함께 비웁니다.
+
+### 3) `[기록 요약]` 바로가기·성공률 추세 · 4버튼 선택 복사
+
+- `UpdateHistory.checkTrendLine` · `DownloadHistory.trendLine` → `summaryDialogBody`에 성공률 추세 줄 추가(`update_dl_trend` · `update_check_trend` · `update_trend_up`/`_down`/`_same`). `showGlassDialog` 중립 버튼 배열 오버로드와 `showUpdateSummaryDialog`의 `[확인 기록 지우기]`·`[다운로드 기록 지우기]` 바로가기(`update_summary_clear_checks` · `update_summary_clear_downloads`). 실패 상세 4버튼 세로 한 열과 `setTextIsSelectable` 본문.
+
+### 4) 심층 감사 — 발견·수정
+
+1. PWA 백업 가져오기가 형식이 틀린 토큰(`short` 등)을 저장하던 문제 → `isUsablePairToken`으로 거부(Android `RemoteBackup`과 동일 규칙).
+2. PWA `takeTokenFromUrl`이 `location.port`가 빈 기본 포트 오리진을 8765로 저장하던 문제 → https 443 / http 80 기본 포트 사용.
+3. 은퇴한 v0.1.36 `failure` 필터·사라진 분류 필터가 남아 기록을 가리던 문제 → `effectiveFilter` + 저장값 초기화.
+4. `SignerCache`가 어긋난 파일·링크·디렉터리·없는 파일을 만나면 이전 지문/상태를 지움.
+
+### 5) 이전 버전 맥락
+
+- `v0.1.36`: 평균 속도 남은 시간(`UpdateProgress.etaSeconds`/`etaText`/`progressBody`), `[파일 지우기]` 확인 창(`deleteConfirmBody`), 기록 3건 압축·`[기록 요약]`(`recordsCompressible`/`recordsSummary`/`summaryDialogBody`), 결과별 건수(`countsLine`), 대기 APK SHA-256 캐시(`ShaMatchCache` `61721ee1cc82a001935466514272adc33cc6f2d9673ef80f8ebd2386f80932d8`), 서명 키 줄(`signerLine`), APK `1020236` B `1.02 MB`, ZIP `236685` B `96fc657cc4bc6488a6380313e122b77554eb3f496563af13b60bda5188ae401d`, 테스트 `cbe9903d5265e65bba52048a2ba5871eafe66058e3834cefc8064bc194afc1cf`.
+
 ## 변경점 (v0.1.36) — 평균 속도 남은 시간 · [파일 지우기] 확인 창 · 기록 3건 압축·[기록 요약] · 결과별 건수 요약 · 대기 APK SHA-256 캐시·서명 키 줄 · 심층 감사 (46번째 릴리스)
 
 **진행 줄에 평균 속도 기반 남은 시간(`다운로드 중 45% · 621 KB / 1.0 MB · 남은 시간 약 3초`)이 붙고, `[파일 지우기]`는 파일 이름 · 십진 크기 · SHA-256 앞 12자 + 경고를 확인 창으로 한 번 더 묻는 릴리스입니다.** 확인 기록과 다운로드 기록이 둘 다 3건 이상이면 기록 영역을 `확인 N건(성공률 P%) · 다운로드 N건(성공률 P%)` 한 줄로 접어 `[기록 펼치기]`/`[기록 접기]`로 열고(진단 버튼은 압축 밖 유지), 통합 `[기록 요약]` 다이얼로그(`[복사]` · `[공유]` · `[닫기]`, 선택 가능 본문)를 더했습니다. 다운로드 기록에 `성공 1 · 취소 1 · 실패 1 · SHA-256 불일치 ×1` 결과별 건수 줄과 진단 보고서 `다운로드 건수:` 줄이 붙고, 대기 APK는 `ShaMatchCache`로 한 번만 해시해 기록된 SHA-256과 대조하며(NOFOLLOW), 성공 상세에 `대기 APK 서명 키 · f6f996bc…9d19d2 · 일치` 서명 키 줄이 붙습니다. 4개 권한 · 기존 서명키(v3-only) · `/api/*` 계약 · 순수 `#FFFFFF`/`#000000` 단색 배경 · 불투명 알약 없는 반투명 크리스탈 유리 하단바 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.

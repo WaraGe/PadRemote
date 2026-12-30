@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.36 — accordion open.*/help.* preference whitelist, pure Java.
+// PadRemote v0.1.37 — accordion open.*/help.* preference whitelist, pure Java.
 package dev.warage.padremote;
 
 import java.util.ArrayList;
@@ -17,7 +17,7 @@ import java.util.Map;
  * <ul>
  *   <li>{@link #KEYS} lists exactly the sections {@code Views.disclosure} renders today (6:
  *       pad_more · clip_more · key_more · key_letters · media_power · conn_more) plus the
- *       v0.1.31 collapsible check history ({@code update_history}) and the v0.1.36 collapsible
+ *       v0.1.31 collapsible check history ({@code update_history}) and the v0.1.37 collapsible
  *       download history ({@code download_history}), and
  *       {@link #isKnownPref(String)} accepts only {@code open.<key>} / {@code help.<key>} for one
  *       of them;</li>
@@ -37,10 +37,10 @@ public final class AccordionPrefs {
 
   /** v0.1.31: the collapsible check-history section (ui prefs key {@code open.update_history}). */
   public static final String UPDATE_HISTORY = "update_history";
-  /** v0.1.36 (PadCTS v1.3.17 parity): the collapsible download-history section (ui prefs key {@code open.download_history}). */
+  /** v0.1.37 (PadCTS v1.3.17 parity): the collapsible download-history section (ui prefs key {@code open.download_history}). */
   public static final String DOWNLOAD_HISTORY = "download_history";
 
-  /** Every accordion section key rendered by MainActivity today (v0.1.36: 6 disclosures + 2 histories). */
+  /** Every accordion section key rendered by MainActivity today (v0.1.37: 6 disclosures + 2 histories). */
   public static final String[] KEYS = {
     "pad_more",
     "clip_more",

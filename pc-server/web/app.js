@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.36";
+  var APP_VERSION = "0.1.37";
   // v0.1.23: length of the short one-time pairing code shown on the PC-only /setup page.
   var PAIR_CODE_LEN = 6;
   var $ = function (id) { return document.getElementById(id); };
@@ -198,7 +198,7 @@
     try {
       var params = new URLSearchParams(location.search);
       var t = params.get("token");
-      // v0.1.36 audit: a pairing link can carry the token in the fragment too (#token=…).
+      // v0.1.37 audit: a pairing link can carry the token in the fragment too (#token=…).
       // parsePairingLink already accepts that form, so a direct browser open takes the token
       // the same way and strips it from the address bar / browser history.
       var hashText = location.hash ? String(location.hash) : "";
@@ -208,7 +208,13 @@
         try { t = decodeURIComponent(frag); } catch (e) { t = frag; }
       }
       var lh = location.hostname || "";
-      var lp = Number(location.port) || 8765;
+      // v0.1.37 audit: an empty location.port means the origin's default port (80 / 443), not
+      // 8765 — a pairing link opened on a default-port server used to save port 8765.
+      var lp = Number(location.port);
+      if (!(lp >= 1 && lp <= 65535)) {
+        var lproto = String(location.protocol || "");
+        lp = lproto === "https:" ? 443 : (lproto === "http:" || lproto === "" ? 80 : 8765);
+      }
       var cleanUrl = false;
       if (t && isPairCode(t)) {
         // v0.1.23: a 6-digit code in the URL is a one-time pairing code, not a pairing token —
@@ -234,9 +240,9 @@
           conn.port = lp;
           saveConn();
         }
-        // v0.1.36 audit: a fragment token that is not a usable value is still stripped from
+        // v0.1.37 audit: a fragment token that is not a usable value is still stripped from
         // the address bar instead of lingering in the URL / history.
-        // v0.1.36 audit: a token in the pairing URL that is not 16..128 URL/header-safe
+        // v0.1.37 audit: a token in the pairing URL that is not 16..128 URL/header-safe
         // characters (e.g. a link cut in the middle, a newline or space, a non-ASCII copy) is
         // never saved as conn.token — it would make every request fail after the token had
         // already been removed from the address bar. Keep the existing connection and strip it.
@@ -2431,7 +2437,7 @@
   }
 
   /**
-   * v0.1.36 audit: a token typed / pasted into the connection form (or taken from a pasted
+   * v0.1.37 audit: a token typed / pasted into the connection form (or taken from a pasted
    * pairing URL) must satisfy the same rule the PC server enforces (16..128 URL/header-safe
    * characters) or be a 6-digit pairing code. Returns "" when acceptable, else the toast text.
    */
@@ -3596,7 +3602,11 @@
         summary.profilesSkipped++; summary.skippedCap++; continue;
       }
       var tok = (typeof prof.token === "string" ? prof.token.trim() : "");
-      if (tok && (tok.length > 256 || /[^\x21-\x7e]/.test(tok))) tok = "";
+      // v0.1.37 audit: a restored token must satisfy the same pairing-token rule as the connect
+      // form (16..128 URL/header-safe characters, never a 6-digit code). A malformed token saved
+      // here made configured() true while every request answered 401 (Android RemoteBackup
+      // already drops such a token on import).
+      if (tok && !isUsablePairToken(tok)) tok = "";
       if (!tok && conn.host === host) tok = conn.token || "";
       var same = conn.host === host && conn.port === port && !!(conn.token || "");
       conn.host = host; conn.port = port; conn.token = tok;

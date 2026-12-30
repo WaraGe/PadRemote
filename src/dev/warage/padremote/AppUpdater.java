@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.36";
+  public static final String USER_AGENT = "PadRemote/0.1.37";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -608,7 +608,7 @@ public final class AppUpdater {
    * v0.1.1: true when {@code f} itself is a symbolic link (checked without following it).
    * {@link java.nio.file.Files#isSymbolicLink} is available from Android API 26 (minSdk 28).
    *
-   * <p>v0.1.31 audit (PadCTS v1.3.12 · NextStop v0.1.36 · PayCal v0.5.8 parity): fail-closed —
+   * <p>v0.1.31 audit (PadCTS v1.3.12 · NextStop v0.1.37 · PayCal v0.5.8 parity): fail-closed —
    * when the check itself throws (SecurityException, InvalidPathException and the like) the path
    * is treated as a link, so {@code storeVerifiedApk} / {@code downloadAttempt} /
    * {@code cleanupStaleApks} / {@code deletePartFileQuietly} refuse it instead of letting it
@@ -1324,14 +1324,14 @@ public final class AppUpdater {
     return a.ok() ? a.digest : null;
   }
 
-  /** v0.1.36 (SmoothOS v0.5.7 parity): failure token of a published .sha256 asset whose own content is damaged. */
+  /** v0.1.37 (SmoothOS v0.5.7 parity): failure token of a published .sha256 asset whose own content is damaged. */
   public static final String SHA_ASSET = "sha-asset";
-  /** v0.1.36: cause codes of a damaged .sha256 asset — 65+ hex run, digest inside a file name / token, two
+  /** v0.1.37: cause codes of a damaged .sha256 asset — 65+ hex run, digest inside a file name / token, two
    * different digests, an empty file, or any other bad line (format). */
   public static final String ASSET_LEN65 = "len65", ASSET_NAME = "name", ASSET_TWO = "two",
       ASSET_EMPTY = "empty", ASSET_FORMAT = "format";
 
-  /** v0.1.36: what {@link #parseSha256Asset(String)} found — the strict lower-case 64-hex digest and an empty
+  /** v0.1.37: what {@link #parseSha256Asset(String)} found — the strict lower-case 64-hex digest and an empty
    * cause when the asset is valid, otherwise an empty digest and one of the cause codes above. */
   public static final class ShaAsset {
     public final String digest;
@@ -1350,7 +1350,7 @@ public final class AppUpdater {
   private static final int CAUSE_LEN65 = 1, CAUSE_NAME = 2, CAUSE_TWO = 4, CAUSE_FORMAT = 8;
 
   /**
-   * v0.1.36 (SmoothOS v0.5.7 parity): the same strict line parser as {@link #parseSha256File(String)}
+   * v0.1.37 (SmoothOS v0.5.7 parity): the same strict line parser as {@link #parseSha256File(String)}
    * plus the reason a damaged asset was refused. The cause is chosen in a fixed order — a 65+-hex
    * run (len65), a digest inside a file name or elsewhere in a line (name), two different valid
    * digests on separate lines (two), an empty/blank file (empty), otherwise another bad line
@@ -1394,7 +1394,7 @@ public final class AppUpdater {
     return new ShaAsset("", cause);
   }
 
-  /** v0.1.36: true when 64 consecutive ASCII hex characters start at the beginning of {@code s}. */
+  /** v0.1.37: true when 64 consecutive ASCII hex characters start at the beginning of {@code s}. */
   private static boolean startsWithSha256Hex64(String s) {
     if (s == null || s.length() < 64) return false;
     for (int i = 0; i < 64; i++) {
@@ -1406,7 +1406,7 @@ public final class AppUpdater {
     return true;
   }
 
-  /** v0.1.36: true when at least {@code min} consecutive ASCII hex characters appear in {@code s}. */
+  /** v0.1.37: true when at least {@code min} consecutive ASCII hex characters appear in {@code s}. */
   private static boolean hasHexRun(String s, int min) {
     if (s == null || s.length() < min) return false;
     int run = 0;
@@ -1420,7 +1420,7 @@ public final class AppUpdater {
     return false;
   }
 
-  /** v0.1.36: records why one line with a 64-hex run was not an accepted sha256sum line. */
+  /** v0.1.37: records why one line with a 64-hex run was not an accepted sha256sum line. */
   private static void noteBadLine(String text, int[] causes) {
     if (hasHexRun(text, 65)) {
       causes[0] |= CAUSE_LEN65;
@@ -3490,12 +3490,12 @@ public final class AppUpdater {
     return s.substring(0, 8) + "\u2026" + s.substring(s.length() - 6);
   }
 
-  /** v0.1.36 (PadCTS v1.3.19 · PayCal v0.6.3 parity): pending-APK signer comparison states. */
+  /** v0.1.37 (PadCTS v1.3.19 · PayCal v0.6.3 parity): pending-APK signer comparison states. */
   public static final int SIGNER_UNKNOWN = 0;
   public static final int SIGNER_MATCH = 1;
   public static final int SIGNER_MISMATCH = 2;
 
-  /** Lang key of the signer comparison state — 일치 / 불일치 / 확인 불가 (v0.1.36). */
+  /** Lang key of the signer comparison state — 일치 / 불일치 / 확인 불가 (v0.1.37). */
   public static String signerSummaryKey(int signerState) {
     if (signerState == SIGNER_MATCH) return "update_signer_match";
     if (signerState == SIGNER_MISMATCH) return "update_signer_mismatch";
@@ -3503,7 +3503,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.36 (PayCal v0.6.1 · PadCTS v1.3.17 · SmoothOS v0.5.7 parity): the short front form of a
+   * v0.1.37 (PayCal v0.6.1 · PadCTS v1.3.17 · SmoothOS v0.5.7 parity): the short front form of a
    * pending APK's SHA-256 for the waiting-file summary — the first 12 hex digits plus one
    * ellipsis ({@code 3cc2ed182c86…}). Text of 16 characters or fewer is returned trimmed; null
    * and empty return "". Callers pass an already validated 64-hex digest.
@@ -3516,7 +3516,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.36 (PayCal v0.6.1 · PadCTS v1.3.17 · PadFont v1.3.15 parity): [파일 지우기] for the waiting
+   * v0.1.37 (PayCal v0.6.1 · PadCTS v1.3.17 · PadFont v1.3.15 parity): [파일 지우기] for the waiting
    * update file. A symbolic link is deleted as the link only (its target is never followed), a
    * regular file is deleted, and a real directory or special entry is left untouched (false). A
    * missing file or an unsafe name counts as gone (true) — only the pending preference needs
@@ -4536,7 +4536,7 @@ public final class AppUpdater {
   /**
    * v0.1.10: download progress text for the update card — {@code "42% · 0.4 / 1.0 MB"} when the
    * total is known, or an indeterminate fallback when Content-Length is unknown.
-   * v0.1.36 (SmoothOS v0.5.6 · PadGuard v0.3.8 parity): without a Content-Length (a chunked
+   * v0.1.37 (SmoothOS v0.5.6 · PadGuard v0.3.8 parity): without a Content-Length (a chunked
    * response) the fallback is the decimal received size — {@code "0 B"}, {@code "621 KB"},
    * {@code "1.5 MB"} ({@link UpdateProgress#size(long)}) — never a made-up percentage.
    * The percentage is clamped to 0..100 and never exceeds the declared total.
@@ -4547,7 +4547,7 @@ public final class AppUpdater {
       long t = Math.max(1L, total);
       long clamped = Math.min(d, t);
       int pct = progressPercent(clamped, t);
-      // v0.1.36 (PadCTS v1.3.17 · SmoothOS v0.5.7 parity): with a known total the received and
+      // v0.1.37 (PadCTS v1.3.17 · SmoothOS v0.5.7 parity): with a known total the received and
       // total sizes are shown in the same decimal units as the chunked case (B / KB / MB / GB):
       // 45% · 621 KB / 1.4 MB — never 0.0/0.6 MB rounding and never binary-prefix units.
       return pct + "% \u00b7 " + UpdateProgress.size(clamped) + " / " + UpdateProgress.size(t);
@@ -4944,7 +4944,7 @@ public final class AppUpdater {
 
   /**
    * Streaming SHA-256 of a plain file (null for missing / linked / unreadable files).
-   * v0.1.36 audit (PayCal v0.6.3 · PadCTS v1.3.19 parity): the file is opened with
+   * v0.1.37 audit (PayCal v0.6.3 · PadCTS v1.3.19 parity): the file is opened with
    * LinkOption.NOFOLLOW_LINKS and re-checked as a regular file right after the open, so a path
    * swapped for a symbolic link between the pre-check and the open (TOCTOU) is refused instead
    * of hashing the link's target through a plain FileInputStream.
@@ -4973,7 +4973,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.36 (PadCTS v1.3.19 · PayCal v0.6.3 parity): checks a cached pending APK on disk against
+   * v0.1.37 (PadCTS v1.3.19 · PayCal v0.6.3 parity): checks a cached pending APK on disk against
    * the SHA-256 recorded when it was verified. A missing file, a link, a special file, an empty
    * file, a file above {@link #MAX_APK_BYTES} or one whose bytes no longer match (for example a
    * different structurally valid ZIP swapped in under the same name) returns false so
@@ -4990,7 +4990,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.36 (PadCTS v1.3.19 · PayCal v0.6.3 parity): remembers the pending APK's SHA-256
+   * v0.1.37 (PadCTS v1.3.19 · PayCal v0.6.3 parity): remembers the pending APK's SHA-256
    * verification result keyed by path · size · modified time · expected digest, so redrawing the
    * UPDATE card (which calls pendingApk several times per render) does not hash the whole APK
    * again and again. A link, a special file or a bad digest is never cached and returns false.
@@ -5049,6 +5049,116 @@ public final class AppUpdater {
   }
 
   /**
+   * v0.1.37 (PadCTS v1.3.20 · PadFont v1.3.17 · PayCal v0.6.4 parity): remembers the waiting
+   * APK's short signing-key fingerprint (8…6 hex) and its match state against the installed app,
+   * keyed by path · byte size · modified time, so redrawing the UPDATE card does not parse the
+   * archive through PackageManager again for the same file. A different file (another path, size
+   * or modified time) and an invalid path (null, link, directory, missing, zero bytes) clear the
+   * remembered entry and return false, so a false answer never leaves an old fingerprint readable.
+   */
+  public static final class SignerCache {
+    private String key = "";
+    private String fingerprint = "";
+    private int state = SIGNER_UNKNOWN;
+    /** How many times the remembered fingerprint/state was reused without reading the archive. */
+    public int hits;
+    /** How many times a freshly read fingerprint/state was stored. */
+    public int misses;
+
+    /**
+     * True when the remembered fingerprint/state still describe this file. A different file
+     * (another path, size or modified time) and an invalid path (null, link, directory, missing,
+     * zero bytes) clear the remembered entry and return false — a false answer never leaves an
+     * old fingerprint readable through {@link #fingerprint()}.
+     */
+    public synchronized boolean matches(File file) {
+      String k = cacheKey(file);
+      if (k.isEmpty()) {
+        key = "";
+        fingerprint = "";
+        state = SIGNER_UNKNOWN;
+        return false;
+      }
+      if (k.equals(key)) {
+        hits++;
+        return true;
+      }
+      key = "";
+      fingerprint = "";
+      state = SIGNER_UNKNOWN;
+      return false;
+    }
+
+    /** The remembered short fingerprint (8…6 hex) — "" when none matches the current file. */
+    public synchronized String fingerprint() {
+      return fingerprint;
+    }
+
+    /** The remembered signer state ({@link #SIGNER_UNKNOWN} · {@link #SIGNER_MATCH} · {@link #SIGNER_MISMATCH}). */
+    public synchronized int state() {
+      return state;
+    }
+
+    /**
+     * Stores a freshly read fingerprint and signer state for {@code file}. A bad state becomes
+     * {@link #SIGNER_UNKNOWN}; a fingerprint that is not the 8…6 hex shape becomes "". An invalid
+     * file clears the cache instead of storing anything.
+     */
+    public synchronized void store(File file, String fp, int signerState) {
+      String k = cacheKey(file);
+      if (k.isEmpty()) {
+        key = "";
+        fingerprint = "";
+        state = SIGNER_UNKNOWN;
+        return;
+      }
+      misses++;
+      key = k;
+      fingerprint = isShortFingerprint(fp) ? fp.trim().toLowerCase(Locale.ROOT) : "";
+      state =
+          signerState == SIGNER_MATCH || signerState == SIGNER_MISMATCH
+              ? signerState
+              : SIGNER_UNKNOWN;
+    }
+
+    /** Drops the remembered result (no waiting APK, after [파일 지우기], a new download or install). */
+    public synchronized void clear() {
+      key = "";
+      fingerprint = "";
+      state = SIGNER_UNKNOWN;
+    }
+
+    /** Cache key — path · size · modified time; "" for links, directories, special or missing files. */
+    static String cacheKey(File file) {
+      if (file == null) return "";
+      try {
+        if (isSymlink(file) || !isRegularNoFollow(file)) return "";
+        long len = file.length();
+        long mtime = file.lastModified();
+        if (len <= 0L || len > MAX_APK_BYTES || mtime <= 0L) return "";
+        return file.getAbsolutePath() + "|" + len + "|" + mtime;
+      } catch (RuntimeException e) {
+        return "";
+      }
+    }
+  }
+
+  /** v0.1.37: true only for the 8…6 hex short-fingerprint shape (15 chars, ellipsis at 8). */
+  public static boolean isShortFingerprint(String fp) {
+    if (fp == null) return false;
+    String s = fp.trim();
+    if (s.length() != 15 || s.charAt(8) != '\u2026') return false;
+    for (int i = 0; i < s.length(); i++) {
+      if (i == 8) continue;
+      char c = s.charAt(i);
+      boolean hex =
+          (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+      if (!hex) return false;
+    }
+    return true;
+  }
+
+  /**
    * v0.1.10: verifies a downloaded .part file BEFORE it replaces any existing APK, then commits
    * it with one atomic rename and cleans older PadRemote download files.
    *
@@ -5067,7 +5177,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.36 (SmoothOS v0.5.5 parity): the same commit check, and when {@code actualShaOut} is a
+   * v0.1.37 (SmoothOS v0.5.5 parity): the same commit check, and when {@code actualShaOut} is a
    * non-empty array its first slot receives the hex SHA-256 actually computed from the .part
    * file (before a mismatched .part is deleted) — so the failed-download detail can show a short
    * expected / actual SHA prefix line. {@code null} keeps the v0.1.10 behaviour.

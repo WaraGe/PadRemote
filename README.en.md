@@ -8,10 +8,10 @@ Turn your Android device or iPhone into a trackpad and media remote for a Window
 
 <div align="left">
 
-- Latest version: **v0.1.36** (`versionCode 46`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.36.apk`, `PadRemote-0.1.36.apk.sha256`, `PadRemote-pc-server.zip`
+- Latest version: **v0.1.37** (`versionCode 47`) · package `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- Download: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.37.apk`, `PadRemote-0.1.37.apk.sha256`, `PadRemote-pc-server.zip`
 - Signer fingerprint (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- What's new in v0.1.36: **average-speed remaining time (`Downloading 45% · 621 KB / 1.0 MB · about 3 s left`; omitted under 1 s, when finished, for chunked responses, over 1 hour and during retries) · [Delete file] confirmation dialog (file name · decimal size · first 12 hex of SHA-256 + warning, one more tap to delete) · record area collapses when both histories hold 3+ records (`Checks N (pass P%) · Downloads N (ok P%)` · [Show records]/[Collapse records], diagnostics buttons kept outside) · unified [Records summary] dialog ([Copy] · [Share] · [Close], selectable body) · per-outcome download counts line (`OK 1 · canceled 1 · failed 1 · SHA-256 mismatch ×1`) and diagnostics `Download counts` line · waiting APK SHA-256 cache (`ShaMatchCache`) and NOFOLLOW verification · success detail signing-key line (`Pending APK signing key · f6f996bc…9d19d2 · matches`) · deep audit (waiting APK SHA match · NOFOLLOW `sha256File` · `resolveApk` link refusal · PWA pairing-URL and connect-form token validation)** · 4 permissions · same v3-only signing key · pure white/black solid backgrounds · real GitHub 302 `Location` passes · 6-digit pairing code — [CHANGELOG.md](CHANGELOG.md)
+- What's new in v0.1.37: **download-history failure-class filter chips (All · OK · HTTP 403 · Timeout · Checksum mismatch · Checksum file damaged · Not enough storage, with count badges; a class filter whose records rotated out falls back to All) · [Download again] only on the newest failure · waiting APK signing-key fingerprint/state cache (`SignerCache`) · [Records summary] dialog gains [Clear check records] · [Clear download records] shortcuts and success-rate trend lines · failure detail stacks four buttons in one column ([Download again] · [Close] · [Copy] · [Delete file]) with a selectable body (`setTextIsSelectable`) · deep audit (PWA backup token rule · default-port pairing link)** · 4 permissions · existing v3-only signing key · pure white/black solid background · real GitHub 302 `Location` check · 6-digit pairing code — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@ Turn your Android device or iPhone into a trackpad and media remote for a Window
 Open the QR/URL (`http://<PC IP>:8765/?token=...`) in Safari → **Share → Add to Home Screen**.
 
 ### 3) Android (OPD2515 etc.)
-Install `PadRemote-0.1.36.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
+Install `PadRemote-0.1.37.apk` → **Connect · Settings → PC connection**: paste the whole pairing URL or type IP · port · token → **Connect**.
 
 ### 1. Trackpad
 <div align="left">
@@ -85,7 +85,7 @@ Install `PadRemote-0.1.36.apk` → **Connect · Settings → PC connection**: pa
 
 - Every `/api/*` call requires the **pairing token** (random once per install, `%APPDATA%\PadRemote\config.json`) in the `X-PadRemote-Token` header, checked with a **constant-time comparison**. Missing or wrong → 401.
 - Binds to the LAN by default (`0.0.0.0:8765`). **Use it only on a trusted home Wi‑Fi** and never open it to the internet with router port forwarding.
-- The `/setup` page that shows the QR code and token is served to **this computer only** — loopback IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1` (checked with `ipaddress`) plus this PC's own bound/adapter addresses (`AccessPlan.is_same_pc`, v0.1.36).
+- The `/setup` page that shows the QR code and token is served to **this computer only** — loopback IPv4 `127.0.0.0/8`, IPv6 `::1`, IPv4-mapped `::ffff:127.0.0.1` (checked with `ipaddress`) plus this PC's own bound/adapter addresses (`AccessPlan.is_same_pc`, v0.1.37).
 
 </div>
 
@@ -106,7 +106,7 @@ Install `PadRemote-0.1.36.apk` → **Connect · Settings → PC connection**: pa
 |---|---|---|
 | Windows PC server | `pc-server/` | Python 3.9+ standard library only (zero third-party packages). Real mouse move/click/scroll, keyboard, volume & media keys, clipboard read/write, open URL, screen lock/off/sleep/restart/shutdown through Win32 `ctypes`. Shows the QR code and LAN IP in the console and setup page. One-click `start-windows.bat` / `setup-windows.ps1`. |
 | iPhone web app (PWA) | `pc-server/web/` | Served by the PC server itself. `manifest.webmanifest`, Add to Home Screen on iOS, three tabs (Trackpad · Media/Share · Connect/Settings), pure neutral light/dark. |
-| Android tablet app | `src/` → `PadRemote-0.1.36.apk` | PadFont/PadCTS v1.2.2+ Liquid Glass frame (3-tab floating dock, 5 launcher icons, in-app updater). |
+| Android tablet app | `src/` → `PadRemote-0.1.37.apk` | PadFont/PadCTS v1.2.2+ Liquid Glass frame (3-tab floating dock, 5 launcher icons, in-app updater). |
 
 ## PC server API (all require the `X-PadRemote-Token` header)
 

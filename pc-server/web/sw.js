@@ -57,8 +57,12 @@
  * v0.1.30: cache bumped for the server 0.1.30 build (unified diagnostics share template
  * subject/header + 공유 앱이 없어 복사했습니다, symlink-safe .part cleanup, pending-prefs guard,
  * pre-worker download cancel, PWA strips the pairing token/code from the URL via window.history).
+ * v0.1.37: cache bumped for the server 0.1.37 build (failure-class download filters +
+ * newest-failure-only [다시 다운로드], waiting APK signing-key cache, summary dialog clear
+ * shortcuts + success-rate trend, 4-button selectable failure detail, PWA backup token rule
+ * and default-port pairing-link fix).
  */
-const CACHE = "padremote-v0.1.36";
+const CACHE = "padremote-v0.1.37";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {
