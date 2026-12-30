@@ -117,8 +117,13 @@ public final class UpdateHistory {
   public static final int MAX_ERROR_CHARS = 120;
   /** v0.1.31: longest failure reason shown in the detail dialog (stored as JSON "detail"). */
   public static final int MAX_DETAIL_CHARS = 400;
-  /** v0.1.31: the shown history collapses (newest row only) from this many valid rows up. */
-  public static final int MIN_COLLAPSE_RECORDS = 3;
+  /**
+   * v0.1.40 (PayCal v0.6.7 · PadCTS v1.3.22 · SmoothOS v0.6.2 패리티): 접했을 때 기본으로
+   * 보여 줄 확인 기록 건수 — 최신 5건만 그리고 [자세히 보기]로 최대 10건을 펼친다.
+   */
+  public static final int COLLAPSED_VISIBLE_RECORDS = 5;
+  /** v0.1.40: 확인 기록 접기를 시작하는 최소 건수(6건 이상이면 최신 5건만 접어 보여 준다). */
+  public static final int MIN_COLLAPSE_RECORDS = 6;
   /**
    * Stored history text longer than this is treated as damaged and not read.
    *
@@ -543,9 +548,31 @@ public final class UpdateHistory {
   public static String reasonLabel(String rawError) {
     String clean = sanitizeError(rawError);
     int cls = failureClass(rawError);
-    if (cls == FAIL_HTTP) return Lang.f("update_fail_http", String.valueOf(httpStatus(rawError)));
+    if (cls == FAIL_HTTP) {
+      int code = httpStatus(rawError);
+      // v0.1.40 (PayCal v0.6.7 · PadCTS v1.3.22 · SmoothOS v0.6.2 패리티): HTTP 5xx 실패는 상태 코드와
+      // 분류를 병기한다 — HTTP 503 (HTTP 5xx). 다운로드 실패 줄·확인 실패 줄·분류 라벨이 같은 이름을
+      // 쓴다(예전에는 확인 기록은 HTTP 503, 다운로드 상세 제목은 HTTP 5xx로 달랐다).
+      if (isHttp5xx(rawError)) {
+        return Lang.f(
+            "update_fail_http", code + " (" + Lang.t("update_dl_class_http_5xx") + ")");
+      }
+      return Lang.f("update_fail_http", String.valueOf(code));
+    }
     String label = failureClassLabel(cls);
     return label.isEmpty() ? clean : label;
+  }
+
+  /**
+   * v0.1.40 심층 감사: 한 기록의 실패 문장 — 400자 상세({@code detail})가 있으면 카드의 120자
+   * 오류({@code error})보다 먼저 쓴다. 긴 오류에서 HTTP 상태·분류가 120자 뒤에 있어도 제목·상세
+   * 분류·다음 행동·요약이 카드 오류만으로 달라지지 않게 한다.
+   */
+  static String recordRaw(Record rec) {
+    if (rec == null) return "";
+    String d = rec.detail == null ? "" : rec.detail;
+    if (!d.isEmpty()) return d;
+    return rec.error == null ? "" : rec.error;
   }
 
   /**
@@ -561,8 +588,10 @@ public final class UpdateHistory {
     // v0.1.30: the check's elapsed time (ms) sits between the time and a failure reason.
     String elapsed = elapsedText(rec.elapsedMs);
     if (!elapsed.isEmpty()) sb.append(" \u00b7 ").append(elapsed);
-    if (rec.hasError()) {
-      String why = reasonLabel(rec.error);
+    // v0.1.40 감사: 카드 줄의 분류도 400자 상세를 먼저 본다(120자 카드 오류 뒤에 있는 HTTP 상태도 반영).
+    String raw = recordRaw(rec);
+    if (!raw.isEmpty()) {
+      String why = reasonLabel(raw);
       if (!why.isEmpty()) sb.append(" \u2014 ").append(why);
     }
     return sb.toString();
@@ -617,15 +646,32 @@ public final class UpdateHistory {
   /** v0.1.30: next step for a failed record only (null / successful records give ""). */
   public static String nextAction(Record rec) {
     if (rec == null || rec.ok) return "";
-    return nextAction(rec.error);
+    // v0.1.40 감사: 400자 상세를 먼저 본다 — 카드 오류(120자)에서 잘린 분류도 다음 행동을 낳는다.
+    return nextAction(recordRaw(rec));
+  }
+
+  /**
+   * v0.1.40 (PayCal v0.6.7 패리티): 실패 분류 필터에 해당하는 다음 행동 한 문장 — 모든 분류에
+   * 문장이 있다(HTTP 403 · HTTP 5xx · 시간 초과 · 오프라인 · 그 밖의 실패). 모르는 키·기본
+   * 필터는 빈 문자열.
+   */
+  public static String categoryNextAction(String category) {
+    if (category == null) return "";
+    String c = category.trim();
+    if (FILTER_HTTP_403.equals(c)) return Lang.t("update_next_http_403");
+    if (FILTER_HTTP_5XX.equals(c)) return Lang.t("update_next_5xx");
+    if (FILTER_TIMEOUT.equals(c)) return Lang.t("update_next_timeout");
+    if (FILTER_OFFLINE.equals(c)) return Lang.t("update_next_offline");
+    if (FILTER_OTHER.equals(c)) return Lang.t("update_next_other");
+    return "";
   }
 
   // ---------------------------------------------------------------- v0.1.31 collapse · detail · cancel
 
   /**
-   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.39 · PadCTS v1.3.11 parity): true when the shown
-   * history has at least {@link #MIN_COLLAPSE_RECORDS} (3) valid records and can be collapsed to
-   * the newest one. Null lists and null records are skipped.
+   * v0.1.40 (PayCal v0.6.7 · PadCTS v1.3.22 · SmoothOS v0.6.2 패리티): true when the shown
+   * history has at least {@link #MIN_COLLAPSE_RECORDS} (6) valid records and can be collapsed to
+   * the newest {@link #COLLAPSED_VISIBLE_RECORDS} (5). Null lists and null records are skipped.
    */
   public static boolean collapsible(List<Record> shown) {
     if (shown == null) return false;
@@ -637,18 +683,19 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.31: the rows to draw — collapsed ({@code expanded=false}) keeps only the newest valid
-   * record, expanded returns every valid record (at most {@link #MAX_RECORDS}). Null lists and
-   * null records are skipped. A list shorter than the collapse threshold is always drawn in full
-   * by the caller ({@code expanded=true}).
+   * v0.1.40: the rows to draw — collapsed ({@code expanded=false}) keeps the newest
+   * {@link #COLLAPSED_VISIBLE_RECORDS} (5) valid records, expanded returns every valid record (at
+   * most {@link #MAX_RECORDS}). Null lists and null records are skipped. A list shorter than the
+   * collapse threshold is always drawn in full by the caller ({@code expanded=true}).
    */
   public static List<Record> visibleRecords(List<Record> shown, boolean expanded) {
     List<Record> out = new ArrayList<>();
     if (shown == null) return java.util.Collections.unmodifiableList(out);
+    int limit = expanded ? MAX_RECORDS : COLLAPSED_VISIBLE_RECORDS;
     for (Record r : shown) {
       if (r == null) continue;
+      if (out.size() >= limit) break;
       out.add(r);
-      if (!expanded || out.size() >= MAX_RECORDS) break;
     }
     return java.util.Collections.unmodifiableList(out);
   }
@@ -854,6 +901,19 @@ public final class UpdateHistory {
    */
   public static String summaryDialogBody(
       List<Record> checks, List<DownloadHistory.Record> downloads) {
+    return summaryDialogBody(checks, downloads, null, null);
+  }
+
+  /**
+   * v0.1.40 (PayCal v0.6.7 · PadCTS v1.3.22 · SmoothOS v0.6.2 패리티): [기록 요약] 본문에 지금
+   * 선택된 확인·다운로드 필터 상태 줄({@code 필터 선택: HTTP 5xx 1})을 각 기록 블록에 더하는
+   * 4인자 오버로드. 필터 인자가 null이면 기존 2인자 본문과 같다.
+   */
+  public static String summaryDialogBody(
+      List<Record> checks,
+      List<DownloadHistory.Record> downloads,
+      String checkFilter,
+      String downloadFilter) {
     String none = Lang.t("update_summary_none");
     StringBuilder sb = new StringBuilder();
     String checkStats = checkStatsLine(checks);
@@ -861,6 +921,11 @@ public final class UpdateHistory {
     if (!checkStats.isEmpty()) {
       String checkTrend = cleanLine(checkTrendLine(checks));
       if (!checkTrend.isEmpty()) sb.append('\n').append(checkTrend);
+      // v0.1.40: 선택한 확인 필터 상태 줄 — 기록이 있을 때만.
+      if (checkFilter != null) {
+        String fs = cleanLine(filterStateLine(checkFilter, checks));
+        if (!fs.isEmpty()) sb.append('\n').append(fs);
+      }
       String counts = cleanLine(summaryLine(checks));
       if (!counts.isEmpty()) {
         sb.append('\n').append(Lang.f("update_summary_counts", counts));
@@ -883,6 +948,11 @@ public final class UpdateHistory {
     if (!dlStats.isEmpty()) {
       String dlTrend = cleanLine(DownloadHistory.trendLine(downloads));
       if (!dlTrend.isEmpty()) sb.append('\n').append(dlTrend);
+      // v0.1.40: 선택한 다운로드 필터 상태 줄 — 기록이 있을 때만.
+      if (downloadFilter != null) {
+        String dfs = cleanLine(DownloadHistory.filterStateLine(downloadFilter, downloads));
+        if (!dfs.isEmpty()) sb.append('\n').append(dfs);
+      }
       String counts = cleanLine(DownloadHistory.countsLine(downloads));
       if (!counts.isEmpty()) {
         sb.append('\n').append(Lang.f("update_summary_counts", counts));
@@ -900,8 +970,10 @@ public final class UpdateHistory {
    */
   public static String detailTitle(Record rec) {
     if (rec == null || rec.ok) return Lang.t("update_detail_title_plain");
-    if (failureClass(rec.error) == FAIL_NONE) return Lang.t("update_detail_title_plain");
-    String label = reasonLabel(rec.error);
+    // v0.1.40 감사: 400자 상세를 먼저 분류한다(카드 오류에서 잘린 분류도 제목에 나온다).
+    String raw = recordRaw(rec);
+    if (failureClass(raw) == FAIL_NONE) return Lang.t("update_detail_title_plain");
+    String label = reasonLabel(raw);
     if (label.isEmpty()) return Lang.t("update_detail_title_plain");
     return Lang.f("update_detail_title_fail", label);
   }
@@ -931,7 +1003,8 @@ public final class UpdateHistory {
           .append(Lang.t("update_detail_reason"))
           .append('\n')
           .append(reason.isEmpty() ? Lang.t("update_detail_no_reason") : reason);
-      String cls = failureClass(rec.error) == FAIL_NONE ? "" : reasonLabel(rec.error);
+      String raw = recordRaw(rec);
+      String cls = failureClass(raw) == FAIL_NONE ? "" : reasonLabel(raw);
       if (!cls.isEmpty()) {
         sb.append("\n\n").append(Lang.t("update_detail_class")).append(" \u00b7 ").append(cls);
       }
@@ -1055,8 +1128,9 @@ public final class UpdateHistory {
         continue;
       }
       fail++;
-      if (!r.hasError()) continue;
-      String why = reasonLabel(r.error);
+      String raw = recordRaw(r);
+      if (raw.isEmpty()) continue;
+      String why = reasonLabel(raw);
       if (why.isEmpty()) continue;
       Integer prev = reasons.get(why);
       reasons.put(why, prev == null ? 1 : prev + 1);
@@ -1191,7 +1265,7 @@ public final class UpdateHistory {
     if (rec == null || rec.ok) return "";
     // v0.1.39 audit: the full 400-char detail wins over the 120-char card error, so an HTTP
     // status squeezed past the card clip is still classified correctly.
-    String raw = rec.detail == null || rec.detail.isEmpty() ? rec.error : rec.detail;
+    String raw = recordRaw(rec);
     int cls = failureClass(raw);
     int status = httpStatus(raw);
     if (cls == FAIL_HTTP_403 || (cls == FAIL_HTTP && status == 403)) return FILTER_HTTP_403;
@@ -1261,6 +1335,28 @@ public final class UpdateHistory {
       if (k.equals(current) || countFor(k, records) > 0) out.add(k);
     }
     return out;
+  }
+
+  /**
+   * v0.1.40 (PayCal v0.6.7 패리티): 1건 이상 있는 확인 실패 분류만 칩 순서로 돌려준다 — [기록
+   * 요약]의 분류 바로가기 버튼에 쓴다(선택된 0건 분류·전체·성공·실패는 제외).
+   */
+  public static List<String> visibleFailureClasses(List<Record> records) {
+    List<String> out = new ArrayList<>();
+    if (validCount(records) == 0) return out;
+    for (String k : CLASS_FILTERS) {
+      if (countFor(k, records) > 0) out.add(k);
+    }
+    return out;
+  }
+
+  /**
+   * v0.1.40 (PayCal v0.6.7 패리티): [기록 요약] 다이얼로그의 분류 건수 바로가기 버튼 이름 —
+   * {@code 확인 · HTTP 5xx 1}. 확인 기록 칩과 같은 분류 이름·건수 배지를 쓴다.
+   */
+  public static String filterShortcutLabel(String filter, List<Record> records) {
+    String f = normalizeFilter(filter);
+    return Lang.f("update_filter_shortcut_check", filterChipLabel(f, records));
   }
 
   /**
@@ -1521,8 +1617,9 @@ public final class UpdateHistory {
         if (line.isEmpty()) continue;
         if (hist.length() > 0) hist.append('\n');
         hist.append("\u2022 ").append(line);
-        if (r.hasError()) {
-          String next = nextAction(r.error);
+        String recRaw = recordRaw(r);
+        if (!recRaw.isEmpty()) {
+          String next = nextAction(recRaw);
           if (!next.isEmpty()) {
             hist.append('\n').append("  ").append(cleanLine(Lang.f("update_hist_detail_next", next)));
           }
@@ -1568,12 +1665,8 @@ public final class UpdateHistory {
    * only states which chip is selected.
    */
   public static String filterStateLine(String filter, List<Record> records) {
-    if (records == null) return "";
-    int valid = 0;
-    for (Record r : records) {
-      if (r != null && ++valid >= MAX_RECORDS) break;
-    }
-    if (valid == 0) return "";
+    // v0.1.40 감사: 유효 기록 수도 최근 MAX_RECORDS건 창으로 센다(창 밖 기록만 있을 때 유령 줄 방지).
+    if (validCount(records) == 0) return "";
     String f = normalizeFilter(filter);
     return Lang.f("update_filter_state", filterChipLabel(f, records));
   }

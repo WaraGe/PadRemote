@@ -62,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.39 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.40 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -6133,9 +6133,10 @@ public final class MainActivity extends Activity {
         Views.caption(card, UpdateHistory.emptyFilterText(currentFilter));
       }
       // v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.39 · PadCTS v1.3.11 parity): collapsible history —
-      // three or more shown rows collapse to the newest one and expand on request. The open state
-      // lives in ui prefs open.update_history (whitelisted in AccordionPrefs) and is kept across
-      // rotation / restart; it is dropped as soon as the history can no longer collapse.
+      // v0.1.40 (PayCal v0.6.7 · PadCTS v1.3.22 · SmoothOS v0.6.2 parity): six or more shown rows
+      // collapse to the newest five and expand on request. The open state lives in ui prefs
+      // open.update_history (whitelisted in AccordionPrefs) and is kept across rotation / restart;
+      // it is dropped as soon as the history can no longer collapse.
       if (!UpdateHistory.collapsible(checkHistory)) {
         clearHistoryOpenPref();
       }
@@ -6182,7 +6183,11 @@ public final class MainActivity extends Activity {
       // v0.1.30: recent success rate line (최근 N건 중 성공 M건 (K%)).
       String recentRate = UpdateHistory.recentSuccessLine(checkHistory);
       if (!recentRate.isEmpty()) Views.caption(card, recentRate);
+      // v0.1.40 (PayCal v0.6.7 패리티): 실패 분류 필터를 고른 상태면 그 분류의 다음 행동을,
+      // 아니면 가장 최근 확인 실패의 다음 행동을 보여 준다(400자 상세 우선 분류).
       String newestNext = UpdateHistory.nextAction(checkHistory.get(0));
+      String categoryNext = UpdateHistory.categoryNextAction(currentFilter);
+      if (!categoryNext.isEmpty()) newestNext = categoryNext;
       if (!newestNext.isEmpty()) {
         Views.callout(card, Views.Tone.WARNING, Lang.t("update_next_title"), newestNext);
       }
@@ -6266,8 +6271,9 @@ public final class MainActivity extends Activity {
         String dlEmpty = DownloadHistory.emptyFilterText(currentDlFilter);
         if (!dlEmpty.isEmpty()) Views.caption(card, dlEmpty);
       }
-      // v0.1.39 (PadCTS v1.3.17 parity): three or more shown download records collapse to the
-      // newest one and expand on request (open state kept in ui prefs open.download_history).
+      // v0.1.39 (PadCTS v1.3.17 parity): collapsible download records. v0.1.40 (PayCal v0.6.7 ·
+      // PadCTS v1.3.22 · SmoothOS v0.6.2 parity): six or more shown records collapse to the newest
+      // five and expand on request (open state kept in ui prefs open.download_history).
       if (!DownloadHistory.collapsible(downloadHistory)) {
         clearDlHistoryOpenPref();
       }
@@ -6820,11 +6826,18 @@ public final class MainActivity extends Activity {
     }
   }
 
+  /** v0.1.40 (PayCal v0.6.7 패리티): [기록 요약] 분류 바로가기 버튼 상한 — 버튼이 쌓여 다이얼로그 높이 예산을 넘지 않게 최대 2개. */
+  private static final int SUMMARY_MAX_FILTER_SHORTCUTS = 2;
+
   /**
    * v0.1.39 (PadCTS v1.3.19 · PayCal v0.6.3 parity): [기록 요약] — the check history and the
    * download history in one dialog: recent success rate · average ms · outcome counts · newest
    * failure class for both, with [복사] · [공유] · [닫기] in one stacked column (body
    * selectable, same as download detail).
+   * v0.1.40 (PayCal v0.6.7 · PadCTS v1.3.22 · SmoothOS v0.6.2 패리티): 본문에 선택된 확인·다운로드
+   * 필터 상태 줄(4인자 summaryDialogBody)을 더하고, 1건 이상 있는 실패 분류는
+   * [확인 · HTTP 5xx 1] 같은 바로가기 버튼(최대 2개, 버튼 합계 6개 이하)으로 카드 필터를 켜고
+   * 기록 영역을 펼쳐 보여 준다.
    */
   private void showUpdateSummaryDialog() {
     if (!alive()) return;
@@ -6833,7 +6846,10 @@ public final class MainActivity extends Activity {
     // opens its own count confirmation); the body carries each side's success-rate trend line.
     final List<UpdateHistory.Record> checks = UpdateCenter.checkHistory(this);
     final List<DownloadHistory.Record> downloads = UpdateCenter.downloadHistory(this);
-    final String body = UpdateHistory.summaryDialogBody(checks, downloads);
+    final String checkFilterNow = UpdateCenter.historyFilter(this);
+    final String dlFilterNow = UpdateCenter.downloadFilter(this);
+    final String body =
+        UpdateHistory.summaryDialogBody(checks, downloads, checkFilterNow, dlFilterNow);
     String cur = UpdateCenter.currentVersion(this);
     final String version = cur == null || cur.isEmpty() ? "?" : cur;
     final String subject = Lang.f("update_summary_share_subject", version);
@@ -6852,6 +6868,35 @@ public final class MainActivity extends Activity {
     if (!downloads.isEmpty()) {
       extraLabels.add(Lang.t("update_summary_clear_downloads"));
       extraActions.add(this::confirmClearDownloadHistory);
+    }
+    // v0.1.40 (PayCal v0.6.7 패리티): 분류 건수에서 카드 필터로 바로 넘어가는 바로가기 — 1건
+    // 이상인 실패 분류만(확인 → 다운로드 순). 버튼 합계 6개(복사·지우기·바로가기·공유·닫기)를
+    // 넘기지 않게 제한해 짧은 가로 화면에서도 다이얼로그 높이 예산 안에 둔다. 누르면 그 필터를
+    // 켜고 기록 영역을 펼쳐 카드에서 걸러진 기록을 바로 보여 준다.
+    final int maxShortcuts =
+        Math.min(SUMMARY_MAX_FILTER_SHORTCUTS, Math.max(0, 6 - (extraLabels.size() + 2)));
+    int shortcuts = 0;
+    for (String key : UpdateHistory.visibleFailureClasses(checks)) {
+      if (shortcuts >= maxShortcuts) break;
+      extraLabels.add(UpdateHistory.filterShortcutLabel(key, checks));
+      extraActions.add(
+          () -> {
+            UpdateCenter.setHistoryFilter(this, key);
+            setRecordsOpenPref(true);
+            render();
+          });
+      shortcuts++;
+    }
+    for (String key : DownloadHistory.visibleFailureClasses(downloads)) {
+      if (shortcuts >= maxShortcuts) break;
+      extraLabels.add(DownloadHistory.filterShortcutLabel(key, downloads));
+      extraActions.add(
+          () -> {
+            UpdateCenter.setDownloadFilter(this, key);
+            setRecordsOpenPref(true);
+            render();
+          });
+      shortcuts++;
     }
     extraLabels.add(Lang.t("update_share_btn"));
     extraActions.add(() -> shareSummaryText(subject, body));
@@ -7678,7 +7723,52 @@ public final class MainActivity extends Activity {
       showSignerMismatchDialog();
       return;
     }
+    // v0.1.40 (PayCal v0.6.7 · PadFont v1.3.20 · PadCTS v1.3.22 · SmoothOS v0.6.2 패리티): 설치 직전
+    // 호환성 검사가 카드가 이미 읽은 아카이브 캐시(InstallArchiveCache)를 다시 읽지 않고 나눠 쓴다 —
+    // 패키지 불일치·다운그레이드는 설치 화면을 열기 전에 이유를 설명한다.
+    final String blocked = installCompatibility(pending);
+    if (!InstallCheck.OK.equals(blocked)) {
+      updateNotice = InstallCheck.statusText(blocked);
+      updateNoticeError = true;
+      updateNoticeInfo = false;
+      render();
+      showInstallBlockedDialog(blocked);
+      return;
+    }
     launchPendingInstallForce();
+  }
+
+  /**
+   * v0.1.40 (PayCal v0.6.7 · PadFont v1.3.20 · PadCTS v1.3.22 · SmoothOS v0.6.2 패리티): 설치 직전
+   * 호환성 검사 — 설치된 앱과 받아 둔 APK의 패키지명·서명 이력·버전 코드. 아카이브 필드는 카드의
+   * 한 번의 읽기와 공유하는 캐시({@link UpdateCenter#pendingInstallArchive})에서 가져오고, 아카이브
+   * 값을 모르면 막지 않고 시스템 설치기를 최종 판정으로 둔다.
+   */
+  private String installCompatibility(String fileName) {
+    AppUpdater.InstallArchive install = UpdateCenter.pendingInstallArchive(this, fileName);
+    String archivePkg = install == null ? "" : install.packageName;
+    String archiveSigners = install == null ? "" : install.signers;
+    long archiveCode = install == null ? 0L : install.versionCode;
+    return InstallCheck.check(
+        getPackageName(),
+        archivePkg,
+        UpdateCenter.installedSignerFingerprints(this),
+        archiveSigners,
+        UpdateCenter.currentVersionCode(this),
+        archiveCode);
+  }
+
+  /** v0.1.40: 설치를 막는 이유(다운그레이드 · 패키지 불일치 등)를 공용 다이얼로그로 설명한다. */
+  private void showInstallBlockedDialog(final String reason) {
+    if (!alive()) return;
+    showGlassDialog(
+        InstallCheck.titleText(reason),
+        InstallCheck.messageText(reason),
+        Lang.t("update_detail_close"),
+        null,
+        null,
+        null,
+        false);
   }
 
   private void launchPendingInstallForce() {

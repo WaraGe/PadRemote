@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.39";
+  public static final String USER_AGENT = "PadRemote/0.1.40";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -5225,6 +5225,88 @@ public final class AppUpdater {
     public synchronized void clear() {
       key = "";
       meta = null;
+    }
+  }
+
+  /**
+   * v0.1.40 (PayCal v0.6.7 · PadFont v1.3.20 · PadCTS v1.3.22 · SmoothOS v0.6.2 패리티): 대기 APK
+   * 아카이브의 설치 호환성 필드 — 서명 캐시·메타 캐시와 같은 한 번의
+   * {@code PackageManager.getPackageArchiveInfo} 읽기에서 함께 얻는다. 패키지 이름, 정규화한 서명
+   * 이력 지문(콤마 결합·소문자·정렬·중복 제거), 버전 코드. 읽지 못한 항목은 "" / 0으로 두며 설치를
+   * 막지 않는다({@link InstallCheck}).
+   */
+  public static final class InstallArchive {
+    public final String packageName;
+    public final String signers;
+    public final long versionCode;
+
+    public InstallArchive(String packageName, String signers, long versionCode) {
+      String p = packageName == null ? "" : packageName.trim();
+      this.packageName = p.length() > 255 ? p.substring(0, 255) : p;
+      this.signers = signers == null ? "" : signers.trim().toLowerCase(Locale.ROOT);
+      this.versionCode = Math.max(0L, versionCode);
+    }
+  }
+
+  /**
+   * v0.1.40 (PayCal v0.6.7 · PadFont v1.3.20 · PadCTS v1.3.22 · SmoothOS v0.6.2 패리티): 대기 APK의
+   * 설치 호환성 필드({@link InstallArchive})를 경로·바이트 크기·수정 시각 키({@link
+   * SignerCache#cacheKey})로 기억한다 — 설치 직전 호환성 검사가 카드가 이미 읽은 아카이브를 다시
+   * {@code getPackageArchiveInfo}로 묻지 않는다. 심볼릭 링크·디렉터리·특수 파일·0바이트·없는 파일은
+   * 캐시하지 않고 기억한 값도 지우며, 파일이 바뀌면 바로 미스다. {@link #hits}는 다시 읽지 않고
+   * 재사용한 횟수, {@link #misses}는 새로 저장한 횟수다.
+   */
+  public static final class InstallArchiveCache {
+    private String key = "";
+    private InstallArchive value;
+    /** 아카이브를 다시 읽지 않고 기억한 설치 필드를 재사용한 횟수. */
+    public int hits;
+    /** 새로 읽은 설치 필드를 저장한 횟수. */
+    public int misses;
+
+    /**
+     * 기억한 설치 필드가 이 파일을 그대로 가리키면 참. 다른 파일(경로·크기·수정 시각)과 잘못된
+     * 경로(null·링크·디렉터리·없는 파일·0바이트)는 기억한 값을 지우고 거짓 — 거짓 뒤에는
+     * {@link #value()}로 옛 값이 보이지 않는다.
+     */
+    public synchronized boolean matches(File file) {
+      String k = SignerCache.cacheKey(file);
+      if (k.isEmpty()) {
+        key = "";
+        value = null;
+        return false;
+      }
+      if (k.equals(key) && value != null) {
+        hits++;
+        return true;
+      }
+      key = "";
+      value = null;
+      return false;
+    }
+
+    /** 기억한 설치 필드 — 맞는 파일이 없으면 null. */
+    public synchronized InstallArchive value() {
+      return value;
+    }
+
+    /** 새로 읽은 설치 필드를 이 파일의 키로 기억한다. null 값·링크·비정상 파일이면 기억을 지운다. */
+    public synchronized void store(File file, InstallArchive v) {
+      String k = SignerCache.cacheKey(file);
+      if (k.isEmpty() || v == null) {
+        key = "";
+        value = null;
+        return;
+      }
+      misses++;
+      key = k;
+      value = v;
+    }
+
+    /** 기억한 설치 필드를 버린다(대기 APK 없음·[파일 지우기]·새 다운로드·설치 뒤 호출). */
+    public synchronized void clear() {
+      key = "";
+      value = null;
     }
   }
 

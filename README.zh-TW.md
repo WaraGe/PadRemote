@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 最新版本：**v0.1.39**（`versionCode 49`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.39.apk`、`PadRemote-0.1.39.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.1.40**（`versionCode 50`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.40.apk`、`PadRemote-0.1.40.apk.sha256`、`PadRemote-pc-server.zip`
 - 簽署憑證指紋（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，僅 v3）
-- v0.1.39 變更：**檢查失敗分類篩選標籤（HTTP 403 · HTTP 5xx · 逾時 · 離線 · 其他失敗，消失的分類自動回到全部）· HTTP 5xx 與離線/TLS 專用下一步及最新 5xx 失敗的 [重新下載] · [清空記錄] 後僅一次的 [復原] · 檢查記錄篩選重啟後保留（`update_history_filter`，[清空記錄] 時重設為全部）· [記錄摘要]·[分享診斷] 中的檢查失敗分類數量 · 摘要對話框 boxCap 安全保護（在 85% 預算下按鈕列也不會被裁切）· 深度稽核（10 筆窗口計數一致 · 旋轉/主題重建快取鍵檢查）** · 4 個權限 · 原有 v3-only 簽章金鑰 · 純白/純黑單色背景 · 實際 GitHub 302 `Location` 通過 · 6 位數配對代碼 — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.40 變更：**下載失敗列並列顯示 HTTP 5xx 標籤（`HTTP 503 (HTTP 5xx)`）· 檢查與下載記錄 6 筆以上預設摺疊為最新 5 筆並附 [查看全部]/[收起] · [記錄摘要] 增加篩選狀態列與失敗分類捷徑按鈕（最多 2 個）· 依檢查失敗分類提供下一步 · 安裝前相容性檢查（`InstallArchiveCache` · `InstallCheck`，以對話框說明套件·簽章·降級）· 失敗詳情對話框統一使用 boxCap 框架 · 深度稽核（優先以 400 字詳情分類 · 略過未知結果代碼）** · 4 個權限 · 原有 v3-only 簽章金鑰 · 純白/純黑單色背景 · 實際 GitHub 302 `Location` 通過 · 6 位數配對代碼 — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 在 Safari 開啟 QR/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 加入主畫面**。
 
 ### 3) Android（OPD2515 等）
-安裝 `PadRemote-0.1.39.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
+安裝 `PadRemote-0.1.40.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
 
 ### 1. 觸控板
 <div align="left">
@@ -106,7 +106,7 @@
 |---|---|---|
 | Windows PC 伺服器 | `pc-server/` | 僅使用 Python 3.9+ 標準函式庫（零第三方套件）。透過 Win32 `ctypes` 實際控制滑鼠移動/點擊/捲動、鍵盤、音量與媒體鍵、剪貼簿讀寫、開啟 URL、螢幕鎖定/關閉/睡眠/重新啟動/關機。在主控台與設定頁面顯示 QR 碼與區網 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一鍵啟動。 |
 | iPhone 網頁應用程式（PWA） | `pc-server/web/` | 直接由 PC 伺服器提供。含 `manifest.webmanifest`、iOS 加入主畫面、三個分頁（觸控板 · 媒體/傳送 · 連線/設定）、純中性淺色/深色。 |
-| Android 平板應用程式 | `src/` → `PadRemote-0.1.39.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
+| Android 平板應用程式 | `src/` → `PadRemote-0.1.40.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
 
 ## PC 伺服器 API（皆需 `X-PadRemote-Token` 標頭）
 

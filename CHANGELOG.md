@@ -2,6 +2,48 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.40) — HTTP 503 (HTTP 5xx) 라벨 병기 · 기록 6건 이상 최신 5건 접힘 · [기록 요약] 필터 상태 줄·분류 바로가기 · 설치 직전 호환성 검사 · 심층 감사 (50번째 릴리스)
+
+**다운로드 실패 줄이 `HTTP 503 (HTTP 5xx)`처럼 상태 코드와 분류를 함께 적고, 확인·다운로드 기록은 6건 이상이면 최신 5건만 접어 `[자세히 보기]`/`[접기]`로 펼치는 릴리스입니다.** `[기록 요약]`에는 선택 필터 상태 줄과 실패 분류 바로가기 버튼(최대 2개)이 붙고, 확인 `다음 행동`은 선택한 실패 분류를 따릅니다. 설치 화면 전에는 `InstallCheck`·`InstallArchiveCache`가 카드의 아카이브 1회 읽기를 공유해 패키지 불일치·서명 불일치·다운그레이드를 막고 이유를 설명합니다. 감사로 400자 상세 우선 분류를 제목·상세·다음 행동·카드 줄·요약 줄에 넓히고 모르는 다운로드 결과 코드를 모든 집계에서 제외했습니다. 4개 권한 · 기존 서명키(v3-only) · 순수 `#FFFFFF`/`#000000` 단색 배경 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.
+
+- 기준: `v0.1.39` (`289ae58` / 문서 `fdca27d`, `versionCode 49`, APK `1.03 MB` / `1,032,524 B`, PC 서버 ZIP `238.97 KB` / `238,966 B`, JVM 10,618체크 · Python 457테스트) 위에 그대로 덮어쓰기 업데이트됩니다.
+- 버전: `versionName="0.1.40"` · `versionCode="50"` · `RemoteProtocol.VERSION 0.1.40` · User-Agent `PadRemote/0.1.40`
+- 서명: 기존 `padremote-release.jks` (RSA 2048, v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`)
+- 권한: 정확히 4개(`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) — 추가 0, `CAMERA` 없음
+- APK: `PadRemote-0.1.40.apk` · 1049107 bytes (1049.11 KB = 1.05 MB) · SHA-256 `b5ebc32840fa189534b4a0bb5b785da1181981730000886d194b9d8e8632d9a4`
+- PC 서버 ZIP: `PadRemote-pc-server.zip` · 239558 bytes (239.56 KB = 0.24 MB) · SHA-256 `2a3cd4a678819471b5a6735c5dc35027637caa5033d2022a792997fc8e96c099`
+- 릴리스: https://github.com/WaraGe/PadRemote/releases/tag/v0.1.40 · 상세는 [docs/releases/v0.1.40.md](docs/releases/v0.1.40.md)
+
+### 1) 패리티 — 설치 직전 호환성 검사 `InstallArchiveCache` · `InstallCheck`
+
+- `InstallCheck`(순수 Java): `normalizeFingerprints` · `sameSigners` · `signersCoverInstalled`(v3 키 회전 계보) · `isDowngrade` · `check`(OK · PACKAGE_MISMATCH · SIGNER_MISMATCH · DOWNGRADE, 모르는 아카이브 값은 막지 않음) · `messageKey`/`statusKey`/`titleKey`/`messageText`/`statusText`/`titleText`. `AppUpdater.InstallArchive`·`InstallArchiveCache`(`SignerCache.cacheKey` 키, hits/misses, 링크·0바이트·null 거부). `UpdateCenter.readPendingArchive` 1회 읽기로 서명·메타·설치 캐시를 함께 채우고, `pendingInstallArchive`·`installedSignerFingerprints`·`currentVersionCode` 추가, 세 캐시를 함께 비움. `MainActivity.launchPendingInstall`이 `installCompatibility(pending)` 뒤 `showInstallBlockedDialog`로 막고 설치 화면을 열지 않음. Lang 7키 × 6개 언어.
+
+### 2) 패리티 — 기록 6건 이상 최신 5건 기본 접힘 + `[자세히 보기]`/`[접기]`
+
+- `COLLAPSED_VISIBLE_RECORDS = 5` · `MIN_COLLAPSE_RECORDS = 6`(확인·다운로드 공통), `visibleRecords`가 접힘 5건·펼침 최대 10건, `collapsible` 6건부터, `toggleA11y` 유효 건수. 기존 `open.update_history` / `open.download_history` 상태를 그대로 사용.
+
+### 3) 패리티 — `[기록 요약]` 필터 상태 줄·실패 분류 바로가기 · 분류별 다음 행동
+
+- `UpdateHistory.summaryDialogBody` 4인자 오버로드 + `DownloadHistory.filterStateLine`, `visibleFailureClasses` · `filterShortcutLabel`, `SUMMARY_MAX_FILTER_SHORTCUTS = 2`(버튼 합계 6개 이하), 누르면 필터를 켜고 기록 영역을 펼침(`update_records_open`). `UpdateHistory.categoryNextAction` + `update_next_other`. Lang 3키 × 6개 언어.
+
+### 4) 패리티 — `HTTP 503 (HTTP 5xx)` 라벨 병기 · 실패 상세 `boxCapPx` 통합
+
+- `UpdateHistory.reasonLabel`이 HTTP 5xx에 `상태코드 (HTTP 5xx)`를 병기(확인 줄·제목·분류·요약·다운로드 줄·건수 줄 공통, 다운로드 상세 제목은 `다운로드 실패 상세 · HTTP 5xx` 유지). 확인·다운로드 실패 상세 다이얼로그가 공용 `DialogColumn` + `ScreenFit.dialogBoxCapPx` + `CappedScrollView` 경로를 공유함을 소스 계약과 `dialogBoxCapPx(300,320,72)=392`로 확인.
+
+### 5) 심층 감사 — 발견·수정한 실제 버그
+
+1. 120자 카드 오류만 보던 `detailTitle` · `detailMessage` 분류 · `nextAction(Record)` · `line` · `summaryLine` → `recordRaw`(400자 상세 우선)로 통일.
+2. 모르는 다운로드 결과 코드를 세던 `validCount` · `statsLine` · `countsLine` · `newestFailure` · `collapsible` · `visibleRecords` · `toggleA11y` → `filter`·`failureCount`와 같은 기준으로 제외.
+3. `UpdateHistory.filterStateLine` 유효 기록 수를 10건 창으로 통일.
+4. 분류 필터 선택 시 `다음 행동`이 최신 확인만 보던 문제 → `categoryNextAction(currentFilter)` 우선.
+5. 아카이브 읽기 실패 시 서명 캐시만 비우던 경로 → 메타·설치 캐시도 함께 clear.
+6. AI 코딩 세션 원탭 허용/거절은 서버 라우트·1회용 승인 토큰·훅 설치가 필요한 큰 작업이라 이번 버전에서 제외하고 설계 범위만 확인해 v0.1.41 후보로 유지(서버 계약 변경 없음).
+7. 회전/테마 재구성 캐시 키 없음 확인(`render()` 전면 재구성 + 접힘 상태는 ui prefs). PC 서버(Python) 신규 결함 없음.
+
+### 6) 이전 버전 맥락
+
+- `v0.1.39`: 확인 기록 실패 분류 필터 칩(`FILTER_HTTP_403`·`FILTER_HTTP_5XX`·`FILTER_TIMEOUT`·`FILTER_OFFLINE`·`FILTER_OTHER`·`CLASS_FILTERS`·`failureClassOf`·`visibleClassFilters`·`effectiveFilter`), HTTP 5xx·TLS 전용 다음 행동(`update_next_5xx`·`update_next_tls`·`update_dl_next_5xx`·`update_dl_next_tls`·`isHttp5xx`), 지운 기록 1회 `[되돌리기]`(`undoClearCheckHistory`·`undoClearDownloadHistory`·`clearUndoBody`·`undoDoneToast`), `cleanCheckFilterPref`, `ScreenFit.dialogScrollHeightPx`·`dialogBoxCapPx`. APK `1032524` B `1.03 MB`, ZIP `238966` B, SHA-256 `5d18c53b05e772d1eec0734bb1c6eebebd7b2ed11220b75993fdd99f09935c65` · `3391644205c6a0068a3baab8289f12ba8edbfd3f896858c0d314ee9613f9479c`.
+
 ## 변경점 (v0.1.39) — 확인 기록 실패 분류 필터 칩 · HTTP 5xx·오프라인/TLS 전용 다음 행동 · 지운 기록 1회 [되돌리기] · 요약 다이얼로그 boxCap 안전장치 · 심층 감사 (49번째 릴리스)
 
 **확인 기록에 실패 분류 필터 칩(HTTP 403 · HTTP 5xx · 시간 초과 · 오프라인 · 그 밖의 실패)이 생기고 `HTTP 5xx`·`오프라인`·`TLS` 실패에 전용 다음 행동이 붙는 릴리스입니다.** `[기록 비우기]` 직후 `[되돌리기]` 확인 창으로 한 번만 복원하고, 확인 기록 필터는 `update_history_filter`에 남아 재시작 뒤에도 유지됩니다(`[기록 비우기]` 시 `전체` 초기화). `[기록 요약]`·`[진단 공유]`에 확인 실패 분류별 건수 줄이 붙고, 5버튼 세로 열은 화면 85% 예산에서도 하단 버튼이 잘리지 않도록 `ScreenFit.dialogBoxCapPx`와 72 dp 스크롤 바닥값을 씁니다. 4개 권한 · 기존 서명키(v3-only) · 순수 `#FFFFFF`/`#000000` 단색 배경 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.

@@ -197,6 +197,14 @@ final class UpdateCenter {
   private static final AppUpdater.PendingMetaCache pendingMetaCache =
       new AppUpdater.PendingMetaCache();
   /**
+   * v0.1.40 (PayCal v0.6.7 · PadFont v1.3.20 · PadCTS v1.3.22 · SmoothOS v0.6.2 패리티): 대기 APK의
+   * 설치 호환성 필드(패키지명·서명 이력 지문·버전 코드) 캐시 — 카드가 이미 읽은 한 번의 아카이브
+   * 읽기({@link #readPendingArchive})를 설치 직전 호환성 검사({@link #pendingInstallArchive})가 다시
+   * 읽지 않고 나눠 쓴다. 서명·메타 캐시와 함께 비운다.
+   */
+  private static final AppUpdater.InstallArchiveCache pendingInstallCache =
+      new AppUpdater.InstallArchiveCache();
+  /**
    * v0.1.39 (PadGuard v0.3.11 · PadFont v1.3.18 · NextStop v0.1.39 parity): (elapsed ms, received
    * bytes) samples of the recent 4 s window used for the remaining-time estimate. The download
    * worker adds samples and the UI thread reads the estimate; both hold no lock in common — the
@@ -812,6 +820,7 @@ final class UpdateCenter {
       pendingShaCache.clear();
       pendingSignerCache.clear();
       pendingMetaCache.clear();
+      pendingInstallCache.clear();
       try {
         if (dir != null) AppUpdater.cleanupStaleApks(dir, "", currentVersion(c));
       } catch (RuntimeException ignored) {
@@ -1088,6 +1097,72 @@ final class UpdateCenter {
   }
 
   /** True when a verified APK is waiting in cache/updates to be installed. */
+  /**
+   * v0.1.40 (PayCal v0.6.7 · PadFont v1.3.20 · PadCTS v1.3.22 · SmoothOS v0.6.2 패리티): 대기 APK의
+   * 설치 호환성 필드(패키지명·서명 이력 지문·버전 코드). {@link #pendingInstallCache}에 기억된 값이
+   * 있으면 아카이브를 다시 읽지 않고 그대로 돌려주고, 미스에서는 서명·메타 캐시와 같은 한 번의
+   * {@link #readPendingArchive}로 세 캐시를 함께 채운다. 안전하지 않은 이름·없는 파일·심볼릭 링크·
+   * 특수 파일은 null.
+   */
+  static AppUpdater.InstallArchive pendingInstallArchive(Context c, String fileName) {
+    if (c == null || !UpdateProvider.isSafeName(fileName)) return null;
+    File dir = UpdateProvider.safeUpdatesDir(c);
+    if (dir == null) return null;
+    File f = new File(dir, fileName);
+    if (pendingInstallCache.matches(f)) return pendingInstallCache.value();
+    // 링크·특수 파일은 PackageManager에 넘기지 않는다(NOFOLLOW 속성 확인).
+    if (AppUpdater.isSymlink(f) || !AppUpdater.isRegularNoFollow(f)) {
+      pendingSignerCache.clear();
+      pendingMetaCache.clear();
+      pendingInstallCache.clear();
+      return null;
+    }
+    PendingArchive archive = readPendingArchive(c, f);
+    if (archive == null) {
+      pendingSignerCache.clear();
+      pendingMetaCache.clear();
+      pendingInstallCache.clear();
+      return null;
+    }
+    if (!archive.fingerprint.isEmpty()) {
+      pendingSignerCache.store(f, archive.fingerprint, archive.signerState);
+    } else {
+      pendingSignerCache.clear();
+    }
+    if (archive.meta != null) pendingMetaCache.store(f, archive.meta);
+    pendingInstallCache.store(f, archive.install);
+    return archive.install;
+  }
+
+  /**
+   * v0.1.40 (PayCal v0.6.7 패리티): 설치된 앱의 서명 이력 지문을 정규형 문자열 하나로 돌려준다
+   * (콤마 결합 · 소문자 · 정렬 · 중복 제거 — {@link InstallCheck#check}가 비교하는 모양). 프로세스가
+   * 살아 있는 동안 바뀌지 않으므로 매번 PackageManager를 묻지 않고 한 번 읽어 기억한다.
+   */
+  private static volatile String installedFingerprintsCache = "";
+
+  static String installedSignerFingerprints(Context c) {
+    String cached = installedFingerprintsCache;
+    if (!cached.isEmpty()) return cached;
+    String fps = InstallCheck.normalizeFingerprints(installedSignerDigests(c));
+    if (!fps.isEmpty()) installedFingerprintsCache = fps;
+    return fps;
+  }
+
+  /** v0.1.40 (PayCal v0.6.7 패리티): 설치된 앱의 versionCode(읽지 못하면 0 — 다운그레이드 판정은 0을 건너뛴다). */
+  static long currentVersionCode(Context c) {
+    try {
+      PackageManager pm = c.getPackageManager();
+      PackageInfo info =
+          Build.VERSION.SDK_INT >= 33
+              ? pm.getPackageInfo(c.getPackageName(), PackageManager.PackageInfoFlags.of(0))
+              : pm.getPackageInfo(c.getPackageName(), 0);
+      return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : (long) info.versionCode;
+    } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+      return 0L;
+    }
+  }
+
   static String pendingApk(Context c) {
     String name = state(c).getString(KEY_PENDING_APK, "");
     // v0.1.4: the updates directory itself must be a real directory, never a symbolic link.
@@ -1097,6 +1172,7 @@ final class UpdateCenter {
       pendingShaCache.clear();
       pendingSignerCache.clear();
       pendingMetaCache.clear();
+      pendingInstallCache.clear();
       try {
         prefs(c).edit().remove(KEY_PENDING_APK).remove(KEY_PENDING_SHA)
             .remove(KEY_SHA_OPEN).remove(KEY_SHA_APK).apply();
@@ -1116,6 +1192,7 @@ final class UpdateCenter {
       pendingShaCache.clear();
       pendingSignerCache.clear();
       pendingMetaCache.clear();
+      pendingInstallCache.clear();
       try {
         prefs(c).edit().remove(KEY_PENDING_APK).remove(KEY_PENDING_SHA)
             .remove(KEY_SHA_OPEN).remove(KEY_SHA_APK).apply();
@@ -1135,6 +1212,7 @@ final class UpdateCenter {
         pendingShaCache.clear();
         pendingSignerCache.clear();
         pendingMetaCache.clear();
+      pendingInstallCache.clear();
         try {
           prefs(c).edit().remove(KEY_PENDING_APK).remove(KEY_PENDING_SHA)
               .remove(KEY_SHA_OPEN).remove(KEY_SHA_APK).apply();
@@ -1698,6 +1776,7 @@ final class UpdateCenter {
                           pendingShaCache.clear();
                           pendingSignerCache.clear();
                           pendingMetaCache.clear();
+      pendingInstallCache.clear();
                         }
                       }
                       } finally {
@@ -1880,11 +1959,16 @@ final class UpdateCenter {
     final String fingerprint;
     final int signerState;
     final AppUpdater.PendingMeta meta;
+    /** v0.1.40: 같은 한 번의 읽기에서 얻은 패키지명·서명 이력 지문·버전 코드. */
+    final AppUpdater.InstallArchive install;
 
-    PendingArchive(String fingerprint, int signerState, AppUpdater.PendingMeta meta) {
+    PendingArchive(
+        String fingerprint, int signerState, AppUpdater.PendingMeta meta,
+        AppUpdater.InstallArchive install) {
       this.fingerprint = fingerprint == null ? "" : fingerprint;
       this.signerState = signerState;
       this.meta = meta;
+      this.install = install;
     }
   }
 
@@ -1910,8 +1994,15 @@ final class UpdateCenter {
               || AppUpdater.signerSetCoveredBy(installed, apkDigests);
       state = compatible ? SIGNER_MATCH : SIGNER_MISMATCH;
     }
-    return new PendingArchive(
-        currentSignerFingerprint(archive), state, pendingMetaOf(archive, size));
+    AppUpdater.PendingMeta meta = pendingMetaOf(archive, size);
+    // v0.1.40 (PayCal v0.6.7 · PadFont v1.3.20 · PadCTS v1.3.22 · SmoothOS v0.6.2 패리티): 같은 한
+    // 번의 읽기에서 설치 호환성 필드(패키지명·정규화한 서명 이력 지문·버전 코드)까지 얻는다 — 설치
+    // 직전 검사가 아카이브를 다시 읽지 않는다.
+    String packageName = archive == null || archive.packageName == null ? "" : archive.packageName;
+    AppUpdater.InstallArchive install =
+        new AppUpdater.InstallArchive(
+            packageName, InstallCheck.normalizeFingerprints(apkDigests), meta.versionCode);
+    return new PendingArchive(currentSignerFingerprint(archive), state, meta, install);
   }
 
   /**
@@ -1945,6 +2036,8 @@ final class UpdateCenter {
     PendingArchive archive = readPendingArchive(c, f);
     if (archive == null) {
       pendingSignerCache.clear();
+      pendingMetaCache.clear();
+      pendingInstallCache.clear();
       return;
     }
     if (!archive.fingerprint.isEmpty()) {
@@ -1953,6 +2046,7 @@ final class UpdateCenter {
       pendingSignerCache.clear();
     }
     if (cachedMeta == null && archive.meta != null) pendingMetaCache.store(f, archive.meta);
+    pendingInstallCache.store(f, archive.install);
   }
 
   /**
@@ -1964,6 +2058,8 @@ final class UpdateCenter {
     PendingArchive archive = readPendingArchive(c, f);
     if (archive == null) {
       pendingMetaCache.clear();
+      pendingSignerCache.clear();
+      pendingInstallCache.clear();
       return;
     }
     if (!signerHit) {
@@ -1974,6 +2070,7 @@ final class UpdateCenter {
       }
     }
     if (archive.meta != null) pendingMetaCache.store(f, archive.meta);
+    pendingInstallCache.store(f, archive.install);
   }
 
   /** v0.1.39: PackageManager archive info of a waiting APK with its signing certificates, or null. */

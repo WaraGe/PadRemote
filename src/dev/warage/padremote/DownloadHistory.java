@@ -79,8 +79,13 @@ public final class DownloadHistory {
   public static final int MAX_SHA_STORE_CHARS = 16;
   /** v0.1.39: hex digits of a SHA-256 shown before the ellipsis in the summary line. */
   public static final int SHA_PREFIX_CHARS = 8;
-  /** v0.1.39 (PadCTS v1.3.17 · SmoothOS v0.5.7 parity): 3 or more download records collapse to the newest one. */
-  public static final int MIN_COLLAPSE_RECORDS = 3;
+  /**
+   * v0.1.40 (PayCal v0.6.7 · PadCTS v1.3.22 · SmoothOS v0.6.2 패리티): 다운로드 기록 접힘 시 기본으로
+   * 보여 줄 최신 건수 — 6건 이상이면 최신 5건만 보여 주고 [자세히 보기]로 최대 10건을 펼친다.
+   */
+  public static final int COLLAPSED_VISIBLE_RECORDS = 5;
+  /** v0.1.40: 다운로드 기록 접기를 시작하는 최소 건수(6건 이상이면 최신 5건만 접어 보여 준다). */
+  public static final int MIN_COLLAPSE_RECORDS = 6;
   /**
    * v0.1.39: filter chip keys reused from the check-history chips (전체 / 성공 / 실패). v0.1.39
    * (PadCTS v1.3.20 · PadFont v1.3.17 parity): the chips grow into failure-class chips — 전체 ·
@@ -375,12 +380,17 @@ public final class DownloadHistory {
         "update_dl_signer_line", fp, Lang.t(AppUpdater.signerSummaryKey(signerState)));
   }
 
-  /** v0.1.39 (PadGuard v0.3.9 · PadCTS v1.3.18 parity): number of non-null download records (bounded by MAX_RECORDS). */
+  /**
+   * v0.1.40 감사 (PayCal v0.6.7 패리티): number of valid download records (known result code
+   * only, bounded by MAX_RECORDS) — filter · failureCount처럼 모르는 결과 코드
+   * (normalizeResult가 빈 문자열)는 건너뛴다.
+   */
   public static int validCount(List<Record> records) {
     int n = 0;
     if (records != null) {
       for (Record r : records) {
         if (r == null) continue;
+        if (normalizeResult(r.result).isEmpty()) continue;
         if (++n >= MAX_RECORDS) break;
       }
     }
@@ -404,11 +414,14 @@ public final class DownloadHistory {
     Map<String, Integer> reasons = new java.util.LinkedHashMap<>();
     for (Record r : records) {
       if (r == null) continue;
+      // v0.1.40 감사: 모르는 결과 코드는 filter · failureCount처럼 건너뛴다(통계·저장 건수 정합).
+      String res = normalizeResult(r.result);
+      if (res.isEmpty()) continue;
       if (total >= MAX_RECORDS) break;
       total++;
-      if (RESULT_OK.equals(r.result)) {
+      if (RESULT_OK.equals(res)) {
         ok++;
-      } else if (RESULT_CANCELED.equals(r.result)) {
+      } else if (RESULT_CANCELED.equals(res)) {
         canceled++;
       } else {
         failed++;
@@ -487,6 +500,8 @@ public final class DownloadHistory {
     int n = 0;
     for (Record r : records) {
       if (r == null) continue;
+      // v0.1.40 감사: 모르는 결과 코드는 10건 창에 세지 않고 건너뛴다(filter · failureCount와 같은 창).
+      if (normalizeResult(r.result).isEmpty()) continue;
       if (n >= MAX_RECORDS) break;
       n++;
       if (isFailure(r)) return r;
@@ -841,9 +856,12 @@ public final class DownloadHistory {
     long sum = 0L;
     for (Record r : records) {
       if (r == null) continue;
+      // v0.1.40 감사: 모르는 결과 코드는 filter · failureCount처럼 건너뛴다.
+      String res = normalizeResult(r.result);
+      if (res.isEmpty()) continue;
       if (total >= MAX_RECORDS) break;
       total++;
-      if (RESULT_OK.equals(r.result)) ok++;
+      if (RESULT_OK.equals(res)) ok++;
       long e = cleanElapsed(r.elapsedMs);
       if (e > 0L) {
         sum += e;
@@ -1129,24 +1147,28 @@ public final class DownloadHistory {
     return Lang.f("update_dl_share_summary", stats);
   }
 
-  /** v0.1.39 (PadCTS v1.3.17 parity): 3 or more valid download records collapse to the newest one. */
+  /**
+   * v0.1.40 (PayCal v0.6.7 · PadCTS v1.3.22 · SmoothOS v0.6.2 패리티): 6건 이상의 유효한 다운로드
+   * 기록은 최신 5건만 접어 보여 주고 [자세히 보기]로 펼친다. 유효하지 않은 결과 코드는 건너뛴다.
+   */
   public static boolean collapsible(List<Record> shown) {
-    if (shown == null) return false;
-    int n = 0;
-    for (Record r : shown) {
-      if (r != null && ++n >= MIN_COLLAPSE_RECORDS) return true;
-    }
-    return false;
+    return validCount(shown) >= MIN_COLLAPSE_RECORDS;
   }
 
-  /** v0.1.39: the download records the card shows — the newest one while collapsed, all (up to 3) when expanded. */
+  /**
+   * v0.1.40 (PayCal v0.6.7 · PadCTS v1.3.22 패리티): the download records the card shows — collapsed
+   * keeps the newest {@link #COLLAPSED_VISIBLE_RECORDS} (5) valid records, expanded returns up to
+   * {@link #MAX_RECORDS} (10). Null entries and unknown result codes are skipped.
+   */
   public static List<Record> visibleRecords(List<Record> shown, boolean expanded) {
     List<Record> out = new ArrayList<>();
     if (shown == null) return Collections.unmodifiableList(out);
+    int limit = expanded ? MAX_RECORDS : COLLAPSED_VISIBLE_RECORDS;
     for (Record r : shown) {
       if (r == null) continue;
+      if (normalizeResult(r.result).isEmpty()) continue;
+      if (out.size() >= limit) break;
       out.add(r);
-      if (!expanded || out.size() >= MAX_RECORDS) break;
     }
     return Collections.unmodifiableList(out);
   }
@@ -1156,15 +1178,41 @@ public final class DownloadHistory {
     return UpdateHistory.toggleLabel(expanded);
   }
 
-  /** v0.1.39: TalkBack description of the download-history collapse toggle — 다운로드 기록 3건 자세히 보기. */
+  /** v0.1.40: TalkBack description of the download-history collapse toggle — 다운로드 기록 10건 자세히 보기. */
   public static String toggleA11y(List<Record> shown, boolean expanded) {
-    int n = 0;
-    if (shown != null) {
-      for (Record r : shown) {
-        if (r != null) n++;
-      }
+    return Lang.f("update_dl_toggle_a11y", validCount(shown), toggleLabel(expanded));
+  }
+
+  /**
+   * v0.1.40 (PayCal v0.6.7 · PadCTS v1.3.22 · SmoothOS v0.6.2 패리티): [기록 요약] 다이얼로그의
+   * 선택된 다운로드 필터 상태 한 줄 — {@code 필터 선택: HTTP 5xx 1}. 유효한 기록이 없으면 빈 문자열.
+   */
+  public static String filterStateLine(String filter, List<Record> records) {
+    if (validCount(records) == 0) return "";
+    return Lang.f("update_filter_state", chipLabel(normalizeFilter(filter), records));
+  }
+
+  /**
+   * v0.1.40 (PayCal v0.6.7 패리티): [기록 요약] 다이얼로그의 분류 건수 바로가기 버튼 이름 —
+   * {@code 다운로드 · HTTP 5xx 1}. 다운로드 기록 칩과 같은 분류 이름·건수 배지를 쓴다.
+   */
+  public static String filterShortcutLabel(String filter, List<Record> records) {
+    String f = normalizeFilter(filter);
+    return Lang.f("update_filter_shortcut_dl", chipLabel(f, records));
+  }
+
+  /**
+   * v0.1.40 (PayCal v0.6.7 패리티): 1건 이상 있는 다운로드 실패 분류만 칩 순서로 돌려준다 — [기록
+   * 요약]의 분류 바로가기 버튼에 쓴다(전체·성공·0건 분류는 제외).
+   */
+  public static List<String> visibleFailureClasses(List<Record> records) {
+    List<String> out = new ArrayList<>();
+    if (validCount(records) == 0) return out;
+    for (int i = 2; i < FILTER_KEYS.length; i++) {
+      String k = FILTER_KEYS[i];
+      if (countFilter(records, k) > 0) out.add(k);
     }
-    return Lang.f("update_dl_toggle_a11y", n, toggleLabel(expanded));
+    return out;
   }
 
   /**

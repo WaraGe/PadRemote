@@ -63,8 +63,10 @@
  * and default-port pairing-link fix).
  * v0.1.39: cache bumped for the server 0.1.39 build (check failure-class filter chips, HTTP 5xx
  * and TLS next actions, one-time clear undo, boxCap dialog safety).
+ * v0.1.40: cache bumped for the server 0.1.40 build (HTTP 503 (HTTP 5xx) class label, 5-of-10
+ * history folding, summary filter state line and class shortcuts, pre-install compatibility check).
  */
-const CACHE = "padremote-v0.1.39";
+const CACHE = "padremote-v0.1.40";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {
