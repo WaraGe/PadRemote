@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.34.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.35.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,14 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback. Since v0.1.16 the console banner, `/setup`, the pairing QR and the browser auto-open all read one `AccessPlan`: a loopback-only bind (`127.0.0.1`, `::1`, `localhost`) says this PC only and hides the remote QR; a specified address (`--host 192.168.0.5`) is used as-is instead of the auto-detected LAN IP; `0.0.0.0` / `::` picks the route-preferred LAN address and lists every adapter with its name.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.35 additions
+
+- **Server version 0.1.35** (`GET /api/status` → `version: "0.1.35"`, `GET /api/ping` → `serverVersion: "0.1.35"`, `Server: PadRemote/0.1.35`). Service worker cache `padremote-v0.1.35` (`v0.1.35: cache bumped for the server 0.1.35 build`), `APP_VERSION = "0.1.35"`. The Android APK for this release is `PadRemote-0.1.35.apk`.
+- **PWA fix (v0.1.35 audit)**: a pairing link that puts the token in the fragment (`#token=…`, the form `parsePairingLink` already accepts) is now read like `?token=` and stripped from the address bar / browser history with `window.history.replaceState`; an unusable fragment token is stripped too instead of lingering in the URL.
+- **Android-only changes in this release**: waiting update file summary (`DownloadHistory.pendingSummary` → `받아 둔 업데이트 파일 · PadRemote-0.1.35.apk · 1.01 MB · SHA-256 <12 hex>…`), `[파일 지우기]` on the pending card and in the success detail (`UpdateCenter.deletePendingApk` · `AppUpdater.deletePendingUpdateFile` NOFOLLOW symlink-only delete · refused while downloading), tapping a successful download record opens the success detail dialog ([복사] · [닫기] · [파일 지우기]); a damaged `.sha256` asset reports `len65` · `name` · `two` · `empty` · `format` (`AppUpdater.parseSha256Asset` → `sha-asset:<cause>` → `체크섬 파일 손상` label, cause line `체크섬 파일 손상 · 원인: 65자 해시`); known-size progress shows decimal received/total (`45% · 621 KB / 1.4 MB`); an empty-time download line is blocked; download history filter chips 전체/성공/실패 (statistics recalculated per filter, 3+ records collapse/expand, share header `최근 받기 요약`); NOFOLLOW symlink checks for pending APK metadata, signer fingerprint, signer state and install launch.
+- **Deep audit**: `DownloadHistory.statsLine`, `UpdateProgress.size`, `wholeElapsed`, `announceBucket`, `detailRowA11y`, `rowA11y`, `detailMessage`, `tapCaption` long-press, `showGlassDialog`, `DOWNLOAD_HISTORY_LOCK`, `CANCEL_LOCK`, `Bearer ***`, `MinHeightRow` 48/56 dp all stay green; the real GitHub 302 `Location` redirect still passes.
+- **Audit fixes and unit contracts**: existing contracts from `AccessPlan` / `lan_addresses()` / `is_virtual_adapter()` / `_api_guard()` / `qrTooLong` / `canonical_bind_host`, `PairingCodes`, `/api/pair`, `token_problem`, `pairCodeInput`, `UpdateHistory`, `AccordionPrefs`, `UpdateCenter`, `AppUpdater` stay green.
 
 ## v0.1.34 additions
 

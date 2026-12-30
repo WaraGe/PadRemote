@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 最新版本：**v0.1.34**（`versionCode 44`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.34.apk`、`PadRemote-0.1.34.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.1.35**（`versionCode 45`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.35.apk`、`PadRemote-0.1.35.apk.sha256`、`PadRemote-pc-server.zip`
 - 签名证书指纹（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，仅 v3）
-- v0.1.34 变更：**下载记录标题下方一行统计（`最近 3 次中成功 1 次（33%）· 平均 189 ms`）· 长按失败/取消的下载记录行立即复制遮盖令牌的详情正文（48 dp · TalkBack“长按复制详情” · 诚实成功/空内容/失败提示）· 校验和不匹配与 API 摘要不匹配标签分离（`SHA 期望 … · 实际 …` 对比 `API 摘要 … · 校验文件 …` · `API 摘要不匹配`）· 没有 Content-Length 的分块下载显示收到的十进制 `KB`/`MB` 大小 · `wholeElapsed` 只接受纯整数字面量（拒绝 `1e3`）· `announceBucket` 溢出保护** · 交叉补丁（诊断报告 `下载统计` 行 · 真实 GitHub 302 `Location` 通过 · 手风琴标题保持 48/56 dp 整行点按） · 深度审计 — [CHANGELOG.md](CHANGELOG.md) · 保留 6 位配对代码输入 · 同一 v3-only 签名密钥
+- v0.1.35 变更：**已下载更新文件摘要（文件名 · 十进制大小 · SHA-256 前 12 位）与 [删除文件]（符号链接只删链接本身 · 下载中拒绝）· 点按成功的下载记录可打开成功详情对话框（[复制] · [关闭] · [删除文件]）· `.sha256` 校验文件自身损坏原因细分（`65 位十六进制` · `文件名中的摘要` · `两个不同摘要` · `空文件` · `格式错误` — `校验文件损坏` 标签）· 已知大小的下载进度也显示十进制 `已接收 / 全部`（`45% · 621 KB / 1.4 MB`）· 阻止空时间的下载行 · 下载记录 全部/成功/失败 筛选标签（统计与平均耗时按筛选重算，3 条以上折叠/展开，诊断分享标题 `最近下载摘要`）· 深度审计（PWA 清除地址栏中的 `#token=` 片段 · 待安装 APK 元数据/签名/安装的 NOFOLLOW 符号链接检查）** · 4 个权限 · 原 v3-only 签名密钥 · 纯白/黑纯色背景 · 实际 GitHub 302 `Location` 通过 · 6 位配对码 — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 在 Safari 打开二维码/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 添加到主屏幕**。
 
 ### 3) Android（OPD2515 等）
-安装 `PadRemote-0.1.34.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
+安装 `PadRemote-0.1.35.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
 
 ### 1. 触控板
 <div align="left">
@@ -106,7 +106,7 @@
 |---|---|---|
 | Windows PC 服务器 | `pc-server/` | 仅 Python 3.9+ 标准库（零第三方依赖）。通过 Win32 `ctypes` 实现真实的鼠标移动/点击/滚动、键盘、音量与媒体键、剪贴板读写、打开 URL、屏幕锁定/关闭/睡眠/重启/关机。在控制台与设置页面显示二维码和局域网 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一键启动。 |
 | iPhone 网页应用（PWA） | `pc-server/web/` | 直接由 PC 服务器托管。包含 `manifest.webmanifest`、iOS 添加到主屏幕、三个标签页（触控板 · 媒体/传输 · 连接/设置）、纯中性浅色/深色。 |
-| Android 平板应用 | `src/` → `PadRemote-0.1.34.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
+| Android 平板应用 | `src/` → `PadRemote-0.1.35.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
 
 ## PC 服务器 API（均需 `X-PadRemote-Token` 请求头）
 

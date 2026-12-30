@@ -62,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.34 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.35 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -130,13 +130,19 @@ public final class MainActivity extends Activity {
    */
   private static final String KEY_HISTORY_OPEN =
       AccordionPrefs.openPref(AccordionPrefs.UPDATE_HISTORY);
+  /**
+   * v0.1.35 (PadCTS v1.3.17 · SmoothOS v0.5.2 parity): accordion key of the collapsible download
+   * history — shared "ui" prefs {@code open.download_history} (whitelisted in AccordionPrefs).
+   */
+  private static final String KEY_DL_HISTORY_OPEN =
+      AccordionPrefs.openPref(AccordionPrefs.DOWNLOAD_HISTORY);
   // v0.1.10: streaming download progress text + one-tap retry of the last failed download.
   private String updateProgressText = "";
   private TextView updateProgressView;
-  /** v0.1.34: the UPDATE card's solid horizontal progress bar (driven by UpdateProgress.barState). */
+  /** v0.1.35: the UPDATE card's solid horizontal progress bar (driven by UpdateProgress.barState). */
   private ProgressBar updateProgressBarView;
   /**
-   * v0.1.34 (PadCTS v1.3.15 parity): last TalkBack announcement bucket handed to the live
+   * v0.1.35 (PadCTS v1.3.15 parity): last TalkBack announcement bucket handed to the live
    * region ({@link UpdateProgress#announceBucket}) so the contentDescription only changes at
    * 10% / 1 MB boundaries (or on a forced retry / cancel / outcome).
    */
@@ -457,7 +463,7 @@ public final class MainActivity extends Activity {
         updateCancelRequested = false;
         updateBusyText = "";
       } else {
-        // v0.1.34: the recreated screen takes over the throttled progress / retry callbacks of
+        // v0.1.35: the recreated screen takes over the throttled progress / retry callbacks of
         // the in-flight worker and reads the immutable snapshot, so the percentage and retry
         // number continue instead of freezing at the recreated state.
         UpdateCenter.setDownloadProgressCallbacks(updateProgressCallback(), updateRetryCallback());
@@ -2300,7 +2306,7 @@ public final class MainActivity extends Activity {
     connLastView = null;
     connLastConnectedView = null;
     tokenPreviewView = null;
-    // v0.1.34: a rebuilt screen drops the old live-region descriptions (idle reset: null) and
+    // v0.1.35: a rebuilt screen drops the old live-region descriptions (idle reset: null) and
     // starts a fresh announcement bucket.
     if (updateProgressView != null) updateProgressView.setContentDescription(null);
     if (updateBusyView != null) updateBusyView.setContentDescription(null);
@@ -5873,12 +5879,12 @@ public final class MainActivity extends Activity {
       if (histCancelingDownload) busyShown = UpdateHistory.cancelLine();
       addBusyRow(card, busyShown);
       if (updateBusyView != null) {
-        // v0.1.34 (PadCTS v1.3.15 parity): polite live region with the initial contentDescription
+        // v0.1.35 (PadCTS v1.3.15 parity): polite live region with the initial contentDescription
         // fixed to what the row shows; later updates change it only on a forced retry / cancel.
         updateBusyView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         updateBusyView.setContentDescription(busyShown);
       }
-      // v0.1.34: the progress line comes from UpdateCenter's immutable snapshot (last percent,
+      // v0.1.35: the progress line comes from UpdateCenter's immutable snapshot (last percent,
       // retry number) so a recreated screen continues where the download is instead of freezing.
       if (updateBusy && !histCancelingDownload) {
         updateProgressText = UpdateCenter.downloadProgressText();
@@ -5889,7 +5895,7 @@ public final class MainActivity extends Activity {
           && !updateProgressText.isEmpty()) {
         // v0.1.10: "다운로드 중 42% · 0.4 / 1.0 MB" (indeterminate "0.4 MB" when Content-Length is unknown).
         updateProgressView = Views.caption(card, Lang.f("update_download_progress", updateProgressText));
-        // v0.1.34: the progress caption is the polite live region — its contentDescription starts
+        // v0.1.35: the progress caption is the polite live region — its contentDescription starts
         // fixed at the current snapshot and changes only when UpdateProgress.announceBucket
         // advances (10% / 1 MB).
         updateProgressView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -5898,7 +5904,7 @@ public final class MainActivity extends Activity {
         updateAnnounceBucket = UpdateCenter.downloadAnnounceBucket();
       }
       if (updateBusy && !histCancelingDownload && UpdateCenter.isDownloadInFlight()) {
-        // v0.1.34 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): solid horizontal progress bar
+        // v0.1.35 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): solid horizontal progress bar
         // (single colour track + fill, 0% gradient) driven by UpdateProgress.barState —
         // determinate 0..100 with a known total, indeterminate while the total is unknown, and
         // hidden on cancel / completion / failure.
@@ -5959,7 +5965,7 @@ public final class MainActivity extends Activity {
                       ? "problem_title"
                       : (updateNoticeInfo ? "update_canceled_title" : "done_title")),
               updateNotice);
-      // v0.1.34: the result callout is a polite live region so TalkBack reads the outcome
+      // v0.1.35: the result callout is a polite live region so TalkBack reads the outcome
       // (verified / installed / canceled / failed) when the busy row disappears.
       TextView noticeBody = Views.calloutBody(noticeBox);
       if (noticeBody != null) {
@@ -6048,7 +6054,7 @@ public final class MainActivity extends Activity {
       if (shownHistory.isEmpty()) {
         Views.caption(card, UpdateHistory.emptyFilterText(currentFilter));
       }
-      // v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.34 · PadCTS v1.3.11 parity): collapsible history —
+      // v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.35 · PadCTS v1.3.11 parity): collapsible history —
       // three or more shown rows collapse to the newest one and expand on request. The open state
       // lives in ui prefs open.update_history (whitelisted in AccordionPrefs) and is kept across
       // rotation / restart; it is dropped as soon as the history can no longer collapse.
@@ -6127,36 +6133,86 @@ public final class MainActivity extends Activity {
       shareDiag.setContentDescription(Lang.t("update_diag_share_a11y"));
     }
 
-    // v0.1.34 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): the last three download outcomes
+    // v0.1.35 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): the last three download outcomes
     // (success · canceled · failed — time · elapsed ms · file · reason) with their own
     // [기록 비우기]; the pending APK and the check history stay untouched.
     List<DownloadHistory.Record> downloadHistory = UpdateCenter.downloadHistory(this);
     if (!downloadHistory.isEmpty()) {
+      final boolean hasPendingApk = !pending.isEmpty();
+      // v0.1.35 (PadCTS v1.3.17 · SmoothOS v0.5.2 parity): 전체/성공/실패 filter chips on the
+      // download history; the statistics line is recalculated for the filtered records.
+      final String currentDlFilter = UpdateCenter.downloadFilter(this);
+      List<DownloadHistory.Record> dlShown = DownloadHistory.filter(downloadHistory, currentDlFilter);
       Views.caption(card, Lang.f("update_dl_history_title", downloadHistory.size()));
-      // v0.1.34 (PadCTS v1.3.16 parity): one line of recent download statistics right under the
-      // history title — success rate over the shown records and their average elapsed ms.
-      String dlStats = DownloadHistory.statsLine(downloadHistory);
+      ViewGroup dlFilterRow = Views.chipFlow(this);
+      for (String f : DownloadHistory.FILTERS) {
+        dlFilterRow.addView(
+            Views.filterChip(
+                this,
+                DownloadHistory.filterChipLabel(f, downloadHistory),
+                f.equals(currentDlFilter),
+                () -> {
+                  if (f.equals(UpdateCenter.downloadFilter(this))) return;
+                  UpdateCenter.setDownloadFilter(this, f);
+                  render();
+                }));
+      }
+      LinearLayout.LayoutParams dlFilterParams = new LinearLayout.LayoutParams(-1, -2);
+      dlFilterParams.setMargins(0, Views.dp(this, UiSpec.GROUP_GAP), 0, 0);
+      card.addView(dlFilterRow, dlFilterParams);
+      // v0.1.35 (PadCTS v1.3.16 parity): one line of recent download statistics — success rate
+      // and average elapsed ms over the records that pass the selected filter chip.
+      String dlStats = DownloadHistory.statsLine(dlShown);
       if (!dlStats.isEmpty()) Views.caption(card, dlStats);
-      for (DownloadHistory.Record dlRec : downloadHistory) {
+      if (dlShown.isEmpty()) {
+        String dlEmpty = DownloadHistory.emptyFilterText(currentDlFilter);
+        if (!dlEmpty.isEmpty()) Views.caption(card, dlEmpty);
+      }
+      // v0.1.35 (PadCTS v1.3.17 parity): three or more shown download records collapse to the
+      // newest one and expand on request (open state kept in ui prefs open.download_history).
+      if (!DownloadHistory.collapsible(downloadHistory)) {
+        clearDlHistoryOpenPref();
+      }
+      final boolean dlCollapsible = DownloadHistory.collapsible(dlShown);
+      final boolean dlOpen =
+          dlCollapsible
+              && AccordionPrefs.bool(
+                  Views.prefSnapshot(historyUiPrefs()), KEY_DL_HISTORY_OPEN, false);
+      List<DownloadHistory.Record> visibleDl =
+          DownloadHistory.visibleRecords(dlShown, !dlCollapsible || dlOpen);
+      for (DownloadHistory.Record dlRec : visibleDl) {
         if (dlRec == null) continue;
         final String dlTime = formatCheckTime(dlRec.atMs);
-        final String dlLine = "\u2022 " + DownloadHistory.line(dlRec, dlTime);
-        if (DownloadHistory.detailOpenable(dlRec)) {
-          // v0.1.34 (PadCTS v1.3.15 · PadFont v1.3.13 parity): tapping a failed or canceled row
-          // (48 dp touch, TalkBack) opens the detail dialog with the token-masked 200-char
-          // reason, elapsed ms, classification, next step and the [다시 다운로드] shortcut.
-          // v0.1.34 (PadCTS v1.3.16 · SmoothOS v0.5.4 parity): long-pressing the same row copies
-          // the masked detail body at once (TalkBack names the long-press action).
+        String dlBody = DownloadHistory.line(dlRec, dlTime);
+        if (dlBody.isEmpty()) continue;
+        final String dlLine = "\u2022 " + dlBody;
+        // v0.1.35 (PayCal v0.6.1 · PadCTS v1.3.17 parity): a success row is tappable too while
+        // its verified APK is waiting (success detail with the waiting file summary and
+        // [파일 지우기]). Failed / canceled rows keep their detail dialog.
+        if (DownloadHistory.detailOpenable(dlRec, hasPendingApk)) {
           final DownloadHistory.Record detailDl = dlRec;
+          final String pendingNow = pending;
           Views.tapCaption(
               card,
               dlLine,
-              DownloadHistory.detailRowA11y(dlRec, dlTime),
-              () -> showDownloadHistoryDetail(detailDl, dlTime),
-              () -> copyDownloadDetail(DownloadHistory.detailMessage(detailDl, dlTime)));
+              DownloadHistory.rowA11y(dlRec, dlTime, hasPendingApk),
+              () -> showDownloadHistoryDetail(detailDl, dlTime, pendingNow),
+              () -> copyDownloadDetail(downloadDetailText(detailDl, dlTime, pendingNow)));
         } else {
           Views.caption(card, dlLine);
         }
+      }
+      if (dlCollapsible) {
+        LinearLayout dlToggleRow = Views.actions(card);
+        Button dlToggle =
+            Views.button(
+                dlToggleRow,
+                DownloadHistory.toggleLabel(dlOpen),
+                () -> {
+                  setDlHistoryOpenPref(!dlOpen);
+                  render();
+                });
+        dlToggle.setContentDescription(DownloadHistory.toggleA11y(dlShown, dlOpen));
       }
       LinearLayout dlRow = Views.actions(card);
       Button clearDlBtn =
@@ -6244,6 +6300,18 @@ public final class MainActivity extends Activity {
       if (!pendingFp.isEmpty()) {
         Views.caption(card, Lang.f("update_pending_signer_fingerprint", pendingFp));
       }
+      // v0.1.35 (PayCal v0.6.2 · PadCTS v1.3.17 · PadFont v1.3.15 parity): waiting APK summary
+      // (name · decimal size · SHA-256 first 12 hex) + [파일 지우기] to clear the waiting file.
+      long pendingBytes = UpdateCenter.pendingSizeBytes(this, pending);
+      String pendingSummary = DownloadHistory.pendingSummary(pending, pendingBytes, pendingSha);
+      if (!pendingSummary.isEmpty()) Views.caption(card, pendingSummary);
+      LinearLayout delRow = Views.actions(card);
+      Button delBtn =
+          Views.button(delRow, Lang.t("update_dl_delete_btn"), this::deletePendingApkNow);
+      boolean delEnabled = !updateBusy && !updateChecking && !UpdateCenter.isDownloadInFlight();
+      delBtn.setEnabled(delEnabled);
+      delBtn.setAlpha(delEnabled ? 1f : 0.45f);
+      delBtn.setContentDescription(Lang.f("update_dl_delete_a11y", pending));
       int signer = UpdateCenter.signerState(this, pending);
       if (signer == UpdateCenter.SIGNER_MISMATCH) {
         Views.callout(card, Views.Tone.WARNING, Lang.t("update_signer_title"), Lang.t("update_signer_body"));
@@ -6383,7 +6451,16 @@ public final class MainActivity extends Activity {
     String version = ver == null || ver.isEmpty() ? "?" : ver;
     List<UpdateHistory.Record> hist = UpdateCenter.checkHistory(this);
     String currentFilter = UpdateCenter.historyFilter(this);
-    String body = UpdateHistory.diagShareBody(version, report, currentFilter, hist);
+    // v0.1.35 (PadCTS v1.3.17 · SmoothOS v0.5.2 parity): the share header also carries the recent
+    // download summary line (최근 받기 요약: …) for the selected download filter chip.
+    String body =
+        UpdateHistory.diagShareBody(
+            version,
+            report,
+            currentFilter,
+            hist,
+            UpdateCenter.downloadFilter(this),
+            UpdateCenter.downloadHistory(this));
     if (body.isEmpty()) return;
     String subject = UpdateHistory.diagShareSubject(version);
     try {
@@ -6399,7 +6476,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.34 parity): the failure-detail dialog for one failed
+   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.35 parity): the failure-detail dialog for one failed
    * check-history row — time, elapsed ms, result, the token-masked full failure reason (up to
    * 400 chars), its class and the classified next step, with [복사] copying the same body to the
    * clipboard and [닫기] closing. Uses the shared glass dialog (no new dialog builder); successful
@@ -6422,44 +6499,96 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.34 (PadCTS v1.3.15 · PadFont v1.3.13 parity): the detail dialog of a tapped failed or
+   * v0.1.35 (PadCTS v1.3.15 · PadFont v1.3.13 parity): the detail dialog of a tapped failed or
    * canceled download-history row — time · elapsed ms, result, the token-masked 200-char reason,
    * classification, one short expected/actual SHA prefix line for a checksum failure and the next
    * step. A retryable failure/cancel offers [복사] · [닫기] · [다시 다운로드] stacked in a column
    * (so the labels never wrap at 360 dp / 1.15×); other rows offer [복사] · [닫기].
    */
   private void showDownloadHistoryDetail(
-      final DownloadHistory.Record rec, final String timeText) {
-    if (!alive() || rec == null || !DownloadHistory.detailOpenable(rec)) return;
-    final String message = DownloadHistory.detailMessage(rec, timeText);
+      final DownloadHistory.Record rec, final String timeText, final String pendingName) {
+    final String pending = pendingName == null ? "" : pendingName;
+    if (!alive() || rec == null || !DownloadHistory.detailOpenable(rec, !pending.isEmpty())) {
+      return;
+    }
+    final String message = downloadDetailText(rec, timeText, pending);
     if (message.isEmpty()) return;
     final Runnable copyDetail = () -> copyDownloadDetail(message);
     final String title = DownloadHistory.detailTitle(rec);
-    if (DownloadHistory.retryable(rec)) {
+    if (DownloadHistory.isFailure(rec) || DownloadHistory.isCanceled(rec)) {
+      if (DownloadHistory.retryable(rec)) {
+        showGlassDialog(
+            title,
+            message,
+            Lang.t("update_dl_retry_btn"),
+            Lang.t("update_detail_close"),
+            this::startRedownload,
+            null,
+            true,
+            Lang.t("update_detail_copy_btn"),
+            copyDetail);
+      } else {
+        showGlassDialog(
+            title,
+            message,
+            Lang.t("update_detail_copy_btn"),
+            Lang.t("update_detail_close"),
+            copyDetail,
+            null,
+            false);
+      }
+      return;
+    }
+    // v0.1.35 (PayCal v0.6.1 · PadCTS v1.3.17 parity): success + waiting APK — [복사] · [닫기]
+    // · [파일 지우기] stacked in one column.
+    if (!pending.isEmpty()) {
       showGlassDialog(
           title,
           message,
-          Lang.t("update_dl_retry_btn"),
+          Lang.t("update_dl_delete_btn"),
           Lang.t("update_detail_close"),
-          this::startRedownload,
+          this::deletePendingApkNow,
           null,
           true,
           Lang.t("update_detail_copy_btn"),
           copyDetail);
-    } else {
-      showGlassDialog(
-          title,
-          message,
-          Lang.t("update_detail_copy_btn"),
-          Lang.t("update_detail_close"),
-          copyDetail,
-          null,
-          false);
     }
   }
 
+  /** v0.1.35: the detail body with the waiting APK summary block (name · decimal size · SHA prefix). */
+  private String downloadDetailText(
+      final DownloadHistory.Record rec, final String timeText, final String pendingName) {
+    String pending = pendingName == null ? "" : pendingName;
+    long size = pending.isEmpty() ? 0L : UpdateCenter.pendingSizeBytes(this, pending);
+    String sha =
+        !pending.isEmpty() && pending.equals(UpdateCenter.pendingApk(this))
+            ? UpdateCenter.pendingSha(this)
+            : "";
+    return DownloadHistory.detailMessage(rec, timeText, pending, size, sha);
+  }
+
   /**
-   * v0.1.34 (PadCTS v1.3.16 · SmoothOS v0.5.4 parity): copies the masked failure-detail body of a
+   * v0.1.35 (PayCal v0.6.2 · PadCTS v1.3.17 · PadFont v1.3.15 parity): [파일 지우기] from the
+   * waiting-APK card section or a success detail dialog — refuses while a download / check runs,
+   * then deletes the verified file (a symbolic link as the link only) and clears the pending
+   * prefs, with an honest toast and a re-render.
+   */
+  private void deletePendingApkNow() {
+    if (!alive()) return;
+    if (updateBusy || updateChecking || UpdateCenter.isDownloadInFlight()) {
+      toast(Lang.t("update_dl_delete_busy_toast"));
+      return;
+    }
+    boolean deleted = UpdateCenter.deletePendingApk(this);
+    updateNotice = null;
+    updateNoticeInfo = false;
+    updateNoticeError = false;
+    toast(Lang.t(deleted ? "update_dl_deleted_toast" : "update_dl_delete_failed_toast"));
+    render();
+  }
+
+  /**
+   * v0.1.35 (PadCTS v1.3.16 · SmoothOS v0.5.4 parity): copies the masked failure-detail body of a
    * failed or canceled download — from the detail dialog's [복사] or a long press on the row.
    * Empty text says there is nothing to copy instead of reporting a fake success; a missing or
    * refusing clipboard says the copy failed.
@@ -6493,6 +6622,26 @@ public final class MainActivity extends Activity {
     try {
       if (Views.prefSnapshot(historyUiPrefs()).containsKey(KEY_HISTORY_OPEN)) {
         historyUiPrefs().edit().remove(KEY_HISTORY_OPEN).apply();
+      }
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /** v0.1.35: stores the download-history collapse state (open.download_history) inside a guard. */
+  private void setDlHistoryOpenPref(boolean open) {
+    try {
+      if (AccordionPrefs.isKnownPref(KEY_DL_HISTORY_OPEN)) {
+        historyUiPrefs().edit().putBoolean(KEY_DL_HISTORY_OPEN, open).apply();
+      }
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /** v0.1.35: forgets the download-history collapse state (no longer collapsible / cleared). */
+  private void clearDlHistoryOpenPref() {
+    try {
+      if (Views.prefSnapshot(historyUiPrefs()).containsKey(KEY_DL_HISTORY_OPEN)) {
+        historyUiPrefs().edit().remove(KEY_DL_HISTORY_OPEN).apply();
       }
     } catch (RuntimeException ignored) {
     }
@@ -6532,6 +6681,7 @@ public final class MainActivity extends Activity {
         Lang.t("power_cancel"),
         () -> {
           UpdateCenter.clearDownloadHistory(this);
+          clearDlHistoryOpenPref();
           toast(Lang.t("update_dl_history_cleared_toast"));
           render();
         },
@@ -6658,7 +6808,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.34 (PadCTS v1.3.15 · PadFont v1.3.13 parity): [다시 다운로드] from a failed or canceled
+   * v0.1.35 (PadCTS v1.3.15 · PadFont v1.3.13 parity): [다시 다운로드] from a failed or canceled
    * download-history detail dialog. Always re-checks the latest release (the cached state has no
    * asset URLs) and downloads it again when it is still newer than the installed app — the same
    * path as the card's [업데이트 설치] without the pending-APK shortcut, so a failed attempt is
@@ -6670,7 +6820,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.34: one-tap re-check then download (shared by [업데이트 설치] and [다시 다운로드]):
+   * v0.1.35: one-tap re-check then download (shared by [업데이트 설치] and [다시 다운로드]):
    * shows the busy/checking row, re-checks the latest release and downloads it when it is newer.
    */
   private void checkThenDownload() {
@@ -6752,7 +6902,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.34 (PadCTS v1.3.16 · SmoothOS v0.5.4 parity): the same dialog with one optional neutral
+   * v0.1.35 (PadCTS v1.3.16 · SmoothOS v0.5.4 parity): the same dialog with one optional neutral
    * action ({@code extraLabel}) beside the positive and negative ones — the failed/canceled
    * download detail dialog's [복사]. In a button column it sits on top (neutral · negative ·
    * positive), on a wide row it comes first; a null extraLabel keeps the two-button dialogs
@@ -6862,7 +7012,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.34: throttled download progress listener — reads the immutable UpdateCenter snapshot
+   * v0.1.35: throttled download progress listener — reads the immutable UpdateCenter snapshot
    * (UpdateProgress.progressLine over AppUpdater.progressText(done, total) and the retry prefix)
    * so a recreated screen continues the same percentage. Late callbacks after [다운로드 취소]
    * are ignored (v0.1.31 freeze).
@@ -6882,13 +7032,13 @@ public final class MainActivity extends Activity {
           updateProgressView.setText(Lang.f("update_download_progress", updateProgressText));
         }
       }
-      // v0.1.34: the polite live region speaks only at the next 10% / 1 MB bucket boundary.
+      // v0.1.35: the polite live region speaks only at the next 10% / 1 MB bucket boundary.
       announceUpdateProgress(false);
       applyUpdateProgressBar();
     };
   }
 
-  /** v0.1.34: retry notice listener — the snapshot already carries retry/retryMax ("다시 시도 1/2"). */
+  /** v0.1.35: retry notice listener — the snapshot already carries retry/retryMax ("다시 시도 1/2"). */
   private UpdateCenter.RetryCallback updateRetryCallback() {
     return (retry, totalRetries) -> {
       // v0.1.31: a retry line must not overwrite "취소하는 중…" either.
@@ -6906,7 +7056,7 @@ public final class MainActivity extends Activity {
           updateProgressView.setText(Lang.f("update_download_progress", updateProgressText));
         }
       }
-      // v0.1.34: a retry is always announced at once (forced), regardless of the bucket.
+      // v0.1.35: a retry is always announced at once (forced), regardless of the bucket.
       announceUpdateProgress(true);
       announceUpdateBusy();
       applyUpdateProgressBar();
@@ -6914,7 +7064,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.34 (PadCTS v1.3.15 parity): updates the progress caption's contentDescription only when
+   * v0.1.35 (PadCTS v1.3.15 parity): updates the progress caption's contentDescription only when
    * the TalkBack announcement bucket changes (10% steps with a known total, 1 MB steps without
    * one — {@link UpdateProgress#announceBucket}) or when {@code force} is true (retry / cancel).
    * The polite live region then reads progress at most ~11 times per download instead of every
@@ -6933,7 +7083,7 @@ public final class MainActivity extends Activity {
     v.setContentDescription(shown.isEmpty() ? null : shown);
   }
 
-  /** v0.1.34: forces the busy row's live-region description to its current text (retry / cancel). */
+  /** v0.1.35: forces the busy row's live-region description to its current text (retry / cancel). */
   private void announceUpdateBusy() {
     final TextView v = updateBusyView;
     if (v == null) return;
@@ -6941,7 +7091,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.34: updates the UPDATE card's horizontal progress bar in place from UpdateCenter's
+   * v0.1.35: updates the UPDATE card's horizontal progress bar in place from UpdateCenter's
    * snapshot — determinate 0..100, indeterminate while the total is unknown, GONE when idle or
    * canceling (UpdateProgress.barState). No-op when the card is not showing the bar.
    */
@@ -6981,7 +7131,7 @@ public final class MainActivity extends Activity {
     }
     updateBusyText = UpdateHistory.cancelLine();
     if (updateBusyView != null) updateBusyView.setText(updateBusyText);
-    // v0.1.34: canceling is announced at once (forced) even though the percentage is frozen.
+    // v0.1.35: canceling is announced at once (forced) even though the percentage is frozen.
     announceUpdateBusy();
     render();
   }
@@ -6989,7 +7139,7 @@ public final class MainActivity extends Activity {
   private void handleUpdateDownloadResult(
       boolean ok, String fileName, String sha, String reasonKey, String detail) {
     if (!alive()) return;
-    // v0.1.34: idle — drop the live-region descriptions (null) and start the next bucket fresh.
+    // v0.1.35: idle — drop the live-region descriptions (null) and start the next bucket fresh.
     updateAnnounceBucket = -1;
     if (updateProgressView != null) updateProgressView.setContentDescription(null);
     if (updateBusyView != null) updateBusyView.setContentDescription(null);

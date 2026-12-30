@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.34 — accordion open.*/help.* preference whitelist, pure Java.
+// PadRemote v0.1.35 — accordion open.*/help.* preference whitelist, pure Java.
 package dev.warage.padremote;
 
 import java.util.ArrayList;
@@ -17,7 +17,8 @@ import java.util.Map;
  * <ul>
  *   <li>{@link #KEYS} lists exactly the sections {@code Views.disclosure} renders today (6:
  *       pad_more · clip_more · key_more · key_letters · media_power · conn_more) plus the
- *       v0.1.31 collapsible check history ({@code update_history}), and
+ *       v0.1.31 collapsible check history ({@code update_history}) and the v0.1.35 collapsible
+ *       download history ({@code download_history}), and
  *       {@link #isKnownPref(String)} accepts only {@code open.<key>} / {@code help.<key>} for one
  *       of them;</li>
  *   <li>{@link #staleKeys(Map)} returns every stored key that starts with {@code open.} or
@@ -36,8 +37,10 @@ public final class AccordionPrefs {
 
   /** v0.1.31: the collapsible check-history section (ui prefs key {@code open.update_history}). */
   public static final String UPDATE_HISTORY = "update_history";
+  /** v0.1.35 (PadCTS v1.3.17 parity): the collapsible download-history section (ui prefs key {@code open.download_history}). */
+  public static final String DOWNLOAD_HISTORY = "download_history";
 
-  /** Every accordion section key rendered by MainActivity today (v0.1.31: 6 disclosures + history). */
+  /** Every accordion section key rendered by MainActivity today (v0.1.35: 6 disclosures + 2 histories). */
   public static final String[] KEYS = {
     "pad_more",
     "clip_more",
@@ -45,13 +48,14 @@ public final class AccordionPrefs {
     "key_letters",
     "media_power",
     "conn_more",
-    UPDATE_HISTORY
+    UPDATE_HISTORY,
+    DOWNLOAD_HISTORY
   };
 
   private static final List<String> KEY_LIST =
       Collections.unmodifiableList(java.util.Arrays.asList(KEYS));
 
-  /** All known section keys (unmodifiable, 7 entries). */
+  /** All known section keys (unmodifiable, 8 entries). */
   public static List<String> keys() {
     return KEY_LIST;
   }

@@ -45,7 +45,7 @@ public final class AppUpdater {
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
   /** User-Agent sent with every update request. */
-  public static final String USER_AGENT = "PadRemote/0.1.34";
+  public static final String USER_AGENT = "PadRemote/0.1.35";
   /**
    * v0.1.3: how many consecutive zero-length reads {@link #readHtmlTag} tolerates before it
    * gives up. An InputStream contract says a non-empty read blocks until at least one byte or
@@ -608,7 +608,7 @@ public final class AppUpdater {
    * v0.1.1: true when {@code f} itself is a symbolic link (checked without following it).
    * {@link java.nio.file.Files#isSymbolicLink} is available from Android API 26 (minSdk 28).
    *
-   * <p>v0.1.31 audit (PadCTS v1.3.12 · NextStop v0.1.34 · PayCal v0.5.8 parity): fail-closed —
+   * <p>v0.1.31 audit (PadCTS v1.3.12 · NextStop v0.1.35 · PayCal v0.5.8 parity): fail-closed —
    * when the check itself throws (SecurityException, InvalidPathException and the like) the path
    * is treated as a link, so {@code storeVerifiedApk} / {@code downloadAttempt} /
    * {@code cleanupStaleApks} / {@code deletePartFileQuietly} refuse it instead of letting it
@@ -1320,28 +1320,115 @@ public final class AppUpdater {
    * the file is about). A plain junk line with no hex run is still ignored (v0.0.8).
    */
   public static String parseSha256File(String content) {
-    if (content == null) return null;
+    ShaAsset a = parseSha256Asset(content);
+    return a.ok() ? a.digest : null;
+  }
+
+  /** v0.1.35 (SmoothOS v0.5.7 parity): failure token of a published .sha256 asset whose own content is damaged. */
+  public static final String SHA_ASSET = "sha-asset";
+  /** v0.1.35: cause codes of a damaged .sha256 asset — 65+ hex run, digest inside a file name / token, two
+   * different digests, an empty file, or any other bad line (format). */
+  public static final String ASSET_LEN65 = "len65", ASSET_NAME = "name", ASSET_TWO = "two",
+      ASSET_EMPTY = "empty", ASSET_FORMAT = "format";
+
+  /** v0.1.35: what {@link #parseSha256Asset(String)} found — the strict lower-case 64-hex digest and an empty
+   * cause when the asset is valid, otherwise an empty digest and one of the cause codes above. */
+  public static final class ShaAsset {
+    public final String digest;
+    public final String cause;
+
+    public ShaAsset(String digest, String cause) {
+      this.digest = digest == null ? "" : digest;
+      this.cause = cause == null ? "" : cause;
+    }
+
+    public boolean ok() {
+      return cause.isEmpty() && !digest.isEmpty();
+    }
+  }
+
+  private static final int CAUSE_LEN65 = 1, CAUSE_NAME = 2, CAUSE_TWO = 4, CAUSE_FORMAT = 8;
+
+  /**
+   * v0.1.35 (SmoothOS v0.5.7 parity): the same strict line parser as {@link #parseSha256File(String)}
+   * plus the reason a damaged asset was refused. The cause is chosen in a fixed order — a 65+-hex
+   * run (len65), a digest inside a file name or elsewhere in a line (name), two different valid
+   * digests on separate lines (two), an empty/blank file (empty), otherwise another bad line
+   * (format). A valid file ignores plain lines without any digest, exactly like before.
+   */
+  public static ShaAsset parseSha256Asset(String content) {
+    if (content == null) return new ShaAsset("", ASSET_EMPTY);
     String text = content;
     // v0.1.4: only a UTF-8 BOM at the very start of the file is tolerated (a file written by
     // Notepad / PowerShell can carry one, or a re-saved copy can carry it twice). A BOM anywhere
     // else — mid-line, or before a later line — is not a BOM and makes that line invalid.
     while (text.startsWith("\uFEFF")) text = text.substring(1);
     String found = null;
+    boolean any = false;
+    int[] causes = {0};
     for (String rawLine : text.split("\r?\n|\r", -1)) {
       // v0.1.4: trim only plain spaces and tabs. String.trim() also strips NUL, ESC and other
       // C0 controls, so a line holding a control character at either end was silently accepted.
       String line = trimAsciiSpaceTab(rawLine);
       if (line.isEmpty()) continue;
-      boolean[] poisoned = {false};
-      String hex = sha256LineDigest(line, poisoned);
-      if (poisoned[0]) return null;
+      any = true;
+      String hex = sha256LineDigest(line, causes);
       if (hex == null) continue;
       hex = hex.toLowerCase(Locale.ROOT);
       // v0.1.30: two different digests in one file is a contradiction — refuse the whole file.
-      if (found != null && !found.equals(hex)) return null;
+      if (found != null && !found.equals(hex)) {
+        causes[0] |= CAUSE_TWO;
+        continue;
+      }
       found = hex;
     }
-    return found;
+    if (!any) return new ShaAsset("", ASSET_EMPTY);
+    if (causes[0] == 0 && found != null) return new ShaAsset(found, "");
+    int c = causes[0];
+    String cause =
+        (c & CAUSE_LEN65) != 0
+            ? ASSET_LEN65
+            : (c & CAUSE_NAME) != 0
+                ? ASSET_NAME
+                : (c & CAUSE_TWO) != 0 ? ASSET_TWO : ASSET_FORMAT;
+    return new ShaAsset("", cause);
+  }
+
+  /** v0.1.35: true when 64 consecutive ASCII hex characters start at the beginning of {@code s}. */
+  private static boolean startsWithSha256Hex64(String s) {
+    if (s == null || s.length() < 64) return false;
+    for (int i = 0; i < 64; i++) {
+      char c = s.charAt(i);
+      boolean hex =
+          (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+      if (!hex) return false;
+    }
+    return true;
+  }
+
+  /** v0.1.35: true when at least {@code min} consecutive ASCII hex characters appear in {@code s}. */
+  private static boolean hasHexRun(String s, int min) {
+    if (s == null || s.length() < min) return false;
+    int run = 0;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      boolean hex =
+          (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+      run = hex ? run + 1 : 0;
+      if (run >= min) return true;
+    }
+    return false;
+  }
+
+  /** v0.1.35: records why one line with a 64-hex run was not an accepted sha256sum line. */
+  private static void noteBadLine(String text, int[] causes) {
+    if (hasHexRun(text, 65)) {
+      causes[0] |= CAUSE_LEN65;
+    } else if (startsWithSha256Hex64(text)) {
+      causes[0] |= CAUSE_FORMAT;
+    } else {
+      causes[0] |= CAUSE_NAME;
+    }
   }
 
   private static String trimAsciiSpaceTab(String s) {
@@ -1376,16 +1463,16 @@ public final class AppUpdater {
    * run (65-hex, URL/JSON/token embedding, a second hex run in the filename, a control/separator
    * character beside a hash) — the caller then rejects the whole file.
    */
-  private static String sha256LineDigest(String line, boolean[] poisoned) {
+  private static String sha256LineDigest(String line, int[] causes) {
     if (hasControlOrSeparator(line)) {
-      if (containsSha256HexRun(line)) poisoned[0] = true;
+      if (containsSha256HexRun(line)) noteBadLine(line, causes);
       return null;
     }
     Matcher m = SHA256SUM_LINE.matcher(line);
     if (m.matches()) {
       // v0.1.30: a second 64-hex run inside the file name part rejects the line (and the file).
       if (m.group(2) != null && containsSha256HexRun(m.group(2))) {
-        poisoned[0] = true;
+        noteBadLine(m.group(2), causes);
         return null;
       }
       return m.group(1);
@@ -1393,7 +1480,7 @@ public final class AppUpdater {
     m = SHA256_BSD_LINE.matcher(line);
     if (m.matches()) {
       if (m.group(1) != null && containsSha256HexRun(m.group(1))) {
-        poisoned[0] = true;
+        noteBadLine(m.group(1), causes);
         return null;
       }
       return m.group(2);
@@ -1401,7 +1488,7 @@ public final class AppUpdater {
     m = SHA256_PREFIX_LINE.matcher(line);
     if (m.matches()) return m.group(1);
     // No accepted format: any 64-hex run anywhere in this line poisons the whole file.
-    if (containsSha256HexRun(line)) poisoned[0] = true;
+    if (containsSha256HexRun(line)) noteBadLine(line, causes);
     return null;
   }
 
@@ -3403,6 +3490,40 @@ public final class AppUpdater {
     return s.substring(0, 8) + "\u2026" + s.substring(s.length() - 6);
   }
 
+  /**
+   * v0.1.35 (PayCal v0.6.1 · PadCTS v1.3.17 · SmoothOS v0.5.7 parity): the short front form of a
+   * pending APK's SHA-256 for the waiting-file summary — the first 12 hex digits plus one
+   * ellipsis ({@code 3cc2ed182c86…}). Text of 16 characters or fewer is returned trimmed; null
+   * and empty return "". Callers pass an already validated 64-hex digest.
+   */
+  public static String shortSha(String sha) {
+    if (sha == null) return "";
+    String s = sha.trim();
+    if (s.length() <= 16) return s;
+    return s.substring(0, 12) + "\u2026";
+  }
+
+  /**
+   * v0.1.35 (PayCal v0.6.1 · PadCTS v1.3.17 · PadFont v1.3.15 parity): [파일 지우기] for the waiting
+   * update file. A symbolic link is deleted as the link only (its target is never followed), a
+   * regular file is deleted, and a real directory or special entry is left untouched (false). A
+   * missing file or an unsafe name counts as gone (true) — only the pending preference needs
+   * clearing. A symbolic-linked directory is never touched. Never throws.
+   */
+  public static boolean deletePendingUpdateFile(File dir, String name) {
+    if (dir == null || isSymlink(dir)) return false;
+    if (!isSafeApkName(name)) return true;
+    File f = new File(dir, name);
+    try {
+      if (isSymlink(f)) return f.delete();
+      if (isRegularNoFollow(f)) return f.delete();
+      if (f.exists()) return false; // a real directory or special file is never removed
+      return true;
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
   /** Lowercase hex SHA-256 of the given bytes. */
   public static String sha256Hex(byte[] data) {
     try {
@@ -4403,7 +4524,7 @@ public final class AppUpdater {
   /**
    * v0.1.10: download progress text for the update card — {@code "42% · 0.4 / 1.0 MB"} when the
    * total is known, or an indeterminate fallback when Content-Length is unknown.
-   * v0.1.34 (SmoothOS v0.5.6 · PadGuard v0.3.8 parity): without a Content-Length (a chunked
+   * v0.1.35 (SmoothOS v0.5.6 · PadGuard v0.3.8 parity): without a Content-Length (a chunked
    * response) the fallback is the decimal received size — {@code "0 B"}, {@code "621 KB"},
    * {@code "1.5 MB"} ({@link UpdateProgress#size(long)}) — never a made-up percentage.
    * The percentage is clamped to 0..100 and never exceeds the declared total.
@@ -4414,7 +4535,10 @@ public final class AppUpdater {
       long t = Math.max(1L, total);
       long clamped = Math.min(d, t);
       int pct = progressPercent(clamped, t);
-      return pct + "% · " + megabytes(clamped) + " / " + megabytes(t) + " MB";
+      // v0.1.35 (PadCTS v1.3.17 · SmoothOS v0.5.7 parity): with a known total the received and
+      // total sizes are shown in the same decimal units as the chunked case (B / KB / MB / GB):
+      // 45% · 621 KB / 1.4 MB — never 0.0/0.6 MB rounding and never binary-prefix units.
+      return pct + "% \u00b7 " + UpdateProgress.size(clamped) + " / " + UpdateProgress.size(t);
     }
     return UpdateProgress.size(d);
   }
@@ -4848,7 +4972,7 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.34 (SmoothOS v0.5.5 parity): the same commit check, and when {@code actualShaOut} is a
+   * v0.1.35 (SmoothOS v0.5.5 parity): the same commit check, and when {@code actualShaOut} is a
    * non-empty array its first slot receives the hex SHA-256 actually computed from the .part
    * file (before a mismatched .part is deleted) — so the failed-download detail can show a short
    * expected / actual SHA prefix line. {@code null} keeps the v0.1.10 behaviour.

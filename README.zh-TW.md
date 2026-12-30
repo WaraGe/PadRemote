@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 最新版本：**v0.1.34**（`versionCode 44`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.34.apk`、`PadRemote-0.1.34.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.1.35**（`versionCode 45`）· 套件 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下載：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.35.apk`、`PadRemote-0.1.35.apk.sha256`、`PadRemote-pc-server.zip`
 - 簽署憑證指紋（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，僅 v3）
-- v0.1.34 變更：**下載記錄標題下方一行統計（`最近 3 次中成功 1 次（33%）· 平均 189 ms`）· 長按失敗/取消的下載記錄列立即複製遮罩權杖的詳情正文（48 dp · TalkBack「長按複製詳情」· 誠實成功/空內容/失敗提示）· 校驗和不匹配與 API 摘要不匹配標籤分離（`SHA 期望 … · 實際 …` 對比 `API 摘要 … · 校驗檔 …` · `API 摘要不匹配`）· 沒有 Content-Length 的分段下載顯示收到的十進位 `KB`/`MB` 大小 · `wholeElapsed` 只接受純整數字面量（拒絕 `1e3`）· `announceBucket` 溢位保護** · 交叉修補（診斷報告 `下載統計` 列 · 真實 GitHub 302 `Location` 通過 · 手風琴標題維持 48/56 dp 整列點按） · 深度審計 — [CHANGELOG.md](CHANGELOG.md) · 保留 6 位配對代碼輸入 · 同一 v3-only 簽章金鑰
+- v0.1.35 變更：**已下載更新檔案摘要（檔名 · 十進位大小 · SHA-256 前 12 位）與 [刪除檔案]（符號連結只刪連結本身 · 下載中拒絕）· 點按成功的下載記錄可開啟成功詳情對話框（[複製] · [關閉] · [刪除檔案]）· `.sha256` 校驗檔自身損壞原因細分（`65 位十六進位` · `檔名中的摘要` · `兩個不同摘要` · `空檔案` · `格式錯誤` — `校驗檔損壞` 標籤）· 已知大小的下載進度也顯示十進位 `已接收 / 全部`（`45% · 621 KB / 1.4 MB`）· 阻擋空時間的下載列 · 下載記錄 全部/成功/失敗 篩選標籤（統計與平均耗時依篩選重算，3 筆以上摺疊/展開，診斷分享標題 `最近下載摘要`）· 深度稽核（PWA 清除網址列中的 `#token=` 片段 · 待安裝 APK 中繼資料/簽章/安裝的 NOFOLLOW 符號連結檢查）** · 4 個權限 · 原 v3-only 簽章金鑰 · 純白/黑純色背景 · 實際 GitHub 302 `Location` 通過 · 6 位配對碼 — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 在 Safari 開啟 QR/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 加入主畫面**。
 
 ### 3) Android（OPD2515 等）
-安裝 `PadRemote-0.1.34.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
+安裝 `PadRemote-0.1.35.apk` → **連線 · 設定 → PC 連線**：整段貼上配對 URL，或輸入 IP · 連接埠 · 代碼 → **連線**。
 
 ### 1. 觸控板
 <div align="left">
@@ -106,7 +106,7 @@
 |---|---|---|
 | Windows PC 伺服器 | `pc-server/` | 僅使用 Python 3.9+ 標準函式庫（零第三方套件）。透過 Win32 `ctypes` 實際控制滑鼠移動/點擊/捲動、鍵盤、音量與媒體鍵、剪貼簿讀寫、開啟 URL、螢幕鎖定/關閉/睡眠/重新啟動/關機。在主控台與設定頁面顯示 QR 碼與區網 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一鍵啟動。 |
 | iPhone 網頁應用程式（PWA） | `pc-server/web/` | 直接由 PC 伺服器提供。含 `manifest.webmanifest`、iOS 加入主畫面、三個分頁（觸控板 · 媒體/傳送 · 連線/設定）、純中性淺色/深色。 |
-| Android 平板應用程式 | `src/` → `PadRemote-0.1.34.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
+| Android 平板應用程式 | `src/` → `PadRemote-0.1.35.apk` | PadFont/PadCTS v1.2.2+ 液態玻璃框架（三分頁浮動底座、5 種應用程式圖示、應用程式內更新）。 |
 
 ## PC 伺服器 API（皆需 `X-PadRemote-Token` 標頭）
 

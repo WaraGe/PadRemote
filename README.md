@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 최신 버전: **v0.1.34** (`versionCode 44`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.34.apk`, `PadRemote-0.1.34.apk.sha256`, `PadRemote-pc-server.zip`
+- 최신 버전: **v0.1.35** (`versionCode 45`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.35.apk`, `PadRemote-0.1.35.apk.sha256`, `PadRemote-pc-server.zip`
 - 서명 지문 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- v0.1.34 변경점: **다운로드 기록 제목 아래 통계 한 줄(`최근 3건 중 성공 1건 (33%) · 평균 189 ms`) · 실패·취소 다운로드 행 길게 눌러 토큰 가린 상세 본문 바로 복사(48 dp · TalkBack `길게 눌러 상세를 복사합니다` · 성공/빈값/실패 토스트) · 체크섬 불일치와 API 다이제스트 불일치 라벨 분리(`SHA 기대 … · 실제 …` vs `API 다이제스트 … · 체크섬 …` · `API 다이제스트 불일치`) · Content-Length 없는 chunked 다운로드는 십진 `KB`/`MB`로 받은 크기 표시 · `wholeElapsed` 정수 리터럴 검증(`1e3` 거부) · `announceBucket` 오버플로 가드** · 교차 패치(진단 보고서 `다운로드 통계` 줄 · 실제 GitHub 302 `Location` 통과 · 아코디언 헤더 48/56 dp 터치 유지) · 심층 감사 — [CHANGELOG.md](CHANGELOG.md) · 6자리 페어링 코드 입력 유지 · 기존 서명키(v3-only) 유지
+- v0.1.35 변경점: **받아 둔 업데이트 파일 요약(이름 · 십진 크기 · SHA-256 앞 12자)과 [파일 지우기](심볼릭 링크는 링크만 삭제 · 다운로드 중 거부) · 성공 다운로드 기록을 탭하면 성공 상세 다이얼로그([복사] · [닫기] · [파일 지우기]) · `.sha256` 체크섬 자산 자체 손상 세분화(`65자 해시` · `파일명 속 해시` · `서로 다른 해시 2개` · `빈 파일` · `형식 오류` — `체크섬 파일 손상` 라벨) · 크기를 아는 다운로드 진행도 십진 `수신 / 전체`(`45% · 621 KB / 1.4 MB`) · 빈 시각 다운로드 줄 차단 · 다운로드 기록 전체/성공/실패 필터 칩(통계·평균 소요를 필터별 재계산, 3건 이상 접기/펼치기, 진단 공유 머리말 `최근 받기 요약`) · 심층 감사(PWA `#token=` 조각 주소창 정리 · 대기 APK 메타·서명·설치의 심볼릭 링크 NOFOLLOW)** · 4개 권한 · 기존 서명키 v3-only · 순수 화이트/블랙 단색 배경 · 실제 GitHub 302 `Location` 통과 · 6자리 페어링 코드 — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -34,7 +34,7 @@
 Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 화면에 추가**.
 
 ### 3) Android (OPD2515 등)
-`PadRemote-0.1.34.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
+`PadRemote-0.1.35.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
 
 ## 주요 기능
 
@@ -75,7 +75,7 @@ PC 프로필과 단축키, 트랙패드 설정은 JSON으로 백업해 Android�
 |---|---|---|
 | Windows PC 서버 | `pc-server/` | Python 3.9+ 표준 라이브러리만 사용(서드파티 패키지 0). Win32 `ctypes`로 실제 마우스 이동/클릭/스크롤, 키보드, 볼륨·미디어 키, 클립보드 읽기/쓰기, URL 열기, 화면 잠금/끄기/절전/재시작/종료. 콘솔과 설정 페이지에 QR 코드·LAN IP 표시. `start-windows.bat` / `setup-windows.ps1` 원클릭 실행. |
 | iPhone 웹 앱 (PWA) | `pc-server/web/` | PC 서버가 그대로 서빙. `manifest.webmanifest`, 홈 화면 추가(iOS), 트랙패드·미디어·전송·설정 3탭, 순수 뉴트럴 라이트/다크. |
-| Android 태블릿 앱 | `src/` → `PadRemote-0.1.34.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
+| Android 태블릿 앱 | `src/` → `PadRemote-0.1.35.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
 
 ## PC 서버 API (모두 `X-PadRemote-Token` 헤더 필요)
 

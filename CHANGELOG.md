@@ -2,6 +2,63 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.35) — 대기 APK 요약·[파일 지우기]·성공 상세 · .sha256 자산 손상 세분화 · 크기 아는 진행 십진 수신/전체 · 빈 시각 줄 차단 · 다운로드 필터/접기/공유 요약 · 심층 감사 (45번째 릴리스)
+
+**받아 둔 업데이트 파일 요약(`받아 둔 업데이트 파일 · PadRemote-0.1.35.apk · 1.01 MB · SHA-256 cbe9903d5265…`)과 `[파일 지우기]`(다운로드 중 거부 · 심볼릭 링크는 링크만 삭제), 성공 다운로드 기록을 탭하면 여는 성공 상세 다이얼로그(`[복사]` · `[닫기]` · `[파일 지우기]`)가 붙는 릴리스입니다.** `.sha256` 체크섬 자산 자체가 손상되면 원인을 `len65` · `name` · `two` · `empty` · `format`으로 나눠 `체크섬 파일 손상 · 원인: 65자 해시`로 보여 주고, 크기를 아는 다운로드 진행도 십진 `수신 / 전체`(`45% · 621 KB / 1.4 MB`)로 표시합니다. 빈 시각 다운로드 줄은 숨기고, 다운로드 기록에 전체/성공/실패 필터 칩(통계·평균 재계산)·3건 이상 접기/펼치기·진단 공유 머리말 `최근 받기 요약`을 더했습니다. 4개 권한 · 기존 서명키(v3-only) · `/api/*` 계약 · 순수 `#FFFFFF`/`#000000` 단색 배경 · 불투명 알약 없는 반투명 크리스탈 유리 하단바 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.
+
+- 기준: `v0.1.34` (`1c66969` / 문서 `7edd4ac`, `versionCode 44`, JVM 10,022체크 · Python 419테스트) 위에 그대로 덮어쓰기 업데이트됩니다.
+- 버전: `versionName="0.1.35"` · `versionCode="45"` (versionCode 45) · `RemoteProtocol.VERSION 0.1.35` · User-Agent `PadRemote/0.1.35`
+- 서명: 기존 `/workspace/padremote-keystore/padremote-release.jks` (RSA 2048, v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`)
+- 권한: 정확히 4개(`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) — 추가 0, `CAMERA` 없음
+- APK: `PadRemote-0.1.35.apk` · 1012044 bytes (1012.04 KB = 1.01 MB) · SHA-256 `cbe9903d5265e65bba52048a2ba5871eafe66058e3834cefc8064bc194afc1cf`
+- PC 서버 zip: `PadRemote-pc-server.zip` · 235319 bytes (235.32 KB = 0.24 MB) · SHA-256 `8df1ace93be76697cb7c7325b0d479f7c6795f0217c5f2b5ae93987bce5b1613`
+- 릴리스: https://github.com/WaraGe/PadRemote/releases/tag/v0.1.35
+
+### 1) 대기 APK 요약 · `[파일 지우기]` · 성공 기록 상세 다이얼로그 (`DownloadHistory.pendingSummary` · `UpdateCenter.deletePendingApk` · `AppUpdater.deletePendingUpdateFile` · `MainActivity`)
+
+- `DownloadHistory.pendingSummary`가 `받아 둔 업데이트 파일 · PadRemote-0.1.35.apk · 1.01 MB · SHA-256 cbe9903d5265…` 요약 한 줄을 만들고(십진 크기 `AppUpdater.formatBytes`, SHA 앞 12자 `AppUpdater.shortSha`), UPDATE 카드 대기 블록에 요약 캡션과 `[파일 지우기]` 버튼(`update_dl_delete_btn` · `update_dl_delete_a11y`, 다운로드·확인 중 비활성)을 둡니다.
+- 대기 APK가 있는 동안 성공 기록 행이 48 dp 터치 행(`detailOpenable(rec, hasPendingApk)` · `rowA11y`)이 되어 탭하면 `다운로드 성공 상세`(`update_dl_detail_title_ok`)를 엽니다: 시각 · 소요 ms · 결과 · 성공 · 파일 · `SHA-256 검증까지 끝난 업데이트 파일이에요.` · 대기 요약. 버튼은 `[복사]` · `[닫기]` · `[파일 지우기]` 세로 3버튼(`showGlassDialog` 9인자, alwaysColumn), 길게 누르면 같은 본문을 복사합니다(`copyDownloadDetail`).
+- 실패·취소 상세에도 대기 파일이 남아 있으면 `detailMessage(rec, time, pendingName, pendingSizeBytes, pendingSha)`가 같은 요약 블록을 붙입니다.
+- `UpdateCenter.deletePendingApk`는 `CANCEL_LOCK` 안에서 `DOWNLOAD.isBusy()`를 확인해 다운로드 중이면 거부(`update_dl_delete_busy_toast`), `AppUpdater.deletePendingUpdateFile`은 심볼릭 링크는 링크만 지우고(NOFOLLOW) 실제 디렉터리·특수 파일은 보존합니다. 삭제 뒤 pending/SHA pref 정리, 오래된 `PadRemote-*` 정리, 정직한 토스트(`update_dl_deleted_toast`/`update_dl_delete_failed_toast`)와 재렌더를 합니다.
+
+### 2) `.sha256` 자산 자체 손상 원인 세분화 (`AppUpdater.parseSha256Asset` · `UpdateCenter` · `DownloadHistory`)
+
+- `AppUpdater.ShaAsset` · `parseSha256Asset`이 기존 엄격 줄 파서를 유지한 채 손상 원인을 `len65` · `name` · `two` · `empty` · `format`으로 돌려줍니다(`parseSha256File`은 이 결과의 digest만 반환). 200으로 받아 온 `.sha256` 내용이 손상됐으면 `UpdateCenter.downloadAndVerify`가 `reasonKey=update_sha_failed`, `detail=sha-asset:<cause>`로 중단합니다(API digest만으로 조용히 넘어가지 않음).
+- `DownloadHistory.shaAssetCause` · `shaAssetSummaryLine`이 `체크섬 파일 손상`(`update_dl_reason_sha_asset`) 라벨·제목·`체크섬 파일 손상 · 원인: 65자 해시`(`update_dl_detail_sha_asset`, `update_dl_sha_asset_*` 5키)·다음 행동 `update_dl_next_sha_asset`을 만들고 `[다시 다운로드]` 대상(`retryable`)을 유지합니다. 기존 `SHA-256 불일치`(`update_dl_detail_sha`)·`API 다이제스트 불일치`(`shaApiSummaryLine` · `update_dl_detail_sha_api` · `digest-disagree`) 라벨은 그대로입니다.
+
+### 3) 크기 아는 진행 십진 수신/전체 · 빈 시각 줄 차단 · 3건 이상 접기 (`AppUpdater.progressText` · `DownloadHistory` · `AccordionPrefs`)
+
+- `AppUpdater.progressText(done, total)`의 총량을 아는 분기가 `UpdateProgress.size`로 `50% · 500 KB / 1.0 MB`, `100% · 1.0 MB / 1.0 MB`처럼 십진 `수신 / 전체`를 병기합니다(chunked 분기는 기존 `0 B`·`621 KB`·`1.5 MB` 유지).
+- `DownloadHistory.line`은 시각이 비어 있으면 `""`를 돌려줘 `· 275 ms`로 시작하는 깨진 줄을 막고, `detailA11y` · `detailRowA11y` · `rowA11y`도 빈 줄의 접근성 문구를 내지 않습니다. `wholeElapsed` 정수 리터럴 검증(=`1e3`·`1.9` 거부)은 유지합니다.
+- `DownloadHistory.MIN_COLLAPSE_RECORDS = 3` · `collapsible` · `visibleRecords` · `toggleLabel` · `toggleA11y`; 열림 상태는 ui prefs `open.download_history`(`AccordionPrefs.DOWNLOAD_HISTORY`, whitelist 8키)에 보관합니다.
+
+### 4) 다운로드 기록 필터 칩 · 진단 공유 머리말 `최근 받기 요약` (`DownloadHistory` · `UpdateCenter` · `UpdateHistory` · `MainActivity`)
+
+- 다운로드 기록에 `전체 N · 성공 N · 실패 N` 필터 칩(`DownloadHistory.filter` · `filterChipLabel` · `countFor`, 실패는 취소 포함)을 두고 `update` prefs `download_history_filter`에 보관합니다. 선택 필터의 기록만으로 통계 한 줄(`DownloadHistory.statsLine`)을 다시 계산하고 빈 필터에는 `성공한 다운로드 기록이 없어요.`/`실패한 다운로드 기록이 없어요.`를 보여 주며 `[기록 비우기]`는 필터·접기 상태도 함께 지웁니다.
+- `UpdateHistory.diagShareBody(version, report, filter, records, downloadFilter, downloadRecords)`가 머리말 끝에 `최근 받기 요약: 최근 3건 중 성공 1건 (33%) · 평균 189 ms`(`DownloadHistory.shareSummaryLine` · `update_dl_share_summary`)를 붙입니다(4인자 오버로드는 그대로 위임).
+
+### 5) 교차 패치 · 유지 규칙
+
+- 유지: 아코디언 헤더 전체 48/56 dp 터치(셰브런 비클릭 · 원래 `?` 토글 없음), 순수 `#FFFFFF`/`#000000` 단색 배경·0% 그라데이션, 숫자·포트 직접 편집·범위 밖 차단(`NumberRules`), 십진 `KB`/`MB`/`GB` 표기만, 불투명 알약 없는 반투명 크리스탈 유리 하단바, `DownloadHistory.detailRowA11y` · `detailMessage` · `update_dl_retry_btn` · `startRedownload` · `commitVerifiedPart` · `finishedAtMs` · `showGlassDialog` · `DOWNLOAD_HISTORY_LOCK` · `CANCEL_LOCK` · `Bearer ***` · `MinHeightRow` · `ACCESSIBILITY_LIVE_REGION_POLITE` · `announceBucket` · `tapCaption` 롱프레스 · `update_dl_copy_empty` · `update_dl_longpress_a11y` · `update_diag_dl_stats`, 실제 GitHub 302 `Location`(~950자) 통과.
+- Lang 22키 추가(6개 언어): `update_dl_pending_file`, `update_dl_delete_btn`, `update_dl_delete_a11y`, `update_dl_delete_busy_toast`, `update_dl_deleted_toast`, `update_dl_delete_failed_toast`, `update_dl_detail_title_ok`, `update_dl_detail_file_label`, `update_dl_detail_ok_body`, `update_dl_open_pending_a11y`, `update_dl_reason_sha_asset`, `update_dl_detail_sha_asset`, `update_dl_next_sha_asset`, `update_dl_sha_asset_len65`, `update_dl_sha_asset_two`, `update_dl_sha_asset_name`, `update_dl_sha_asset_format`, `update_dl_sha_asset_empty`, `update_dl_filter_empty_ok`, `update_dl_filter_empty_fail`, `update_dl_toggle_a11y`, `update_dl_share_summary`.
+
+### 6) 심층 감사 — 발견·수정
+
+1. **빈 시각 다운로드 줄** (`DownloadHistory.line`): 시각이 비면 `· 275 ms`로 시작하는 깨진 줄 + 고아 접근성 힌트 → 빈 시각이면 `line`/`detailA11y`/`detailRowA11y`/`rowA11y`가 `""`, 카드·진단 보고서는 줄을 건너뜀(`releaseV0135Invariants`).
+2. **PWA `#token=` 조각 주소창 정리** (`pc-server/web/app.js`): `parsePairingLink`는 받지만 `takeTokenFromUrl`은 `?token=`만 읽고 지워 `#token=` 링크의 토큰이 저장되지 않고 주소창·방문 기록에 남던 문제 → `location.hash`의 `#token=`도 읽어 저장·코드 라우팅 후 `window.history.replaceState(null, "", location.pathname)`으로 삭제, 쓸 수 없는 조각 토큰도 삭제(`V0135PwaFragmentTokenTests`).
+3. **대기 APK 심볼릭 링크 NOFOLLOW** (`UpdateCenter.pendingMeta` · `pendingSignerFingerprint` · `signerState` · `launchInstall`): `f.isFile()`가 링크를 따라가 대상의 크기·패키지 정보·서명을 읽거나 설치 화면에 넘길 수 있던 경로 → `isSymlink` + `isRegularNoFollow` fail-closed, `pendingSizeBytes`/`deletePendingUpdateFile`도 링크 대상 미추적.
+4. **성공 다운로드 상세·대기 파일 삭제 부재** → `detailOpenable(rec, hasPendingApk)` · 성공 상세 `[복사]`/`[닫기]`/`[파일 지우기]` · 카드 `[파일 지우기]`, 다운로드 중 거부.
+5. **손상된 `.sha256` 자산 무시** → `parseSha256Asset` 원인 5종과 `sha-asset:<cause>` 중단 경로, 기존 엄격 파서 회귀 유지.
+6. **필터·접기 상태 정리** → `clearDownloadHistory`가 필터 pref를 함께 지우고, 접을 수 없게 되면 `open.download_history` 정리.
+7. **PC 서버(Python) 점검** — `/api/*` 가드 · `AuthThrottle` · `PairingCodes` · `config.json` NOFOLLOW 원자 쓰기 · 요청 프레이밍 · `/setup` Host 가드 · 로그 경로 정리는 회귀 없음(신규 결함 없음).
+
+### 7) 버전·문서·검증
+
+- `RemoteProtocol.VERSION 0.1.35`, `AppUpdater.USER_AGENT PadRemote/0.1.35`, manifest `versionCode 45`/`versionName 0.1.35`, `padremote_core.py VERSION 0.1.35`, `sw.js` 캐시 `padremote-v0.1.35`, `APP_VERSION 0.1.35`. 권한 4개·기존 서명키(v3-only) 유지.
+- 6개 언어 README · `pc-server/README.md`(`## v0.1.35 additions`) · `docs/releases/v0.1.35.md` · 이 항목 갱신.
+- 테스트: JVM 전체 통과(신규 `releaseV0135Invariants`) + Python 전체 통과(`V0135ReleaseDocsTests` · `V0135PwaFragmentTokenTests`). `apksigner verify`: v3-only(인증서 SHA-256 `f6f996…19d2`), `zipalign -c 4` OK, `aapt dump badging`: versionCode 45 / versionName 0.1.35 / 권한 4개(`CAMERA` 없음).
+- 라이브 `AppUpdater`(실제 GitHub): `fetchLatest()` ok=true · tag `v0.1.35` · 실제 GitHub 302 `Location` 통과 · 1,012,044 B 다운로드·SHA 일치 · `commitVerifiedPart` actualShaMatches=true · `sha-asset` 원인·`pendingSummary`·십진 수신/전체·빈 시각 줄 확인 · 공개 URL 다운로드 200·1,012,044 B·SHA 일치·`sha256sum -c` OK(APK·ZIP) · `releases/latest` → `v0.1.35`.
+
 ## 변경점 (v0.1.34) — 다운로드 통계 한 줄 · 실패·취소 행 길게 눌러 복사 · API 다이제스트 불일치 라벨 · chunked 십진 KB/MB 진행률 · 엄격 wholeElapsed · 심층 감사 (44번째 릴리스)
 
 **다운로드 기록 제목 아래에 `최근 3건 중 성공 1건 (33%) · 평균 189 ms` 통계 한 줄이 붙고(진단 보고서에도 `다운로드 통계:` 줄), 실패·취소 다운로드 행을 길게 눌러(48 dp · TalkBack `길게 눌러 상세를 복사합니다`) 토큰을 가린 상세 본문을 바로 복사(성공/빈값/실패 토스트)하는 릴리스입니다.** 체크섬 불일치(`SHA-256 불일치`, `SHA 기대 … · 실제 …`)와 API 다이제스트 vs `.sha256` 불일치(`API 다이제스트 불일치`, `API 다이제스트 … · 체크섬 …`)를 별도 라벨로 나누고, `Content-Length` 없는 chunked 다운로드는 가짜 `0%` 대신 받은 크기를 십진 `KB`/`MB`(`UpdateProgress.size`)로 표시합니다. `DownloadHistory.wholeElapsed`는 순수 정수 리터럴만 허용(`1e3`·`1.9` 거부, 확인 기록 `ms` 경로에도 적용)하고 `UpdateProgress.announceBucket`은 오버플로 가드(0..10 / 0..64)를 유지합니다. 4개 권한 · 기존 서명키(v3-only) · `/api/*` 계약 · 순수 `#FFFFFF`/`#000000` 단색 배경 · 불투명 알약 없는 반투명 크리스탈 유리 하단바는 그대로입니다.

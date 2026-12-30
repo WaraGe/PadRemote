@@ -46,11 +46,15 @@
  * of a failed/canceled download row, digest-disagree vs sha256 mismatch labels, chunked decimal
  * KB/MB progress size, strict wholeElapsed integer check, bucket overflow guard; PWA assets
  * unchanged).
+ * v0.1.35: cache bumped for the server 0.1.35 build (waiting APK summary + [파일 지우기] +
+ * success detail dialog, .sha256 asset damage cause labels, known-size decimal received/total
+ * progress, empty-time download line block, download filters/collapse/share summary, PWA strips
+ * a #token= fragment pairing link from the address bar).
  * v0.1.30: cache bumped for the server 0.1.30 build (unified diagnostics share template
  * subject/header + 공유 앱이 없어 복사했습니다, symlink-safe .part cleanup, pending-prefs guard,
  * pre-worker download cancel, PWA strips the pairing token/code from the URL via window.history).
  */
-const CACHE = "padremote-v0.1.34";
+const CACHE = "padremote-v0.1.35";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

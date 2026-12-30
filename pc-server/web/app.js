@@ -7,7 +7,7 @@
 
   var LS = "padremote.";
   // v0.1.1: PWA build version shown in the copied connection diagnostics (ships with the PC server zip).
-  var APP_VERSION = "0.1.34";
+  var APP_VERSION = "0.1.35";
   // v0.1.23: length of the short one-time pairing code shown on the PC-only /setup page.
   var PAIR_CODE_LEN = 6;
   var $ = function (id) { return document.getElementById(id); };
@@ -198,8 +198,18 @@
     try {
       var params = new URLSearchParams(location.search);
       var t = params.get("token");
+      // v0.1.35 audit: a pairing link can carry the token in the fragment too (#token=…).
+      // parsePairingLink already accepts that form, so a direct browser open takes the token
+      // the same way and strips it from the address bar / browser history.
+      var hashText = location.hash ? String(location.hash) : "";
+      var hashToken = hashText.indexOf("#token=") === 0;
+      if (!t && hashToken) {
+        var frag = hashText.slice(7);
+        try { t = decodeURIComponent(frag); } catch (e) { t = frag; }
+      }
       var lh = location.hostname || "";
       var lp = Number(location.port) || 8765;
+      var cleanUrl = false;
       if (t && isPairCode(t)) {
         // v0.1.23: a 6-digit code in the URL is a one-time pairing code, not a pairing token —
         // route it to the code field (boot() exchanges it at POST /api/pair) and never save it
@@ -207,12 +217,7 @@
         if (lh) { conn.host = lh; conn.port = lp; }
         var pairField = $("pairCodeInput");
         if (pairField) pairField.value = cleanPairCode(t);
-        // v0.1.30 audit: the local clipboard-history array shadows the global `history` object in
-        // this scope, so `history.replaceState` threw (swallowed below) and the secret token/code
-        // stayed in the address bar and browser history. Use window.history explicitly.
-        if (window.history && typeof window.history.replaceState === "function") {
-          window.history.replaceState(null, "", location.pathname);
-        }
+        cleanUrl = true;
       } else if (t) {
         conn.token = t.trim();
         // The PWA is served by the PC itself: its origin is the PC address. Without this the
@@ -222,14 +227,22 @@
         conn.connected = true;
         conn.error = "";
         saveConn();
-        // v0.1.30 audit: window.history (not the shadowed clipboard-history array).
-        if (window.history && typeof window.history.replaceState === "function") {
-          window.history.replaceState(null, "", location.pathname);
+        cleanUrl = true;
+      } else {
+        if (!conn.host && lh) {
+          conn.host = lh;
+          conn.port = lp;
+          saveConn();
         }
-      } else if (!conn.host && lh) {
-        conn.host = lh;
-        conn.port = lp;
-        saveConn();
+        // v0.1.35 audit: a fragment token that is not a usable value is still stripped from
+        // the address bar instead of lingering in the URL / history.
+        if (hashToken) cleanUrl = true;
+      }
+      // v0.1.30 audit: the local clipboard-history array shadows the global `history` object in
+      // this scope, so `history.replaceState` threw (swallowed below) and the secret token/code
+      // stayed in the address bar and browser history. Use window.history explicitly.
+      if (cleanUrl && window.history && typeof window.history.replaceState === "function") {
+        window.history.replaceState(null, "", location.pathname);
       }
     } catch (e) {}
   })();
