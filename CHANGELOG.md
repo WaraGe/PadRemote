@@ -2,6 +2,39 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.39) — 확인 기록 실패 분류 필터 칩 · HTTP 5xx·오프라인/TLS 전용 다음 행동 · 지운 기록 1회 [되돌리기] · 요약 다이얼로그 boxCap 안전장치 · 심층 감사 (49번째 릴리스)
+
+**확인 기록에 실패 분류 필터 칩(HTTP 403 · HTTP 5xx · 시간 초과 · 오프라인 · 그 밖의 실패)이 생기고 `HTTP 5xx`·`오프라인`·`TLS` 실패에 전용 다음 행동이 붙는 릴리스입니다.** `[기록 비우기]` 직후 `[되돌리기]` 확인 창으로 한 번만 복원하고, 확인 기록 필터는 `update_history_filter`에 남아 재시작 뒤에도 유지됩니다(`[기록 비우기]` 시 `전체` 초기화). `[기록 요약]`·`[진단 공유]`에 확인 실패 분류별 건수 줄이 붙고, 5버튼 세로 열은 화면 85% 예산에서도 하단 버튼이 잘리지 않도록 `ScreenFit.dialogBoxCapPx`와 72 dp 스크롤 바닥값을 씁니다. 4개 권한 · 기존 서명키(v3-only) · 순수 `#FFFFFF`/`#000000` 단색 배경 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.
+
+- 기준: `v0.1.38` (`51da316` / 문서 `4de04a3`, `versionCode 48`, APK `1.03 MB` / `1,028,428 B`, PC 서버 ZIP `238.48 KB` / `238,484 B`, JVM 10,488체크 · Python 454테스트) 위에 그대로 덮어쓰기 업데이트됩니다.
+- 버전: `versionName="0.1.39"` · `versionCode="49"` · `RemoteProtocol.VERSION 0.1.39` · User-Agent `PadRemote/0.1.39`
+- 서명: 기존 `padremote-release.jks` (RSA 2048, v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`)
+- 권한: 정확히 4개(`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) — 추가 0, `CAMERA` 없음
+- APK: `PadRemote-0.1.39.apk` · 1032524 bytes (1032.52 KB = 1.03 MB) · SHA-256 `5d18c53b05e772d1eec0734bb1c6eebebd7b2ed11220b75993fdd99f09935c65`
+- PC 서버 ZIP: `PadRemote-pc-server.zip` · 238966 bytes (238.97 KB = 0.24 MB) · SHA-256 `3391644205c6a0068a3baab8289f12ba8edbfd3f896858c0d314ee9613f9479c`
+- 릴리스: https://github.com/WaraGe/PadRemote/releases/tag/v0.1.39 · 상세는 [docs/releases/v0.1.39.md](docs/releases/v0.1.39.md)
+
+### 1) 확인 기록 실패 분류 필터 칩 (`UpdateHistory` · `MainActivity` · `UpdateCenter` · `Lang`)
+
+- 5분류 `FILTER_HTTP_403` · `FILTER_HTTP_5XX` · `FILTER_TIMEOUT` · `FILTER_OFFLINE` · `FILTER_OTHER`(`CLASS_FILTERS`), `failureClassOf(Record)` 1:1 분류(상세 우선), `visibleClassFilters`(빈 기록 고아 칩 0), `effectiveFilter`(사라진 분류만 `전체`로, 빈 기록은 복원 필터 유지), `filteredTitle`(`확인 기록 · HTTP 403 1건 / 전체 10건`), `filterChipLabel` · `emptyFilterText` · `filterLabel`, `categoryCountsLine` · `diagShareCheckLine`, `summaryDialogBody` 확인 실패 분류 줄, 6인자 `diagShareBody` 머리말 `확인 실패 분류: …` 줄. Lang 9키 × 6개 언어.
+
+### 2) HTTP 5xx · 오프라인/TLS 전용 다음 행동 · 5xx 최신 실패 [다시 다운로드]
+
+- `UpdateHistory.isHttp5xx` · `nextActionKey`의 `update_next_5xx` · `update_next_tls`, `DownloadHistory.nextAction`의 `update_dl_next_5xx` · `update_dl_next_tls`, `detailTitle` HTTP 5xx → `다운로드 실패 상세 · HTTP 5xx`, `retryable` 5xx/408/429/오프라인/TLS/체크섬/취소 허용, 최신 5xx 실패 상세 `[다시 다운로드]`(`isNewestFailure`).
+
+### 3) 지운 기록 1회 [되돌리기] · 확인 기록 필터 재시작 유지
+
+- `UpdateCenter.clearCheckHistory`/`clearDownloadHistory`가 지운 건수를 돌려주고 원문·건수를 잠금 안에서 메모리에 보관, `undoClearCheckHistory`/`undoClearDownloadHistory`가 한 번만 복원(그사이 새 기록이 있으면 `false`), `clearedCheckHistoryCount`/`clearedDownloadHistoryCount`, `clearUndoBody`/`clearDownloadUndoBody`/`undoDoneToast`/`undoDownloadDoneToast`/`undoButtonLabel`/`clearUndoTitle`, `MainActivity.showClearUndoDialog`의 `[되돌리기]`·`[닫기]` 창. `historyFilter`가 `effectiveFilter` 적용, `cleanCheckFilterPref`가 손상·미지 값만 제거, `[기록 비우기]`에서 `전체` 초기화.
+
+### 4) 요약 다이얼로그 boxCap 안전장치 · 심층 감사
+
+- `ScreenFit.dialogScrollHeightPx`(72 dp 바닥값) · `ScreenFit.dialogBoxCapPx`(예산 vs 고정 영역+스크롤 중 큰 쪽) · `DialogColumn.onMeasure`가 스크롤 뷰 여백 합산 + `AT_MOST(boxCap)` 측정.
+- 감사 수정: 10건 창 밖 확인 집계(okCount/failCount/summaryLine/filter/filterStateLine) → 10건 창 제한, boxCap로 5버튼 요약 열 하단 버튼 잘림 수정, 120자 카드 오류 대신 400자 상세 우선 분류, 빈 기록/사라진 분류 고아 칩·공유 머리말 불일치 수정, 손상 `update_history_filter` 정리, HTTP 5xx·TLS 다음 행동 추가, 5xx 상세 제목 정리, 회전/테마 재구성 캐시 키 없음 확인(`render()` 전면 재구성).
+
+### 5) 이전 버전 맥락
+
+- `v0.1.38`: 확인·다운로드 기록 최근 10건(`MAX_RECORDS` 10 · `MAX_RAW_CHARS` 16,384 · `MAX_REPORT_CHARS` 4,096 · drop-oldest), 다운로드 실패 분류 HTTP 5xx·그 밖의 실패(9키), 최근 4초 `EtaWindow`, 대기 APK `PendingMetaCache`·아카이브 1회 읽기, `[기록 요약]` 5버튼 세로 열·스크롤 상한, `[진단 공유]` 분류·추세 줄, `CHECK_HISTORY_LOCK`. APK `1028428` B `1.03 MB`, ZIP `238484` B, SHA-256 `2a430cbba3c01a6f3f6d31bd09b40cc1c2427070fdbff7b89aa13e9746c93d75` · `a6607934d4d52fa4abed6bd490656a584c47fa1677dd77188353a172a22bdf83`.
+
 ## 변경점 (v0.1.38) — 확인·다운로드 기록 최근 10건 · HTTP 5xx·그 밖의 실패 분류 · 최근 4초 EtaWindow · 대기 APK PendingMetaCache · 5버튼 요약 열·진단 공유 분류 줄 · 심층 감사 (48번째 릴리스)
 
 **확인 기록과 다운로드 기록이 각각 최근 10건까지 남고, 다운로드 실패 분류에 `HTTP 5xx`·`그 밖의 실패`가 더해져 9개 필터 칩에서 모든 실패가 정확히 한 분류에 속하는 릴리스입니다.** 진행 줄의 남은 시간은 최근 4초 구간 속도(`UpdateProgress.EtaWindow`)로 계산하고 멈춤 시간(`nowElapsedMs`)을 반영하며, 대기 APK 메타는 `AppUpdater.PendingMetaCache`에 기억해 서명 캐시와 PackageManager 아카이브 읽기 1회를 공유합니다. `[기록 요약]`은 성공률 추세 줄·지우기 바로가기를 포함한 5버튼 세로 한 열과 높이 제한 스크롤 본문으로 열리고, `[진단 공유]` 머리말에 실패 분류별 건수·성공률 추세 줄이 붙습니다. 확인 기록 지우기/추가 경합 잠금, 빈 서명 지문 미캐시, 긴 사유 40자 제한, PWA 백업 포트 검증을 고쳤습니다. 4개 권한 · 기존 서명키(v3-only) · 순수 `#FFFFFF`/`#000000` 단색 배경 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.

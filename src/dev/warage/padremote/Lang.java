@@ -1051,7 +1051,7 @@ public final class Lang {
     row("update_filter_state", "필터 선택: {1}", "Selected filter: {1}", "已选筛选：{1}", "選択フィルター: {1}", "Выбранный фильтр: {1}", "ตัวกรองที่เลือก: {1}");
     row("share_no_app_copied", "공유 앱이 없어 복사했습니다", "No app to share with, copied instead", "没有可分享的应用，已复制", "共有できるアプリが無いためコピーしました", "Приложение для отправки не найдено — скопировано", "ไม่มีแอปให้แชร์ จึงคัดลอกแล้ว");
     row("share_unavailable_failed", "공유 앱이 없고 진단 정보도 복사하지 못했습니다", "No app to share with, and the diagnostics could not be copied", "没有可分享的应用，也未能复制诊断信息", "共有できるアプリが無く、診断情報もコピーできませんでした", "Приложение для отправки не найдено, и диагностику скопировать не удалось", "ไม่มีแอปให้แชร์ และคัดลอกข้อมูลวินิจฉัยไม่สำเร็จ");
-    // ---- v0.1.31: collapsible history, failure-detail dialog, cancel state (PadGuard v0.3.5 · NextStop v0.1.38 · PadCTS v1.3.11 alignment) ----
+    // ---- v0.1.31: collapsible history, failure-detail dialog, cancel state (PadGuard v0.3.5 · NextStop v0.1.39 · PadCTS v1.3.11 alignment) ----
     row("update_history_more", "자세히 보기", "Show all", "查看全部", "すべて表示", "Показать все", "แสดงทั้งหมด");
     row("update_history_less", "접기", "Collapse", "收起", "たたむ", "Свернуть", "ยุบ");
     row("update_history_toggle_a11y", "확인 기록 {1}건 {2}", "Check history, {1} record(s): {2}", "检查记录 {1} 条：{2}", "確認履歴 {1} 件 {2}", "История проверок, {1} записей: {2}", "ประวัติการตรวจ {1} รายการ: {2}");
@@ -1074,7 +1074,7 @@ public final class Lang {
     row("update_download_canceled_ms", "업데이트 다운로드를 취소했어요 ({1} ms)", "Update download canceled ({1} ms)", "已取消更新下载（{1} ms）", "アップデートのダウンロードをキャンセルしました（{1} ms）", "Загрузка обновления отменена ({1} мс)", "ยกเลิกการดาวน์โหลดอัปเดตแล้ว ({1} ms)");
     row("update_download_cancel_too_late", "다운로드가 이미 끝나 취소하지 못했어요 — 받아 둔 업데이트는 [설치 화면 열기]에서 설치할 수 있어요", "The download had already finished, so it could not be canceled — install the downloaded update from [Open install screen]", "下载已经结束，无法取消 — 已下载的更新可在 [打开安装界面] 中安装", "ダウンロードはすでに終わったためキャンセルできませんでした — 受け取った更新は [インストール画面を開く] からインストールできます", "Загрузка уже завершилась, поэтому отменить её не удалось — установите скачанное обновление через [Открыть экран установки]", "การดาวน์โหลดเสร็จสิ้นแล้ว จึงยกเลิกไม่ได้ — ติดตั้งอัปเดตที่ดาวน์โหลดไว้ได้จาก [เปิดหน้าจอติดตั้ง]");
     row("update_diag_cancel", "다운로드 취소", "Download cancel", "取消下载", "ダウンロードのキャンセル", "Отмена загрузки", "การยกเลิกดาวน์โหลด");
-    // ---- v0.1.38: download history 3 records + elapsed ms + retry prefix + progress bar (PadCTS v1.3.14 · PadGuard v0.3.7 · PayCal v0.5.9 parity) ----
+    // ---- v0.1.39: download history 3 records + elapsed ms + retry prefix + progress bar (PadCTS v1.3.14 · PadGuard v0.3.7 · PayCal v0.5.9 parity) ----
     row("update_download_retry_prefix", "다시 시도 {1}/{2} · {3}", "Retry {1}/{2} · {3}", "第 {1}/{2} 次重试 · {3}", "再試行 {1}/{2} · {3}", "Попытка {1}/{2} · {3}", "ลองใหม่ {1}/{2} · {3}");
     row("update_last_dl_ok", "성공 · {1} · {2}", "OK · {1} · {2}", "成功 · {1} · {2}", "成功 · {1} · {2}", "Успешно · {1} · {2}", "สำเร็จ · {1} · {2}");
     row("update_last_dl_canceled", "취소 · {1}", "Canceled · {1}", "已取消 · {1}", "キャンセル · {1}", "Отменено · {1}", "ยกเลิก · {1}");
@@ -1085,7 +1085,7 @@ public final class Lang {
     row("update_dl_history_clear_title", "다운로드 기록을 비울까요?", "Clear the download history?", "要清空下载记录吗？", "ダウンロード履歴を消去しますか？", "Очистить историю загрузок?", "ล้างประวัติการดาวน์โหลดใช่ไหม?");
     row("update_dl_history_clear_body", "최근 다운로드 기록 {1}건을 지웁니다. 받아 둔 업데이트는 그대로 남습니다.", "Removes the last {1} download record(s). A downloaded update stays.", "将删除最近 {1} 条下载记录。已下载的更新会保留。", "直近のダウンロード履歴 {1} 件を削除します。ダウンロード済みの更新は残ります。", "Удаляет последние записи загрузок ({1}). Загруженное обновление остаётся.", "ลบประวัติการดาวน์โหลดล่าสุด {1} รายการ อัปเดตที่ดาวน์โหลดไว้ยังคงอยู่");
     row("update_dl_history_cleared_toast", "다운로드 기록을 비웠어요", "Download history cleared", "已清空下载记录", "ダウンロード履歴を消去しました", "История загрузок очищена", "ล้างประวัติการดาวน์โหลดแล้ว");
-    // ---- v0.1.38: failed/canceled download row detail dialog + SHA prefix line + [다시 다운로드] (PadCTS v1.3.15 · PadFont v1.3.13 · SmoothOS v0.5.5 parity) ----
+    // ---- v0.1.39: failed/canceled download row detail dialog + SHA prefix line + [다시 다운로드] (PadCTS v1.3.15 · PadFont v1.3.13 · SmoothOS v0.5.5 parity) ----
     row("update_hist_canceled", "취소", "Canceled", "已取消", "キャンセル", "Отменено", "ยกเลิก");
     row("update_dl_detail_title_plain", "다운로드 실패 상세", "Download failed · details", "下载失败详情", "ダウンロード失敗の詳細", "Подробности ошибки загрузки", "รายละเอียดการดาวน์โหลดล้มเหลว");
     row("update_dl_detail_title_fail", "다운로드 실패 상세 · {1}", "Download failed · {1}", "下载失败详情 · {1}", "ダウンロード失敗の詳細 · {1}", "Ошибка загрузки · {1}", "รายละเอียดการดาวน์โหลดล้มเหลว · {1}");
@@ -1103,7 +1103,7 @@ public final class Lang {
     row("update_dl_next_failed", "잠시 후 [다시 다운로드]를 눌러 주세요.", "Try [Download again] in a moment.", "请稍后点按 [重新下载]。", "しばらくしてから [再ダウンロード] を押してください。", "Попробуйте [Скачать снова] чуть позже.", "ลองแตะ [ดาวน์โหลดอีกครั้ง] ในอีกสักครู่");
     row("update_dl_next_space", "저장 공간을 비운 뒤 [다시 다운로드]를 눌러 주세요.", "Free up some storage, then tap [Download again].", "请释放存储空间后点按 [重新下载]。", "保存容量を空けてから [再ダウンロード] を押してください。", "Освободите место и нажмите [Скачать снова].", "ล้างพื้นที่จัดเก็บแล้วแตะ [ดาวน์โหลดอีกครั้ง]");
     row("update_dl_next_canceled", "다시 받으려면 [다시 다운로드]를 눌러 주세요.", "Tap [Download again] to get it again.", "如需重新下载，请点按 [重新下载]。", "もう一度受け取るには [再ダウンロード] を押してください。", "Чтобы скачать снова, нажмите [Скачать снова].", "ต้องการดาวน์โหลดใหม่ แตะ [ดาวน์โหลดอีกครั้ง]");
-    // ---- v0.1.38: download stats line · long-press copy · digest-disagree label (PadCTS v1.3.16 · SmoothOS v0.5.6 · PadGuard v0.3.8) ----
+    // ---- v0.1.39: download stats line · long-press copy · digest-disagree label (PadCTS v1.3.16 · SmoothOS v0.5.6 · PadGuard v0.3.8) ----
     row("update_dl_stats", "최근 {1}건 중 성공 {2}건 ({3}%) · 평균 {4} ms", "Last {1} downloads: {2} succeeded ({3}%) · avg {4} ms", "最近 {1} 次中成功 {2} 次（{3}%）· 平均 {4} ms", "直近 {1} 件中 成功 {2} 件（{3}%）· 平均 {4} ms", "Последние {1}: успешно {2} ({3}%) · среднее {4} мс", "ล่าสุด {1} ครั้ง: สำเร็จ {2} ({3}%) · เฉลี่ย {4} ms");
     row("update_dl_stats_rate", "최근 {1}건 중 성공 {2}건 ({3}%)", "Last {1} downloads: {2} succeeded ({3}%)", "最近 {1} 次中成功 {2} 次（{3}%）", "直近 {1} 件中 成功 {2} 件（{3}%）", "Последние {1}: успешно {2} ({3}%)", "ล่าสุด {1} ครั้ง: สำเร็จ {2} ({3}%)");
     row("update_dl_longpress_a11y", "길게 눌러 상세를 복사합니다", "Long-press to copy the details", "长按复制详情", "長押しで詳細をコピーします", "Долгое нажатие копирует подробности", "กดค้างเพื่อคัดลอกรายละเอียด");
@@ -1112,7 +1112,7 @@ public final class Lang {
     row("update_dl_reason_digest", "API 다이제스트 불일치", "API digest mismatch", "API 摘要不匹配", "API ダイジェスト不一致", "Несовпадение хеша API", "ไดเจสต์ API ไม่ตรงกัน");
     row("update_dl_detail_sha_api", "API 다이제스트 {1} · 체크섬 {2}", "API digest {1} · checksum {2}", "API 摘要 {1} · 校验文件 {2}", "API ダイジェスト {1} · チェックサム {2}", "Хеш API {1} · контрольная сумма {2}", "ไดเจสต์ API {1} · เช็กซัม {2}");
     row("update_diag_dl_stats", "다운로드 통계", "Download stats", "下载统计", "ダウンロード統計", "Статистика загрузок", "สถิติการดาวน์โหลด");
-    // ---- v0.1.38: pending APK summary/[파일 지우기], success detail, sha-asset damage, download filter/collapse/share (PayCal v0.6.2 · PadCTS v1.3.17 · PadFont v1.3.15 · SmoothOS v0.5.7 parity) ----
+    // ---- v0.1.39: pending APK summary/[파일 지우기], success detail, sha-asset damage, download filter/collapse/share (PayCal v0.6.2 · PadCTS v1.3.17 · PadFont v1.3.15 · SmoothOS v0.5.7 parity) ----
     row("update_dl_pending_file", "받아 둔 업데이트 파일", "Waiting update file", "已下载的更新文件", "待機中の更新ファイル", "Ожидающий файл обновления", "ไฟล์อัปเดตที่รอติดตั้ง");
     row("update_dl_delete_btn", "파일 지우기", "Delete file", "删除文件", "ファイルを削除", "Удалить файл", "ลบไฟล์");
     row("update_dl_delete_a11y", "받아 둔 업데이트 파일 {1} 지우기", "Delete the waiting update file {1}", "删除已下载的更新文件 {1}", "待機中の更新ファイル {1} を削除", "Удалить ожидающий файл обновления {1}", "ลบไฟล์อัปเดตที่รอติดตั้ง {1}");
@@ -1161,7 +1161,7 @@ public final class Lang {
     row("update_summary_copied_toast", "기록 요약을 복사했어요.", "Records summary copied.", "已复制记录摘要。", "記録の概要をコピーしました。", "Сводка записей скопирована.", "คัดลอกสรุปประวัติแล้ว");
     row("update_summary_share_subject", "PadRemote {1} 기록 요약", "PadRemote {1} records summary", "PadRemote {1} 记录摘要", "PadRemote {1} 記録の概要", "PadRemote {1} — сводка записей", "PadRemote {1} สรุปประวัติ");
     row("update_summary_share_chooser", "기록 요약 공유", "Share records summary", "分享记录摘要", "記録の概要を共有", "Поделиться сводкой записей", "แชร์สรุปประวัติ");
-    // ---- v0.1.38: failure-class download filters · trend line · summary clear shortcuts (PadCTS v1.3.20 · PadFont v1.3.17 · PayCal v0.6.4 parity) ----
+    // ---- v0.1.39: failure-class download filters · trend line · summary clear shortcuts (PadCTS v1.3.20 · PadFont v1.3.17 · PayCal v0.6.4 parity) ----
     row("update_dl_class_http_403", "HTTP 403", "HTTP 403", "HTTP 403", "HTTP 403", "HTTP 403", "HTTP 403");
     row("update_dl_class_timeout", "시간 초과", "Timeout", "超时", "タイムアウト", "Тайм-аут", "หมดเวลา");
     row("update_dl_class_checksum", "체크섬 불일치", "Checksum mismatch", "校验和不匹配", "チェックサム不一致", "Несовпадение суммы", "ค่าเช็กซัมไม่ตรงกัน");
@@ -1178,6 +1178,22 @@ public final class Lang {
     row("update_trend_same", "유지", "Same", "持平", "維持", "ровно", "คงที่");
     row("update_dl_trend", "성공률 추세 · 이전 {1}건 {2}% → 최신 1건 {3}% ({4})", "Success trend · previous {1}: {2}% → latest: {3}% ({4})", "成功率趋势 · 之前 {1} 次 {2}% → 最新 1 次 {3}%（{4}）", "成功率の推移 · 以前 {1} 件 {2}% → 最新 1 件 {3}%（{4}）", "Тренд успеха · ранее {1}: {2}% → последняя: {3}% ({4})", "แนวโน้มความสำเร็จ · ก่อน {1} ครั้ง {2}% → ล่าสุด {3}% ({4})");
     row("update_check_trend", "확인 성공률 추세 · 이전 {1}건 {2}% → 최신 1건 {3}% ({4})", "Check trend · previous {1}: {2}% → latest: {3}% ({4})", "检查成功率趋势 · 之前 {1} 次 {2}% → 最新 1 次 {3}%（{4}）", "確認成功率の推移 · 以前 {1} 件 {2}% → 最新 1 件 {3}%（{4}）", "Тренд проверок · ранее {1}: {2}% → последняя: {3}% ({4})", "แนวโน้มการตรวจ · ก่อน {1} ครั้ง {2}% → ล่าสุด {3}% ({4})");
+    // ---- v0.1.39: check failure-class filters · HTTP 5xx/TLS next actions · one-time clear undo (SmoothOS v0.6.1 · PayCal v0.6.6 parity) ----
+    row("update_class_offline", "오프라인", "Offline", "离线", "オフライン", "Офлайн", "ออฟไลน์");
+    row("update_hist_filtered", "확인 기록 · {1} {2}건 / 전체 {3}건", "Check history · {1} {2} of {3}", "检查记录 · {1} {2} 条 / 全部 {3} 条", "確認履歴 · {1} {2}件 / 全体 {3}件", "История проверок · {1}: {2} из {3}", "ประวัติการตรวจ · {1} {2} รายการ / ทั้งหมด {3} รายการ");
+    row("update_diag_check_classes", "확인 실패 분류: {1}", "Check failures: {1}", "检查失败分类：{1}", "確認失敗の分類: {1}", "Ошибки проверок: {1}", "การจำแนกความล้มเหลวของการตรวจ: {1}");
+    row("update_summary_check_classes", "확인 실패 분류 · {1}", "Check failure classes · {1}", "检查失败分类 · {1}", "確認失敗の分類 · {1}", "Классы ошибок проверок · {1}", "ประเภทความล้มเหลวของการตรวจ · {1}");
+    row("update_next_5xx", "서버가 잠시 응답하지 않았어요(HTTP 5xx). 잠시 뒤 [업데이트 확인]을 다시 눌러 주세요.", "The server did not respond for a moment (HTTP 5xx). Tap [Check for updates] again shortly.", "服务器暂时没有响应（HTTP 5xx）。请稍后再点按 [检查更新]。", "サーバーが一時的に応答しませんでした（HTTP 5xx）。しばらくしてから [アップデートを確認] をもう一度押してください。", "Сервер временно не ответил (HTTP 5xx). Снова нажмите [Проверить обновления] чуть позже.", "เซิร์ฟเวอร์ไม่ตอบสนองชั่วคราว (HTTP 5xx) ลองแตะ [ตรวจสอบอัปเดต] อีกครั้งในอีกสักครู่");
+    row("update_next_tls", "보안 연결(TLS)을 확인하지 못했어요. Wi-Fi나 모바일 네트워크를 바꿔 다시 확인해 주세요.", "Could not verify the secure connection (TLS). Switch Wi-Fi or mobile network and check again.", "无法验证安全连接（TLS）。请切换 Wi-Fi 或移动网络后重试。", "セキュア接続（TLS）を確認できませんでした。Wi-Fi かモバイルネットワークを切り替えて再確認してください。", "Не удалось проверить защищённое соединение (TLS). Переключитесь на другую сеть Wi-Fi или мобильную сеть и повторите.", "ตรวจสอบการเชื่อมต่อที่ปลอดภัย (TLS) ไม่ได้ ลองสลับ Wi‑Fi หรือเครือข่ายมือถือแล้วตรวจสอบอีกครั้ง");
+    row("update_dl_next_5xx", "서버가 잠시 응답하지 않았어요(HTTP 5xx). 잠시 뒤 [다시 다운로드]를 눌러 주세요.", "The server did not respond for a moment (HTTP 5xx). Tap [Download again] shortly.", "服务器暂时没有响应（HTTP 5xx）。请稍后点按 [重新下载]。", "サーバーが一時的に応答しませんでした（HTTP 5xx）。しばらくしてから [再ダウンロード] を押してください。", "Сервер временно не ответил (HTTP 5xx). Нажмите [Скачать снова] чуть позже.", "เซิร์ฟเวอร์ไม่ตอบสนองชั่วคราว (HTTP 5xx) ลองแตะ [ดาวน์โหลดอีกครั้ง] ในอีกสักครู่");
+    row("update_dl_next_tls", "보안 연결(TLS)을 확인하지 못했어요. Wi-Fi나 모바일 네트워크를 바꿔 [다시 다운로드]를 눌러 주세요.", "Could not verify the secure connection (TLS). Switch Wi-Fi or mobile network, then tap [Download again].", "无法验证安全连接（TLS）。请切换 Wi-Fi 或移动网络后点按 [重新下载]。", "セキュア接続（TLS）を確認できませんでした。Wi-Fi かモバイルネットワークを切り替えてから [再ダウンロード] を押してください。", "Не удалось проверить защищённое соединение (TLS). Переключите сеть Wi-Fi или мобильную и нажмите [Скачать снова].", "ตรวจสอบการเชื่อมต่อที่ปลอดภัย (TLS) ไม่ได้ ลองสลับ Wi‑Fi หรือเครือข่ายมือถือแล้วแตะ [ดาวน์โหลดอีกครั้ง]");
+    row("update_clear_undo_title", "기록을 지웠어요", "History cleared", "已清除记录", "履歴を消去しました", "История очищена", "ล้างประวัติแล้ว");
+    row("update_clear_undo_check_body", "확인 기록 {1}건을 지웠어요. 지금 [되돌리기]를 누르면 그대로 돌아옵니다(한 번만 되돌릴 수 있어요).", "Cleared {1} check record(s). Tap [Undo] now to bring them back exactly (you can undo only once).", "已清除 {1} 条检查记录。现在点按 [撤销] 即可原样恢复（只能撤销一次）。", "確認履歴 {1} 件を消去しました。今すぐ [元に戻す] を押すとそのまま戻ります（元に戻せるのは一度だけです）。", "Записей проверок очищено: {1}. Нажмите [Отменить] сейчас, чтобы вернуть их как были (отменить можно только один раз).", "ล้างประวัติการตรวจ {1} รายการแล้ว แตะ [ย้อนกลับ] ตอนนี้เพื่อคืนค่าเดิม (ย้อนกลับได้ครั้งเดียว)");
+    row("update_clear_undo_dl_body", "다운로드 기록 {1}건을 지웠어요. 지금 [되돌리기]를 누르면 그대로 돌아옵니다(한 번만 되돌릴 수 있어요).", "Cleared {1} download record(s). Tap [Undo] now to bring them back exactly (you can undo only once).", "已清除 {1} 条下载记录。现在点按 [撤销] 即可原样恢复（只能撤销一次）。", "ダウンロード履歴 {1} 件を消去しました。今すぐ [元に戻す] を押すとそのまま戻ります（元に戻せるのは一度だけです）。", "Записей загрузок очищено: {1}. Нажмите [Отменить] сейчас, чтобы вернуть их как были (отменить можно только один раз).", "ล้างประวัติการดาวน์โหลด {1} รายการแล้ว แตะ [ย้อนกลับ] ตอนนี้เพื่อคืนค่าเดิม (ย้อนกลับได้ครั้งเดียว)");
+    row("update_undo_btn", "되돌리기", "Undo", "撤销", "元に戻す", "Отменить", "ย้อนกลับ");
+    row("update_undo_check_done_toast", "확인 기록 {1}건을 되돌렸습니다.", "Restored {1} check record(s).", "已恢复 {1} 条检查记录。", "確認履歴 {1} 件を元に戻しました。", "Восстановлено записей проверок: {1}.", "คืนค่าประวัติการตรวจ {1} รายการแล้ว");
+    row("update_undo_dl_done_toast", "다운로드 기록 {1}건을 되돌렸습니다.", "Restored {1} download record(s).", "已恢复 {1} 条下载记录。", "ダウンロード履歴 {1} 件を元に戻しました。", "Восстановлено записей загрузок: {1}.", "คืนค่าประวัติการดาวน์โหลด {1} รายการแล้ว");
+    row("update_undo_missing_toast", "되돌릴 기록이 없습니다.", "Nothing to restore.", "没有可恢复的记录。", "元に戻せる履歴がありません。", "Восстанавливать нечего.", "ไม่มีประวัติให้คืนค่า");
     row("update_summary_clear_checks", "확인 기록 지우기", "Clear check records", "清空检查记录", "確認履歴を消去", "Очистить проверки", "ล้างประวัติการตรวจ");
     row("update_summary_clear_downloads", "다운로드 기록 지우기", "Clear download records", "清空下载记录", "ダウンロード履歴を消去", "Очистить загрузки", "ล้างประวัติดาวน์โหลด");
     row("update_diag_dl_counts", "다운로드 건수", "Download counts", "下载次数", "ダウンロード件数", "Счётчики загрузок", "จำนวนการดาวน์โหลด");

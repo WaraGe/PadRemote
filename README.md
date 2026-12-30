@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 최신 버전: **v0.1.38** (`versionCode 48`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.38.apk`, `PadRemote-0.1.38.apk.sha256`, `PadRemote-pc-server.zip`
+- 최신 버전: **v0.1.39** (`versionCode 49`) · 패키지 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 다운로드: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.39.apk`, `PadRemote-0.1.39.apk.sha256`, `PadRemote-pc-server.zip`
 - 서명 지문 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3-only)
-- v0.1.38 변경점: **확인·다운로드 기록 최근 10건 보관(`MAX_RECORDS` 10 · 16,384자 JSON 상한 · 오래된 기록부터 버리는 가드) · 다운로드 실패 분류에 HTTP 5xx · 그 밖의 실패 추가(9개 칩, 모든 실패가 정확히 한 분류, 빈 기록에서 고아 분류 칩 없음) · 최근 4초 구간 평균 남은 시간(`EtaWindow`, 멈춤 시간 반영) · 대기 APK 메타 캐시(`PendingMetaCache`, 서명과 아카이브 1회 읽기 공유) · [기록 요약] 성공률 추세 줄·지우기 바로가기 5버튼 세로 열·본문 스크롤 상한 · [진단 공유] 머리말에 실패 분류별 건수·추세 줄 · 심층 감사(확인 기록 지우기/추가 경합 잠금 · 빈 서명 캐시 방지 · 긴 사유 40자 제한 · PWA 백업 포트 검증)** · 4개 권한 · 기존 서명키 v3-only · 순수 화이트/블랙 단색 배경 · 실제 GitHub 302 `Location` 통과 · 6자리 페어링 코드 — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.39 변경점: **확인 기록 실패 분류 필터 칩(HTTP 403 · HTTP 5xx · 시간 초과 · 오프라인 · 그 밖의 실패, 사라진 분류는 자동으로 전체 복귀) · HTTP 5xx · 오프라인/TLS 전용 다음 행동과 5xx 최신 실패 [다시 다운로드] · [기록 비우기] 직후 한 번만 [되돌리기] · 확인 기록 필터 재시작 유지(`update_history_filter`, [기록 비우기] 시 전체 초기화) · [기록 요약]·[진단 공유] 확인 실패 분류별 건수 · 요약 다이얼로그 boxCap 안전장치(85% 예산에서도 버튼 열 안 잘림) · 심층 감사(10건 창 집계 정합 · 회전/테마 재구성 캐시 키 점검)** · 4개 권한 · 기존 서명키 v3-only · 순수 화이트/블랙 단색 배경 · 실제 GitHub 302 `Location` 통과 · 6자리 페어링 코드 — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -34,7 +34,7 @@
 Safari로 QR/URL(`http://<PC IP>:8765/?token=...`)을 열고 **공유 → 홈 화면에 추가**.
 
 ### 3) Android (OPD2515 등)
-`PadRemote-0.1.38.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
+`PadRemote-0.1.39.apk` 설치 → **연결 · 설정 → PC 연결**에 페어링 URL을 통째로 붙여넣거나 IP·포트·토큰을 입력 → **연결**.
 
 ## 주요 기능
 
@@ -75,7 +75,7 @@ PC 프로필과 단축키, 트랙패드 설정은 JSON으로 백업해 Android�
 |---|---|---|
 | Windows PC 서버 | `pc-server/` | Python 3.9+ 표준 라이브러리만 사용(서드파티 패키지 0). Win32 `ctypes`로 실제 마우스 이동/클릭/스크롤, 키보드, 볼륨·미디어 키, 클립보드 읽기/쓰기, URL 열기, 화면 잠금/끄기/절전/재시작/종료. 콘솔과 설정 페이지에 QR 코드·LAN IP 표시. `start-windows.bat` / `setup-windows.ps1` 원클릭 실행. |
 | iPhone 웹 앱 (PWA) | `pc-server/web/` | PC 서버가 그대로 서빙. `manifest.webmanifest`, 홈 화면 추가(iOS), 트랙패드·미디어·전송·설정 3탭, 순수 뉴트럴 라이트/다크. |
-| Android 태블릿 앱 | `src/` → `PadRemote-0.1.38.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
+| Android 태블릿 앱 | `src/` → `PadRemote-0.1.39.apk` | PadFont·PadCTS v1.2.2+ 리퀴드 글래스 프레임(3탭 플로팅 도크, 앱 아이콘 5종, 앱 내 업데이트). |
 
 ## PC 서버 API (모두 `X-PadRemote-Token` 헤더 필요)
 

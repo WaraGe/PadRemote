@@ -51,6 +51,32 @@ public final class ScreenFit {
     return Math.max(0, budgetPx - Math.max(0, chromePx));
   }
 
+  /**
+   * v0.1.39 (NextStop v0.1.39 · PadCTS v1.3.21 parity): the scroll-body height the dialog column
+   * actually allows. When the budget leaves room, that whole room; when the fixed chrome alone
+   * already fills or exceeds the budget (a five-button stacked column on a short landscape window),
+   * {@code minScrollPx} (72 dp floor) instead of 0 so the body never collapses to nothing.
+   */
+  public static int dialogScrollHeightPx(int budgetPx, int chromePx, int minScrollPx) {
+    long room = (long) Math.max(0, budgetPx) - Math.max(0, chromePx);
+    long out = room > 0 ? room : Math.max(0, minScrollPx);
+    return (int) Math.min(Integer.MAX_VALUE, out);
+  }
+
+  /**
+   * v0.1.39 (NextStop v0.1.39 [기록 요약] safety parity): the height cap for the dialog box =
+   * the larger of the measure cap (85 % budget) and (fixed chrome + scroll max). A 5-button
+   * stacked column whose fixed chrome + 72 dp scroll floor exceeds the 85 % budget would have its
+   * bottom button pushed off screen if the box were cut at the budget — only then the box cap
+   * grows to chrome + scroll so every button stays and only the body scrolls. AT_MOST still keeps
+   * a short body at its natural height. Negative inputs clamp to 0; result saturates at int max.
+   */
+  public static int dialogBoxCapPx(int measureCapPx, int chromePx, int scrollMaxPx) {
+    long need = (long) Math.max(0, chromePx) + Math.max(0, scrollMaxPx);
+    long cap = Math.max(0, measureCapPx);
+    return (int) Math.min(Integer.MAX_VALUE, Math.max(cap, need));
+  }
+
   /** Final window height when the content was measured: content height, capped at 85 %. */
   public static int dialogWindowHeightPx(int contentHeightPx, int screenHeightPx) {
     if (contentHeightPx <= 0) return 0;

@@ -95,7 +95,7 @@ public final class UpdateProvider extends ContentProvider {
       dir = dir.getCanonicalFile();
       File f = new File(dir, path).getCanonicalFile();
       if (!dir.equals(f.getParentFile())) return null;
-      // v0.1.38 audit (PadCTS v1.3.19 · PayCal v0.6.3 parity): getCanonicalFile already resolved
+      // v0.1.39 audit (PadCTS v1.3.19 · PayCal v0.6.3 parity): getCanonicalFile already resolved
       // a symbolic link to its target, so a link planted at cache/updates/<name>.apk could be
       // served / report its target's metadata. Re-check the un-resolved entry itself with NOFOLLOW.
       File raw = new File(dir, path);
