@@ -2,6 +2,51 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.38) — 확인·다운로드 기록 최근 10건 · HTTP 5xx·그 밖의 실패 분류 · 최근 4초 EtaWindow · 대기 APK PendingMetaCache · 5버튼 요약 열·진단 공유 분류 줄 · 심층 감사 (48번째 릴리스)
+
+**확인 기록과 다운로드 기록이 각각 최근 10건까지 남고, 다운로드 실패 분류에 `HTTP 5xx`·`그 밖의 실패`가 더해져 9개 필터 칩에서 모든 실패가 정확히 한 분류에 속하는 릴리스입니다.** 진행 줄의 남은 시간은 최근 4초 구간 속도(`UpdateProgress.EtaWindow`)로 계산하고 멈춤 시간(`nowElapsedMs`)을 반영하며, 대기 APK 메타는 `AppUpdater.PendingMetaCache`에 기억해 서명 캐시와 PackageManager 아카이브 읽기 1회를 공유합니다. `[기록 요약]`은 성공률 추세 줄·지우기 바로가기를 포함한 5버튼 세로 한 열과 높이 제한 스크롤 본문으로 열리고, `[진단 공유]` 머리말에 실패 분류별 건수·성공률 추세 줄이 붙습니다. 확인 기록 지우기/추가 경합 잠금, 빈 서명 지문 미캐시, 긴 사유 40자 제한, PWA 백업 포트 검증을 고쳤습니다. 4개 권한 · 기존 서명키(v3-only) · 순수 `#FFFFFF`/`#000000` 단색 배경 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.
+
+- 기준: `v0.1.37` (`8c904e1` / 문서 `f4bac09`, `versionCode 47`, APK `1.02 MB` / `1,024,332 B`, PC 서버 ZIP `237.70 KB` / `237,696 B`, JVM 10,355체크 · Python 447테스트) 위에 그대로 덮어쓰기 업데이트됩니다.
+- 버전: `versionName="0.1.38"` · `versionCode="48"` · `RemoteProtocol.VERSION 0.1.38` · User-Agent `PadRemote/0.1.38`
+- 서명: 기존 `padremote-release.jks` (RSA 2048, v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`)
+- 권한: 정확히 4개(`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) — 추가 0, `CAMERA` 없음
+- APK: `PadRemote-0.1.38.apk` · 1028428 bytes (1028.43 KB = 1.03 MB) · SHA-256 `2a430cbba3c01a6f3f6d31bd09b40cc1c2427070fdbff7b89aa13e9746c93d75`
+- PC 서버 ZIP: `PadRemote-pc-server.zip` · 238484 bytes (238.48 KB = 0.24 MB) · SHA-256 `a6607934d4d52fa4abed6bd490656a584c47fa1677dd77188353a172a22bdf83`
+- 릴리스: https://github.com/WaraGe/PadRemote/releases/tag/v0.1.38 · 상세는 [docs/releases/v0.1.38.md](docs/releases/v0.1.38.md)
+
+### 1) 확인·다운로드 기록 최근 10건 (`UpdateHistory` · `DownloadHistory`)
+
+- `MAX_RECORDS` 5/3 → 10, `MAX_RAW_CHARS` 16,384(둘 다), `MAX_REPORT_CHARS` 4,096. `UpdateHistory.append`에 drop-oldest 가드(`serialize` 헬퍼) 추가. 최악 크기 10건 JSON 왕복, 기존 3/5건 JSON 호환(4/6건으로 이어짐). 통계·추세·요약·진단이 모두 최근 10건 기준(`성공률 추세 · 이전 9건 100% → 최신 1건 0% (하락)`).
+
+### 2) `HTTP 5xx` · `그 밖의 실패` 분류 + `effectiveFilter` 패리티 (`DownloadHistory` · `Lang`)
+
+- 9개 필터 키 `all · ok · http403 · http5xx · timeout · checksum · shaasset · space · other`(`FILTER_HTTP_5XX` · `FILTER_OTHER`), `failureClassOf` 1:1 분류(HTTP 500~599 → `HTTP 5xx`, HTTP 우선; 그 밖의 모든 실패 → `그 밖의 실패`), `visibleFilters`는 빈 기록에서 고아 분류 칩을 그리지 않음(`[all, ok]`), `effectiveFilter`는 복원 필터를 빈 기록에서 유지하고 사라진 분류만 `전체`로 복귀. `categoryCountsLine`(분류별 건수 줄 · `실패 없음`). Lang 4키 × 6개 언어.
+
+### 3) 최근 4초 구간 남은 시간 (`UpdateProgress.EtaWindow` · `UpdateCenter`)
+
+- `ETA_WINDOW_MS = 4_000L` · `ETA_WINDOW_MAX_SAMPLES = 32` · `EtaWindow`(`reset`/`add`/`size`/`etaSeconds(total[, nowElapsedMs])`/`etaText(total[, nowElapsedMs])`), `progressBody(done, total, window[, nowElapsedMs])`. 멈춤 시간을 반영해 추정이 늘고 4초 넘는 멈춤·1초 미만·완료·1시간 초과는 생략. `UpdateCenter.dlEtaWindow`를 새 다운로드·재시도 시작·진행 재시작·종료에서 초기화하고 진행 콜백마다 표본 추가.
+
+### 4) 대기 APK `PendingMetaCache` · 아카이브 1회 읽기 (`AppUpdater` · `UpdateCenter`)
+
+- `AppUpdater.PendingMeta` · `PendingMetaCache`(path · size · mtime 키, `hits`/`misses`, 링크·디렉터리·0바이트·null 거부). `UpdateCenter.readPendingArchive`가 `getPackageArchiveInfo` 1회로 서명 지문·일치 상태·매니페스트 메타를 함께 계산하고 `pendingSignerCache`/`pendingMetaCache`를 함께 채웁니다. 두 캐시 모두 같은 5곳에서 clear.
+
+### 5) `[기록 요약]` 5버튼 세로 열·스크롤 상한 + `[진단 공유]` 분류·추세 줄
+
+- `showUpdateSummaryDialog`: `[복사] · [확인 기록 지우기] · [다운로드 기록 지우기] · [공유] · [닫기]` 세로 한 열(`alwaysColumn=true`, `selectableBody=true`), `CappedScrollView`/`DialogColumn`/`ScreenFit.dialogScrollMaxHeightPx`로 본문 스크롤 상한. `UpdateHistory.diagShareDownloadLine` → 6인자 `diagShareBody` 머리말 둘째 줄에 `다운로드 실패 분류: … · 성공률 추세 …`.
+
+### 6) 심층 감사 — 발견·수정
+
+1. 확인 기록 [기록 비우기] vs 체크 워커 append 경합 → `CHECK_HISTORY_LOCK`(4곳).
+2. 읽지 못한 대기 APK 서명(빈 지문)을 `확인 불가`로 캐시하던 문제 → 빈 지문은 캐시하지 않고 다음 렌더에서 재시도.
+3. `countsLine`에 200자 원시 사유가 붙던 문제 → 사유 라벨 40자(`MAX_REASON_LABEL_CHARS`) 제한.
+4. 빈 기록에서 복원된 분류 필터가 고아 칩으로 그려지던 문제 → `visibleFilters` 가드.
+5. 기록 10건 확대에 따른 JSON·보고서 상한 불일치 → 16,384/4,096 + `UpdateHistory.append` drop-oldest 가드.
+6. PWA 백업 가져오기가 불리언/소수 포트(`true`→1, `8765.5`)를 저장하던 문제 → 정수 1..65535만 허용(`V0138PwaBackupPortTests`).
+
+### 7) 이전 버전 맥락
+
+- `v0.1.37`: 다운로드 실패 분류 필터 칩(7키 `all·ok·http403·timeout·checksum·shaasset·space`), 최근 실패만 `[다시 다운로드]`(`isNewestFailure`), `AppUpdater.SignerCache`·`pendingSignerCache`, `[기록 요약]` 지우기 바로가기·성공률 추세(`trendLine`·`checkTrendLine`), 4버튼 선택 복사, PWA 토큰/기본 포트 수정. APK `1024332` B `1.02 MB`, ZIP `237696` B, SHA-256 `61640fed595081ee6c3d88af2e2874c1bcc8f764701e080c18c9c34e6821df56` · `10fa755a08b04a1b942d44411e08b094a5163660b4a8511db531c88ae1c1ecef`.
+
 ## 변경점 (v0.1.37) — 다운로드 실패 분류 필터 칩 · 최근 실패만 [다시 다운로드] · 대기 APK 서명 키 캐시 · [기록 요약] 지우기 바로가기·성공률 추세 · 4버튼 선택 복사 · 심층 감사 (47번째 릴리스)
 
 **다운로드 기록에 실패 분류별 필터 칩(전체 · 성공 · HTTP 403 · 시간 초과 · 체크섬 불일치 · 체크섬 파일 손상 · 저장 공간 부족, 건수 배지)이 붙고 `[다시 다운로드]`는 가장 최근 실패에만 나타나는 릴리스입니다.** 대기 APK 서명 키 지문·일치 상태는 `AppUpdater.SignerCache`(경로·크기·수정 시각 키)로 캐시하고, `[기록 요약]`에는 `[확인 기록 지우기]`·`[다운로드 기록 지우기]` 바로가기와 성공률 추세 줄이 들어갑니다. 실패 상세(재시도 가능 + 대기 파일)는 `[다시 다운로드]`·`[닫기]`·`[복사]`·`[파일 지우기]` 네 버튼을 세로 한 열로 쌓고 본문을 선택해 복사할 수 있습니다(`setTextIsSelectable`). PWA 백업 가져오기의 토큰 검증과 기본 포트 페어링 링크를 고쳤습니다. 4개 권한 · 기존 서명키(v3-only) · 순수 `#FFFFFF`/`#000000` 단색 배경 · 불투명 알약 없는 반투명 크리스탈 유리 하단바 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.

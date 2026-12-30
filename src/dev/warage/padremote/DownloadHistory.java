@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.37 — last three update-download outcomes (result · time · elapsed ms · file ·
+// PadRemote v0.1.38 — last three update-download outcomes (result · time · elapsed ms · file ·
 // reason · expected/actual SHA prefixes) with a tapped failed/canceled detail dialog and the
 // [다시 다운로드] shortcut, pure Java (PadCTS v1.3.15/v1.3.16 · PadFont v1.3.13 · SmoothOS v0.5.5 ·
 // PayCal v0.6.0 parity).
@@ -12,7 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * PadRemote v0.1.37 (PadCTS v1.3.14 · PadGuard v0.3.7 · PayCal v0.5.9 cross-patch): the last
+ * PadRemote v0.1.38 (PadCTS v1.3.14 · PadGuard v0.3.7 · PayCal v0.5.9 cross-patch): the last
  * {@link #MAX_RECORDS} (3) update-download outcomes, shown on the UPDATE card as {@code 다운로드
  * 기록 (최근 3건)} with their own {@code [기록 비우기]} and in the diagnostics report. Each record
  * is structured:
@@ -37,15 +37,15 @@ import java.util.Map;
  * {@link #parse(String)} refuses a non-array, an over-long (over {@link #MAX_RAW_CHARS}) or
  * tampered value and every entry with a wrong-typed field. {@link #line(Record, String)} reuses
  * {@link UpdateHistory#lastDownloadLine(String, String, String, String)} so a record reads like
- * {@code 성공 · 12-29 21:40 · 275 ms · PadRemote-0.1.37.apk}, {@code 취소 · 12-29 21:40 · 124 ms}
+ * {@code 성공 · 12-29 21:40 · 275 ms · PadRemote-0.1.38.apk}, {@code 취소 · 12-29 21:40 · 124 ms}
  * or {@code 실패 · 12-29 21:40 · 1,003 ms · 저장 공간 부족}. The elapsed fragment is omitted when
  * the record has none.
  */
 public final class DownloadHistory {
   private DownloadHistory() {}
 
-  /** Records kept for the card and the diagnostics report (최근 3건). */
-  public static final int MAX_RECORDS = 3;
+  /** Records kept for the card and the diagnostics report (v0.1.38: 최근 10건 — was 3). */
+  public static final int MAX_RECORDS = 10;
   /** Result code of a verified download (the newest pending APK is on disk). */
   public static final String RESULT_OK = "ok";
   /** Result code of a download the user stopped with [다운로드 취소]. */
@@ -56,8 +56,8 @@ public final class DownloadHistory {
   public static final String RESULT_SHA = "sha";
   /** Result code of any other failure (network · HTTP · response format …). */
   public static final String RESULT_FAILED = "failed";
-  /** Longest stored JSON text read back ({@code 3} worst-case records round-trip comfortably). */
-  public static final int MAX_RAW_CHARS = 4096;
+  /** Longest stored JSON text read back (v0.1.38: 10 worst-case records round-trip comfortably). */
+  public static final int MAX_RAW_CHARS = 16384;
   /** Longest file name kept in one record. */
   public static final int MAX_FILE_CHARS = 80;
   /** Longest failure/cancel reason kept in one record. */
@@ -73,38 +73,42 @@ public final class DownloadHistory {
   /** Raw failure text inspected before cleaning (guards against huge exception text). */
   static final int MAX_RAW_DETAIL_CHARS = 2048;
   /**
-   * v0.1.37 (SmoothOS v0.5.5 parity): hex digits kept from one expected / received SHA-256 —
+   * v0.1.38 (SmoothOS v0.5.5 parity): hex digits kept from one expected / received SHA-256 —
    * only the front of each digest is ever stored or shown in the detail dialog.
    */
   public static final int MAX_SHA_STORE_CHARS = 16;
-  /** v0.1.37: hex digits of a SHA-256 shown before the ellipsis in the summary line. */
+  /** v0.1.38: hex digits of a SHA-256 shown before the ellipsis in the summary line. */
   public static final int SHA_PREFIX_CHARS = 8;
-  /** v0.1.37 (PadCTS v1.3.17 · SmoothOS v0.5.7 parity): 3 or more download records collapse to the newest one. */
+  /** v0.1.38 (PadCTS v1.3.17 · SmoothOS v0.5.7 parity): 3 or more download records collapse to the newest one. */
   public static final int MIN_COLLAPSE_RECORDS = 3;
   /**
-   * v0.1.37: filter chip keys reused from the check-history chips (전체 / 성공 / 실패). v0.1.37
+   * v0.1.38: filter chip keys reused from the check-history chips (전체 / 성공 / 실패). v0.1.38
    * (PadCTS v1.3.20 · PadFont v1.3.17 parity): the chips grow into failure-class chips — 전체 ·
    * 성공 · HTTP 403 · 시간 초과 · 체크섬 불일치 · 체크섬 파일 손상 · 저장 공간 부족.
-   * {@link #FILTER_SUCCESS} and {@link #FILTER_FAILURE} stay readable as legacy v0.1.37 values.
+   * {@link #FILTER_SUCCESS} and {@link #FILTER_FAILURE} stay readable as legacy v0.1.38 values.
    */
   public static final String FILTER_ALL = UpdateHistory.FILTER_ALL;
   public static final String FILTER_SUCCESS = UpdateHistory.FILTER_SUCCESS;
   public static final String FILTER_FAILURE = UpdateHistory.FILTER_FAILURE;
-  /** v0.1.37: download-history filter key — verified ({@code ok}) downloads only. */
+  /** v0.1.38: download-history filter key — verified ({@code ok}) downloads only. */
   public static final String FILTER_OK = "ok";
-  /** v0.1.37: download-history filter key — failures classified as HTTP 403. */
+  /** v0.1.38: download-history filter key — failures classified as HTTP 403. */
   public static final String FILTER_HTTP_403 = "http403";
-  /** v0.1.37: download-history filter key — failures classified as a timeout. */
+  /** v0.1.38 (PadCTS v1.3.20 · PayCal v0.6.5 parity): download-history filter key — failures classified as HTTP 5xx (500–599). */
+  public static final String FILTER_HTTP_5XX = "http5xx";
+  /** v0.1.38: download-history filter key — failures classified as a timeout. */
   public static final String FILTER_TIMEOUT = "timeout";
-  /** v0.1.37: download-history filter key — checksum / API digest mismatch (and integrity failures). */
+  /** v0.1.38: download-history filter key — checksum / API digest mismatch (and integrity failures). */
   public static final String FILTER_CHECKSUM = "checksum";
-  /** v0.1.37: download-history filter key — a damaged published checksum file ({@code sha-asset:*}). */
+  /** v0.1.38: download-history filter key — a damaged published checksum file ({@code sha-asset:*}). */
   public static final String FILTER_SHA_ASSET = "shaasset";
-  /** v0.1.37: download-history filter key — storage-space failures. */
+  /** v0.1.38: download-history filter key — storage-space failures. */
   public static final String FILTER_SPACE = "space";
+  /** v0.1.38: download-history filter key — every remaining failure (offline · TLS · 4xx other than 403 · blocked · bad response). */
+  public static final String FILTER_OTHER = "other";
   private static final String[] FILTER_KEYS = {
-    FILTER_ALL, FILTER_OK, FILTER_HTTP_403, FILTER_TIMEOUT, FILTER_CHECKSUM, FILTER_SHA_ASSET,
-    FILTER_SPACE
+    FILTER_ALL, FILTER_OK, FILTER_HTTP_403, FILTER_HTTP_5XX, FILTER_TIMEOUT, FILTER_CHECKSUM,
+    FILTER_SHA_ASSET, FILTER_SPACE, FILTER_OTHER
   };
   public static final String[] FILTERS = FILTER_KEYS;
 
@@ -112,13 +116,13 @@ public final class DownloadHistory {
   public static final class Record {
     public final String result;
     public final long atMs;
-    /** v0.1.37: download duration in ms from the monotonic clock, 0 when not recorded. */
+    /** v0.1.38: download duration in ms from the monotonic clock, 0 when not recorded. */
     public final long elapsedMs;
     public final String file;
     public final String detail;
-    /** v0.1.37: hex-only front of the expected SHA-256 of a checksum failure, else "". */
+    /** v0.1.38: hex-only front of the expected SHA-256 of a checksum failure, else "". */
     public final String shaExpected;
-    /** v0.1.37: hex-only front of the received SHA-256 of a checksum failure, else "". */
+    /** v0.1.38: hex-only front of the received SHA-256 of a checksum failure, else "". */
     public final String shaActual;
 
     /** A record without an elapsed time. */
@@ -132,7 +136,7 @@ public final class DownloadHistory {
     }
 
     /**
-     * v0.1.37 (SmoothOS v0.5.5 parity): a record that also carries the expected / received
+     * v0.1.38 (SmoothOS v0.5.5 parity): a record that also carries the expected / received
      * SHA-256 front of a checksum failure (hex digits only, lower-cased, at most
      * {@link #MAX_SHA_STORE_CHARS}; kept only for failure results).
      */
@@ -172,7 +176,7 @@ public final class DownloadHistory {
     return "";
   }
 
-  /** v0.1.37: true for a failed download record (space · sha · failed) — not ok or canceled. */
+  /** v0.1.38: true for a failed download record (space · sha · failed) — not ok or canceled. */
   public static boolean isFailure(Record rec) {
     if (rec == null) return false;
     return RESULT_SPACE.equals(rec.result)
@@ -180,18 +184,18 @@ public final class DownloadHistory {
         || RESULT_FAILED.equals(rec.result);
   }
 
-  /** v0.1.37: true for a download the user stopped with [다운로드 취소]. */
+  /** v0.1.38: true for a download the user stopped with [다운로드 취소]. */
   public static boolean isCanceled(Record rec) {
     return rec != null && RESULT_CANCELED.equals(rec.result);
   }
 
-  /** v0.1.37: true when tapping this row opens the detail dialog (failed or canceled rows). */
+  /** v0.1.38: true when tapping this row opens the detail dialog (failed or canceled rows). */
   public static boolean detailOpenable(Record rec) {
     return isFailure(rec) || isCanceled(rec);
   }
 
   /**
-   * v0.1.37 (PayCal v0.6.1 · PadCTS v1.3.17 · PadFont v1.3.15 parity): a failed/canceled record
+   * v0.1.38 (PayCal v0.6.1 · PadCTS v1.3.17 · PadFont v1.3.15 parity): a failed/canceled record
    * always opens its detail, and a successful record opens the success detail while its verified
    * APK is still waiting on disk. Without a waiting APK a success row stays a plain caption.
    */
@@ -202,7 +206,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (SmoothOS v0.5.5 parity): keeps only hex digits (lower-cased) of one expected or
+   * v0.1.38 (SmoothOS v0.5.5 parity): keeps only hex digits (lower-cased) of one expected or
    * received SHA-256, at most {@link #MAX_SHA_STORE_CHARS} of them, so a tampered or foreign
    * string can never smuggle anything else into the detail dialog or the stored history. ""
    * when there is no hex digit at all.
@@ -218,7 +222,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37: the short front summary of one SHA-256 — its first {@link #SHA_PREFIX_CHARS} hex
+   * v0.1.38: the short front summary of one SHA-256 — its first {@link #SHA_PREFIX_CHARS} hex
    * digits plus one ellipsis (the rest is masked) — or "" when there is no hex digit. Always at
    * most {@link #SHA_PREFIX_CHARS} + 1 characters.
    */
@@ -229,7 +233,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (SmoothOS v0.5.5 parity): one summary line comparing the expected and the received
+   * v0.1.38 (SmoothOS v0.5.5 parity): one summary line comparing the expected and the received
    * SHA-256 prefixes ({@code SHA 기대 a1b2c3d4… · 실제 9f8e7d6c…}, six languages), or "" when
    * either side is missing so no partial line is ever shown.
    */
@@ -240,13 +244,13 @@ public final class DownloadHistory {
     return Lang.f("update_dl_detail_sha", e, a);
   }
 
-  /** v0.1.37: a plausible elapsed time — strictly positive and at most {@link #MAX_ELAPSED_MS}. */
+  /** v0.1.38: a plausible elapsed time — strictly positive and at most {@link #MAX_ELAPSED_MS}. */
   public static long cleanElapsed(long elapsedMs) {
     return elapsedMs > 0L && elapsedMs <= MAX_ELAPSED_MS ? elapsedMs : 0L;
   }
 
   /**
-   * v0.1.37: localized elapsed-time fragment — {@code 275 ms} (group separators, six languages),
+   * v0.1.38: localized elapsed-time fragment — {@code 275 ms} (group separators, six languages),
    * or "" when the record has no sane elapsed time (old records, damaged values).
    */
   public static String elapsedText(long elapsedMs) {
@@ -256,7 +260,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37: the stored result code for one finished download — success → {@link #RESULT_OK},
+   * v0.1.38: the stored result code for one finished download — success → {@link #RESULT_OK},
    * user cancel (canceled reason key or an interrupted error) → {@link #RESULT_CANCELED}, a
    * SHA-256 / APK verification failure → {@link #RESULT_SHA}, a full cache volume → {@link
    * #RESULT_SPACE}, anything else → {@link #RESULT_FAILED}. A cancel requested after the download
@@ -267,7 +271,7 @@ public final class DownloadHistory {
     if ("update_download_canceled".equals(reasonKey) || AppUpdater.isInterruptError(detail)) {
       return RESULT_CANCELED;
     }
-    // v0.1.37: a structural APK verification failure (update_apk_corrupt) is an integrity
+    // v0.1.38: a structural APK verification failure (update_apk_corrupt) is an integrity
     // failure too — record it as sha so the detail dialog offers the verify next step.
     if ("update_sha_failed".equals(reasonKey) || "update_apk_corrupt".equals(reasonKey)) {
       return RESULT_SHA;
@@ -276,13 +280,13 @@ public final class DownloadHistory {
     return RESULT_FAILED;
   }
 
-  /** v0.1.37: a safe single-line file name — cleaned, token-masked, clipped to 80 chars. */
+  /** v0.1.38: a safe single-line file name — cleaned, token-masked, clipped to 80 chars. */
   public static String cleanFile(String raw) {
     if (raw == null) return "";
     return clip(UpdateHistory.sanitizeError(raw), MAX_FILE_CHARS);
   }
 
-  /** v0.1.37: a safe single-line reason — cleaned, token-masked, clipped to 200 chars. */
+  /** v0.1.38: a safe single-line reason — cleaned, token-masked, clipped to 200 chars. */
   public static String cleanDetail(String raw) {
     if (raw == null) return "";
     String bounded =
@@ -301,15 +305,15 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37: one localized download-record line — {@code 성공 · 12-29 21:40 · 275 ms ·
-   * PadRemote-0.1.37.apk}, {@code 취소 · 12-29 21:40 · 124 ms} or {@code 실패 · 12-29 21:40 ·
+   * v0.1.38: one localized download-record line — {@code 성공 · 12-29 21:40 · 275 ms ·
+   * PadRemote-0.1.38.apk}, {@code 취소 · 12-29 21:40 · 124 ms} or {@code 실패 · 12-29 21:40 ·
    * 1,003 ms · 저장 공간 부족}. The elapsed fragment sits right after the time when the record
    * carries one. Never null; "" for null or an unusable record/time.
    */
   public static String line(Record rec, String timeText) {
     if (rec == null) return "";
     String time = UpdateHistory.cleanLine(timeText);
-    // v0.1.37 (PadGuard v0.3.8 · PadCTS v1.3.17 parity): a record with no readable time never
+    // v0.1.38 (PadGuard v0.3.8 · PadCTS v1.3.17 parity): a record with no readable time never
     // becomes a line that starts with " · 275 ms" — there is nothing to anchor it, so hide it.
     if (time.trim().isEmpty()) return "";
     String elapsed = elapsedText(rec.elapsedMs);
@@ -318,8 +322,8 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PayCal v0.6.1 · PadCTS v1.3.17 · SmoothOS v0.5.7 parity): the waiting update file
-   * summary block — {@code 받아 둔 업데이트 파일 · PadRemote-0.1.37.apk · 1.01 MB · SHA-256
+   * v0.1.38 (PayCal v0.6.1 · PadCTS v1.3.17 · SmoothOS v0.5.7 parity): the waiting update file
+   * summary block — {@code 받아 둔 업데이트 파일 · PadRemote-0.1.38.apk · 1.01 MB · SHA-256
    * 3cc2ed182c86…}. The decimal size (KB/MB/GB/TB) and the first-12-hex digest are omitted when
    * unknown; "" when the file name is empty.
    */
@@ -341,7 +345,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.18 · PadFont v1.3.16 · SmoothOS v0.5.8 parity): the confirmation body of
+   * v0.1.38 (PadCTS v1.3.18 · PadFont v1.3.16 · SmoothOS v0.5.8 parity): the confirmation body of
    * [\ud30c\uc77c \uc9c0\uc6b0\uae30] — the waiting file's name, decimal size and SHA-256 first 12 hex
    * ({@link #pendingSummary}) followed by the warning that deleting it removes the install action
    * and needs a re-download. "" when the file name is empty so no hollow confirm is shown.
@@ -353,7 +357,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PayCal v0.6.3 · PadCTS v1.3.19 parity): {@code 대기 APK 서명 키 · baebebd3…66fdff · 일치}
+   * v0.1.38 (PayCal v0.6.3 · PadCTS v1.3.19 parity): {@code 대기 APK 서명 키 · baebebd3…66fdff · 일치}
    * — the waiting APK's signing-key fingerprint (8…6 hex shape only, anything else is refused)
    * and whether it matches the installed app, shown in the success detail before installing.
    * "" when the fingerprint is not the 8…6 hex shape.
@@ -371,7 +375,7 @@ public final class DownloadHistory {
         "update_dl_signer_line", fp, Lang.t(AppUpdater.signerSummaryKey(signerState)));
   }
 
-  /** v0.1.37 (PadGuard v0.3.9 · PadCTS v1.3.18 parity): number of non-null download records (bounded by MAX_RECORDS). */
+  /** v0.1.38 (PadGuard v0.3.9 · PadCTS v1.3.18 parity): number of non-null download records (bounded by MAX_RECORDS). */
   public static int validCount(List<Record> records) {
     int n = 0;
     if (records != null) {
@@ -384,7 +388,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.18 · PayCal v0.6.3 parity): the per-outcome counts of the stored
+   * v0.1.38 (PadCTS v1.3.18 · PayCal v0.6.3 parity): the per-outcome counts of the stored
    * download records — {@code 성공 1 · 취소 1 · 실패 1} plus each failure reason with its count in
    * first-seen order ({@code · SHA-256 불일치 ×1, 저장 공간 부족 ×1}). Success is {@code ok};
    * canceled is {@code canceled}; every other result (space · sha · failed) counts as a failure.
@@ -429,17 +433,52 @@ public final class DownloadHistory {
     return sb.toString();
   }
 
-  /** v0.1.37: localized short reason label of one failed record (never empty). */
+  /** v0.1.38: longest reason label kept in the counts line (PadGuard v0.3.11 audit parity). */
+  public static final int MAX_REASON_LABEL_CHARS = 40;
+
+  /** v0.1.38: localized short reason label of one failed record (never empty, at most 40 chars). */
   private static String failureReasonLabel(Record rec) {
     if (rec == null) return "";
     if (!shaAssetCause(rec.detail).isEmpty()) return Lang.t("update_dl_reason_sha_asset");
     String label = classificationLabel(rec);
     if (label.isEmpty()) label = Lang.t("update_error_unknown");
-    return label;
+    return clip(UpdateHistory.cleanLine(label), MAX_REASON_LABEL_CHARS);
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.18 · SmoothOS v0.5.8 parity): the newest failed record (first failure in
+   * v0.1.38 (PadGuard v0.3.12 · PayCal v0.6.5 parity): failure-class counts for the [진단 공유]
+   * header second line — {@code HTTP 403 1 · HTTP 5xx 0 · 시간 초과 1 · 체크섬 불일치 0 ·
+   * 체크섬 파일 손상 0 · 저장 공간 부족 0 · 그 밖의 실패 0} in chip order with the same
+   * localized names. "" when there is no valid record; the no-failure sentence when no record
+   * failed. Counts only the newest {@link #MAX_RECORDS} (10) records, the same window as the
+   * filter chips.
+   */
+  public static String categoryCountsLine(List<Record> records) {
+    if (validCount(records) == 0) return "";
+    int failures = 0;
+    int seen = 0;
+    if (records != null) {
+      for (Record r : records) {
+        if (r == null) continue;
+        if (seen >= MAX_RECORDS) break;
+        seen++;
+        String res = normalizeResult(r.result);
+        if (res.isEmpty() || RESULT_OK.equals(res) || RESULT_CANCELED.equals(res)) continue;
+        failures++;
+      }
+    }
+    if (failures == 0) return Lang.t("update_dl_no_failures");
+    StringBuilder sb = new StringBuilder();
+    for (int i = 2; i < FILTER_KEYS.length; i++) {
+      String k = FILTER_KEYS[i];
+      if (sb.length() > 0) sb.append(" \u00b7 ");
+      sb.append(filterLabel(k)).append(' ').append(countFilter(records, k));
+    }
+    return sb.toString();
+  }
+
+  /**
+   * v0.1.38 (PadCTS v1.3.18 · SmoothOS v0.5.8 parity): the newest failed record (first failure in
    * newest-first order, at most {@link #MAX_RECORDS} inspected), or null when every record
    * succeeded / was canceled or the list is empty.
    */
@@ -455,17 +494,17 @@ public final class DownloadHistory {
     return null;
   }
 
-  /** v0.1.37: the short label of the newest failure in the stored download records, or "". */
+  /** v0.1.38: the short label of the newest failure in the stored download records, or "". */
   public static String newestFailureLabel(List<Record> records) {
     Record fail = newestFailure(records);
     if (fail == null) return "";
     return failureReasonLabel(fail);
   }
 
-  // ---------------------------------------------------------------- v0.1.37 sha asset cause
+  // ---------------------------------------------------------------- v0.1.38 sha asset cause
 
   /**
-   * v0.1.37 (SmoothOS v0.5.7 parity): the cause code of a damaged .sha256 asset token
+   * v0.1.38 (SmoothOS v0.5.7 parity): the cause code of a damaged .sha256 asset token
    * ({@code sha-asset:len65} -> {@code len65}) — len65, name, two, empty or format (an unknown /
    * missing cause reads as format). "" for any other failure text.
    */
@@ -484,7 +523,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (SmoothOS v0.5.7 parity): the cause line of a damaged .sha256 asset failure —
+   * v0.1.38 (SmoothOS v0.5.7 parity): the cause line of a damaged .sha256 asset failure —
    * {@code 체크섬 파일 손상 · 원인: 65자 해시} (six languages, {@code update_dl_detail_sha_asset})
    * with the localized cause word; "" for any other failure text.
    */
@@ -494,16 +533,16 @@ public final class DownloadHistory {
     return Lang.f("update_dl_detail_sha_asset", Lang.t("update_dl_sha_asset_" + cause));
   }
 
-  // ---------------------------------------------------------------- v0.1.37 failed-row detail dialog
+  // ---------------------------------------------------------------- v0.1.38 failed-row detail dialog
 
-  /** v0.1.37: true when the raw text names a SHA-256 mismatch (not a structural APK problem). */
+  /** v0.1.38: true when the raw text names a SHA-256 mismatch (not a structural APK problem). */
   private static boolean isShaMismatch(String detail) {
     String d = detail == null ? "" : detail.toLowerCase(Locale.ROOT);
     return d.contains("sha-256 mismatch") || d.contains("sha256 mismatch") || d.contains("sha mismatch");
   }
 
   /**
-   * v0.1.37 (SmoothOS v0.5.6 parity): true when the failure is the two published checksum sources
+   * v0.1.38 (SmoothOS v0.5.6 parity): true when the failure is the two published checksum sources
    * disagreeing — the GitHub API asset digest and the release's .sha256 asset hold different
    * values (detail {@code digest-disagree}), or an older v0.1.33 record whose detail still says
    * {@code sources disagree}. That is a different problem from a downloaded file failing its
@@ -519,8 +558,8 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37: short label of a {@code sha} result — mismatch · digest disagree · integrity.
-   * v0.1.37 (SmoothOS v0.5.7 parity): a damaged .sha256 asset itself has its own label
+   * v0.1.38: short label of a {@code sha} result — mismatch · digest disagree · integrity.
+   * v0.1.38 (SmoothOS v0.5.7 parity): a damaged .sha256 asset itself has its own label
    * ({@code 체크섬 파일 손상}), separate from a checksum mismatch and an API digest disagreement.
    */
   private static String shaResultLabel(Record rec) {
@@ -531,7 +570,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (SmoothOS v0.5.6 parity): the separate summary line of a digest-disagree failure —
+   * v0.1.38 (SmoothOS v0.5.6 parity): the separate summary line of a digest-disagree failure —
    * {@code API 다이제스트 a1b2c3d4… · 체크섬 9f8e7d6c…} (six languages, {@code update_dl_detail_sha_api}):
    * both are published values, not an expected and a downloaded file. Same masking and length
    * rules as {@link #shaSummaryLine(String, String)}; "" when either side is missing.
@@ -544,7 +583,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37: short localized classification of a failed or canceled download — space · SHA
+   * v0.1.38: short localized classification of a failed or canceled download — space · SHA
    * mismatch · APK integrity · the {@link UpdateHistory#failureClass(String)} label (HTTP 503 ·
    * offline · timed out …) or the cleaned reason itself; "" when nothing is known.
    */
@@ -562,13 +601,13 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.15 · PadFont v1.3.13 parity): the detail dialog title of a tapped row —
+   * v0.1.38 (PadCTS v1.3.15 · PadFont v1.3.13 parity): the detail dialog title of a tapped row —
    * {@code 다운로드 실패 상세 · HTTP 503} when the reason is classified, {@code 다운로드 취소
    * 상세} for a canceled row, otherwise the plain {@code 다운로드 실패 상세}. Never null.
    */
   public static String detailTitle(Record rec) {
     if (rec == null) return Lang.t("update_dl_detail_title_plain");
-    // v0.1.37 (PayCal v0.6.1 parity): a successful record with a waiting APK has its own detail.
+    // v0.1.38 (PayCal v0.6.1 parity): a successful record with a waiting APK has its own detail.
     if (RESULT_OK.equals(rec.result)) return Lang.t("update_dl_detail_title_ok");
     if (isCanceled(rec)) return Lang.t("update_dl_detail_title_canceled");
     if (!isFailure(rec)) return Lang.t("update_dl_detail_title_plain");
@@ -586,7 +625,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.15 parity): the concrete next step of one tapped download row (six
+   * v0.1.38 (PadCTS v1.3.15 parity): the concrete next step of one tapped download row (six
    * languages), or "" for null / successful records. Space and checksum failures get their own
    * sentence; offline / timeout / HTTP reuse the download-specific hints; any other failure
    * points at [다시 다운로드]; a canceled row says it can be downloaded again.
@@ -610,7 +649,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.15 · SmoothOS v0.5.5 parity): the token-masked detail dialog body of
+   * v0.1.38 (PadCTS v1.3.15 · SmoothOS v0.5.5 parity): the token-masked detail dialog body of
    * one tapped download row — time · elapsed ms, the result, the full masked reason (up to 200
    * chars from the stored detail), the classification, one short expected/actual SHA prefix line
    * for a checksum failure and the next step. "" for null or successful records.
@@ -645,14 +684,14 @@ public final class DownloadHistory {
     if (!cls.isEmpty()) {
       sb.append("\n\n").append(Lang.t("update_detail_class")).append(" \u00b7 ").append(cls);
     }
-    // v0.1.37 (SmoothOS v0.5.6 parity): a digest-disagree failure names the API digest and the
+    // v0.1.38 (SmoothOS v0.5.6 parity): a digest-disagree failure names the API digest and the
     // .sha256 checksum instead of reusing the expected/actual downloaded-file label.
     String shaLine =
         digestDisagree(rec.detail)
             ? shaApiSummaryLine(rec.shaExpected, rec.shaActual)
             : shaSummaryLine(rec.shaExpected, rec.shaActual);
     if (!shaLine.isEmpty()) sb.append("\n\n").append(shaLine);
-    // v0.1.37 (SmoothOS v0.5.7 parity): a damaged .sha256 asset adds its own cause line between
+    // v0.1.38 (SmoothOS v0.5.7 parity): a damaged .sha256 asset adds its own cause line between
     // the reason / SHA line and the next step.
     String assetLine = shaAssetSummaryLine(rec.detail);
     if (!assetLine.isEmpty()) sb.append("\n\n").append(assetLine);
@@ -664,12 +703,12 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37: TalkBack description of a failed or canceled download row — the visible line plus
+   * v0.1.38: TalkBack description of a failed or canceled download row — the visible line plus
    * "tap to see the full error reason (and next step)". Other rows keep their plain line.
    */
   public static String detailA11y(Record rec, String timeText) {
     String line = line(rec, timeText);
-    // v0.1.37 audit: with no readable time there is no line to describe — never emit an orphan
+    // v0.1.38 audit: with no readable time there is no line to describe — never emit an orphan
     // ". 탭하여 …" hint.
     if (line.isEmpty()) return "";
     if (!detailOpenable(rec)) return line;
@@ -681,7 +720,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.16 · SmoothOS v0.5.4 parity): TalkBack description of a failed or
+   * v0.1.38 (PadCTS v1.3.16 · SmoothOS v0.5.4 parity): TalkBack description of a failed or
    * canceled download row that can be tapped — the {@link #detailA11y(Record, String)} hint plus
    * the long-press copy hint ({@code update_dl_longpress_a11y}). A row that cannot be opened
    * keeps its plain line.
@@ -693,7 +732,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PayCal v0.6.1 · PadCTS v1.3.17 parity): TalkBack description of a download row that
+   * v0.1.38 (PayCal v0.6.1 · PadCTS v1.3.17 parity): TalkBack description of a download row that
    * can be opened — a failed/canceled row keeps its tap-to-open-reason hint, a successful row
    * with a waiting APK says it opens the waiting file details, and both add the long-press copy
    * hint. Rows that cannot be opened keep their plain line ("" when the line is empty).
@@ -712,7 +751,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37: detail body of a successful download record (time · elapsed, result, file,
+   * v0.1.38: detail body of a successful download record (time · elapsed, result, file,
    * verified note). The waiting APK summary is appended by the 5-argument overload.
    */
   private static String successDetailMessage(Record rec, String timeText) {
@@ -738,7 +777,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PayCal v0.6.1 · PadCTS v1.3.17 parity): the detail body with the waiting APK
+   * v0.1.38 (PayCal v0.6.1 · PadCTS v1.3.17 parity): the detail body with the waiting APK
    * summary (name · decimal size · SHA-256 first 12 hex) appended as its own block. Works for a
    * failed/canceled record and for a successful record (while its verified file is still
    * waiting); the 2-argument {@link #detailMessage(Record, String)} stays failure/cancel-only.
@@ -757,7 +796,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PayCal v0.6.3 · PadCTS v1.3.19 parity): the same detail body with the waiting APK
+   * v0.1.38 (PayCal v0.6.3 · PadCTS v1.3.19 parity): the same detail body with the waiting APK
    * signing-key line ({@link #signerLine}) right under the waiting-file summary, so the success
    * detail shows which key signed the file before installing. A missing / malformed fingerprint
    * leaves the 5-argument body unchanged.
@@ -779,7 +818,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.16 parity): one line of recent download statistics over the stored
+   * v0.1.38 (PadCTS v1.3.16 parity): one line of recent download statistics over the stored
    * records (at most {@link #MAX_RECORDS}): {@code 최근 3건 중 성공 1건 (33%) · 평균 189 ms} (six
    * languages, {@code update_dl_stats}). A success is the {@code ok} result; canceled and failed
    * outcomes count in the total but not as successes. The average covers only records with a sane
@@ -813,10 +852,10 @@ public final class DownloadHistory {
     return Lang.f("update_dl_stats", total, ok, pct, String.format(Locale.ROOT, "%,d", avg));
   }
 
-  // ---------------------------------------------------------------- v0.1.37 filter · collapse · share
+  // ---------------------------------------------------------------- v0.1.38 filter · collapse · share
 
   /**
-   * v0.1.37: the stored filter value — one of the seven precise keys; the legacy v0.1.37
+   * v0.1.38: the stored filter value — one of the seven precise keys; the legacy v0.1.38
    * "success" reads as 성공 and "failure" stays a legacy failure filter (retired to 전체 by
    * {@link #effectiveFilter}). Null, blank or unknown values read as 전체.
    */
@@ -829,30 +868,35 @@ public final class DownloadHistory {
     return FILTER_ALL;
   }
 
-  /** v0.1.37: localized filter chip label (전체 · 성공 · HTTP 403 · 시간 초과 · 체크섬 불일치 · 체크섬 파일 손상 · 저장 공간 부족). */
+  /**
+   * v0.1.38: localized filter chip label (전체 · 성공 · HTTP 403 · HTTP 5xx · 시간 초과 · 체크섬 불일치 ·
+   * 체크섬 파일 손상 · 저장 공간 부족 · 그 밖의 실패).
+   */
   public static String filterLabel(String filter) {
     String f = normalizeFilter(filter);
     if (FILTER_OK.equals(f)) return Lang.t("update_hist_ok");
     if (FILTER_FAILURE.equals(f)) return Lang.t("update_hist_fail");
     if (FILTER_HTTP_403.equals(f)) return Lang.t("update_dl_class_http_403");
+    if (FILTER_HTTP_5XX.equals(f)) return Lang.t("update_dl_class_http_5xx");
     if (FILTER_TIMEOUT.equals(f)) return Lang.t("update_dl_class_timeout");
     if (FILTER_CHECKSUM.equals(f)) return Lang.t("update_dl_class_checksum");
     if (FILTER_SHA_ASSET.equals(f)) return Lang.t("update_dl_class_sha_asset");
     if (FILTER_SPACE.equals(f)) return Lang.t("update_dl_class_space");
+    if (FILTER_OTHER.equals(f)) return Lang.t("update_dl_class_other");
     return Lang.t("update_filter_all");
   }
 
-  /** v0.1.37: true for a verified download record (the ok result). */
+  /** v0.1.38: true for a verified download record (the ok result). */
   public static boolean isSuccess(Record rec) {
     return rec != null && RESULT_OK.equals(rec.result);
   }
 
-  /** v0.1.37: record count for one download filter — 전체 = all valid, 성공 = ok, 실패 = everything else (canceled included). */
+  /** v0.1.38: record count for one download filter — 전체 = all valid, 성공 = ok, 실패 = everything else (canceled included). */
   public static int countFor(String filter, List<Record> source) {
     return countFilter(source, filter);
   }
 
-  /** v0.1.37: download filter chip label with its count — 전체 3 · 성공 1 · HTTP 403 1 (six languages). */
+  /** v0.1.38: download filter chip label with its count — 전체 3 · 성공 1 · HTTP 403 1 (six languages). */
   public static String filterChipLabel(String filter, List<Record> source) {
     String f = normalizeFilter(filter);
     int n = countFor(f, source);
@@ -863,13 +907,16 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.20 · PadFont v1.3.17 parity): the failure class of one failed record —
-   * {@link #FILTER_HTTP_403} · {@link #FILTER_TIMEOUT} · {@link #FILTER_CHECKSUM} ·
-   * {@link #FILTER_SHA_ASSET} · {@link #FILTER_SPACE} — or "" for a success, a cancel or a failure
-   * outside these classes (offline · HTTP 5xx · TLS · blocked …). A storage result/text is space,
-   * a {@code sha-asset:<cause>} token is a damaged checksum file (checked before its result
-   * {@code sha} could read as a checksum mismatch), any other checksum / digest failure is
-   * checksum, then HTTP 403, then timeout. Never throws.
+   * v0.1.38 (PadCTS v1.3.20 · PadFont v1.3.17 parity): the failure class of one failed record —
+   * {@link #FILTER_HTTP_403} · {@link #FILTER_HTTP_5XX} · {@link #FILTER_TIMEOUT} ·
+   * {@link #FILTER_CHECKSUM} · {@link #FILTER_SHA_ASSET} · {@link #FILTER_SPACE} ·
+   * {@link #FILTER_OTHER}, or "" for a success or a cancel. v0.1.38 (PadCTS v1.3.20 ·
+   * PayCal v0.6.5 · PadFont v1.3.18 parity): HTTP 5xx and the catch-all 그 밖의 실패 were added
+   * so EVERY failure lands in exactly one class (offline · TLS · HTTP 4xx other than 403 ·
+   * blocked · bad response · unknown all read as {@link #FILTER_OTHER}). The result code wins
+   * for a full volume; a damaged checksum asset is its own class before the generic checksum
+   * rule; a {@code sha} failure whose reason names no class still counts as a checksum mismatch.
+   * HTTP is checked before timeout (so {@code HTTP 503 / connect timed out} is HTTP 5xx).
    */
   public static String failureClassOf(Record rec) {
     if (rec == null) return "";
@@ -881,25 +928,26 @@ public final class DownloadHistory {
       return FILTER_CHECKSUM;
     }
     int cls = UpdateHistory.failureClass(rec.detail);
-    if (cls == UpdateHistory.FAIL_HTTP_403
-        || (cls == UpdateHistory.FAIL_HTTP && UpdateHistory.httpStatus(rec.detail) == 403)) {
+    int status = UpdateHistory.httpStatus(rec.detail);
+    if (cls == UpdateHistory.FAIL_HTTP_403 || (cls == UpdateHistory.FAIL_HTTP && status == 403)) {
       return FILTER_HTTP_403;
     }
+    if (cls == UpdateHistory.FAIL_HTTP && status >= 500 && status <= 599) return FILTER_HTTP_5XX;
     if (cls == UpdateHistory.FAIL_TIMEOUT) return FILTER_TIMEOUT;
-    return "";
+    return FILTER_OTHER;
   }
 
-  /** v0.1.37: number of download filter chip keys (7). */
+  /** v0.1.38: number of download filter chip keys (v0.1.38: 전체·성공·HTTP 403·HTTP 5xx·시간 초과·체크섬 불일치·체크섬 파일 손상·저장 공간 부족·그 밖의 실패 = 9). */
   public static int filterCount() {
     return FILTER_KEYS.length;
   }
 
-  /** v0.1.37: filter key at a chip index ("" out of range). */
+  /** v0.1.38: filter key at a chip index ("" out of range). */
   public static String filterKeyAt(int index) {
     return index < 0 || index >= FILTER_KEYS.length ? "" : FILTER_KEYS[index];
   }
 
-  /** v0.1.37: true only for one of the seven precise filter keys (the legacy "success"/"failure" are not). */
+  /** v0.1.38: true only for one of the nine precise filter keys (the legacy "success"/"failure" are not). */
   public static boolean isFilterKey(String key) {
     if (key == null) return false;
     for (String k : FILTER_KEYS) if (k.equals(key)) return true;
@@ -907,7 +955,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37: the download records matching the filter in newest-first order — 성공 keeps
+   * v0.1.38: the download records matching the filter in newest-first order — 성공 keeps
    * successes, a failure-class filter keeps only failures of that class, 전체 keeps every
    * record and the legacy "failure" keeps everything that is not ok (canceled included); null
    * records, unknown results and records past {@link #MAX_RECORDS} are skipped.
@@ -936,22 +984,26 @@ public final class DownloadHistory {
     return Collections.unmodifiableList(out);
   }
 
-  /** v0.1.37: how many records match the filter (chip count). */
+  /** v0.1.38: how many records match the filter (chip count). */
   public static int countFilter(List<Record> records, String filter) {
     return filter(records, filter).size();
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.20 · PadFont v1.3.17 parity): the chips the card draws — 전체 and 성공
+   * v0.1.38 (PadCTS v1.3.20 · PadFont v1.3.17 parity): the chips the card draws — 전체 and 성공
    * always, then each failure class that has at least one matching record (a zero-count class
    * badge never clutters the card). The selected filter stays in the list even when its count
    * drops to 0 so the selected chip is always visible and the user can switch away.
+   * v0.1.38: on an empty history (no valid record) no failure-class chip is drawn — a filter
+   * restored from prefs survives in {@link #effectiveFilter(String, List)} for the next record,
+   * but an orphan zero-count class chip is never shown on the empty card.
    */
   public static List<String> visibleFilters(List<Record> records, String selected) {
     List<String> out = new ArrayList<>();
     String current = normalizeFilter(selected);
     out.add(FILTER_ALL);
     out.add(FILTER_OK);
+    if (validCount(records) == 0) return out;
     for (int i = 2; i < FILTER_KEYS.length; i++) {
       String k = FILTER_KEYS[i];
       if (k.equals(current) || countFilter(records, k) > 0) out.add(k);
@@ -960,10 +1012,10 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.20 · PadFont v1.3.17 parity): the filter that is actually shown — a
+   * v0.1.38 (PadCTS v1.3.20 · PadFont v1.3.17 parity): the filter that is actually shown — a
    * remembered failure-class filter whose records have all rotated out of the recent three falls
    * back to 전체 so a new record is never hidden behind a chip the user picked for an older list.
-   * The legacy v0.1.37 "failure" filter is retired to 전체 the same way. The always-visible 전체 /
+   * The legacy v0.1.38 "failure" filter is retired to 전체 the same way. The always-visible 전체 /
    * 성공 chips keep the user's own choice (성공 may honestly show its empty-filter caption). With
    * no stored record at all there is nothing to judge against, so a restored class filter
    * survives until the first download record arrives.
@@ -977,12 +1029,12 @@ public final class DownloadHistory {
     return FILTER_ALL;
   }
 
-  /** v0.1.37 (PadCTS v1.3.20 parity): alias of {@link #filterChipLabel} — 칩 라벨 + 건수. */
+  /** v0.1.38 (PadCTS v1.3.20 parity): alias of {@link #filterChipLabel} — 칩 라벨 + 건수. */
   public static String chipLabel(String filter, List<Record> records) {
     return filterChipLabel(filter, records);
   }
 
-  /** v0.1.37: the empty-state sentence of one download filter chip — 전체 returns "". */
+  /** v0.1.38: the empty-state sentence of one download filter chip — 전체 returns "". */
   public static String emptyFilterText(String filter) {
     String f = normalizeFilter(filter);
     if (FILTER_ALL.equals(f)) return "";
@@ -992,7 +1044,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37: download-history caption — {@code 다운로드 기록 (최근 3건)} for 전체, or
+   * v0.1.38: download-history caption — {@code 다운로드 기록 (최근 3건)} for 전체, or
    * {@code 다운로드 기록 · HTTP 403 1건 / 전체 3건} while a filter is selected.
    */
   public static String filteredTitle(String filter, List<Record> records) {
@@ -1006,7 +1058,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.20 parity): true when {@code rec} is the newest failed record among the
+   * v0.1.38 (PadCTS v1.3.20 parity): true when {@code rec} is the newest failed record among the
    * stored download records — only that one is offered the [다시 다운로드] shortcut, older
    * failures stay read-only.
    */
@@ -1024,7 +1076,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.20 · PayCal v0.6.4 parity): the success-rate trend within the stored
+   * v0.1.38 (PadCTS v1.3.20 · PayCal v0.6.4 parity): the success-rate trend within the stored
    * window (at most {@link #MAX_RECORDS}) — how the newest record compares with the older ones,
    * e.g. {@code 성공률 추세 · 이전 2건 50% → 최신 1건 100% (상승)}. A success is the {@code ok}
    * result; canceled and failed records count as non-success. Empty when fewer than two valid
@@ -1058,7 +1110,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.17 · SmoothOS v0.5.2 parity): the one-line recent-download summary put in
+   * v0.1.38 (PadCTS v1.3.17 · SmoothOS v0.5.2 parity): the one-line recent-download summary put in
    * the diagnostic share header — {@code 최근 받기 요약: 최근 3건 중 성공 1건 (33%) · 평균 189 ms}
    * over the records matching the currently selected filter chip. "" when nothing matches.
    */
@@ -1069,7 +1121,7 @@ public final class DownloadHistory {
     return Lang.f("update_dl_share_summary", stats);
   }
 
-  /** v0.1.37 (PadCTS v1.3.17 parity): 3 or more valid download records collapse to the newest one. */
+  /** v0.1.38 (PadCTS v1.3.17 parity): 3 or more valid download records collapse to the newest one. */
   public static boolean collapsible(List<Record> shown) {
     if (shown == null) return false;
     int n = 0;
@@ -1079,7 +1131,7 @@ public final class DownloadHistory {
     return false;
   }
 
-  /** v0.1.37: the download records the card shows — the newest one while collapsed, all (up to 3) when expanded. */
+  /** v0.1.38: the download records the card shows — the newest one while collapsed, all (up to 3) when expanded. */
   public static List<Record> visibleRecords(List<Record> shown, boolean expanded) {
     List<Record> out = new ArrayList<>();
     if (shown == null) return Collections.unmodifiableList(out);
@@ -1091,12 +1143,12 @@ public final class DownloadHistory {
     return Collections.unmodifiableList(out);
   }
 
-  /** v0.1.37: collapse toggle label (reuses the check-history 자세히 보기 / 접기 words). */
+  /** v0.1.38: collapse toggle label (reuses the check-history 자세히 보기 / 접기 words). */
   public static String toggleLabel(boolean expanded) {
     return UpdateHistory.toggleLabel(expanded);
   }
 
-  /** v0.1.37: TalkBack description of the download-history collapse toggle — 다운로드 기록 3건 자세히 보기. */
+  /** v0.1.38: TalkBack description of the download-history collapse toggle — 다운로드 기록 3건 자세히 보기. */
   public static String toggleA11y(List<Record> shown, boolean expanded) {
     int n = 0;
     if (shown != null) {
@@ -1108,7 +1160,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.15 · SmoothOS v0.5.5 parity): true when the detail dialog may offer the
+   * v0.1.38 (PadCTS v1.3.15 · SmoothOS v0.5.5 parity): true when the detail dialog may offer the
    * {@code [다시 다운로드]} shortcut — a checksum (sha) failure, a canceled download, or a failed
    * record where downloading the same release again can succeed (offline · timeout · HTTP 5xx ·
    * 408/429 · generic · TLS). A full volume (free space first), a 4xx refusal (403 / 404), a
@@ -1131,7 +1183,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37: the diagnostics report lines for the download history — the heading line
+   * v0.1.38: the diagnostics report lines for the download history — the heading line
    * ({@code 다운로드 기록 (최근 3건):}) followed by one bullet line per record (at most {@link
    * #MAX_RECORDS}). An empty or null list returns an empty list so the caller appends nothing.
    */
@@ -1209,7 +1261,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37 (PadGuard v0.3.8 · PadCTS v1.3.16 · SmoothOS v0.5.6 parity): a stored elapsed time must
+   * v0.1.38 (PadGuard v0.3.8 · PadCTS v1.3.16 · SmoothOS v0.5.6 parity): a stored elapsed time must
    * be a plain JSON integer literal — the parser hands plain integers back as Long/Integer/Short/
    * Byte, while a fraction ({@code 1.9}), an exponent ({@code 1e3} / {@code 1e300}), a string or a
    * boolean arrives as another type and reads as 0 (no elapsed time) instead of being converted
@@ -1234,7 +1286,7 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.1.37: the same append with the expected / received SHA-256 of a checksum failure (hex
+   * v0.1.38: the same append with the expected / received SHA-256 of a checksum failure (hex
    * only, at most {@link #MAX_SHA_STORE_CHARS} kept, stored as {@code "shaWant"} / {@code
    * "shaGot"} only when non-empty).
    */

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.37 — in-app update download progress: the horizontal solid progress bar state,
+// PadRemote v0.1.38 — in-app update download progress: the horizontal solid progress bar state,
 // the immutable snapshot line (canceling · retry number · last percent) and the monotonic
 // download elapsed ms. Pure Java, no Android imports (PadCTS v1.3.14 · PayCal v0.5.9 ·
 // SmoothOS v0.5.4 parity).
@@ -31,14 +31,18 @@ import java.util.Locale;
 public final class UpdateProgress {
   private UpdateProgress() {}
 
-  /** v0.1.37: bar state while the total is unknown — the bar flows indeterminately (no fake %). */
+  /** v0.1.38: bar state while the total is unknown — the bar flows indeterminately (no fake %). */
   public static final int BAR_INDETERMINATE = -1;
-  /** v0.1.37: bar state when there is no active download or a cancel is in flight (bar hidden). */
+  /** v0.1.38: bar state when there is no active download or a cancel is in flight (bar hidden). */
   public static final int BAR_HIDDEN = -2;
-  /** v0.1.37 (PayCal v0.6.2 · PadCTS v1.3.18 parity): ETA needs at least this long of measured transfer. */
+  /** v0.1.38 (PayCal v0.6.2 · PadCTS v1.3.18 parity): ETA needs at least this long of measured transfer. */
   public static final long ETA_MIN_ELAPSED_MS = 1_000L;
-  /** v0.1.37: an estimate above one hour is omitted instead of shown as a huge number. */
+  /** v0.1.38: an estimate above one hour is omitted instead of shown as a huge number. */
   public static final long ETA_MAX_SECONDS = 3_600L;
+  /** v0.1.38 (PadGuard v0.3.11 · PadFont v1.3.18 · NextStop v0.1.38 parity): recent-speed window (4 s). */
+  public static final long ETA_WINDOW_MS = 4_000L;
+  /** v0.1.38: most recent (elapsed ms, received bytes) samples kept in the window. */
+  public static final int ETA_WINDOW_MAX_SAMPLES = 32;
 
   /** True when the total size is known (a positive Content-Length) and a real percentage exists. */
   public static boolean isDeterminate(long total) {
@@ -55,7 +59,7 @@ public final class UpdateProgress {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): state of the horizontal progress bar
+   * v0.1.38 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): state of the horizontal progress bar
    * under the UPDATE card's progress row — {@code 0..100} when a download is active and the
    * response declared a {@code Content-Length}, {@link #BAR_INDETERMINATE} (-1) while the total
    * is unknown, and {@link #BAR_HIDDEN} (-2) once there is no active download or the user asked
@@ -68,7 +72,7 @@ public final class UpdateProgress {
   }
 
   /**
-   * v0.1.37 (PayCal v0.5.9 · SmoothOS v0.5.4 parity): the UPDATE card's progress line built from
+   * v0.1.38 (PayCal v0.5.9 · SmoothOS v0.5.4 parity): the UPDATE card's progress line built from
    * the immutable snapshot values, so a recreated screen reads the same last percent and retry
    * number the worker recorded.
    *
@@ -90,7 +94,7 @@ public final class UpdateProgress {
   }
 
   /**
-   * v0.1.37 (SmoothOS v0.5.8 · PadCTS v1.3.18 · PayCal v0.6.2 parity): the same progress line with
+   * v0.1.38 (SmoothOS v0.5.8 · PadCTS v1.3.18 · PayCal v0.6.2 parity): the same progress line with
    * the current attempt's elapsed ms, appending the average-speed remaining time to a known-total
    * transfer — {@code 45% · 621 KB / 1.0 MB · 남은 시간 약 3초}. The estimate is omitted when the
    * elapsed time is under one second, when the download is finished, for a chunked response
@@ -109,7 +113,7 @@ public final class UpdateProgress {
     int r = retry <= 0 ? 0 : Math.min(retry, tries);
     String body;
     if (isDeterminate(total) || done > 0L) {
-      // v0.1.37: a retry attempt never shows the previous try's remaining-time estimate.
+      // v0.1.38: a retry attempt never shows the previous try's remaining-time estimate.
       long elapsed = r > 0 ? 0L : elapsedMs;
       body = progressBody(done, total, elapsed);
     } else {
@@ -120,7 +124,7 @@ public final class UpdateProgress {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.18 parity): seconds left at the average speed so far, rounded up.
+   * v0.1.38 (PadCTS v1.3.18 parity): seconds left at the average speed so far, rounded up.
    * Returns -1 (omit) when the total is unknown, nothing has been received yet, the download is
    * finished, the elapsed time is shorter than {@link #ETA_MIN_ELAPSED_MS} (1 s), or the estimate
    * would exceed {@link #ETA_MAX_SECONDS} (1 hour). Uses a double ratio so huge byte counts
@@ -141,7 +145,7 @@ public final class UpdateProgress {
   }
 
   /**
-   * v0.1.37: localized remaining-time sentence — {@code 남은 시간 약 3초} (six languages,
+   * v0.1.38: localized remaining-time sentence — {@code 남은 시간 약 3초} (six languages,
    * {@code update_download_eta}) — or "" when the estimate is omitted.
    */
   public static String etaText(long done, long total, long elapsedMs) {
@@ -151,7 +155,7 @@ public final class UpdateProgress {
   }
 
   /**
-   * v0.1.37 (SmoothOS v0.5.8 · PadCTS v1.3.18 parity): the progress body —
+   * v0.1.38 (SmoothOS v0.5.8 · PadCTS v1.3.18 parity): the progress body —
    * {@code 45% · 621 KB / 1.0 MB} plus {@code  · 남은 시간 약 3초} when the total is known and
    * the estimate is within bounds; the chunked (unknown total) body stays the decimal size only.
    */
@@ -164,8 +168,123 @@ public final class UpdateProgress {
     return base;
   }
 
+  // ---- v0.1.38: recent 4-second window average remaining time (EtaWindow)
+
   /**
-   * v0.1.37: download elapsed time in ms from two {@link System#nanoTime()} readings (monotonic,
+   * v0.1.38 (PadGuard v0.3.11 · PadFont v1.3.18 · NextStop v0.1.38 parity): estimates the remaining
+   * time from the transfer speed inside the recent {@link #ETA_WINDOW_MS} (4 s) window instead of
+   * the whole-download average, so one early burst or a short stall no longer skews every later
+   * estimate. Samples are (monotonic elapsed ms, received bytes) pairs kept up to
+   * {@link #ETA_WINDOW_MAX_SAMPLES}; the window is widened into older samples when it holds less
+   * than {@link #ETA_MIN_ELAPSED_MS} (1 s) of transfer. A download worker adds samples and the UI
+   * thread reads them, so every method is synchronized. Negative or backwards samples are ignored.
+   */
+  public static final class EtaWindow {
+    private final long[] elapsed = new long[ETA_WINDOW_MAX_SAMPLES];
+    private final long[] done = new long[ETA_WINDOW_MAX_SAMPLES];
+    private int count;
+
+    /** Drops every sample (a new download, a retry attempt, a cancel, the end of a download). */
+    public synchronized void reset() {
+      count = 0;
+    }
+
+    /** Adds one sample; a negative or backwards (elapsed or bytes) sample is ignored. */
+    public synchronized void add(long doneBytes, long elapsedMs) {
+      if (doneBytes < 0L || elapsedMs < 0L) return;
+      if (count > 0) {
+        int last = count - 1;
+        if (elapsedMs < elapsed[last] || doneBytes < done[last]) return;
+        if (elapsedMs == elapsed[last] && doneBytes == done[last]) return;
+      }
+      if (count == ETA_WINDOW_MAX_SAMPLES) {
+        System.arraycopy(elapsed, 1, elapsed, 0, count - 1);
+        System.arraycopy(done, 1, done, 0, count - 1);
+        count--;
+      }
+      elapsed[count] = elapsedMs;
+      done[count] = doneBytes;
+      count++;
+    }
+
+    /** Number of samples currently held (0..{@link #ETA_WINDOW_MAX_SAMPLES}). */
+    public synchronized int size() {
+      return count;
+    }
+
+    /**
+     * Seconds left at the recent-window speed (rounded up), or -1 (omit). Only the time up to the
+     * last sample is used — pass the current elapsed time to {@link #etaSeconds(long, long)} so a
+     * stall keeps counting against the speed.
+     */
+    public synchronized long etaSeconds(long total) {
+      return etaSeconds(total, count < 1 ? 0L : elapsed[count - 1]);
+    }
+
+    /**
+     * v0.1.38: seconds left at the recent-window speed including the stall time passed in as the
+     * current elapsed time ({@code nowElapsedMs}) — without new samples the remaining estimate
+     * grows instead of freezing at the last sample (and is omitted once the stall leaves no
+     * received bytes inside the 4 s window or pushes the estimate past one hour). A value earlier
+     * than the last sample is ignored.
+     */
+    public synchronized long etaSeconds(long total, long nowElapsedMs) {
+      if (count < 1 || total <= 0L) return -1L;
+      int last = count - 1;
+      long dNow = done[last];
+      long eNow = Math.max(elapsed[last], nowElapsedMs);
+      if (dNow <= 0L || dNow >= total) return -1L;
+      int first = last;
+      while (first > 0 && eNow - elapsed[first - 1] <= ETA_WINDOW_MS) first--;
+      while (first > 0 && eNow - elapsed[first] < ETA_MIN_ELAPSED_MS) first--;
+      long span = eNow - elapsed[first];
+      long bytes = dNow - done[first];
+      if (span < ETA_MIN_ELAPSED_MS || bytes <= 0L) return -1L;
+      double rate = (double) bytes / (double) span;
+      if (!(rate > 0.0) || Double.isNaN(rate) || Double.isInfinite(rate)) return -1L;
+      double remainingMs = (double) (total - dNow) / rate;
+      if (Double.isNaN(remainingMs) || Double.isInfinite(remainingMs) || remainingMs <= 0.0) return -1L;
+      double secs = Math.ceil(remainingMs / 1000.0);
+      if (secs > (double) ETA_MAX_SECONDS) return -1L;
+      long out = (long) secs;
+      return out <= 0L ? 1L : out;
+    }
+
+    /** Recent-window remaining-time sentence ({@code 남은 시간 약 2초}) or "". */
+    public synchronized String etaText(long total) {
+      return etaText(total, count < 1 ? 0L : elapsed[count - 1]);
+    }
+
+    /** v0.1.38: remaining-time sentence including the current elapsed time (stall-aware), or "". */
+    public synchronized String etaText(long total, long nowElapsedMs) {
+      long secs = etaSeconds(total, nowElapsedMs);
+      if (secs <= 0L) return "";
+      return Lang.f("update_download_eta", String.valueOf(secs));
+    }
+  }
+
+  /**
+   * v0.1.38 (PadFont v1.3.18 · NextStop v0.1.38 parity): the progress body built from the recent
+   * 4 s window — {@code 45% · 626 KB / 1.0 MB · 남은 시간 약 2초} when the total is known and the
+   * estimate is available, else the decimal size only (chunked responses never show an ETA).
+   */
+  public static String progressBody(long done, long total, EtaWindow window) {
+    String base = AppUpdater.progressText(done, total);
+    if (!isDeterminate(total) || window == null) return base;
+    String eta = window.etaText(total);
+    return eta.isEmpty() ? base : base + " \u00b7 " + eta;
+  }
+
+  /** v0.1.38: the same body with the attempt's current elapsed time ({@code nowElapsedMs}) so a stall is reflected. */
+  public static String progressBody(long done, long total, EtaWindow window, long nowElapsedMs) {
+    String base = AppUpdater.progressText(done, total);
+    if (!isDeterminate(total) || window == null) return base;
+    String eta = window.etaText(total, nowElapsedMs);
+    return eta.isEmpty() ? base : base + " \u00b7 " + eta;
+  }
+
+  /**
+   * v0.1.38: download elapsed time in ms from two {@link System#nanoTime()} readings (monotonic,
    * so a wall-clock change cannot make the duration negative or huge). A zero/non-positive delta
    * returns 0, a sub-millisecond delta rounds up to 1 ms, and the result is clamped to
    * {@link DownloadHistory#MAX_ELAPSED_MS} (10 minutes — the download budget is 3 minutes). The
@@ -180,14 +299,14 @@ public final class UpdateProgress {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.15 parity): TalkBack announcement bucket for the streaming progress row,
+   * v0.1.38 (PadCTS v1.3.15 parity): TalkBack announcement bucket for the streaming progress row,
    * so the screen does not read out every 64 KB step. With a known total a new bucket starts
    * every 10% (0..10, 100% = 10); without a total the bucket advances once per decimal megabyte
    * (0..64, the APK cap). A negative count counts as 0. The UI updates the live region's
    * contentDescription only when this value changes.
    */
   public static int announceBucket(long done, long total) {
-    // v0.1.37 audit (SmoothOS v0.5.6 parity): d is clamped non-negative, a huge done never wraps
+    // v0.1.38 audit (SmoothOS v0.5.6 parity): d is clamped non-negative, a huge done never wraps
     // (percent delegates to AppUpdater.progressPercent's d * 100 overflow guard) and the result
     // stays inside 0..10 with a known total and 0..64 without one.
     long d = Math.max(0L, done);
@@ -202,7 +321,7 @@ public final class UpdateProgress {
   }
 
   /**
-   * v0.1.37 (SmoothOS v0.5.6 · PadGuard v0.3.8 parity): compact decimal download size for a
+   * v0.1.38 (SmoothOS v0.5.6 · PadGuard v0.3.8 parity): compact decimal download size for a
    * response without a Content-Length (a chunked download), so the progress row shows the real
    * received amount instead of a made-up percentage: {@code 0 B}, {@code 999 B}, {@code 621 KB},
    * {@code 1.2 MB}, {@code 1.5 GB}, {@code 2.0 TB}. Below 1 MB the KB value is a whole number

@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.37.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-0.1.38.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,13 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback. Since v0.1.16 the console banner, `/setup`, the pairing QR and the browser auto-open all read one `AccessPlan`: a loopback-only bind (`127.0.0.1`, `::1`, `localhost`) says this PC only and hides the remote QR; a specified address (`--host 192.168.0.5`) is used as-is instead of the auto-detected LAN IP; `0.0.0.0` / `::` picks the route-preferred LAN address and lists every adapter with its name.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v0.1.38 additions
+
+- **Server version 0.1.38** (`GET /api/status` → `version: "0.1.38"`, `GET /api/ping` → `serverVersion: "0.1.38"`, `Server: PadRemote/0.1.38`). Service worker cache `padremote-v0.1.38` (`v0.1.38: cache bumped for the server 0.1.38 build`), `APP_VERSION = "0.1.38"`. The Android APK for this release is `PadRemote-0.1.38.apk` (versionCode 48). `/api/*` routes, token format, `/setup` layout and server logic are unchanged.
+- **PWA fix (v0.1.38 audit)**: a restored backup profile port must now be a real integer 1..65535 — `Number(true)` is `1` and `8765.5` passed the old range check and saved an unroutable port (`applyBackupObject`). Numeric strings such as `"8765"` are still accepted; booleans, fractions, 0 and 70000 are skipped as invalid.
+- **Android-only changes in this release**: check and download history keep the last 10 records (`MAX_RECORDS` 10 · `MAX_RAW_CHARS` 16,384 · drop-oldest guard · `MAX_REPORT_CHARS` 4,096) with the old 3/5-record data still readable; download failure classes gain HTTP 5xx and 그 밖의 실패 (`FILTER_HTTP_5XX` · `FILTER_OTHER`, 9 chips, every failure in exactly one class, `visibleFilters` draws no orphan class chip on an empty history); recent 4-second window ETA (`UpdateProgress.EtaWindow` · `ETA_WINDOW_MS` 4,000 · `nowElapsedMs` stall-aware · `progressBody` overloads); waiting APK metadata cache (`AppUpdater.PendingMeta` · `PendingMetaCache` · one shared `readPendingArchive` read); `[기록 요약]` 5-button vertical column with capped body scroll; `[진단 공유]` header second line with failure-class counts and trend (`DownloadHistory.categoryCountsLine` · `UpdateHistory.diagShareDownloadLine`).
+- **Audit fixes and unit contracts**: `CHECK_HISTORY_LOCK` serialises the check-history clear against the three check-worker appends; an unreadable waiting APK archive (empty fingerprint) is no longer cached as 확인 불가; the counts line caps a long raw reason at 40 characters; existing contracts (`AccessPlan` · `AuthThrottle` · `PairingCodes` · `/api/pair` · `config.json` NOFOLLOW atomic write · `SignerCache` · `ShaMatchCache` · `resolveApk` · `isUsablePairToken`) stay green; the real GitHub 302 `Location` redirect still passes; pure `#FFFFFF`/`#000000` canvas and the translucent crystal glass bottom bar stay unchanged.
 
 ## v0.1.37 additions
 

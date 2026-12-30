@@ -68,9 +68,9 @@ final class UpdateCenter {
    * a diagnostics line and appended to the cancel notice.
    */
   static final String KEY_LAST_CANCEL_MS = "last_cancel_ms";
-  /** v0.1.37: the recent three update-download outcomes (DownloadHistory JSON, newest first). */
+  /** v0.1.38: the recent three update-download outcomes (DownloadHistory JSON, newest first). */
   static final String KEY_DOWNLOAD_HISTORY = "download_history";
-  /** v0.1.37 (PadCTS v1.3.17 · SmoothOS v0.5.2 parity): selected download-history filter chip (all/success/failure). */
+  /** v0.1.38 (PadCTS v1.3.17 · SmoothOS v0.5.2 parity): selected download-history filter chip (all/success/failure). */
   static final String KEY_DL_HISTORY_FILTER = "download_history_filter";
   /** v0.1.30 (PadCTS v1.3.9 cross-patch): selected check-history filter chip (all/success/failure). */
   static final String KEY_HISTORY_FILTER = "update_history_filter";
@@ -147,7 +147,7 @@ final class UpdateCenter {
   private static volatile boolean lastCancelRecorded;
 
   /**
-   * v0.1.37 (PayCal v0.5.9 · SmoothOS v0.5.4 parity): immutable download-progress snapshot — the
+   * v0.1.38 (PayCal v0.5.9 · SmoothOS v0.5.4 parity): immutable download-progress snapshot — the
    * worker replaces the whole reference, the UI reads it. One volatile reference means a screen
    * never sees a mixed state like retry=1 with the previous try's byte count; after a screen
    * recreation the last percent and retry number are read from here instead of freezing.
@@ -169,42 +169,66 @@ final class UpdateCenter {
   private static volatile DownloadProgress downloadProgress =
       new DownloadProgress(0L, -1L, 0, 0);
   /**
-   * v0.1.37 (PadCTS v1.3.18 · PayCal v0.6.2 parity): monotonic start of the current transfer for
+   * v0.1.38 (PadCTS v1.3.18 · PayCal v0.6.2 parity): monotonic start of the current transfer for
    * the average-speed remaining-time estimate. Reset when a download starts and whenever progress
    * restarts from 0 (retry), so a retry pause is never counted as transfer time.
    */
   private static volatile long downloadStartedNanos = 0L;
   /**
-   * v0.1.37 (PayCal v0.6.3 · PadCTS v1.3.19 parity): SHA-256 match results of the waiting APK,
+   * v0.1.38 (PayCal v0.6.3 · PadCTS v1.3.19 parity): SHA-256 match results of the waiting APK,
    * keyed by path · size · modified time · expected digest — the card calls pendingApk several
    * times per render, so the whole APK is hashed once instead of on every call. Cleared when a
    * download is committed, the pending entry is cleared, or the file is deleted.
    */
   private static final AppUpdater.ShaMatchCache pendingShaCache = new AppUpdater.ShaMatchCache();
   /**
-   * v0.1.37 (PadCTS v1.3.20 · PadFont v1.3.17 · PayCal v0.6.4 parity): the waiting APK's signing
+   * v0.1.38 (PadCTS v1.3.20 · PadFont v1.3.17 · PayCal v0.6.4 parity): the waiting APK's signing
    * key fingerprint and match state against the installed app, keyed by path · size · modified
    * time — the update card asks for both on every render, so PackageManager parses the archive
    * once per file instead of on every call. Cleared together with {@link #pendingShaCache}.
    */
   private static final AppUpdater.SignerCache pendingSignerCache = new AppUpdater.SignerCache();
   /**
-   * v0.1.37: progress / retry listeners of the screen that currently owns the download (the
+   * v0.1.38 (PadFont v1.3.18 parity): the waiting APK's manifest metadata (version name · version
+   * code · minSdk · decimal size), keyed by path · size · modified time. The same single archive
+   * read that fills {@link #pendingSignerCache} also fills this cache, so a card re-render no
+   * longer parses the archive again. Cleared together with {@link #pendingShaCache}.
+   */
+  private static final AppUpdater.PendingMetaCache pendingMetaCache =
+      new AppUpdater.PendingMetaCache();
+  /**
+   * v0.1.38 (PadGuard v0.3.11 · PadFont v1.3.18 · NextStop v0.1.38 parity): (elapsed ms, received
+   * bytes) samples of the recent 4 s window used for the remaining-time estimate. The download
+   * worker adds samples and the UI thread reads the estimate; both hold no lock in common — the
+   * window itself is synchronized. Reset when a download starts, on a retry start, when progress
+   * restarts from 0 and when the download finishes.
+   */
+  private static final UpdateProgress.EtaWindow dlEtaWindow = new UpdateProgress.EtaWindow();
+  /**
+   * v0.1.38: progress / retry listeners of the screen that currently owns the download (the
    * original screen at start, the recreated screen after {@link #adoptDownload}), so throttled
    * updates keep reaching the live screen after a recreation.
    */
   private static volatile ProgressCallback activeProgress;
   private static volatile RetryCallback activeRetry;
   /**
-   * v0.1.37 audit: serialises [다운로드 취소] against the worker's completion so a cancel that
+   * v0.1.38 audit: serialises [다운로드 취소] against the worker's completion so a cancel that
    * loses the race to a finished download never leaves {@code downloadCanceling} stuck true.
    */
   private static final Object CANCEL_LOCK = new Object();
   /**
-   * v0.1.37: guards the download-history pref read-modify-write (worker append vs. main-thread
+   * v0.1.38: guards the download-history pref read-modify-write (worker append vs. main-thread
    * clear) so a clear can never be undone by a concurrent append or lose a record.
    */
   private static final Object DOWNLOAD_HISTORY_LOCK = new Object();
+  /**
+   * v0.1.38 audit (PayCal v0.6.5 · PadGuard v0.3.12 parity): the check history is also a
+   * read-modify-write — the check worker appends its outcome on its own thread while the main
+   * thread can clear the history ([기록 비우기] on the card or the [기록 요약] shortcut). Both
+   * sides hold this lock so a clear can never be undone by a concurrent append that read the
+   * older list before it.
+   */
+  private static final Object CHECK_HISTORY_LOCK = new Object();
 
   interface CheckCallback {
     /** Called on the main thread. {@code release} is null when the check failed. */
@@ -238,7 +262,7 @@ final class UpdateCenter {
    */
   static boolean cancelDownload() {
     if (!DOWNLOAD.isBusy() || DOWNLOAD.isDelivering()) return false;
-    // v0.1.37 audit: re-check under the cancel lock — deliver() clears the flags and completes
+    // v0.1.38 audit: re-check under the cancel lock — deliver() clears the flags and completes
     // the flight under the same lock, so a cancel arriving right as the worker finishes either
     // wins (the result is handled as CANCEL_TOO_LATE) or is refused without a stale flag.
     synchronized (CANCEL_LOCK) {
@@ -283,51 +307,72 @@ final class UpdateCenter {
     return UpdateHistory.cleanCancelMs(state(c).getLong(KEY_LAST_CANCEL_MS, 0L));
   }
 
-  // ---------------------------------------------------------------- v0.1.37 progress snapshot
+  // ---------------------------------------------------------------- v0.1.38 progress snapshot
 
-  /** v0.1.37: a new download starts at 0 bytes, unknown total, retry 0. */
+  /** v0.1.38: a new download starts at 0 bytes, unknown total, retry 0. v0.1.38: clears the 4 s ETA window. */
   static void resetDownloadProgress() {
     downloadProgress = new DownloadProgress(0L, -1L, 0, 0);
     downloadStartedNanos = System.nanoTime();
+    dlEtaWindow.reset();
   }
 
-  /** v0.1.37: records the bytes received so far (keeps the current retry counters). */
+  /** v0.1.38: records the bytes received so far (keeps the current retry counters). */
   static void noteDownloadProgress(long done, long total) {
     DownloadProgress p = downloadProgress;
     long d = Math.max(0L, done);
     long t = total > 0L ? total : -1L;
-    // v0.1.37: a progress restart (first bytes of a try, retry reset) restarts the ETA clock.
-    if (d <= 0L) downloadStartedNanos = System.nanoTime();
+    // v0.1.38: a progress restart (first bytes of a try, retry reset) restarts the ETA clock.
+    // v0.1.38: the recent 4 s window is cleared and fed (received bytes, elapsed ms) samples.
+    if (d <= 0L) {
+      downloadStartedNanos = System.nanoTime();
+      dlEtaWindow.reset();
+    } else {
+      long start = downloadStartedNanos;
+      if (start != 0L) dlEtaWindow.add(d, UpdateProgress.elapsedMs(start, System.nanoTime()));
+    }
     downloadProgress = new DownloadProgress(d, t, p.retry, p.retryMax);
   }
 
-  /** v0.1.37: starts a retry attempt — zeroes the byte progress and remembers retry/max. */
+  /** v0.1.38: starts a retry attempt — zeroes the byte progress and remembers retry/max. */
   static void noteDownloadRetry(int retry, int totalRetries) {
     int tries = Math.max(1, totalRetries);
     int r = Math.max(1, Math.min(retry, tries));
+    // v0.1.38: the retry attempt starts its own ETA clock and window (PadGuard v0.3.11 parity).
+    downloadStartedNanos = System.nanoTime();
+    dlEtaWindow.reset();
     downloadProgress = new DownloadProgress(0L, -1L, r, tries);
   }
 
   /**
-   * v0.1.37: the UPDATE card's progress line from the immutable snapshot — cancelling sentence
+   * v0.1.38: the UPDATE card's progress line from the immutable snapshot — cancelling sentence
    * first, otherwise {@code 다시 시도 1/2 · 45% · 0.6 / 1.4 MB} (empty before any byte/total is
    * known). A recreated screen reads the same value so the progress continues.
+   * v0.1.38: the remaining time comes from the recent 4 s window ({@link UpdateProgress.EtaWindow})
+   * with the current elapsed time passed in, so a stall grows the estimate instead of freezing it
+   * (PadGuard v0.3.11 · PadFont v1.3.18 · NextStop v0.1.38 parity).
    */
   static String downloadProgressText() {
     DownloadProgress p = downloadProgress;
-    // v0.1.37 (SmoothOS v0.5.8 · PadCTS v1.3.18 parity): the average-speed remaining time uses
-    // the current attempt's elapsed ms; a retry drops the estimate (elapsedMs 0).
+    if (downloadCanceling) return UpdateHistory.cancelLine();
     long elapsedMs = 0L;
-    if (p.retry == 0 && UpdateProgress.isDeterminate(p.total)) {
-      long start = downloadStartedNanos;
-      if (start != 0L) elapsedMs = UpdateProgress.elapsedMs(start, System.nanoTime());
+    long start = downloadStartedNanos;
+    if (start != 0L) elapsedMs = UpdateProgress.elapsedMs(start, System.nanoTime());
+    String body;
+    if (UpdateProgress.isDeterminate(p.total) || p.done > 0L) {
+      body = UpdateProgress.progressBody(p.done, p.total, dlEtaWindow, elapsedMs);
+    } else {
+      return "";
     }
-    return UpdateProgress.progressLine(
-        downloadCanceling, p.retry, p.retryMax, p.done, p.total, elapsedMs);
+    if (p.retry > 0) {
+      int tries = Math.max(1, p.retryMax);
+      int r = Math.min(p.retry, tries);
+      return Lang.f("update_download_retry_prefix", r, tries, body);
+    }
+    return body;
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.14 · PadGuard v0.3.7 parity): state of the horizontal progress bar —
+   * v0.1.38 (PadCTS v1.3.14 · PadGuard v0.3.7 parity): state of the horizontal progress bar —
    * 0..100 with a known total, -1 ({@link UpdateProgress#BAR_INDETERMINATE}) while the total is
    * unknown, -2 ({@link UpdateProgress#BAR_HIDDEN}) when idle or canceling.
    */
@@ -337,7 +382,7 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.15 parity): TalkBack announcement bucket of the current progress
+   * v0.1.38 (PadCTS v1.3.15 parity): TalkBack announcement bucket of the current progress
    * snapshot — 10% steps with a known total, 1 MB steps without one ({@link
    * UpdateProgress#announceBucket}). The progress row updates its contentDescription only when
    * this number changes, so TalkBack does not read out every 64 KB step while the visible line
@@ -349,7 +394,7 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.37: the progress / retry listeners of the screen that owns the download now (called at
+   * v0.1.38: the progress / retry listeners of the screen that owns the download now (called at
    * start and again by a recreated screen that adopted the in-flight download).
    */
   static void setDownloadProgressCallbacks(ProgressCallback progress, RetryCallback retry) {
@@ -357,15 +402,15 @@ final class UpdateCenter {
     activeRetry = retry;
   }
 
-  /** v0.1.37: the recent download outcomes (success · canceled · failed — time · ms · file · reason), newest first, at most 3. */
+  /** v0.1.38: the recent download outcomes (success · canceled · failed — time · ms · file · reason), newest first, at most 3. */
   static List<DownloadHistory.Record> downloadHistory(Context c) {
     return DownloadHistory.parse(state(c).getString(KEY_DOWNLOAD_HISTORY, ""));
   }
 
   /**
-   * v0.1.37: removes only the stored download history (pending APK / check history / cancel ms
+   * v0.1.38: removes only the stored download history (pending APK / check history / cancel ms
    * stay). Holds {@link #DOWNLOAD_HISTORY_LOCK} so a worker append cannot race the clear.
-   * v0.1.37: the download filter chip goes back to 전체 together with the cleared records.
+   * v0.1.38: the download filter chip goes back to 전체 together with the cleared records.
    */
   static void clearDownloadHistory(Context c) {
     synchronized (DOWNLOAD_HISTORY_LOCK) {
@@ -388,9 +433,9 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.17 · SmoothOS v0.5.2 parity): the selected download-history filter
+   * v0.1.38 (PadCTS v1.3.17 · SmoothOS v0.5.2 parity): the selected download-history filter
    * chip kept across rotation, theme/language changes and process recreation (전체 default). A
-   * missing or damaged value reads as 전체. v0.1.37: a failure-class filter whose records have
+   * missing or damaged value reads as 전체. v0.1.38: a failure-class filter whose records have
    * rotated out of the recent three falls back to 전체 and the stored value is reset, so a new
    * record is never hidden behind a chip picked for an older list.
    */
@@ -401,7 +446,7 @@ final class UpdateCenter {
     return effective;
   }
 
-  /** v0.1.37: stores the selected download filter chip; 전체 removes the key instead of writing it. */
+  /** v0.1.38: stores the selected download filter chip; 전체 removes the key instead of writing it. */
   static void setDownloadFilter(Context c, String filter) {
     String f = DownloadHistory.normalizeFilter(filter);
     try {
@@ -419,7 +464,7 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.37: appends one finished download outcome to the three-record history. Called on the
+   * v0.1.38: appends one finished download outcome to the three-record history. Called on the
    * worker BEFORE the result is delivered, so the record exists even when a recreated screen
    * adopted the callback; the read-modify-write holds {@link #DOWNLOAD_HISTORY_LOCK}. A damaged
    * prefs store never turns the already-decided result into a failure.
@@ -441,7 +486,7 @@ final class UpdateCenter {
         if (result.isEmpty()) return;
         SharedPreferences sp = prefs(app);
         String raw = state(app).getString(KEY_DOWNLOAD_HISTORY, "");
-        // v0.1.37: the one finish timestamp and the expected/actual SHA prefixes of a checksum
+        // v0.1.38: the one finish timestamp and the expected/actual SHA prefixes of a checksum
         // failure are stored together with the outcome (SmoothOS v0.5.5 parity).
         String next =
             DownloadHistory.append(
@@ -631,58 +676,29 @@ final class UpdateCenter {
     }
   }
 
-  /** v0.1.20: metadata read from the verified pending APK on disk (no network, no install). */
-  static final class PendingMeta {
-    final int minSdk;
-    final long versionCode;
-    final String versionName;
-    final long sizeBytes;
-
-    PendingMeta(int minSdk, long versionCode, String versionName, long sizeBytes) {
-      this.minSdk = minSdk;
-      this.versionCode = versionCode;
-      this.versionName = versionName == null ? "" : versionName;
-      this.sizeBytes = sizeBytes;
-    }
-  }
-
   /**
-   * v0.1.20 (PadCTS v1.3.0 parity): reads the pending APK's manifest metadata with
-   * PackageManager (minSdk, version code and name) plus its byte size. Returns null when the name
-   * is not a safe file in the updates folder; fields the platform could not parse stay 0 / ""
-   * instead of being guessed.
+   * v0.1.20 (PadCTS v1.3.0 parity): the waiting APK's manifest metadata (minSdk, version code,
+   * version name and decimal size). Returns null when the name is not a safe file in the updates
+   * folder or the entry is a symbolic link / special file; fields the platform could not parse
+   * stay 0 / "" instead of being guessed.
+   * v0.1.38 (PadFont v1.3.18 parity): the record is {@link AppUpdater.PendingMeta} and the result
+   * comes from {@link AppUpdater.PendingMetaCache} — the same ONE archive read that fills the
+   * signer cache also fills this cache, so a card re-render reuses it instead of parsing the
+   * archive again.
    */
-  static PendingMeta pendingMeta(Context c, String fileName) {
+  static AppUpdater.PendingMeta pendingMeta(Context c, String fileName) {
     if (!UpdateProvider.isSafeName(fileName)) return null;
     File dir = UpdateProvider.safeUpdatesDir(c);
     if (dir == null) return null;
     File f = new File(dir, fileName);
-    // v0.1.37 audit: never follow a symbolic link or special entry to read metadata/size.
+    // v0.1.38 audit: never follow a symbolic link or special entry to read metadata/size.
     if (AppUpdater.isSymlink(f) || !AppUpdater.isRegularNoFollow(f)) return null;
-    long size = f.length();
-    int minSdk = 0;
-    long code = 0L;
-    String versionName = "";
-    try {
-      PackageManager pm = c.getPackageManager();
-      PackageInfo info =
-          Build.VERSION.SDK_INT >= 33
-              ? pm.getPackageArchiveInfo(
-                  f.getAbsolutePath(), PackageManager.PackageInfoFlags.of(0))
-              : pm.getPackageArchiveInfo(f.getAbsolutePath(), 0);
-      if (info != null) {
-        if (info.applicationInfo != null) minSdk = info.applicationInfo.minSdkVersion;
-        if (Build.VERSION.SDK_INT >= 28) code = info.getLongVersionCode();
-        else code = info.versionCode;
-        versionName = info.versionName == null ? "" : info.versionName.trim();
-      }
-    } catch (RuntimeException ignored) {
-    }
-    return new PendingMeta(minSdk, code, versionName, size);
+    if (!pendingMetaCache.matches(f)) refreshPendingMetaCache(c, f);
+    return pendingMetaCache.meta();
   }
 
   /**
-   * v0.1.37 (PayCal v0.6.1 · PadCTS v1.3.17 · PadFont v1.3.15 parity): byte size of the waiting
+   * v0.1.38 (PayCal v0.6.1 · PadCTS v1.3.17 · PadFont v1.3.15 parity): byte size of the waiting
    * APK file read from disk without following a symbolic link (0 when missing, an unsafe name,
    * a link, or a non-regular entry).
    */
@@ -700,7 +716,7 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.37 (PayCal v0.6.1 · PadCTS v1.3.17 parity): [파일 지우기] for the waiting update file.
+   * v0.1.38 (PayCal v0.6.1 · PadCTS v1.3.17 parity): [파일 지우기] for the waiting update file.
    * Refuses while a download is in flight (returns false — the caller says so with a toast),
    * deletes only a regular file or a symbolic link itself (its target is never followed; a real
    * directory or special entry stays), clears the pending APK/SHA prefs and SHA expand state,
@@ -727,6 +743,7 @@ final class UpdateCenter {
       }
       pendingShaCache.clear();
       pendingSignerCache.clear();
+      pendingMetaCache.clear();
       try {
         if (dir != null) AppUpdater.cleanupStaleApks(dir, "", currentVersion(c));
       } catch (RuntimeException ignored) {
@@ -781,8 +798,10 @@ final class UpdateCenter {
    */
   static void clearCheckHistory(Context c) {
     try {
-      if (state(c).contains(KEY_CHECK_HISTORY)) prefs(c).edit().remove(KEY_CHECK_HISTORY).apply();
-      if (state(c).contains(KEY_HISTORY_FILTER)) prefs(c).edit().remove(KEY_HISTORY_FILTER).apply();
+      synchronized (CHECK_HISTORY_LOCK) {
+        if (state(c).contains(KEY_CHECK_HISTORY)) prefs(c).edit().remove(KEY_CHECK_HISTORY).apply();
+        if (state(c).contains(KEY_HISTORY_FILTER)) prefs(c).edit().remove(KEY_HISTORY_FILTER).apply();
+      }
     } catch (RuntimeException ignored) {
     }
   }
@@ -965,6 +984,7 @@ final class UpdateCenter {
     if (dir == null) {
       pendingShaCache.clear();
       pendingSignerCache.clear();
+      pendingMetaCache.clear();
       try {
         prefs(c).edit().remove(KEY_PENDING_APK).remove(KEY_PENDING_SHA)
             .remove(KEY_SHA_OPEN).remove(KEY_SHA_APK).apply();
@@ -983,6 +1003,7 @@ final class UpdateCenter {
     if (state == AppUpdater.PENDING_CLEAR) {
       pendingShaCache.clear();
       pendingSignerCache.clear();
+      pendingMetaCache.clear();
       try {
         prefs(c).edit().remove(KEY_PENDING_APK).remove(KEY_PENDING_SHA)
             .remove(KEY_SHA_OPEN).remove(KEY_SHA_APK).apply();
@@ -992,7 +1013,7 @@ final class UpdateCenter {
       return "";
     }
     if (state == AppUpdater.PENDING_USE) {
-      // v0.1.37 (PadCTS v1.3.19 · PayCal v0.6.3 parity): the cached file must still hash to the
+      // v0.1.38 (PadCTS v1.3.19 · PayCal v0.6.3 parity): the cached file must still hash to the
       // digest recorded when it was verified. A structurally valid but different APK swapped in
       // under the same name, a missing digest or a link/special entry drops the waiting file
       // instead of offering an install; the hash result is cached by path · size · mtime · sha.
@@ -1001,6 +1022,7 @@ final class UpdateCenter {
         AppUpdater.deletePendingUpdateFile(dir, name);
         pendingShaCache.clear();
         pendingSignerCache.clear();
+        pendingMetaCache.clear();
         try {
           prefs(c).edit().remove(KEY_PENDING_APK).remove(KEY_PENDING_SHA)
               .remove(KEY_SHA_OPEN).remove(KEY_SHA_APK).apply();
@@ -1102,13 +1124,15 @@ final class UpdateCenter {
                 // v0.1.30 audit: a damaged prefs store must not throw into the catch below and
                 // replace the real failure reason with the prefs exception message.
                 try {
-                  prefs(app)
-                    .edit()
-                    .putLong(KEY_LAST_CHECK, now)
-                    .putBoolean(KEY_LAST_OK, false)
-                    .putString(KEY_LAST_ERROR, safeError)
-                    .putString(KEY_CHECK_HISTORY, historyWith(app, false, now, safeError, elapsedMs))
-                    .apply();
+                  synchronized (CHECK_HISTORY_LOCK) {
+                    prefs(app)
+                      .edit()
+                      .putLong(KEY_LAST_CHECK, now)
+                      .putBoolean(KEY_LAST_OK, false)
+                      .putString(KEY_LAST_ERROR, safeError)
+                      .putString(KEY_CHECK_HISTORY, historyWith(app, false, now, safeError, elapsedMs))
+                      .apply();
+                  }
                 } catch (RuntimeException ignored) {
                 }
               } else {
@@ -1126,6 +1150,7 @@ final class UpdateCenter {
                 // v0.1.30 audit: a prefs write failure must not fall into the catch below with
                 // ok=true / release set and turn a successful check into a recorded failure.
                 try {
+                  synchronized (CHECK_HISTORY_LOCK) {
                 String oldVersion = state(app).getString(KEY_LATEST_VERSION, "");
                 SharedPreferences.Editor ed =
                     prefs(app)
@@ -1151,6 +1176,7 @@ final class UpdateCenter {
                 }
                 removeLegacyToggleKeys(ed, state(app));
                 ed.apply();
+                  }
                 } catch (RuntimeException ignored) {
                 }
               }
@@ -1168,13 +1194,15 @@ final class UpdateCenter {
               // an unhandled RuntimeException here skipped CHECK.complete() and left the one
               // check slot busy forever (no callback delivered, manual check stuck on 확인 중…).
               try {
-                prefs(app)
-                    .edit()
-                    .putLong(KEY_LAST_CHECK, failNow)
-                    .putBoolean(KEY_LAST_OK, false)
-                    .putString(KEY_LAST_ERROR, safeError)
-                    .putString(KEY_CHECK_HISTORY, historyWith(app, false, failNow, safeError, elapsedMs))
-                    .apply();
+                synchronized (CHECK_HISTORY_LOCK) {
+                  prefs(app)
+                      .edit()
+                      .putLong(KEY_LAST_CHECK, failNow)
+                      .putBoolean(KEY_LAST_OK, false)
+                      .putString(KEY_LAST_ERROR, safeError)
+                      .putString(KEY_CHECK_HISTORY, historyWith(app, false, failNow, safeError, elapsedMs))
+                      .apply();
+                }
               } catch (RuntimeException ignored) {
                 // A failing prefs store must never keep the check slot busy: delivery continues.
               }
@@ -1280,7 +1308,7 @@ final class UpdateCenter {
     // recreated while it runs can adopt the completion callback (see adoptDownload).
     // v1.1.7: one download at a time — a duplicate request hands its callback over instead of
     // queuing a second transfer that would deliver its result to the wrong callback.
-    // v0.1.37 audit (PadCTS v1.3.16 · PayCal v0.6.0 parity): begin() and the flag reset share
+    // v0.1.38 audit (PadCTS v1.3.16 · PayCal v0.6.0 parity): begin() and the flag reset share
     // CANCEL_LOCK with cancelDownload(), so a cancel landing right after begin() can never be
     // wiped by this reset.
     synchronized (CANCEL_LOCK) {
@@ -1300,7 +1328,7 @@ final class UpdateCenter {
           @Override
           public void run() {
             final Thread self = Thread.currentThread();
-            // v0.1.37 audit (PadCTS v1.3.16 parity): the worker reference and the early-cancel
+            // v0.1.38 audit (PadCTS v1.3.16 parity): the worker reference and the early-cancel
             // consumption happen under CANCEL_LOCK; a cancel tapped before this runnable started
             // is consumed here and arrives as a self-interrupt, so the attempt loop stops before
             // opening any connection.
@@ -1318,14 +1346,14 @@ final class UpdateCenter {
             // elapsed time when the download ended as a user cancel.
             final long dlStartNanos = System.nanoTime();
             String reasonKey = null;
-            // v0.1.37: declared before the outer try so the finally block can record the
+            // v0.1.38: declared before the outer try so the finally block can record the
             // download outcome and its elapsed ms BEFORE deliver() posts the result (the
             // main-thread handler and a recreated screen read the fresh record).
             boolean ok = false;
             String outFile = null;
             String sha = null;
             String detail = null;
-            // v0.1.37: the expected / received SHA-256 of a checksum failure, for the detail
+            // v0.1.38: the expected / received SHA-256 of a checksum failure, for the detail
             // dialog's short prefix line (SmoothOS v0.5.5 parity).
             String shaWant = null;
             String shaGot = null;
@@ -1355,7 +1383,7 @@ final class UpdateCenter {
                         new String(shaBytes, java.nio.charset.Charset.forName("UTF-8"));
                   }
                 }
-                // v0.1.37 (SmoothOS v0.5.7 parity): a .sha256 asset that was fetched (HTTP 200)
+                // v0.1.38 (SmoothOS v0.5.7 parity): a .sha256 asset that was fetched (HTTP 200)
                 // but whose own content is damaged fails with its cause token sha-asset:<cause>
                 // (len65 · name · two · empty · format) — the published checksum is never
                 // silently skipped just because the API digest also exists.
@@ -1370,7 +1398,7 @@ final class UpdateCenter {
                   expected = AppUpdater.reconcileSha(apiDigest, shaFileText);
                   if (expected == null) {
                     reasonKey = "update_sha_failed";
-                    // v0.1.37 (SmoothOS v0.5.6 parity): the two published checksum sources
+                    // v0.1.38 (SmoothOS v0.5.6 parity): the two published checksum sources
                     // disagreeing (API asset digest vs the release's .sha256 asset) is its own
                     // reason token so the detail labels it as a digest disagreement with an
                     // "API 다이제스트 … · 체크섬 …" line — distinct from a downloaded file that failed
@@ -1414,7 +1442,7 @@ final class UpdateCenter {
                             : new AppUpdater.ProgressListener() {
                               @Override
                               public void onProgress(final long done, final long total) {
-                                // v0.1.37: update the immutable snapshot first — even if this
+                                // v0.1.38: update the immutable snapshot first — even if this
                                 // screen's post is dropped, a recreated screen reads the latest
                                 // percent and retry number from it.
                                 noteDownloadProgress(done, total);
@@ -1456,7 +1484,7 @@ final class UpdateCenter {
                             : new AppUpdater.RetryListener() {
                               @Override
                               public void onRetry(final int retryIndex, final int totalRetries) {
-                                // v0.1.37: zero the snapshot bytes and remember retry/max so a
+                                // v0.1.38: zero the snapshot bytes and remember retry/max so a
                                 // recreated screen keeps showing "다시 시도 1/2 · …".
                                 noteDownloadRetry(retryIndex, totalRetries);
                                 try {
@@ -1510,7 +1538,7 @@ final class UpdateCenter {
                         // v0.1.10: verify size + SHA-256 from the .part file itself, then one
                         // atomic rename. Older PadRemote files are cleaned only after success.
                         long expectedBytes = apk.size > 0L ? apk.size : dl.total;
-                        // v0.1.37: the commit check hands back the SHA-256 it actually computed
+                        // v0.1.38: the commit check hands back the SHA-256 it actually computed
                         // from the .part so a checksum failure keeps both prefixes.
                         String[] actualSha = new String[1];
                         String commitError =
@@ -1554,9 +1582,10 @@ final class UpdateCenter {
                           ok = true;
                           outFile = fileName;
                           sha = expected;
-                          // v0.1.37: a newly committed APK always invalidates the cached match.
+                          // v0.1.38: a newly committed APK always invalidates the cached match.
                           pendingShaCache.clear();
                           pendingSignerCache.clear();
+                          pendingMetaCache.clear();
                         }
                       }
                       } finally {
@@ -1578,7 +1607,7 @@ final class UpdateCenter {
               detail = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
             }
             } finally {
-              // v0.1.37 (SmoothOS v0.5.5 · PayCal v0.6.0 parity): one finish instant — a single
+              // v0.1.38 (SmoothOS v0.5.5 · PayCal v0.6.0 parity): one finish instant — a single
               // monotonic reading for the elapsed / cancel ms and a single wall-clock
               // timestamp for the download record — instead of calling both clocks several
               // times in the finally.
@@ -1607,7 +1636,7 @@ final class UpdateCenter {
                   app, ok, outFile, reasonKey, detail, elapsedMs, finishedAtMs, shaWant, shaGot);
               resetDownloadProgress();
               // v0.1.30: clear the interrupt flag so the pooled worker thread stays reusable.
-              // v0.1.37 (PadCTS v1.3.16 · PayCal v0.6.0 parity): only this worker clears its own
+              // v0.1.38 (PadCTS v1.3.16 · PayCal v0.6.0 parity): only this worker clears its own
               // thread reference; the cancel flags are cleared in deliver() under CANCEL_LOCK so
               // an old worker can never wipe a newer download's cancel request and a late
               // cancel cannot write a second record for the same attempt.
@@ -1682,7 +1711,7 @@ final class UpdateCenter {
     // main-thread delivery runs, so a screen recreated in that window can still adopt it and
     // the result reaches the current screen instead of the destroyed activity's callback.
     synchronized (CANCEL_LOCK) {
-      // v0.1.37 audit: complete() and the flag clear happen together under the cancel lock, so
+      // v0.1.38 audit: complete() and the flag clear happen together under the cancel lock, so
       // a [다운로드 취소] racing the completion either wins (handled as CANCEL_TOO_LATE) or is
       // refused — downloadCanceling can never be left stuck true after the result is delivered.
       downloadCancelRequested = false;
@@ -1724,37 +1753,119 @@ final class UpdateCenter {
     File dir = UpdateProvider.safeUpdatesDir(c);
     if (dir == null) return SIGNER_UNKNOWN;
     File f = new File(dir, fileName);
-    // v0.1.37 audit: a symbolic link or special entry is never judged or opened.
+    // v0.1.38 audit: a symbolic link or special entry is never judged or opened.
     if (AppUpdater.isSymlink(f) || !AppUpdater.isRegularNoFollow(f)) return SIGNER_UNKNOWN;
     if (!pendingSignerCache.matches(f)) refreshPendingSignerCache(c, f);
     return pendingSignerCache.state();
   }
 
   /**
-   * v0.1.37: the waiting APK's signer fingerprint and match state read from one archive query
-   * and stored in {@link #pendingSignerCache} under path · size · modified time. Called only
-   * for an already validated regular (non-link) file.
+   * v0.1.38 (PadFont v1.3.18 parity): what ONE archive read of the waiting APK yields — the short
+   * signing-key fingerprint, the signer match state against the installed app and the manifest
+   * metadata.
    */
-  private static void refreshPendingSignerCache(Context c, File f) {
-    PackageInfo info = archiveSignerInfo(c, f);
-    String fingerprint = currentSignerFingerprint(info);
-    String[] apk = signerDigests(info);
-    String[] installed = installedSignerDigests(c);
+  private static final class PendingArchive {
+    final String fingerprint;
+    final int signerState;
+    final AppUpdater.PendingMeta meta;
+
+    PendingArchive(String fingerprint, int signerState, AppUpdater.PendingMeta meta) {
+      this.fingerprint = fingerprint == null ? "" : fingerprint;
+      this.signerState = signerState;
+      this.meta = meta;
+    }
+  }
+
+  /**
+   * v0.1.38 (PadFont v1.3.18 parity): reads the waiting APK archive ONCE — PackageManager
+   * getPackageArchiveInfo with GET_SIGNING_CERTIFICATES — and derives the short signing-key
+   * fingerprint, the signer match state and the manifest metadata from that one result. A
+   * symbolic link, directory or special file is never handed to PackageManager.
+   */
+  private static PendingArchive readPendingArchive(Context c, File apk) {
+    if (apk == null || AppUpdater.isSymlink(apk) || !AppUpdater.isRegularNoFollow(apk)) return null;
+    long size = Math.max(0L, apk.length());
+    PackageInfo archive = archiveInfo(c, apk);
     int state = SIGNER_UNKNOWN;
-    if (installed != null && apk != null) {
+    String[] apkDigests = signerDigests(archive);
+    String[] installed = installedSignerDigests(c);
+    if (installed != null && apkDigests != null) {
       // v1.1.3: with signing-key rotation the APK's history (getSigningCertificateHistory) also
       // lists the previous key that signed the installed app, so the installed set can be a strict
       // subset of the archive's. Parity with PadFont's InstallCheck.signersCoverInstalled.
       boolean compatible =
-          AppUpdater.sameSignerSets(installed, apk)
-              || AppUpdater.signerSetCoveredBy(installed, apk);
+          AppUpdater.sameSignerSets(installed, apkDigests)
+              || AppUpdater.signerSetCoveredBy(installed, apkDigests);
       state = compatible ? SIGNER_MATCH : SIGNER_MISMATCH;
     }
-    pendingSignerCache.store(f, fingerprint, state);
+    return new PendingArchive(
+        currentSignerFingerprint(archive), state, pendingMetaOf(archive, size));
   }
 
-  /** v0.1.37: PackageManager archive info of a waiting APK with its signing certificates, or null. */
-  private static PackageInfo archiveSignerInfo(Context c, File apk) {
+  /**
+   * v0.1.38: manifest metadata from the one archive PackageInfo read by
+   * {@link #readPendingArchive(Context, File)} — fields the platform could not parse stay 0 / "".
+   */
+  private static AppUpdater.PendingMeta pendingMetaOf(PackageInfo info, long size) {
+    int minSdk = 0;
+    long code = 0L;
+    String versionName = "";
+    if (info != null) {
+      if (info.applicationInfo != null) minSdk = info.applicationInfo.minSdkVersion;
+      if (Build.VERSION.SDK_INT >= 28) code = info.getLongVersionCode();
+      else code = info.versionCode;
+      versionName = info.versionName == null ? "" : info.versionName.trim();
+    }
+    return new AppUpdater.PendingMeta(minSdk, code, versionName, size);
+  }
+
+  /**
+   * v0.1.38: the waiting APK's signer fingerprint and match state read from one archive query
+   * and stored in {@link #pendingSignerCache} under path · size · modified time. Called only
+   * for an already validated regular (non-link) file.
+   * v0.1.38: the same read also fills {@link #pendingMetaCache} when it is missing, and an
+   * unreadable archive (empty fingerprint) is NOT cached so the next render retries instead of
+   * freezing the state at "확인 불가" (PadGuard v0.3.11 audit parity).
+   */
+  private static void refreshPendingSignerCache(Context c, File f) {
+    boolean metaHit = pendingMetaCache.matches(f);
+    AppUpdater.PendingMeta cachedMeta = metaHit ? pendingMetaCache.meta() : null;
+    PendingArchive archive = readPendingArchive(c, f);
+    if (archive == null) {
+      pendingSignerCache.clear();
+      return;
+    }
+    if (!archive.fingerprint.isEmpty()) {
+      pendingSignerCache.store(f, archive.fingerprint, archive.signerState);
+    } else {
+      pendingSignerCache.clear();
+    }
+    if (cachedMeta == null && archive.meta != null) pendingMetaCache.store(f, archive.meta);
+  }
+
+  /**
+   * v0.1.38: fills {@link #pendingMetaCache} from one archive read; when the signer cache is
+   * missing too the same read fills it as well (one archive read for both caches).
+   */
+  private static void refreshPendingMetaCache(Context c, File f) {
+    boolean signerHit = pendingSignerCache.matches(f);
+    PendingArchive archive = readPendingArchive(c, f);
+    if (archive == null) {
+      pendingMetaCache.clear();
+      return;
+    }
+    if (!signerHit) {
+      if (!archive.fingerprint.isEmpty()) {
+        pendingSignerCache.store(f, archive.fingerprint, archive.signerState);
+      } else {
+        pendingSignerCache.clear();
+      }
+    }
+    if (archive.meta != null) pendingMetaCache.store(f, archive.meta);
+  }
+
+  /** v0.1.38: PackageManager archive info of a waiting APK with its signing certificates, or null. */
+  private static PackageInfo archiveInfo(Context c, File apk) {
     try {
       PackageManager pm = c.getPackageManager();
       return Build.VERSION.SDK_INT >= 33
@@ -1778,21 +1889,6 @@ final class UpdateCenter {
               : pm.getPackageInfo(c.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
       return signerDigests(info);
     } catch (PackageManager.NameNotFoundException | RuntimeException e) {
-      return null;
-    }
-  }
-
-  private static String[] archiveSignerDigests(Context c, File apk) {
-    try {
-      PackageManager pm = c.getPackageManager();
-      PackageInfo info =
-          Build.VERSION.SDK_INT >= 33
-              ? pm.getPackageArchiveInfo(
-                  apk.getAbsolutePath(),
-                  PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES))
-              : pm.getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
-      return signerDigests(info);
-    } catch (RuntimeException e) {
       return null;
     }
   }
@@ -1829,13 +1925,13 @@ final class UpdateCenter {
     }
   }
 
-  /** v0.1.21: short signing-key fingerprint of a verified pending APK, or "". v0.1.37: cached. */
+  /** v0.1.21: short signing-key fingerprint of a verified pending APK, or "". v0.1.38: cached. */
   static String pendingSignerFingerprint(Context c, String fileName) {
     if (!UpdateProvider.isSafeName(fileName)) return "";
     File dir = UpdateProvider.safeUpdatesDir(c);
     if (dir == null) return "";
     File f = new File(dir, fileName);
-    // v0.1.37 audit: never follow a symbolic link or special entry for the signer read.
+    // v0.1.38 audit: never follow a symbolic link or special entry for the signer read.
     if (AppUpdater.isSymlink(f) || !AppUpdater.isRegularNoFollow(f)) return "";
     if (!pendingSignerCache.matches(f)) refreshPendingSignerCache(c, f);
     return pendingSignerCache.fingerprint();
@@ -1916,7 +2012,7 @@ final class UpdateCenter {
     File dir = UpdateProvider.safeUpdatesDir(c);
     if (dir == null) return false;
     File f = new File(dir, fileName);
-    // v0.1.37 audit: never hand a symbolic link or special entry to the install screen.
+    // v0.1.38 audit: never hand a symbolic link or special entry to the install screen.
     if (AppUpdater.isSymlink(f) || !AppUpdater.isRegularNoFollow(f)) return false;
     try {
       Uri uri = UpdateProvider.uriFor(fileName);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.37 — update-check results (success/failure, time, elapsed ms, classified
+// PadRemote v0.1.38 — update-check results (success/failure, time, elapsed ms, classified
 // reason, token-masked text, full 400-char failure detail), the last five results, recent success
 // rate, 전체/성공/실패 filter chips with counts, per-failure next steps, the 16 s timeout-budget
 // label, collapsible history (3+ rows → newest one + 자세히 보기/접기), the failure-detail dialog
@@ -58,7 +58,7 @@ import java.util.regex.Pattern;
  *       put a header line (version · {@link #filterStateLine(String, List)} · {@link
  *       #summaryLine(List)}) above the report; {@link #shareFallbackMessage(boolean)} is the
  *       unified {@code 공유 앱이 없어 복사했습니다} toast.</li>
- *   <li>v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.37 · PadCTS v1.3.11 parity): {@link Record#detail}
+ *   <li>v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.38 · PadCTS v1.3.11 parity): {@link Record#detail}
  *       keeps the full, token-masked failure reason (JSON {@code "detail"}, up to {@link
  *       #MAX_DETAIL_CHARS} 400 chars) next to the 120-char card line; {@link #sanitizeDetail(String)}
  *       cleans and masks it (clean → mask → clip); {@link #collapsible(List)} / {@link
@@ -71,7 +71,7 @@ import java.util.regex.Pattern;
  *       #cancelDoneLine(long)}, {@link #cancelTooLateLine()} and {@link #cancelElapsedText(long)}
  *       freeze the canceling state and report the cancel outcome; {@link #MAX_RAW_CHARS} is 8,192
  *       so five worst-case records still round-trip.</li>
- *   <li>v0.1.37 (PadCTS v1.3.14 · PadGuard v0.3.7 · PayCal v0.5.9 cross-patch): {@link
+ *   <li>v0.1.38 (PadCTS v1.3.14 · PadGuard v0.3.7 · PayCal v0.5.9 cross-patch): {@link
  *       #maskTokens(String)} normalises an already GitHub-masked header value ({@code
  *       Authorization: Bearer ghp_***}) to one {@code Bearer ***} instead of double-masking it to
  *       {@code Bearer ******} (idempotent); {@link #lastDownloadLine(String, String, String,
@@ -86,8 +86,9 @@ public final class UpdateHistory {
   /**
    * Entries kept for the card (v0.1.30: five lines — brief name 기록5건; v0.1.31: the stored value
    * cap is 8,192 chars so five worst-case records with a 400-char detail still round-trip).
+   * v0.1.38 (PayCal v0.6.5 parity): ten lines, cap 16,384 chars, drop-oldest guard in append.
    */
-  public static final int MAX_RECORDS = 5;
+  public static final int MAX_RECORDS = 10;
   /** v0.1.30 (PadCTS v1.3.9 cross-patch): update-check history filter values (전체 · 성공 · 실패). */
   public static final String FILTER_ALL = "all";
   public static final String FILTER_SUCCESS = "success";
@@ -106,9 +107,10 @@ public final class UpdateHistory {
    * <p>v0.1.31: raised from 4,096 to 8,192 so five worst-case records (120-char error + 400-char
    * detail, each quote/backslash JSON-escaped to two characters) still round-trip; at 4,096 a
    * hostile failure text could push the stored JSON over the limit and the next check would
-   * silently drop the four older records.
+   * silently drop the four older records. v0.1.38: raised to 16,384 for ten records, and
+   * {@link #append} now drops the oldest records whenever the serialized value would exceed it.
    */
-  public static final int MAX_RAW_CHARS = 8192;
+  public static final int MAX_RAW_CHARS = 16384;
   /** v0.1.31: sane upper bound for a recorded cancel elapsed time (one hour). */
   public static final long MAX_CANCEL_MS = 3600000L;
   /** Longest raw failure text inspected before cleaning (guards against huge exception text). */
@@ -129,8 +131,8 @@ public final class UpdateHistory {
   public static final long MAX_ELAPSED_MS = 60000L;
   /** Longest single line of the diagnostics report (surrogate-safe clip with an ellipsis). */
   public static final int MAX_LINE_CHARS = 200;
-  /** Longest whole diagnostics report shared or copied (surrogate-safe clip with an ellipsis). */
-  public static final int MAX_REPORT_CHARS = 2000;
+  /** Longest whole diagnostics report shared or copied (surrogate-safe clip with an ellipsis). v0.1.38: 4,096 for 10+10 records. */
+  public static final int MAX_REPORT_CHARS = 4096;
 
   // ---- v0.1.30: failure classes (0 = not classified) ----
   public static final int FAIL_NONE = 0;
@@ -226,7 +228,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.37 parity): the full failure reason for the detail
+   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.38 parity): the full failure reason for the detail
    * dialog — the same cleaning as {@link #sanitizeError(String)} (ANSI/control/FORMAT removed,
    * whitespace folded, lone surrogates dropped) and the same token masking ({@link
    * #maskTokens(String)}), capped at {@link #MAX_DETAIL_CHARS} (400, surrogate safe). Never null.
@@ -271,7 +273,7 @@ public final class UpdateHistory {
    * diagnostics. An already-masked {@code ***} is re-masked to the same shape (idempotent).
    */
   /**
-   * v0.1.37 (PadCTS v1.3.14 · PayCal v0.5.9 · PadGuard v0.3.7 cross-patch): the GitHub-token rule
+   * v0.1.38 (PadCTS v1.3.14 · PayCal v0.5.9 · PadGuard v0.3.7 cross-patch): the GitHub-token rule
    * masks {@code ghp_…} first to {@code ghp_***}; this header rule then saw only {@code ghp_} as
    * the value and masked the trailing stars again, producing {@code Authorization: Bearer ******}.
    * Now a prefix+stars value ({@code ghp_***}) or a run of stars ({@code ******}) is consumed as
@@ -284,7 +286,7 @@ public final class UpdateHistory {
               + "(?:[A-Za-z0-9._~+/=-]+\\*{3,}|[A-Za-z0-9._~+/=-]{1,}|\\*{3,})");
   /**
    * A bare "Bearer <token>" anywhere in the text (an already-masked "Bearer ***" is left as is).
-   * v0.1.37: a prefix+stars value ({@code ghp_***}) and several stars ({@code ******}) collapse to
+   * v0.1.38: a prefix+stars value ({@code ghp_***}) and several stars ({@code ******}) collapse to
    * one {@code Bearer ***} (same double-mask normalisation as {@link #AUTH_HEADER}).
    */
   private static final Pattern BEARER =
@@ -584,7 +586,7 @@ public final class UpdateHistory {
   // ---------------------------------------------------------------- v0.1.31 collapse · detail · cancel
 
   /**
-   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.37 · PadCTS v1.3.11 parity): true when the shown
+   * v0.1.31 (PadGuard v0.3.5 · NextStop v0.1.38 · PadCTS v1.3.11 parity): true when the shown
    * history has at least {@link #MIN_COLLAPSE_RECORDS} (3) valid records and can be collapsed to
    * the newest one. Null lists and null records are skipped.
    */
@@ -630,10 +632,10 @@ public final class UpdateHistory {
     return Lang.f("update_history_toggle_a11y", n, toggleLabel(expanded));
   }
 
-  // ---------------------------------------------------------------- v0.1.37 record compression · summary
+  // ---------------------------------------------------------------- v0.1.38 record compression · summary
 
   /**
-   * v0.1.37 (PadCTS v1.3.18 · PayCal v0.6.3 · SmoothOS v0.5.8 parity): the update card's two
+   * v0.1.38 (PadCTS v1.3.18 · PayCal v0.6.3 · SmoothOS v0.5.8 parity): the update card's two
    * record blocks (check history and download history) fold into one summary line +
    * [기록 펼치기]/[기록 접기] once BOTH hold at least this many valid records.
    */
@@ -652,7 +654,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.37: true when the check history and the download history BOTH have at least
+   * v0.1.38: true when the check history and the download history BOTH have at least
    * {@link #MIN_COMPRESS_RECORDS} valid records, so the record area can collapse to one line.
    */
   public static boolean recordsCompressible(
@@ -662,7 +664,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.37: the one-line summary of the compressed record area —
+   * v0.1.38: the one-line summary of the compressed record area —
    * {@code 확인 5건(성공률 60%) · 다운로드 3건(성공률 33%)} (six languages, {@code update_records_summary}).
    * Success means an ok check / an {@code ok} download result; canceled and failed downloads count
    * in the total only. Empty when neither side has a record.
@@ -707,13 +709,13 @@ public final class UpdateHistory {
     return pct;
   }
 
-  /** v0.1.37: the compressed record area's toggle label — 기록 펼치기 when collapsed, 기록 접기 when open. */
+  /** v0.1.38: the compressed record area's toggle label — 기록 펼치기 when collapsed, 기록 접기 when open. */
   public static String recordsToggleLabel(boolean expanded) {
     return Lang.t(expanded ? "update_records_less" : "update_records_more");
   }
 
   /**
-   * v0.1.37: TalkBack description of the record-area toggle — {@code 기록 요약, 확인 5건 · 다운로드 3건, 기록 펼치기}.
+   * v0.1.38: TalkBack description of the record-area toggle — {@code 기록 요약, 확인 5건 · 다운로드 3건, 기록 펼치기}.
    */
   public static String recordsToggleA11y(
       List<Record> checks, List<DownloadHistory.Record> downloads, boolean expanded) {
@@ -725,7 +727,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.19 · PayCal v0.6.3 parity): one line of check statistics for the summary
+   * v0.1.38 (PadCTS v1.3.19 · PayCal v0.6.3 parity): one line of check statistics for the summary
    * dialog — {@code 최근 5건 중 성공 3건 (60%) · 평균 1,200 ms}, or the rate only when no record
    * carries a sane elapsed time. "" for no record.
    */
@@ -756,7 +758,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.19 parity): the short label of the newest failed check (first failed
+   * v0.1.38 (PadCTS v1.3.19 parity): the short label of the newest failed check (first failed
    * record in newest-first order) — its classified reason, or "" when every stored check passed.
    */
   public static String newestFailureLabel(List<Record> records) {
@@ -776,7 +778,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.20 · PayCal v0.6.4 parity): the success-rate trend within the
+   * v0.1.38 (PadCTS v1.3.20 · PayCal v0.6.4 parity): the success-rate trend within the
    * check-history window (at most {@link #MAX_RECORDS}) — how the newest check compares with the
    * older ones, e.g. {@code 확인 성공률 추세 · 이전 2건 50% → 최신 1건 100% (상승)}. Empty when
    * fewer than two records.
@@ -806,10 +808,10 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.37 ([기록 요약] dialog, PadCTS v1.3.19 · PayCal v0.6.3 · SmoothOS v0.5.8 parity): both
+   * v0.1.38 ([기록 요약] dialog, PadCTS v1.3.19 · PayCal v0.6.3 · SmoothOS v0.5.8 parity): both
    * record blocks in one screen — recent success rate · average ms, outcome counts and the newest
    * failure class of the check history and of the download history, each side shown as 없음 when
-   * it has no record. v0.1.37: each side with two or more records also carries its success-rate
+   * it has no record. v0.1.38: each side with two or more records also carries its success-rate
    * trend line right under the stats line. Pure Java; every value is cleaned to one line. Always
    * non-empty.
    */
@@ -1183,8 +1185,8 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): one download-history row — {@code
-   * 성공 · 12-29 21:40 · 275 ms · PadRemote-0.1.37.apk}, {@code 취소 · 12-29 21:40 · 124 ms},
+   * v0.1.38 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): one download-history row — {@code
+   * 성공 · 12-29 21:40 · 275 ms · PadRemote-0.1.38.apk}, {@code 취소 · 12-29 21:40 · 124 ms},
    * {@code 실패 · 12-29 21:40 · 1,003 ms · 저장 공간 부족} or {@code 실패 · 12-29 21:40 · HTTP 503}.
    * The token-masked detail is classified with {@link #reasonLabel(String)} (raw text when no
    * class matches); an empty time yields "". Never null.
@@ -1250,7 +1252,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): the same report with the last three
+   * v0.1.38 (PadCTS v1.3.14 · PadGuard v0.3.7 cross-patch): the same report with the last three
    * structured download records ({@link DownloadHistory}) under their own heading ({@code 다운로드
    * 기록 (최근 3건):}) right after the {@code 다운로드 취소} line. A null or empty list adds
    * nothing (identical to the 6-argument report); the whole report stays capped at {@link
@@ -1296,13 +1298,13 @@ public final class UpdateHistory {
     if (!cancelText.isEmpty()) {
       out.append('\n').append(Lang.t("update_diag_cancel")).append(": ").append(cancelText);
     }
-    // v0.1.37: the recent structured download records (heading + up to three bullet lines).
+    // v0.1.38: the recent structured download records (heading + up to three bullet lines).
     List<String> downloadLines = DownloadHistory.reportLines(downloads);
     for (String dlLine : downloadLines) {
       String cleanDl = cleanLine(dlLine);
       if (!cleanDl.isEmpty()) out.append('\n').append(cleanDl);
     }
-    // v0.1.37 (PadCTS v1.3.16 clarity · SmoothOS v0.5.6 parity): the one-line download statistics
+    // v0.1.38 (PadCTS v1.3.16 clarity · SmoothOS v0.5.6 parity): the one-line download statistics
     // ({@code 최근 3건 중 성공 1건 (33%) · 평균 189 ms}) right after the download-record block.
     String dlStats = DownloadHistory.statsLine(downloads);
     if (!dlStats.isEmpty()) {
@@ -1311,7 +1313,7 @@ public final class UpdateHistory {
           .append(": ")
           .append(cleanLine(dlStats));
     }
-    // v0.1.37 (PadCTS v1.3.18 · SmoothOS v0.5.8 parity): per-outcome download counts and each
+    // v0.1.38 (PadCTS v1.3.18 · SmoothOS v0.5.8 parity): per-outcome download counts and each
     // failure reason's count as its own line right after the download statistics.
     String dlCounts = DownloadHistory.countsLine(downloads);
     if (!dlCounts.isEmpty()) {
@@ -1412,7 +1414,7 @@ public final class UpdateHistory {
   }
 
   /**
-   * v0.1.37 (PadCTS v1.3.17 · SmoothOS v0.5.2 parity): the same share body with the recent
+   * v0.1.38 (PadCTS v1.3.17 · SmoothOS v0.5.2 parity): the same share body with the recent
    * download summary line ({@code 최근 받기 요약: 최근 3건 중 성공 1건 (33%) · 평균 189 ms}) for the
    * currently selected download filter chip appended to the header. A null/empty download
    * history adds nothing, so the 4-argument template stays byte-identical.
@@ -1446,7 +1448,25 @@ public final class UpdateHistory {
     }
     String dlSummary = DownloadHistory.shareSummaryLine(downloadFilter, downloadRecords);
     if (!dlSummary.isEmpty()) header.append(" \u00b7 ").append(cleanLine(dlSummary));
+    // v0.1.38 (PadCTS v1.3.20 · PayCal v0.6.5 parity): a second header line summarises the
+    // download failure-class counts and the success-rate trend of the stored download records.
+    String dlClasses = diagShareDownloadLine(downloadRecords);
+    if (!dlClasses.isEmpty()) header.append('\n').append(cleanLine(dlClasses));
     return header + "\n\n" + rep;
+  }
+
+  /**
+   * v0.1.38 (PayCal v0.6.5 parity): the second header line of [진단 공유] — the download
+   * failure-class counts ({@link DownloadHistory#categoryCountsLine}) followed by the
+   * success-rate trend when at least two records exist. Empty when there is no download record.
+   */
+  public static String diagShareDownloadLine(List<DownloadHistory.Record> downloads) {
+    String counts = DownloadHistory.categoryCountsLine(downloads);
+    if (counts.isEmpty()) return "";
+    String line = Lang.f("update_diag_dl_classes", counts);
+    String trend = DownloadHistory.trendLine(downloads);
+    if (!trend.isEmpty()) line += " \u00b7 " + trend;
+    return line;
   }
 
   /** A clean, short version string for the share subject/header (never raw stored text). */
@@ -1483,7 +1503,7 @@ public final class UpdateHistory {
       String err = !ok && errVal instanceof String ? sanitizeError((String) errVal) : "";
       // v0.1.30: optional elapsed ms — wrong types, non-positive, fractional or over-cap values
       // read as 0 (no elapsed shown); old records without "ms" stay valid.
-      // v0.1.37: strict integer literal (DownloadHistory.wholeElapsed) — an exponent like 1e3 is no
+      // v0.1.38: strict integer literal (DownloadHistory.wholeElapsed) — an exponent like 1e3 is no
       // longer converted into a bogus duration on this sibling parse path either.
       long elapsedMs = DownloadHistory.wholeElapsed(m.get("ms"));
       // v0.1.31: the optional full failure detail (string only, cleaned + token-masked); an old
@@ -1536,6 +1556,19 @@ public final class UpdateHistory {
       if (r != null) all.add(r);
     }
     if (all.isEmpty()) return "";
+    String json = serialize(all);
+    // v0.1.38 audit (PayCal v0.6.5 parity): ten sanitized records fit in MAX_RAW_CHARS
+    // (16,384), but if a hostile value ever overflows it, drop the oldest records instead of
+    // writing a value parse() would reject whole on the next read.
+    while (json.length() > MAX_RAW_CHARS && all.size() > 1) {
+      all.remove(all.size() - 1);
+      json = serialize(all);
+    }
+    return json.length() <= MAX_RAW_CHARS ? json : "";
+  }
+
+  /** v0.1.38: one place that serialises the check records as compact JSON. */
+  private static String serialize(List<Record> all) {
     StringBuilder b = new StringBuilder("[");
     for (int i = 0; i < all.size(); i++) {
       Record r = all.get(i);
