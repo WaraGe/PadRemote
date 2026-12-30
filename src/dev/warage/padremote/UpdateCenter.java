@@ -484,6 +484,34 @@ final class UpdateCenter {
   }
 
   /**
+   * v0.1.41 (PadGuard v0.3.14 pattern): true when a recreated screen may re-show the download
+   * [되돌리기] confirmation — the stash still holds records, its count is positive and no new
+   * download record has filled the history in between (checked under the same lock as undo).
+   */
+  static boolean canUndoDownloadHistory(Context c) {
+    if (c == null) return false;
+    return underLock(
+        DOWNLOAD_HISTORY_LOCK,
+        () ->
+            DownloadHistory.canUndo(
+                lastClearedDownloadRaw,
+                lastClearedDownloadCount,
+                state(c).getString(KEY_DOWNLOAD_HISTORY, "")));
+  }
+
+  /** v0.1.41: runs a lock-guarded yes/no check without throwing out of a render or dialog path. */
+  private static boolean underLock(Object lock, java.util.concurrent.Callable<Boolean> body) {
+    synchronized (lock) {
+      try {
+        Boolean ok = body.call();
+        return ok != null && ok.booleanValue();
+      } catch (Exception ignored) {
+        return false;
+      }
+    }
+  }
+
+  /**
    * v0.1.39 (PadCTS v1.3.17 · SmoothOS v0.5.2 parity): the selected download-history filter
    * chip kept across rotation, theme/language changes and process recreation (전체 default). A
    * missing or damaged value reads as 전체. v0.1.39: a failure-class filter whose records have
@@ -703,6 +731,50 @@ final class UpdateCenter {
    * HTTP 5xx · 시간 초과 · 오프라인 · 그 밖의 실패 — survives restarts; [기록 비우기] is the only
    * place that resets the choice to 전체 (clearCheckHistory drops the key).
    */
+  /**
+   * v0.1.41 (SmoothOS v0.6.3 · PadCTS v1.3.23 · PadFont v1.3.21 parity): one start-up pass over
+   * the remembered check and download filters ({@code update_history_filter} /
+   * {@code download_history_filter}) — an exact valid key stays, a padded value whose trimmed
+   * text is a valid key ({@code " http5xx "}) is migrated to the trimmed key once, and a
+   * non-String, unknown, empty or over-long value is removed so garbage is never kept. A valid
+   * choice survives restarts. Called once from MainActivity.onCreate; returns true when it wrote.
+   */
+  static boolean cleanUpdateFilterPrefs(Context c) {
+    if (c == null) return false;
+    try {
+      java.util.Map<String, ?> all = prefs(c).getAll();
+      if (all == null) return false;
+      SharedPreferences.Editor ed = prefs(c).edit();
+      boolean write = false;
+      if (all.containsKey(KEY_HISTORY_FILTER)) {
+        Object raw = all.get(KEY_HISTORY_FILTER);
+        String valid = UpdateHistory.migrateStoredFilter(raw);
+        if (valid.isEmpty()) {
+          ed.remove(KEY_HISTORY_FILTER);
+          write = true;
+        } else if (!valid.equals(raw)) {
+          ed.putString(KEY_HISTORY_FILTER, valid);
+          write = true;
+        }
+      }
+      if (all.containsKey(KEY_DL_HISTORY_FILTER)) {
+        Object raw = all.get(KEY_DL_HISTORY_FILTER);
+        String valid = DownloadHistory.migrateStoredFilter(raw);
+        if (valid.isEmpty()) {
+          ed.remove(KEY_DL_HISTORY_FILTER);
+          write = true;
+        } else if (!valid.equals(raw)) {
+          ed.putString(KEY_DL_HISTORY_FILTER, valid);
+          write = true;
+        }
+      }
+      if (write) ed.apply();
+      return write;
+    } catch (RuntimeException ignored) {
+      return false;
+    }
+  }
+
   static boolean cleanCheckFilterPref(Context c) {
     try {
       SafePrefs snap = state(c);
@@ -927,6 +999,22 @@ final class UpdateCenter {
     return lastClearedCheckCount;
   }
 
+  /**
+   * v0.1.41 (PadGuard v0.3.14 pattern): true when a recreated screen may re-show the check
+   * [되돌리기] confirmation — the stash still holds records, its count is positive and no new
+   * check record has filled the history in between (checked under the same lock as undo).
+   */
+  static boolean canUndoCheckHistory(Context c) {
+    if (c == null) return false;
+    return underLock(
+        CHECK_HISTORY_LOCK,
+        () ->
+            UpdateHistory.canUndo(
+                lastClearedCheckRaw,
+                lastClearedCheckCount,
+                state(c).getString(KEY_CHECK_HISTORY, "")));
+  }
+
   /** v0.1.30: appends one finished check to the stored history; a prefs failure never throws. */
   private static String historyWith(Context app, boolean ok, long at, String error) {
     return historyWith(app, ok, at, error, 0L);
@@ -1149,15 +1237,28 @@ final class UpdateCenter {
     return fps;
   }
 
-  /** v0.1.40 (PayCal v0.6.7 패리티): 설치된 앱의 versionCode(읽지 못하면 0 — 다운그레이드 판정은 0을 건너뛴다). */
+  /**
+   * v0.1.40 (PayCal v0.6.7 패리티): 설치된 앱의 versionCode(읽지 못하면 0 — 다운그레이드 판정은
+   * 0을 건너뛴다).
+   * v0.1.41 감사 (SmoothOS v0.6.3 패리티): 이 값은 프로세스 수명 동안 바뀌지 않고(재설치하면
+   * 프로세스가 새로 뜬다), 이제 카드 렌더마다 대기 APK 사전 안내에도 쓰이므로 한 번 읽은 양수
+   * 값을 기억한다. 읽기 실패(0)는 캐시하지 않고 다음 호출에 다시 시도한다.
+   */
+  private static volatile long installedVersionCodeCache = 0L;
+
   static long currentVersionCode(Context c) {
+    long cached = installedVersionCodeCache;
+    if (cached > 0L) return cached;
     try {
       PackageManager pm = c.getPackageManager();
       PackageInfo info =
           Build.VERSION.SDK_INT >= 33
               ? pm.getPackageInfo(c.getPackageName(), PackageManager.PackageInfoFlags.of(0))
               : pm.getPackageInfo(c.getPackageName(), 0);
-      return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : (long) info.versionCode;
+      long code =
+          Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : (long) info.versionCode;
+      if (code > 0L) installedVersionCodeCache = code;
+      return code;
     } catch (PackageManager.NameNotFoundException | RuntimeException e) {
       return 0L;
     }

@@ -62,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.40 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v0.1.41 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -238,6 +238,13 @@ public final class MainActivity extends Activity {
   private String serverCompatState = "";
   private String serverCompatVersion = "";
   private Dialog activeDialog;
+  /**
+   * v0.1.41 (PadGuard v0.3.14 pattern): which [되돌리기] confirmation is showing — "check" ·
+   * "download" · "". Saved in onSaveInstanceState ("undoDialog") and re-shown after a recreate
+   * while the one-time stash is still valid; any dismissal clears it through dialogDismissHook.
+   */
+  private String undoDialogKind = "";
+  private Runnable dialogDismissHook;
   // v0.0.8: stylers for the views of the tracked dialog, re-run when the light/dark theme
   // changes while a dialog is still open (Auto theme flipping at sunset, system dark mode…).
   private final List<Runnable> dialogPaletteHooks = new ArrayList<>();
@@ -352,6 +359,10 @@ public final class MainActivity extends Activity {
     // v0.1.30 (PadFont v1.3.7 · PadCTS v1.3.9 cross-patch): drop orphan / damaged open.*/help.*
     // accordion prefs once at start — lang, theme, update and other ui prefs stay untouched.
     cleanOrphanAccordionPrefs();
+    // v0.1.41 (SmoothOS v0.6.3 · PadCTS v1.3.23 parity): one start-up pass over the remembered
+    // check and download filters — padded valid keys are migrated once, damaged / unknown /
+    // over-long values are removed; a valid choice stays.
+    UpdateCenter.cleanUpdateFilterPrefs(this);
     lastFontScale = getResources().getConfiguration().fontScale;
     lastDensity = getResources().getDisplayMetrics().density;
     if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
@@ -442,6 +453,9 @@ public final class MainActivity extends Activity {
       if (updateRetryVersion != null && !updateRetryVersion.isEmpty()) {
         updateRetryRelease = AppUpdater.fallbackRelease("v" + updateRetryVersion);
       }
+      // v0.1.41: remember which [되돌리기] confirmation was showing across a recreate.
+      String undoKind = state.getString("undoDialog", "");
+      undoDialogKind = "check".equals(undoKind) || "download".equals(undoKind) ? undoKind : "";
     }
     iconChoice = LauncherIcons.selected(this);
     LauncherIcons.sync(this);
@@ -483,6 +497,8 @@ public final class MainActivity extends Activity {
     }
     render();
     maybeAutoUpdateCheck();
+    // v0.1.41: a recreated screen re-shows the [되돌리기] confirmation while the stash is valid.
+    if (state != null) restoreUndoDialogAfterRecreate();
     handleWidgetTapIntent(getIntent());
   }
 
@@ -556,6 +572,8 @@ public final class MainActivity extends Activity {
     out.putIntegerArrayList("rttSamples", new ArrayList<>(rttSamples));
     out.putString("settingsGroup", settingsGroup == null ? "" : settingsGroup);
     out.putString("updateRetryVersion", updateRetryVersion == null ? "" : updateRetryVersion);
+    // v0.1.41: remember which [되돌리기] confirmation is showing so a recreated screen shows it again.
+    out.putString("undoDialog", undoDialogKind);
     // v0.1.20: pending numeric-field drafts survive a recreation / process death.
     for (java.util.Map.Entry<String, String> e : numDrafts.entrySet()) {
       if (e.getKey() != null && e.getValue() != null) {
@@ -658,6 +676,7 @@ public final class MainActivity extends Activity {
   protected void onDestroy() {
     super.onDestroy();
     dismissActiveDialog();
+    dialogDismissHook = null;
     // v0.0.8: drop the static update callbacks that still point at this activity so a long
     // download / check does not leak the destroyed screen (a recreated one adopts them in
     // onCreate).
@@ -2106,6 +2125,11 @@ public final class MainActivity extends Activity {
     if (dialog == null || !alive()) return;
     Dialog previous = activeDialog;
     activeDialog = dialog;
+    // v0.1.41 (PadGuard v0.3.14 pattern): one-shot hook run after this dialog closes for any
+    // reason (button, back key, outside tap, replacement) — the [되돌리기] confirmation clears its
+    // remembered kind here so a later recreate never re-opens a closed dialog.
+    final Runnable onDismissed = dialogDismissHook;
+    dialogDismissHook = null;
     dialog.setOnDismissListener(
         d -> {
           if (activeDialog == dialog) {
@@ -2113,6 +2137,7 @@ public final class MainActivity extends Activity {
             dialogPaletteHooks.clear();
             dialogTextSizes.clear();
           }
+          if (onDismissed != null) onDismissed.run();
         });
     if (previous != null && previous != dialog) {
       try {
@@ -6110,6 +6135,8 @@ public final class MainActivity extends Activity {
       List<String> checkClassChips =
           UpdateHistory.visibleClassFilters(checkHistory, currentFilter);
       if (!checkClassChips.isEmpty()) {
+        // v0.1.41 (SmoothOS v0.6.3 parity): tapping the already-selected failure-class chip
+        // clears it back to 전체 (toggleSelection); the three base chips keep their plain selection.
         ViewGroup checkClassRow = Views.chipFlow(this);
         for (String f : checkClassChips) {
           checkClassRow.addView(
@@ -6118,8 +6145,10 @@ public final class MainActivity extends Activity {
                   UpdateHistory.filterChipLabel(f, checkHistory),
                   f.equals(currentFilter),
                   () -> {
-                    if (f.equals(UpdateCenter.historyFilter(this))) return;
-                    UpdateCenter.setHistoryFilter(this, f);
+                    String now = UpdateCenter.historyFilter(this);
+                    String next = UpdateHistory.toggleSelection(now, f);
+                    if (next.equals(now)) return;
+                    UpdateCenter.setHistoryFilter(this, next);
                     render();
                   }));
         }
@@ -6251,8 +6280,12 @@ public final class MainActivity extends Activity {
                 DownloadHistory.filterChipLabel(f, downloadHistory),
                 f.equals(currentDlFilter),
                 () -> {
-                  if (f.equals(UpdateCenter.downloadFilter(this))) return;
-                  UpdateCenter.setDownloadFilter(this, f);
+                  // v0.1.41 (SmoothOS v0.6.3 parity): tapping the selected download failure-class
+                  // chip again clears it back to 전체 (전체 · 성공 keep their plain selection).
+                  String now = UpdateCenter.downloadFilter(this);
+                  String next = DownloadHistory.toggleSelection(now, f);
+                  if (next.equals(now)) return;
+                  UpdateCenter.setDownloadFilter(this, next);
                   render();
                 }));
       }
@@ -6412,6 +6445,16 @@ public final class MainActivity extends Activity {
                 codeText,
                 minText,
                 AppUpdater.formatBytes(meta.sizeBytes)));
+        // v0.1.41 (SmoothOS v0.6.3 · PadCTS v1.3.23 parity): the waiting APK's manifest metadata
+        // warns beforehand when its minSdk is newer than this device or its versionCode equals the
+        // installed app (installing changes nothing). Unknown values never raise a false alarm.
+        String compatNotice =
+            UpdateHistory.pendingCompatNotice(
+                meta.minSdk,
+                meta.versionCode,
+                Build.VERSION.SDK_INT,
+                UpdateCenter.currentVersionCode(this));
+        if (!compatNotice.isEmpty()) Views.caption(card, compatNotice);
       }
       // v0.1.21: short signer fingerprint of the verified pending APK (when it can be read).
       String pendingFp = UpdateCenter.pendingSignerFingerprint(this, pending);
@@ -6734,7 +6777,13 @@ public final class MainActivity extends Activity {
     String fp = pending.isEmpty() ? "" : UpdateCenter.pendingSignerFingerprint(this, pending);
     int signerState =
         pending.isEmpty() ? UpdateCenter.SIGNER_UNKNOWN : UpdateCenter.signerState(this, pending);
-    return DownloadHistory.detailMessage(rec, timeText, pending, size, sha, fp, signerState);
+    // v0.1.41 (SmoothOS v0.6.3 · PadCTS v1.3.23 parity): the success detail also shows the waiting
+    // APK's archive metadata line (versionCode · minSdk) right under the signing-key line.
+    AppUpdater.PendingMeta meta = pending.isEmpty() ? null : UpdateCenter.pendingMeta(this, pending);
+    long pendingCode = meta == null ? 0L : meta.versionCode;
+    int pendingMinSdk = meta == null ? 0 : meta.minSdk;
+    String detail = DownloadHistory.detailMessage(rec, timeText, pending, size, sha, fp, signerState);
+    return DownloadHistory.withPendingMetaLine(detail, pending, size, sha, pendingCode, pendingMinSdk);
   }
 
   /**
@@ -7004,9 +7053,13 @@ public final class MainActivity extends Activity {
    * [닫기] leaves them cleared.
    */
   private void showClearUndoDialog(final boolean downloads, final int count) {
+    if (!alive()) return;
     final String body =
         downloads ? UpdateHistory.clearDownloadUndoBody(count) : UpdateHistory.clearUndoBody(count);
     if (body.isEmpty()) return;
+    // v0.1.41 (PadGuard v0.3.14 pattern): any dismissal (button, back, outside tap, replacement)
+    // clears the remembered kind through the dismiss hook; a recreate re-shows this dialog.
+    dialogDismissHook = () -> undoDialogKind = "";
     showGlassDialog(
         UpdateHistory.clearUndoTitle(),
         body,
@@ -7026,6 +7079,25 @@ public final class MainActivity extends Activity {
         },
         null,
         false);
+    undoDialogKind = downloads ? "download" : "check";
+  }
+
+  /**
+   * v0.1.41 (PadGuard v0.3.14 pattern): re-shows the [되돌리기] confirmation after the activity was
+   * recreated (theme / language recreate(), system recreation). Only shown when the one-time stash
+   * is still valid — the recreated state remembered the dialog and no new record has filled the
+   * history in between (checked under the same lock as undo).
+   */
+  private void restoreUndoDialogAfterRecreate() {
+    String kind = undoDialogKind;
+    undoDialogKind = "";
+    if ("check".equals(kind)) {
+      if (!UpdateCenter.canUndoCheckHistory(this)) return;
+      showClearUndoDialog(false, UpdateCenter.clearedCheckHistoryCount());
+    } else if ("download".equals(kind)) {
+      if (!UpdateCenter.canUndoDownloadHistory(this)) return;
+      showClearUndoDialog(true, UpdateCenter.clearedDownloadHistoryCount());
+    }
   }
 
   private void confirmClearDownloadHistory() {

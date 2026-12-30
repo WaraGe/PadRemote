@@ -65,8 +65,10 @@
  * and TLS next actions, one-time clear undo, boxCap dialog safety).
  * v0.1.40: cache bumped for the server 0.1.40 build (HTTP 503 (HTTP 5xx) class label, 5-of-10
  * history folding, summary filter state line and class shortcuts, pre-install compatibility check).
+ * v0.1.41: cache bumped for the server 0.1.41 build (filter pref start-up migration, class chip
+ * re-tap clears to All, undo dialog survives recreation, pending APK compat notice + meta line).
  */
-const CACHE = "padremote-v0.1.40";
+const CACHE = "padremote-v0.1.41";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

@@ -2,6 +2,46 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v0.1.41) — 필터 pref 시작 시 1회 정리·이전 · 분류 칩 다시 탭 시 전체 해제 · [되돌리기] 확인 창 재생성 유지 · 대기 APK 메타 사전 안내·성공 상세 메타 줄 · 심층 감사 (51번째 릴리스)
+
+**확인·다운로드 필터 pref를 시작 시 한 번 정리·이전하고, 이미 선택된 실패 분류 칩을 다시 누르면 `전체`로 풀리는 릴리스입니다.** `[되돌리기]` 확인 창은 화면이 다시 만들어져도 한 번용 보관분이 유효하면 다시 뜨고, 대기 APK의 `minSdk`가 기기 API보다 높거나 `versionCode`가 설치본과 같으면 카드에 사전 안내(`pendingCompatNotice`)를 붙이며 성공 상세에는 `대기 APK 정보 · versionCode 51 · minSdk 28` 줄이 붙습니다. 감사로 확인 기록 접기 TalkBack 건수가 10건 창 밖 기록을 세던 문제와 설치된 versionCode를 매번 조회하던 문제를 고쳤습니다. 4개 권한 · 기존 서명키(v3-only) · 순수 `#FFFFFF`/`#000000` 단색 배경 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.
+
+- 기준: `v0.1.40` (`69528bf` / 문서 `7d4eaea`, `versionCode 50`, APK `1.05 MB` / `1,049,107 B`, PC 서버 ZIP `239.56 KB` / `239,558 B`, JVM 10,774체크 · Python 460테스트) 위에 그대로 덮어쓰기 업데이트됩니다.
+- 버전: `versionName="0.1.41"` · `versionCode="51"` · `RemoteProtocol.VERSION 0.1.41` · User-Agent `PadRemote/0.1.41`
+- 서명: 기존 `padremote-release.jks` (RSA 2048, v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`)
+- 권한: 정확히 4개(`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) — 추가 0, `CAMERA` 없음
+- APK: `PadRemote-0.1.41.apk` · 1036620 bytes (1036.62 KB = 1.04 MB) · SHA-256 `79247d3c720e29ce3ede8d6a7d492479fae877a5bca977d61e99e2c8f2a7eb69`
+- PC 서버 ZIP: `PadRemote-pc-server.zip` · 240108 bytes (240.11 KB = 0.24 MB) · SHA-256 `d988237fc36c2b7fc693cd18bb26cf2776c07fdebaf03e2be5e4da699723ff6c`
+- 릴리스: https://github.com/WaraGe/PadRemote/releases/tag/v0.1.41 · 상세는 [docs/releases/v0.1.41.md](docs/releases/v0.1.41.md)
+
+### 1) 패리티 — 확인·다운로드 필터 pref 시작 시 1회 정리·이전 `cleanUpdateFilterPrefs` · `migrateStoredFilter`
+
+- `UpdateHistory.migrateStoredFilter(Object)` · `DownloadHistory.migrateStoredFilter(Object)` (SmoothOS v0.6.3 · PadCTS v1.3.23 · PadFont v1.3.21 패리티): 정확한 유효 키는 유지, 앞뒤 공백이 붙은 유효 키(`" http5xx "`)는 다듬은 키로 한 번만 이전, 비-문자열·미지·빈 값·16자(`MAX_FILTER_CHARS`) 초과는 `""`를 돌려 제거합니다. 확인 쪽 `isValidFilter`·`sanitizeStoredFilter`는 `all·success·failure`와 다섯 분류 키, 다운로드 쪽은 아홉 정밀 키만 받습니다. `UpdateCenter.cleanUpdateFilterPrefs(Context)`가 `MainActivity.onCreate`에서 `render()` 전에 한 번 실행되고, 유효한 선택은 재시작 뒤에도 유지됩니다.
+
+### 2) 패리티 — 분류 칩 다시 탭 시 `전체`로 해제 `toggleSelection` · `isClassFilter`
+
+- `UpdateHistory.isClassFilter` · `toggleSelection(current, tapped)` · `DownloadHistory.isClassFilter` · `toggleSelection` (SmoothOS v0.6.3 패리티): 이미 선택된 실패 분류 칩을 다시 누르면 선택이 풀려 `전체`로 돌아가고, 기본 세 칩(전체·성공·실패 / 전체·성공)은 그대로입니다. 카드의 확인 분류 칩 줄과 다운로드 필터 칩 줄이 이 헬퍼를 씁니다.
+
+### 3) 패리티 — `[되돌리기]` 확인 창 화면 재생성 유지 `undoDialogKind` · `canUndo` · `dialogDismissHook`
+
+- `UpdateHistory.canUndo` · `DownloadHistory.canUndo` (PadGuard v0.3.14 패턴): 보관분 있음 · 건수 > 0 · 기록 비어 있음. `UpdateCenter.canUndoCheckHistory` · `canUndoDownloadHistory`가 같은 잠금 안에서 확인합니다. `MainActivity`는 `undoDialogKind`를 `onSaveInstanceState("undoDialog")`에 저장하고 `restoreUndoDialogAfterRecreate()`로 다시 띄우며, `dialogDismissHook`이 어떤 닫힘에서도 기억을 지우고 `showTrackedDialog`가 한 번만 실행, `onDestroy`가 훅을 비웁니다.
+
+### 4) 패리티 — 대기 APK 메타 활용 확대 `pendingCompatNotice` · 성공 상세 메타 줄
+
+- `UpdateHistory.pendingMetaLine(versionCode, minSdk)` (`versionCode 51 · minSdk 28`, 모르는 값 0 생략·과도값 절단), `pendingCompatNotice(minSdk, versionCode, deviceSdk, installedVersionCode)` — minSdk가 기기 API보다 높으면 `update_pending_warn_minsdk`, versionCode가 설치본과 같으면 `update_pending_warn_same`(둘 다면 minSdk 먼저, 모르는 값 0은 거짓 경고 없음). 카드 대기 줄 아래 사전 안내를 붙이고, `DownloadHistory.withPendingMetaLine` + 9인자 `detailMessage(..., pendingVersionCode, pendingMinSdk)`가 서명 키 줄 아래에 `대기 APK 정보 · versionCode 51 · minSdk 28`(`update_dl_meta_line`)을 붙입니다. Lang 3키 × 6개 언어.
+
+### 5) 심층 감사 — 발견·수정한 실제 버그
+
+1. `UpdateHistory.toggleA11y`가 최근 10건 창 밖 기록까지 세던 문제 → `validCount(shown)`로 통일.
+2. `UpdateCenter.currentVersionCode`가 호출마다 `getPackageInfo`를 부르던 문제 → 한 번 읽은 양수 값을 `installedVersionCodeCache`에 기억(읽기 실패 0은 재시도).
+3. `[되돌리기]` 확인 창이 화면 재생성에서 사라지던 문제 → `undoDialogKind` + `canUndo` + `dialogDismissHook` + `restoreUndoDialogAfterRecreate`.
+4. AI 코딩 세션 원탭 허용/거절은 서버 라우트·1회용 토큰·훅 설치가 필요한 큰 작업이라 이번에도 보류(서버 계약 변경 없음), `.part` HTTP Range 이어받기는 NOFOLLOW/CREATE_NEW 경계와 206 검증 부담으로 미도입 — v0.1.42 후보 유지.
+5. 회전/테마 재구성 점검(`render()` 전면 재구성, 접힘 상태는 ui prefs, `undoDialogKind`는 번들로만 전달) · PC 서버(Python) 신규 결함 없음.
+
+### 6) 이전 버전 맥락
+
+- `v0.1.40`: HTTP 503 (HTTP 5xx) 라벨 병기 · 확인·다운로드 기록 6건 이상 최신 5건 접힘 · `[기록 요약]` 필터 상태 줄·실패 분류 바로가기 · 설치 직전 호환성 검사 `InstallCheck`·`InstallArchiveCache` · 심층 감사. APK `1049107` B `1.05 MB`, ZIP `239558` B, SHA-256 `b5ebc32840fa189534b4a0bb5b785da1181981730000886d194b9d8e8632d9a4` · `2a3cd4a678819471b5a6735c5dc35027637caa5033d2022a792997fc8e96c099`.
+
 ## 변경점 (v0.1.40) — HTTP 503 (HTTP 5xx) 라벨 병기 · 기록 6건 이상 최신 5건 접힘 · [기록 요약] 필터 상태 줄·분류 바로가기 · 설치 직전 호환성 검사 · 심층 감사 (50번째 릴리스)
 
 **다운로드 실패 줄이 `HTTP 503 (HTTP 5xx)`처럼 상태 코드와 분류를 함께 적고, 확인·다운로드 기록은 6건 이상이면 최신 5건만 접어 `[자세히 보기]`/`[접기]`로 펼치는 릴리스입니다.** `[기록 요약]`에는 선택 필터 상태 줄과 실패 분류 바로가기 버튼(최대 2개)이 붙고, 확인 `다음 행동`은 선택한 실패 분류를 따릅니다. 설치 화면 전에는 `InstallCheck`·`InstallArchiveCache`가 카드의 아카이브 1회 읽기를 공유해 패키지 불일치·서명 불일치·다운그레이드를 막고 이유를 설명합니다. 감사로 400자 상세 우선 분류를 제목·상세·다음 행동·카드 줄·요약 줄에 넓히고 모르는 다운로드 결과 코드를 모든 집계에서 제외했습니다. 4개 권한 · 기존 서명키(v3-only) · 순수 `#FFFFFF`/`#000000` 단색 배경 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.

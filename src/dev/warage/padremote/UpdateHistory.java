@@ -113,6 +113,8 @@ public final class UpdateHistory {
     FILTER_ALL, FILTER_SUCCESS, FILTER_HTTP_403, FILTER_HTTP_5XX, FILTER_TIMEOUT, FILTER_OFFLINE,
     FILTER_OTHER
   };
+  /** v0.1.41 (SmoothOS v0.6.3 · PadCTS v1.3.23 parity): longest stored filter value accepted from prefs. */
+  public static final int MAX_FILTER_CHARS = 16;
   /** Longest failure reason on one line (surrogate-safe clip with an ellipsis). */
   public static final int MAX_ERROR_CHARS = 120;
   /** v0.1.31: longest failure reason shown in the detail dialog (stored as JSON "detail"). */
@@ -707,13 +709,8 @@ public final class UpdateHistory {
 
   /** v0.1.31: TalkBack description of the collapse toggle — 확인 기록 5건 자세히 보기. */
   public static String toggleA11y(List<Record> shown, boolean expanded) {
-    int n = 0;
-    if (shown != null) {
-      for (Record r : shown) {
-        if (r != null) n++;
-      }
-    }
-    return Lang.f("update_history_toggle_a11y", n, toggleLabel(expanded));
+    // v0.1.41 감사: 표시 건수를 validCount로 세어 최근 MAX_RECORDS(10)건 창 밖 기록을 세던 문제를 고쳤다.
+    return Lang.f("update_history_toggle_a11y", validCount(shown), toggleLabel(expanded));
   }
 
   // ---------------------------------------------------------------- v0.1.39 record compression · summary
@@ -1210,6 +1207,99 @@ public final class UpdateHistory {
     if (FILTER_FAILURE.equals(v)) return true;
     for (String k : FILTER_KEYS) if (k.equals(v)) return true;
     return false;
+  }
+
+  /** v0.1.41 (SmoothOS v0.6.3 parity): true only for one of the five failure-class chip keys. */
+  public static boolean isClassFilter(String filter) {
+    if (filter == null) return false;
+    String v = filter.trim();
+    for (String k : CLASS_FILTERS) if (k.equals(v)) return true;
+    return false;
+  }
+
+  /**
+   * v0.1.41 (SmoothOS v0.6.3 parity): the filter chip to select after a tap — tapping the
+   * already-selected failure-class chip clears it back to 전체, any other tap selects the tapped
+   * chip as it is (전체 · 성공 · 실패 keep their own plain selection).
+   */
+  public static String toggleSelection(String current, String tapped) {
+    String cur = normalizeFilter(current);
+    String t = normalizeFilter(tapped);
+    if (isClassFilter(t) && t.equals(cur)) return FILTER_ALL;
+    return t;
+  }
+
+  /** v0.1.41: true when the stored value itself is one exact valid filter key within the length cap. */
+  public static boolean isValidFilter(String raw) {
+    if (raw == null) return false;
+    String s = raw;
+    if (s.isEmpty() || s.length() > MAX_FILTER_CHARS) return false;
+    if (FILTER_FAILURE.equals(s)) return true;
+    for (String k : FILTER_KEYS) if (k.equals(s)) return true;
+    return false;
+  }
+
+  /** v0.1.41: a stored filter value as it is when valid, else "" (never trims — migration does). */
+  public static String sanitizeStoredFilter(String raw) {
+    return isValidFilter(raw) ? raw : "";
+  }
+
+  /**
+   * v0.1.41 (SmoothOS v0.6.3 · PadCTS v1.3.23 · PadFont v1.3.21 parity): start-up hygiene
+   * decision for one stored check filter from SharedPreferences — the exact valid key stays, a
+   * padded value whose trimmed text is a valid key ({@code " http5xx "}) is migrated to the
+   * trimmed key once, and anything else (non-String, unknown, over-long) returns "" so the caller
+   * removes the pref instead of keeping garbage.
+   */
+  public static String migrateStoredFilter(Object raw) {
+    if (!(raw instanceof String)) return "";
+    String text = (String) raw;
+    if (isValidFilter(text)) return text;
+    String trimmed = text.trim();
+    return isValidFilter(trimmed) ? trimmed : "";
+  }
+
+  /**
+   * v0.1.41 (PadGuard v0.3.14 pattern): true when a recreated screen may re-show the [되돌리기]
+   * confirmation for the remembered stash — the stash still holds records, its count is positive,
+   * and no new record has filled the history in between (the same conditions undoClear* enforce).
+   */
+  public static boolean canUndo(String stashRaw, int count, String storedRaw) {
+    if (stashRaw == null || stashRaw.isEmpty() || count <= 0) return false;
+    return storedRaw == null || storedRaw.trim().isEmpty();
+  }
+
+  /**
+   * v0.1.41 (SmoothOS v0.6.3 parity): one line of the waiting APK's archive metadata —
+   * {@code versionCode 51 · minSdk 28}. Unknown (0) parts are omitted ("" when neither is
+   * known); absurd values clamp.
+   */
+  public static String pendingMetaLine(long versionCode, int minSdk) {
+    StringBuilder b = new StringBuilder();
+    if (versionCode > 0L) b.append("versionCode ").append(Math.min(versionCode, 9_999_999_999L));
+    if (minSdk > 0) {
+      if (b.length() > 0) b.append(" \u00b7 ");
+      b.append("minSdk ").append(Math.min(minSdk, 999));
+    }
+    return b.toString();
+  }
+
+  /**
+   * v0.1.41 (SmoothOS v0.6.3 · PadCTS v1.3.23 parity): the advance notice for the waiting APK
+   * when its manifest metadata says the install cannot help or cannot run on this device — the
+   * APK's minSdk is higher than the device SDK, or its versionCode equals the installed app's
+   * (installing changes nothing). "" when both are fine or unknown (0), so a missing value never
+   * raises a false alarm. The minSdk notice wins when both apply.
+   */
+  public static String pendingCompatNotice(
+      int minSdk, long versionCode, int deviceSdk, long installedVersionCode) {
+    if (minSdk > 0 && deviceSdk > 0 && minSdk > deviceSdk) {
+      return Lang.f("update_pending_warn_minsdk", Math.min(minSdk, 999), Math.min(deviceSdk, 999));
+    }
+    if (versionCode > 0L && installedVersionCode > 0L && versionCode == installedVersionCode) {
+      return Lang.f("update_pending_warn_same", Math.min(versionCode, 9_999_999_999L));
+    }
+    return "";
   }
 
   /** v0.1.30: localized filter name only — 전체 · 성공 · 실패 · HTTP 403 · HTTP 5xx · 시간 초과 · 오프라인 · 그 밖의 실패. */

@@ -8,10 +8,10 @@
 
 <div align="left">
 
-- 最新版本：**v0.1.40**（`versionCode 50`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.40.apk`、`PadRemote-0.1.40.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v0.1.41**（`versionCode 51`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.41.apk`、`PadRemote-0.1.41.apk.sha256`、`PadRemote-pc-server.zip`
 - 签名证书指纹（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，仅 v3）
-- v0.1.40 变更：**下载失败行并列显示 HTTP 5xx 标签（`HTTP 503 (HTTP 5xx)`）· 检查与下载记录 6 条以上默认折叠为最新 5 条并附 [查看全部]/[收起] · [记录摘要] 增加筛选状态行与失败分类快捷按钮（最多 2 个）· 按检查失败分类给出下一步 · 安装前兼容性检查（`InstallArchiveCache` · `InstallCheck`，以对话框说明包名·签名·降级）· 失败详情对话框统一使用 boxCap 框架 · 深度审计（优先按 400 字详情分类 · 跳过未知结果代码）** · 4 个权限 · 原有 v3-only 签名密钥 · 纯白/纯黑单色背景 · 实际 GitHub 302 `Location` 通过 · 6 位配对代码 — [CHANGELOG.md](CHANGELOG.md)
+- v0.1.41 变更：**启动时一次性清理·迁移筛选偏好（`cleanUpdateFilterPrefs` · `migrateStoredFilter`：迁移带空格的合法键，移除损坏/未知值）· 再次点按已选中的检查/下载失败分类标签会取消并回到全部 · [撤销] 确认框在画面重建后保留（`undoDialogKind` · `canUndo` · `dialogDismissHook`）· 扩大待安装 APK 元数据用途 — minSdk 高于本机 API 或 versionCode 与已安装版本相同时提前提示（`pendingCompatNotice`）· 成功详情增加 `待安装 APK 信息 · versionCode 51 · minSdk 28` 行 · 深度审计（检查记录 TalkBack 折叠计数统一为最近 10 条窗口 · 缓存已安装 versionCode）** · 4 个权限 · 原有 v3-only 签名密钥 · 纯白/纯黑单色背景 · 实际 GitHub 302 `Location` 通过 · 6 位配对代码 — [CHANGELOG.md](CHANGELOG.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 在 Safari 打开二维码/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 添加到主屏幕**。
 
 ### 3) Android（OPD2515 等）
-安装 `PadRemote-0.1.40.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
+安装 `PadRemote-0.1.41.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
 
 ### 1. 触控板
 <div align="left">
@@ -106,7 +106,7 @@
 |---|---|---|
 | Windows PC 服务器 | `pc-server/` | 仅 Python 3.9+ 标准库（零第三方依赖）。通过 Win32 `ctypes` 实现真实的鼠标移动/点击/滚动、键盘、音量与媒体键、剪贴板读写、打开 URL、屏幕锁定/关闭/睡眠/重启/关机。在控制台与设置页面显示二维码和局域网 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一键启动。 |
 | iPhone 网页应用（PWA） | `pc-server/web/` | 直接由 PC 服务器托管。包含 `manifest.webmanifest`、iOS 添加到主屏幕、三个标签页（触控板 · 媒体/传输 · 连接/设置）、纯中性浅色/深色。 |
-| Android 平板应用 | `src/` → `PadRemote-0.1.40.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
+| Android 平板应用 | `src/` → `PadRemote-0.1.41.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
 
 ## PC 服务器 API（均需 `X-PadRemote-Token` 请求头）
 

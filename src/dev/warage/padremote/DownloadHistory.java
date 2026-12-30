@@ -116,6 +116,17 @@ public final class DownloadHistory {
     FILTER_SHA_ASSET, FILTER_SPACE, FILTER_OTHER
   };
   public static final String[] FILTERS = FILTER_KEYS;
+  /**
+   * v0.1.41 (SmoothOS v0.6.3 · PadCTS v1.3.23 parity): the seven download failure-class chip
+   * keys in chip order — 전체 · 성공 are the two base chips, every other key is a class chip whose
+   * second tap clears back to 전체.
+   */
+  public static final String[] CLASS_FILTERS = {
+    FILTER_HTTP_403, FILTER_HTTP_5XX, FILTER_TIMEOUT, FILTER_CHECKSUM, FILTER_SHA_ASSET,
+    FILTER_SPACE, FILTER_OTHER
+  };
+  /** v0.1.41: longest stored filter value accepted from prefs. */
+  public static final int MAX_FILTER_CHARS = 16;
 
   /** One download outcome. */
   public static final class Record {
@@ -841,6 +852,51 @@ public final class DownloadHistory {
   }
 
   /**
+   * v0.1.41 (SmoothOS v0.6.3 · PadCTS v1.3.23 parity): the success / waiting-file detail body
+   * with the waiting APK's archive metadata line right under the signing-key line —
+   * {@code 대기 APK 정보 · versionCode 51 · minSdk 28} ({@code update_dl_meta_line}). Unknown
+   * (0) fields are omitted; when neither is known the 7-argument body is returned unchanged.
+   */
+  public static String detailMessage(
+      Record rec,
+      String timeText,
+      String pendingName,
+      long pendingSizeBytes,
+      String pendingSha256,
+      String pendingFingerprint,
+      int signerState,
+      long pendingVersionCode,
+      int pendingMinSdk) {
+    String base =
+        detailMessage(
+            rec, timeText, pendingName, pendingSizeBytes, pendingSha256, pendingFingerprint,
+            signerState);
+    return withPendingMetaLine(
+        base, pendingName, pendingSizeBytes, pendingSha256, pendingVersionCode, pendingMinSdk);
+  }
+
+  /**
+   * v0.1.41 (SmoothOS v0.6.3 · PadCTS v1.3.23 parity): appends the waiting APK's archive
+   * metadata line ({@code 대기 APK 정보 · versionCode 51 · minSdk 28}) under an existing detail
+   * body when a waiting file and a known versionCode / minSdk are present. A body without a
+   * waiting-file summary, or with unknown (0) meta, is returned unchanged.
+   */
+  public static String withPendingMetaLine(
+      String body,
+      String pendingName,
+      long pendingSizeBytes,
+      String pendingSha256,
+      long pendingVersionCode,
+      int pendingMinSdk) {
+    if (body == null || body.isEmpty()) return "";
+    String pending = pendingSummary(pendingName, pendingSizeBytes, pendingSha256);
+    if (pending.isEmpty()) return body;
+    String meta = UpdateHistory.pendingMetaLine(pendingVersionCode, pendingMinSdk);
+    if (meta.isEmpty()) return body;
+    return body + "\n" + Lang.f("update_dl_meta_line", meta);
+  }
+
+  /**
    * v0.1.39 (PadCTS v1.3.16 parity): one line of recent download statistics over the stored
    * records (at most {@link #MAX_RECORDS}): {@code 최근 3건 중 성공 1건 (33%) · 평균 189 ms} (six
    * languages, {@code update_dl_stats}). A success is the {@code ok} result; canceled and failed
@@ -892,6 +948,63 @@ public final class DownloadHistory {
     if (FILTER_FAILURE.equals(v)) return FILTER_FAILURE;
     for (String k : FILTER_KEYS) if (k.equals(v)) return k;
     return FILTER_ALL;
+  }
+
+  /** v0.1.41 (SmoothOS v0.6.3 parity): true only for one of the seven download failure-class chip keys. */
+  public static boolean isClassFilter(String filter) {
+    if (filter == null) return false;
+    String v = filter.trim();
+    for (String k : CLASS_FILTERS) if (k.equals(v)) return true;
+    return false;
+  }
+
+  /**
+   * v0.1.41 (SmoothOS v0.6.3 parity): the download filter chip to select after a tap — tapping
+   * the already-selected failure-class chip clears it back to 전체, any other tap selects the
+   * tapped chip as it is (전체 · 성공 keep their own plain selection).
+   */
+  public static String toggleSelection(String current, String tapped) {
+    String cur = normalizeFilter(current);
+    String t = normalizeFilter(tapped);
+    if (isClassFilter(t) && t.equals(cur)) return FILTER_ALL;
+    return t;
+  }
+
+  /** v0.1.41: true when the stored value itself is one exact valid filter key within the length cap. */
+  public static boolean isValidFilter(String raw) {
+    if (raw == null || raw.isEmpty() || raw.length() > MAX_FILTER_CHARS) return false;
+    for (String k : FILTER_KEYS) if (k.equals(raw)) return true;
+    return false;
+  }
+
+  /** v0.1.41: a stored download filter as it is when valid, else "" (never trims — migration does). */
+  public static String sanitizeStoredFilter(String raw) {
+    return isValidFilter(raw) ? raw : "";
+  }
+
+  /**
+   * v0.1.41 (SmoothOS v0.6.3 · PadCTS v1.3.23 parity): start-up hygiene decision for one stored
+   * download filter from SharedPreferences — the exact valid key stays, a padded value whose
+   * trimmed text is a valid key ({@code " http5xx "}) is migrated to the trimmed key once, and
+   * anything else (non-String, legacy success/failure, unknown, over-long) returns "" so the
+   * caller removes the pref instead of keeping garbage.
+   */
+  public static String migrateStoredFilter(Object raw) {
+    if (!(raw instanceof String)) return "";
+    String text = (String) raw;
+    if (isValidFilter(text)) return text;
+    String trimmed = text.trim();
+    return isValidFilter(trimmed) ? trimmed : "";
+  }
+
+  /**
+   * v0.1.41 (PadGuard v0.3.14 pattern): true when a recreated screen may re-show the [되돌리기]
+   * confirmation for the remembered stash — the stash still holds records, its count is positive,
+   * and no new record has filled the history in between (the same conditions undoClear* enforce).
+   */
+  public static boolean canUndo(String stashRaw, int count, String storedRaw) {
+    if (stashRaw == null || stashRaw.isEmpty() || count <= 0) return false;
+    return storedRaw == null || storedRaw.trim().isEmpty();
   }
 
   /**
