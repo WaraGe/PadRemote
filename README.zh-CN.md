@@ -8,10 +8,11 @@
 
 <div align="left">
 
-- 最新版本：**v0.1.43**（`versionCode 53`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.43.apk`、`PadRemote-0.1.43.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新版本：**v1.0.0**（`versionCode 54`）· 包名 `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- 下载：[Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-1.0.0.apk`、`PadRemote-1.0.0.apk.sha256`、`PadRemote-pc-server.zip`
 - 签名证书指纹（SHA-256）：`f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release，RSA 2048，仅 v3）
-- v0.1.43 变更：**存储空间清理提示（`UpdateStorage` · `spaceLine`，十进制 KB/MB · NOFOLLOW 一键清理 · 目录安全）· 被阻止的待安装 APK 更新弹窗 `[删除文件]` 快捷按钮（打开确认对话框）· `[记录摘要]` 计数行精简（`summaryCountsLine`，去掉原因列表）· 安装状态缓存生命周期（`installedStamp` · `installedStateStale` · `refreshInstalledState`，按 `lastUpdateTime` 失效）· 深度审计（撤销允许空的 `[]`/损坏的已存值）** · 4 项权限 · 现有 v3-only 签名密钥 · 纯白/纯黑纯色背景 · 实际 GitHub 302 `Location` 验证 · 6 位配对码 — [CHANGELOG.md](CHANGELOG.md)
+- v1.0.0 最终稳定版变更：**对代码、界面与逻辑做最后一次全面缺陷审计——粘贴的配对地址里超长端口（`:99999999999999999999`）不再让 `parsePairingLink` 抛出 NumberFormatException（`RemoteLink.portDigits`，回退到默认端口）· 修复 `TextLimits.pairAt(Integer.MAX_VALUE)` 溢出 · 已安装 PWA 的启动画面/窗口颜色改为纯 `#FFFFFF`/`#000000`（`manifest.webmanifest`）· 4 项权限 · 现有 v3-only 签名密钥 · 纯白/纯黑纯色背景 · 6 位配对码 · 实际 GitHub 302 `Location` 验证** — [CHANGELOG.md](CHANGELOG.md)
+- 最终稳定版：v1.0.0 是最后一个稳定正式版——不新增服务器路由，只包含对代码、界面与逻辑的最后一次缺陷审计与收尾整理。
 
 </div>
 
@@ -30,7 +31,7 @@
 在 Safari 打开二维码/URL（`http://<PC IP>:8765/?token=...`）→ **分享 → 添加到主屏幕**。
 
 ### 3) Android（OPD2515 等）
-安装 `PadRemote-0.1.43.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
+安装 `PadRemote-1.0.0.apk` → **连接 · 设置 → PC 连接**：粘贴整段配对 URL，或输入 IP · 端口 · 令牌 → **连接**。
 
 ### 1. 触控板
 <div align="left">
@@ -106,7 +107,7 @@
 |---|---|---|
 | Windows PC 服务器 | `pc-server/` | 仅 Python 3.9+ 标准库（零第三方依赖）。通过 Win32 `ctypes` 实现真实的鼠标移动/点击/滚动、键盘、音量与媒体键、剪贴板读写、打开 URL、屏幕锁定/关闭/睡眠/重启/关机。在控制台与设置页面显示二维码和局域网 IP。提供 `start-windows.bat` / `setup-windows.ps1` 一键启动。 |
 | iPhone 网页应用（PWA） | `pc-server/web/` | 直接由 PC 服务器托管。包含 `manifest.webmanifest`、iOS 添加到主屏幕、三个标签页（触控板 · 媒体/传输 · 连接/设置）、纯中性浅色/深色。 |
-| Android 平板应用 | `src/` → `PadRemote-0.1.43.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
+| Android 平板应用 | `src/` → `PadRemote-1.0.0.apk` | PadFont/PadCTS v1.2.2+ 液态玻璃框架（三标签浮动坞、5 种应用图标、应用内更新）。 |
 
 ## PC 服务器 API（均需 `X-PadRemote-Token` 请求头）
 
@@ -134,7 +135,7 @@
 # Android（JDK 17 + Android SDK 35 build-tools 35.0.0，不使用 Gradle）
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# 测试（JVM 8,677 项检查 + Python 404 个测试）
+# 测试（JVM 11,153 项检查 + Python 475 个测试）
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # 单独运行 PC 服务器（开发用；非 Windows 主机上输入控制返回 501）
@@ -153,7 +154,7 @@ python3 pc-server/padremote_server.py --port 8765 --no-browser
 
 </div>
 
-[旧版说明](https://github.com/WaraGe/PadRemote/blob/c66e30f822858588bdbea8b01ad0d7fad61e75f7/README.zh-CN.md)
+[旧版说明](https://github.com/WaraGe/PadRemote/blob/31eb8d0/README.zh-CN.md)
 
 <details>
 <summary>更多链接</summary>

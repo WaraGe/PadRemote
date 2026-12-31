@@ -8,10 +8,11 @@
 
 <div align="left">
 
-- 最新バージョン: **v0.1.43**（`versionCode 53`）· パッケージ `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- ダウンロード: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.43.apk`、`PadRemote-0.1.43.apk.sha256`、`PadRemote-pc-server.zip`
+- 最新バージョン: **v1.0.0**（`versionCode 54`）· パッケージ `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- ダウンロード: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-1.0.0.apk`、`PadRemote-1.0.0.apk.sha256`、`PadRemote-pc-server.zip`
 - 署名証明書の指紋 (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`（CN=PadRemote Release、RSA 2048、v3 のみ）
-- v0.1.43 の変更点：**ストレージ整理の案内（`UpdateStorage` · `spaceLine`、10 進 KB/MB · NOFOLLOW ワンタップ整理 · ディレクトリ安全）· ブロックされた待機 APK の更新ポップアップ `[ファイルを削除]` ショートカット（確認ダイアログを開く）· `[記録の概要]` 件数行の最適化（`summaryCountsLine`、理由の列挙を削除）· インストール状態キャッシュのライフサイクル（`installedStamp` · `installedStateStale` · `refreshInstalledState`、`lastUpdateTime` で無効化）· 深層監査（元に戻す操作が空の `[]`・破損した保存値を許容）** · 権限 4 個 · 既存の v3-only 署名キー · 純白/純黒単色背景 · 実際の GitHub 302 `Location` 通過 · 6 桁ペアリングコード — [CHANGELOG.md](CHANGELOG.md)
+- v1.0.0 最終安定版の変更点：**コード・UI・ロジックの最後の総点検——貼り付けたペアリング URL の巨大なポート番号（`:99999999999999999999`）で `parsePairingLink` が NumberFormatException を投げてアプリが落ちる問題を修正（`RemoteLink.portDigits`、既定ポートへフォールバック）· `TextLimits.pairAt(Integer.MAX_VALUE)` のオーバーフロー修正 · インストール済み PWA のスプラッシュ／ウィンドウ色を純粋な `#FFFFFF`/`#000000` に統一（`manifest.webmanifest`）· 権限 4 個 · 既存の v3-only 署名キー · 純白/純黒単色背景 · 6 桁ペアリングコード · 実際の GitHub 302 `Location` 通過** — [CHANGELOG.md](CHANGELOG.md)
+- 最終安定板リリース：v1.0.0 は最後の安定版メジャーリリースです。新しいサーバールートは追加せず、コード・UI・ロジックの最終点検と仕上げだけを含みます。
 
 </div>
 
@@ -30,7 +31,7 @@
 Safari で QR/URL（`http://<PC IP>:8765/?token=...`）を開き、**共有 → ホーム画面に追加**。
 
 ### 3) Android（OPD2515 など）
-`PadRemote-0.1.43.apk` をインストール → **接続 · 設定 → PC 接続** でペアリング URL を丸ごと貼るか、IP · ポート · トークンを入力 → **接続**。
+`PadRemote-1.0.0.apk` をインストール → **接続 · 設定 → PC 接続** でペアリング URL を丸ごと貼るか、IP · ポート · トークンを入力 → **接続**。
 
 ### 1. トラックパッド
 <div align="left">
@@ -106,7 +107,7 @@ Safari で QR/URL（`http://<PC IP>:8765/?token=...`）を開き、**共有 → 
 |---|---|---|
 | Windows PC サーバー | `pc-server/` | Python 3.9+ 標準ライブラリのみ（サードパーティ 0）。Win32 `ctypes` で実際のマウス移動/クリック/スクロール、キーボード、音量・メディアキー、クリップボード読み書き、URL を開く、画面ロック/オフ/スリープ/再起動/シャットダウン。コンソールと設定ページに QR コードと LAN IP を表示。`start-windows.bat` / `setup-windows.ps1` でワンクリック起動。 |
 | iPhone ウェブアプリ（PWA） | `pc-server/web/` | PC サーバーがそのまま配信。`manifest.webmanifest`、iOS のホーム画面に追加、3 タブ（トラックパッド · メディア/送信 · 接続/設定）、純中立のライト/ダーク。 |
-| Android タブレットアプリ | `src/` → `PadRemote-0.1.43.apk` | PadFont/PadCTS v1.2.2+ のリキッドグラス枠（3 タブのフローティングドック、アイコン 5 種、アプリ内更新）。 |
+| Android タブレットアプリ | `src/` → `PadRemote-1.0.0.apk` | PadFont/PadCTS v1.2.2+ のリキッドグラス枠（3 タブのフローティングドック、アイコン 5 種、アプリ内更新）。 |
 
 ## PC サーバー API（すべて `X-PadRemote-Token` ヘッダーが必要）
 
@@ -134,7 +135,7 @@ Safari で QR/URL（`http://<PC IP>:8765/?token=...`）を開き、**共有 → 
 # Android（JDK 17 + Android SDK 35 build-tools 35.0.0、Gradle 不使用）
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# テスト（JVM 8,677 チェック + Python 404 テスト）
+# テスト（JVM 11,153 チェック + Python 475 テスト）
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # PC サーバー単体で起動（開発用、非 Windows では入力制御が 501）
@@ -153,7 +154,7 @@ python3 pc-server/padremote_server.py --port 8765 --no-browser
 
 </div>
 
-[以前の README](https://github.com/WaraGe/PadRemote/blob/c66e30f822858588bdbea8b01ad0d7fad61e75f7/README.ja.md)
+[以前の README](https://github.com/WaraGe/PadRemote/blob/31eb8d0/README.ja.md)
 
 <details>
 <summary>関連リンク</summary>

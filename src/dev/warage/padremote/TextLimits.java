@@ -18,7 +18,9 @@ public final class TextLimits {
 
   /** True when {@code s} has a high surrogate at {@code i} paired with a low surrogate at i+1. */
   public static boolean pairAt(String s, int i) {
-    if (s == null || i < 0 || i + 1 >= s.length()) return false;
+    // v1.0.0 audit: "i + 1" overflowed for i == Integer.MAX_VALUE (the guard let i = MAX_VALUE
+    // through and charAt threw StringIndexOutOfBoundsException); compare i against length - 1.
+    if (s == null || i < 0 || i >= s.length() - 1) return false;
     return Character.isHighSurrogate(s.charAt(i)) && Character.isLowSurrogate(s.charAt(i + 1));
   }
 

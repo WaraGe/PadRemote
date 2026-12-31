@@ -470,7 +470,7 @@ final class UpdateCenter {
       lastClearedDownloadCount = 0;
       if (stash == null || stash.isEmpty()) return false;
       try {
-        // v0.1.43 audit (PadGuard v0.3.16 · SmoothOS v0.6.4 parity): the same rule as canUndo —
+        // v1.0.0 audit (PadGuard v0.3.16 · SmoothOS v0.6.4 parity): the same rule as canUndo —
         // only a real new download record blocks the undo (an empty "[]" or damaged value does not).
         if (!DownloadHistory.canUndo(stash, count, state(c).getString(KEY_DOWNLOAD_HISTORY, ""))) {
           return false;
@@ -909,7 +909,7 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.43 (NextStop v0.1.42 · PadFont v1.3.23 · PadGuard v0.3.16 · PadCTS v1.3.26 · SmoothOS
+   * v1.0.0 (NextStop v0.1.42 · PadFont v1.3.23 · PadGuard v0.3.16 · PadCTS v1.3.26 · SmoothOS
    * v0.6.5 패리티): cache/updates에 남은 오래된 .idsig/.part 잔존 목록 — NOFOLLOW·디렉터리 안전
    * 스캔. updates 디렉터리가 없거나 링크·손상이면 빈 목록.
    */
@@ -925,7 +925,7 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.43 (NextStop v0.1.42 · PadFont v1.3.23 · PadGuard v0.3.16 · PadCTS v1.3.26 · SmoothOS
+   * v1.0.0 (NextStop v0.1.42 · PadFont v1.3.23 · PadGuard v0.3.16 · PadCTS v1.3.26 · SmoothOS
    * v0.6.5 패리티): [오래된 파일 정리] 원탭 정리 — 다운로드 중이면 null(거절), 아니면 NOFOLLOW·
    * 디렉터리 안전하게 잔존만 지운 결과.
    */
@@ -1022,7 +1022,7 @@ final class UpdateCenter {
       lastClearedCheckCount = 0;
       if (stash == null || stash.isEmpty()) return false;
       try {
-        // v0.1.43 audit (PadGuard v0.3.16 · SmoothOS v0.6.4 parity): the same rule as canUndo —
+        // v1.0.0 audit (PadGuard v0.3.16 · SmoothOS v0.6.4 parity): the same rule as canUndo —
         // only a real new check record blocks the undo (an empty "[]" or damaged value does not).
         if (!UpdateHistory.canUndo(stash, count, state(c).getString(KEY_CHECK_HISTORY, ""))) {
           return false;
@@ -1306,7 +1306,7 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.43 (SmoothOS v0.6.5 패리티 — 설치 상태 캐시 수명주기): stamp of the installed package
+   * v1.0.0 (SmoothOS v0.6.5 패리티 — 설치 상태 캐시 수명주기): stamp of the installed package
    * state the caches were filled from (versionCode · lastUpdateTime, see
    * {@link InstallCheck#installedStamp}) — empty until the first resume read.
    */
@@ -1314,7 +1314,7 @@ final class UpdateCenter {
   private static final Object INSTALLED_STATE_LOCK = new Object();
 
   /**
-   * v0.1.43 (SmoothOS v0.6.5 패리티): drops the installed-state caches (installed signer ·
+   * v1.0.0 (SmoothOS v0.6.5 패리티): drops the installed-state caches (installed signer ·
    * signing fingerprints · versionCode · waiting-APK SHA/signer/meta/install caches) when the
    * package's lastUpdateTime or versionCode changed since they were filled. The pure comparison
    * rule is {@link InstallCheck#installedStateStale}; a cold stamp only records the stamp, an
@@ -1341,7 +1341,7 @@ final class UpdateCenter {
   }
 
   /**
-   * v0.1.43 (SmoothOS v0.6.5 패리티): reads the installed package's versionCode · lastUpdateTime
+   * v1.0.0 (SmoothOS v0.6.5 패리티): reads the installed package's versionCode · lastUpdateTime
    * once and invalidates the installed-state caches if the package changed (called from
    * MainActivity.onResume, so the once-a-second card refresh still never calls PackageManager).
    */

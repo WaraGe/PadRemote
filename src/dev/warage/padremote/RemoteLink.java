@@ -271,16 +271,16 @@ public final class RemoteLink {
       if (close > 0) {
         String rest = s.substring(close + 1);
         s = s.substring(0, close + 1);
-        if (rest.startsWith(":") && isDigits(rest.substring(1))) {
-          int p = Integer.parseInt(rest.substring(1));
-          if (isValidPort(p)) port = p;
+        if (rest.startsWith(":")) {
+          int p6 = portDigits(rest.substring(1));
+          if (p6 > 0) port = p6;
         }
       }
     } else {
       int colon = s.lastIndexOf(':');
       if (colon > 0 && s.indexOf(':') == colon && isDigits(s.substring(colon + 1))) {
-        int p = Integer.parseInt(s.substring(colon + 1));
-        if (isValidPort(p)) port = p;
+        int p4 = portDigits(s.substring(colon + 1));
+        if (p4 > 0) port = p4;
         s = s.substring(0, colon);
       }
     }
@@ -288,6 +288,19 @@ public final class RemoteLink {
     if (!isValidHost(host)) host = "";
     if (port < 0) port = RemoteProtocol.DEFAULT_PORT;
     return new Target(host, port, token);
+  }
+
+  /**
+   * v1.0.0 audit: an ASCII-digit port text → 1..65535, else -1. At most five digits are read, so
+   * a pasted pairing link with a huge port ("http://192.168.0.5:99999999999999999999/") no
+   * longer overflows Integer.parseInt and throws NumberFormatException out of
+   * {@link #parsePairingLink(String)}; it falls back to the default port like any other
+   * out-of-range port (the host part is still kept).
+   */
+  private static int portDigits(String digits) {
+    if (digits == null || digits.isEmpty() || digits.length() > 5 || !isDigits(digits)) return -1;
+    int p = Integer.parseInt(digits);
+    return isValidPort(p) ? p : -1;
   }
 
   /** True for loopback and RFC 1918 / link-local / .local LAN hosts. */

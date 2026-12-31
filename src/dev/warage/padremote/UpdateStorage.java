@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadRemote v0.1.43 — cache/updates 저장 공간 정리 안내(받아 둔 업데이트 파일 + 오래된 .idsig/.part 잔존 용량을
+// PadRemote v1.0.0 — cache/updates 저장 공간 정리 안내(받아 둔 업데이트 파일 + 오래된 .idsig/.part 잔존 용량을
 // 십진 KB·MB로 보여 주고 원탭 정리) — NOFOLLOW·디렉터리 안전 — 순수 Java(Android 의존 없음).
 // NextStop v0.1.42 · PadFont v1.3.23 · PadGuard v0.3.16 · PadCTS v1.3.26 · SmoothOS v0.6.5 패리티.
 package dev.warage.padremote;
@@ -15,7 +15,7 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * v0.1.43 (NextStop v0.1.42 · PadFont v1.3.23 · PadGuard v0.3.16 · PadCTS v1.3.26 · SmoothOS
+ * v1.0.0 (NextStop v0.1.42 · PadFont v1.3.23 · PadGuard v0.3.16 · PadCTS v1.3.26 · SmoothOS
  * v0.6.5 parity): finds leftover {@code .idsig}/{@code .part} files in the app's
  * {@code cache/updates} directory, reports their size in decimal KB/MB and cleans them in one
  * tap. Pure Java, no Android imports.

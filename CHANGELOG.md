@@ -2,6 +2,30 @@
 
 PadRemote의 버전별 변경 기록입니다. 최신 변경점 요약은 [README.md](README.md)에 있고, 아래에는 `v0.0.7`부터 기록합니다.
 
+## 변경점 (v1.0.0) — 최종 정식 메이저 릴리스 · 전체 코드·UI·로직 마지막 버그 감사 · 마감 다듬기 · 6개 언어·README 정리 (54번째 릴리스)
+
+**PadRemote의 마지막 정식 안정판 v1.0.0입니다. 새 기능을 더하지 않고 전체 코드·UI·로직을 마지막으로 감사해 찾은 실제 버그 3건 — 붙여넣은 페어링 주소의 거대 포트 번호가 `RemoteLink.parsePairingLink`에서 `NumberFormatException`으로 앱을 멈추던 문제(`RemoteLink.portDigits`, 기본 포트 폴백) · `TextLimits.pairAt`의 `i + 1` 오버플로 · 설치형 PWA 스플래시·창 색이 옛 팔레트(`#F5F6F8`/`#0E1014`)로 남아 있던 문제(`manifest.webmanifest` → 순수 `#FFFFFF`/`#000000`) — 를 고치고, 6개 언어 README·`pc-server/README.md`·`docs/releases/v1.0.0.md`를 v1.0.0 기준으로 정리한 릴리스입니다.** 새 `/api/*` 경로 0 · 토큰 형식 · `/setup` 레이아웃 · Python 출력 변화 없음 · 4개 권한 · 기존 서명키(v3-only) · 순수 `#FFFFFF`/`#000000` 단색 배경 · 아코디언 헤더 전체 탭 · 십진 `KB`/`MB`만 사용은 그대로입니다.
+
+- 기준: `v0.1.43` (`31eb8d0` / 문서 `af5d6c8`, `versionCode 53`, APK `1.04 MB` / `1,044,812 B`, PC 서버 ZIP `241.20 KB` / `241,199 B`, JVM 11,101체크 · Python 469테스트) 위에 그대로 덮어쓰기 업데이트됩니다.
+- 버전: `versionName="1.0.0"` · `versionCode="54"` · `RemoteProtocol.VERSION 1.0.0` · User-Agent `PadRemote/1.0.0`
+- 서명: 기존 `padremote-release.jks` (RSA 2048, v3-only, 인증서 SHA-256 `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2`)
+- 권한: 정확히 4개(`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`) — 추가 0, `CAMERA` 없음
+- APK: `PadRemote-1.0.0.apk` · 1044812 bytes (1044.81 KB = 1.04 MB) · SHA-256 `cfb6390b100e6374a8a0015a5a83851b213105fa71f61773f6397651dec229ae`
+- PC 서버 ZIP: `PadRemote-pc-server.zip` · 241708 bytes (241.71 KB = 0.24 MB) · SHA-256 `4b70b0ad580fdc4875c41445a0846974e2a3527a68533dc9adc98c3d3f81fb61`
+- 릴리스: https://github.com/WaraGe/PadRemote/releases/tag/v1.0.0 · 상세는 [docs/releases/v1.0.0.md](docs/releases/v1.0.0.md)
+
+### 1) 심층 감사 — 발견·수정한 실제 버그
+
+1. `RemoteLink.parsePairingLink` — 페어링 주소의 포트가 숫자이기만 하면 길이 제한 없이 `Integer.parseInt`를 불러, `http://192.168.0.5:99999999999999999999/?token=…`(IPv4·IPv6)를 PC 주소 칸에 붙여넣고 연결하면 `NumberFormatException`으로 앱이 중단되던 문제 → 5자리·1~65535만 읽는 `RemoteLink.portDigits(String)`로 두 분기를 통일해 호스트·토큰은 유지하고 기본 포트(8765)로 폴백.
+2. `TextLimits.pairAt` — `i + 1 >= s.length()` 가드가 `i == Integer.MAX_VALUE`에서 `Integer.MIN_VALUE`로 넘쳐 `charAt`이 `StringIndexOutOfBoundsException`을 던지던 문제 → `i >= s.length() - 1` 비교로 수정.
+3. `pc-server/web/manifest.webmanifest` — 설치형 PWA의 스플래시·창 색이 옛 팔레트(`background_color #F5F6F8`, `theme_color #0E1014`)로 남아 있던 문제 → 순수 `#FFFFFF`/`#000000`으로 정리.
+
+### 2) 최종 마감 확인
+
+- 순수 `#FFFFFF`/`#000000` 단색 배경(Android `AmbientBackground`·`colors.xml`·PWA `style.css`·`index.html`·`manifest.webmanifest`), 크리스탈 유리(서리 블러·불투명 흰 알약 없음), `@leem0gi` 여백 8·16·24dp · 48dp 터치 · 8dp 간격, 둥근 `ⓘ` 아이콘 + 아코디언 헤더 전체 탭, 숫자 직접 편집·±1·피커·범위 밖 즉시 오류 차단(`NumberRules`), 기록 10건·접기·필터 칩(`TLS` 포함)·`[되돌리기]`·진단 보고서·저장 공간 정리(`UpdateStorage`)·차단된 대기 APK 삭제(`confirmDeletePendingApk`) — 기존 계약 테스트 전부 그대로 통과.
+- 새 문자열 0(6개 언어 Lang 행 유지), 6개 언어 README·`pc-server/README.md`(`## v1.0.0 additions`)·`docs/releases/v1.0.0.md`(전 버전 맥락 포함) 갱신, 문서·노트에 이진 단위 표기 0건(십진 `KB`/`MB`만).
+- 보류 후보(v1.0.1 / v0.1.44): AI 코딩 세션 원탭 허용/거절, `.part` HTTP Range 이어받기 — 서버 변경 0.
+
 ## 변경점 (v0.1.43) — 저장 공간 정리 안내(UpdateStorage·십진 KB/MB·NOFOLLOW 원탭 정리) · 차단된 대기 APK 업데이트 팝업 [파일 지우기] 바로가기 · [기록 요약] 건수 줄 최적화 · 설치 상태 캐시 수명주기 · 심층 감사 (53번째 릴리스)
 
 **카드의 UPDATE 영역에 `저장 공간 정리 · 받아 둔 업데이트 파일 1.04 MB · 오래된 .idsig/.part 2건 3.15 KB` 한 줄과 `[오래된 파일 정리]` 원탭 버튼이 붙는 릴리스입니다.** 오래된 `.idsig`/`.part`는 십진 KB/MB로만 세고(NOFOLLOW·디렉터리 안전, 링크는 링크 자신만, 진행 중 `.part`와 대기 APK 동반 파일 보존), 업데이트 팝업이 차단된 대기 APK(서명 불일치 · 다운그레이드 · 패키지 불일치 · minSdk 초과 · 같은 versionCode)를 만나면 본문에 사유와 `[파일 지우기]` 안내를 붙이고 `[파일 지우기]` 바로가기로 카드와 같은 확인 창(이름 · 십진 크기 · SHA-256 앞 12자)을 엽니다. `[기록 요약]`의 건수 줄은 사유 나열 없이 `성공 3 · 실패 2` / `성공 1 · 취소 1 · 실패 2`로 압축하고(카드·진단·공유는 기존 상세 유지), 설치 상태 캐시는 `lastUpdateTime`·versionCode가 바뀌면 resume 한 번으로 스스로 비웁니다(`InstallCheck.installedStamp` · `installedStateStale` · `refreshInstalledState`). 감사로 `canUndo`·`undoClear*`가 `[]`/손상 값 때문에 되돌리기를 막던 문제와 필터 정규화의 길이 상한 누락을 고쳤습니다. 4개 권한 · 기존 서명키(v3-only) · 순수 `#FFFFFF`/`#000000` 단색 배경 · 아코디언 헤더 전체 48/56 dp 터치(원래 `?` 토글 없음)는 그대로입니다.

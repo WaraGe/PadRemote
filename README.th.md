@@ -8,10 +8,11 @@
 
 <div align="left">
 
-- เวอร์ชันล่าสุด: **v0.1.43** (`versionCode 53`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
-- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-0.1.43.apk`, `PadRemote-0.1.43.apk.sha256`, `PadRemote-pc-server.zip`
+- เวอร์ชันล่าสุด: **v1.0.0** (`versionCode 54`) · แพ็กเกจ `dev.warage.padremote` · minSdk 28 · targetSdk 35
+- ดาวน์โหลด: [Releases](https://github.com/WaraGe/PadRemote/releases/latest) — `PadRemote-1.0.0.apk`, `PadRemote-1.0.0.apk.sha256`, `PadRemote-pc-server.zip`
 - ลายนิ้วมือใบรับรองที่ใช้ลงนาม (SHA-256): `f6f996bceb96dba72796f455a72bcb6d875771416f8a78fcbe552cf3eb9d19d2` (CN=PadRemote Release, RSA 2048, v3 เท่านั้น)
-- การเปลี่ยนแปลง v0.1.43: **คำแนะนำจัดการพื้นที่จัดเก็บ (`UpdateStorage` · `spaceLine`, KB/MB แบบทศนิยม · ล้างด้วย NOFOLLOW ในแตะเดียว · ปลอดภัยกับไดเรกทอรี) · ทางลัด `[ลบไฟล์]` ในป๊อปอัปอัปเดตเมื่อ APK รอติดตั้งถูกบล็อก (เปิดหน้าต่างยืนยัน) · ปรับบรรทัดจำนวนใน [สรุปประวัติ] ให้กระชับ (`summaryCountsLine` ตัดรายการเหตุผลออก) · วงจรชีวิตแคชสถานะการติดตั้ง (`installedStamp` · `installedStateStale` · `refreshInstalledState` ล้างเมื่อ `lastUpdateTime` เปลี่ยน) · ตรวจลึก (ย้อนกลับได้เมื่อค่าที่เก็บเป็น `[]` ว่างหรือเสียหาย)** · สิทธิ์ 4 รายการ · คีย์ลงนาม v3-only เดิม · พื้นหลังขาว/ดำล้วน · ผ่านการตรวจ `Location` 302 จาก GitHub จริง · รหัสจับคู่ 6 หลัก — [CHANGELOG.md](CHANGELOG.md)
+- การเปลี่ยนแปลงรุ่นเสถียรสุดท้าย v1.0.0: **ตรวจข้อผิดพลาดรอบสุดท้ายทั้งโค้ด UI และตรรกะ — ลิงก์จับคู่ที่วางมามีพอร์ตยาวมาก (`:99999999999999999999`) ไม่ทำให้ `parsePairingLink` โยน NumberFormatException จนแอปหยุดอีกต่อไป (`RemoteLink.portDigits` ย้อนกลับไปใช้พอร์ตเริ่มต้น) · แก้โอเวอร์โฟลว์ `TextLimits.pairAt(Integer.MAX_VALUE)` · สีสแปลช/หน้าต่างของ PWA ที่ติดตั้งแล้วเป็น `#FFFFFF`/`#000000` ล้วน (`manifest.webmanifest`) · สิทธิ์ 4 รายการ · คีย์ลงนาม v3-only เดิม · พื้นหลังขาว/ดำล้วน · รหัสจับคู่ 6 หลัก · ผ่านการตรวจ `Location` 302 จาก GitHub จริง** — [CHANGELOG.md](CHANGELOG.md)
+- รุ่นเสถียรสุดท้าย: v1.0.0 เป็นรุ่นเมเจอร์เสถียรที่สุดท้าย — ไม่มีเส้นทางเซิร์ฟเวอร์ใหม่ เพิ่มเพียงการตรวจข้อผิดพลาดรอบสุดท้ายและเก็บรายละเอียดโค้ด/UI/ตรรกะ
 
 </div>
 
@@ -30,7 +31,7 @@
 เปิด QR/URL (`http://<PC IP>:8765/?token=...`) ใน Safari → **แชร์ → เพิ่มไปยังหน้าจอโฮม**
 
 ### 3) Android (OPD2515 ฯลฯ)
-ติดตั้ง `PadRemote-0.1.43.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
+ติดตั้ง `PadRemote-1.0.0.apk` → **เชื่อมต่อ · ตั้งค่า → เชื่อมต่อ PC**: วาง URL จับคู่ทั้งบรรทัด หรือพิมพ์ IP · พอร์ต · โทเคน → **เชื่อมต่อ**
 
 ### 1. แทร็กแพด
 <div align="left">
@@ -134,7 +135,7 @@
 # Android (JDK 17 + Android SDK 35 build-tools 35.0.0 ไม่ใช้ Gradle)
 ANDROID_HOME=/path/to/android-sdk ./build.sh      # → padremote-unsigned.apk
 
-# ทดสอบ (JVM 8,677 รายการ + Python 404 ชุดทดสอบ)
+# ทดสอบ (JVM 11,153 รายการ + Python 475 ชุดทดสอบ)
 JAVAC=/path/to/jdk/bin/javac JAVA=/path/to/jdk/bin/java sh tests/run-tests.sh
 
 # รันเซิร์ฟเวอร์ PC อย่างเดียว (สำหรับพัฒนา; บนเครื่องที่ไม่ใช่ Windows การควบคุมจะตอบ 501)
@@ -153,7 +154,7 @@ python3 pc-server/padremote_server.py --port 8765 --no-browser
 
 </div>
 
-[README ฉบับก่อนหน้า](https://github.com/WaraGe/PadRemote/blob/c66e30f822858588bdbea8b01ad0d7fad61e75f7/README.th.md)
+[README ฉบับก่อนหน้า](https://github.com/WaraGe/PadRemote/blob/31eb8d0/README.th.md)
 
 <details>
 <summary>ลิงก์เพิ่มเติม</summary>

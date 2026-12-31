@@ -8,7 +8,7 @@ Zero-dependency Python 3.9+ companion server for **PadRemote** (Windows PC track
 2. Double-click **`start-windows.bat`** (or run `powershell -ExecutionPolicy Bypass -File setup-windows.ps1`).
 3. The console shows the **Pairing URL** and a **QR code**, and the PC browser opens the setup page.
 4. On iPhone (Safari): scan the QR / open the URL → Share → **Add to Home Screen**.
-   On Android: install `PadRemote-0.1.43.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
+   On Android: install `PadRemote-1.0.0.apk` → **연결 · 설정 → PC 연결** → paste the pairing URL (or host / port / token).
 
 ## First run (v0.0.6)
 
@@ -47,6 +47,13 @@ A random 32-character token is created once per Windows user and stored in
 - The server binds `0.0.0.0:8765` (LAN) by default; pass `--host 127.0.0.1` to keep it local, or `--host ::` to listen on IPv6 (an IPv6 literal is bracketed in the pairing URL: `http://[::1]:8765/?token=…`). An invalid `--host` such as `192.168.0.5:8765` or a bad `PADREMOTE_PORT` is refused with a clear message instead of a traceback. Since v0.1.16 the console banner, `/setup`, the pairing QR and the browser auto-open all read one `AccessPlan`: a loopback-only bind (`127.0.0.1`, `::1`, `localhost`) says this PC only and hides the remote QR; a specified address (`--host 192.168.0.5`) is used as-is instead of the auto-detected LAN IP; `0.0.0.0` / `::` picks the route-preferred LAN address and lists every adapter with its name.
 
 - **Final audit (v0.1.0)**: `GET /api/ping` is re-pinned over real HTTP (`serverVersion` 0.1.0, query strings allowed, `?token=` 401, `POST`/`OPTIONS` 405 without CORS headers); every `HEAD` route (200/401/403/404/405/429) keeps `Content-Length` and never writes a body; `AuthThrottle`'s high-water clock, `parse_port_arg` and the cp1252/ASCII console helpers are re-checked; `WindowsBackend._volume_lock` / `_input_lock` stay consistent under concurrent volume targets, partial `SendInput` failure and a mixed load. No `/api/*` route, Origin / Host / Sec-Fetch-Site / token / `AuthThrottle` boundary changed.
+
+## v1.0.0 additions
+
+- **Server version 1.0.0** (`GET /api/status` → `version: "1.0.0"`, `GET /api/ping` → `serverVersion: "1.0.0"`, `Server: PadRemote/1.0.0`). Service worker cache `padremote-v1.0.0` (`v1.0.0: cache bumped for the final 1.0.0 build`), `APP_VERSION = "1.0.0"`. The Android APK for this release is `PadRemote-1.0.0.apk` (versionCode 54). No `/api/*` route, token format, `/setup` layout or Python output changed — the 1.0.0 release is the final stabilization pass over the app, the PWA and the PC server.
+- **PWA manifest colours (v1.0.0 audit)**: `manifest.webmanifest` `background_color` `#F5F6F8` → `#FFFFFF` and `theme_color` `#0E1014` → `#000000` — the installed PWA's splash screen and window chrome now use the same pure white / pure black canvas as the app (the old off-white / near-black palette was a leftover from before the pure `#FFFFFF`/`#000000` rule).
+- **Android-only changes in this release**: pairing-link huge-port crash fix (`RemoteLink.portDigits` — a pasted `host:99999999999999999999` no longer throws NumberFormatException out of `parsePairingLink`; the host is kept and the default port is used) and the `TextLimits.pairAt` `i + 1` overflow fix (`i == Integer.MAX_VALUE` returns false instead of throwing) · final v1.0.0 docs/README.
+- **Audit fixes and unit contracts**: existing contracts (`AccessPlan` · `AuthThrottle` · `PairingCodes` · `/api/pair` · `config.json` NOFOLLOW atomic write · `token_problem` · `is_valid_open_url` · `_api_guard`) stay green; the real GitHub 302 `Location` redirect still passes; pure `#FFFFFF`/`#000000` canvas and the translucent crystal glass bottom bar stay unchanged.
 
 ## v0.1.43 additions
 

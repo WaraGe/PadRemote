@@ -62,7 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PadRemote v0.1.43 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
+ * PadRemote v1.0.0 — Wi‑Fi PC trackpad, media/clipboard remote, link share and Wake-on-LAN.
  *
  * <p>Three cleanly separated tabs inside the floating crystal-glass capsule bar (v0.1.18:
  * 72 dp bar, 28 dp outer radius / 4 dp padding / 24 dp selection pill, drag + 1.07× grab +
@@ -592,7 +592,7 @@ public final class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     resumedActivity = true;
-    // v0.1.43 (SmoothOS v0.6.5 패리티 — 설치 상태 캐시 수명주기): 한 번의 PackageInfo 읽기로 설치본의
+    // v1.0.0 (SmoothOS v0.6.5 패리티 — 설치 상태 캐시 수명주기): 한 번의 PackageInfo 읽기로 설치본의
     // versionCode · lastUpdateTime이 바뀌었는지 보고, 바뀌었으면 설치된 서명 · 버전 캐시와 대기 APK 캐시를
     // 버립니다. 카드의 잦은 다시 그리기는 여전히 PackageManager를 부르지 않습니다.
     UpdateCenter.refreshInstalledState(this);
@@ -6553,7 +6553,7 @@ public final class MainActivity extends Activity {
       installBtn.setAlpha(installEnabled ? 1f : 0.45f);
     }
 
-    // v0.1.43 (NextStop v0.1.42 · PadFont v1.3.23 · PadGuard v0.3.16 · PadCTS v1.3.26 · SmoothOS
+    // v1.0.0 (NextStop v0.1.42 · PadFont v1.3.23 · PadGuard v0.3.16 · PadCTS v1.3.26 · SmoothOS
     // v0.6.5 패리티): 저장 공간 정리 안내 — 받아 둔 업데이트 파일과 cache/updates에 남은 오래된
     // .idsig/.part 잔존 용량을 십진 KB/MB로 보여 주고, 잔존이 있을 때만 [오래된 파일 정리]를
     // 보입니다(진행 중 확인·다운로드 중에는 비활성). 스캔·정리는 NOFOLLOW·디렉터리 안전.
@@ -6922,7 +6922,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.43 (NextStop v0.1.42 · PadFont v1.3.23 · PadGuard v0.3.16 · PadCTS v1.3.26 · SmoothOS
+   * v1.0.0 (NextStop v0.1.42 · PadFont v1.3.23 · PadGuard v0.3.16 · PadCTS v1.3.26 · SmoothOS
    * v0.6.5 패리티): [오래된 파일 정리] — cache/updates의 오래된 .idsig/.part 잔존을 NOFOLLOW·
    * 디렉터리 안전하게 원탭 정리하고, 실제 제거 건수와 십진 해방 용량을 그대로 토스트로 알립니다.
    * 확인·다운로드 중에는 거절합니다.
@@ -7434,7 +7434,7 @@ public final class MainActivity extends Activity {
     int limit = UiScale.popupSummaryLimit(cfg.screenWidthDp, cfg.screenHeightDp, cfg.fontScale);
     String summary = AppUpdater.summarizeBody(release.body, limit);
     if (!summary.isEmpty()) msg = msg + "\n\n" + summary;
-    // v0.1.43 (SmoothOS v0.6.5 패리티): 차단된 대기 APK가 있으면 팝업 본문에 차단 안내를 붙이고
+    // v1.0.0 (SmoothOS v0.6.5 패리티): 차단된 대기 APK가 있으면 팝업 본문에 차단 안내를 붙이고
     // [파일 지우기] 바로가기를 더합니다. 바로가기는 이 팝업을 닫고 카드와 같은 확인 창
     // (confirmDeletePendingApk — 이름 · 십진 크기 · SHA-256 앞 12자리)을 열며, 확인 후에만 지웁니다.
     final String popupPending = UpdateCenter.pendingApk(this);
@@ -8062,7 +8062,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.43 (SmoothOS v0.6.5 패리티): 차단된 대기 APK의 이유를 사람이 읽을 문장으로 돌려줍니다 —
+   * v1.0.0 (SmoothOS v0.6.5 패리티): 차단된 대기 APK의 이유를 사람이 읽을 문장으로 돌려줍니다 —
    * minSdk · 같은 versionCode는 대기 APK 메타의 호환성 안내(pendingCompatNotice), 서명 · 다운그레이드 ·
    * 패키지 불일치는 설치 검사 문장, 모르면 차단 제목. 카드 · 업데이트 팝업 · 차단 다이얼로그가
    * 같은 문장을 나눠 씁니다.

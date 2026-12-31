@@ -71,8 +71,10 @@
  * class lines + recent-first shortcut allocation, blocked pending APK card, chip/shortcut focus).
  * v0.1.43: cache bumped for the server 0.1.43 build (storage cleanup UpdateStorage, blocked waiting-APK
  * popup [Delete file] shortcut, compact summary counts line, installed-state cache lifecycle).
+ * v1.0.0: cache bumped for the server 1.0.0 build (final stabilization release — pure #FFFFFF/#000000
+ * manifest splash colours, pairing-link huge-port crash fix, pairAt overflow fix).
  */
-const CACHE = "padremote-v0.1.43";
+const CACHE = "padremote-v1.0.0";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

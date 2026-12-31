@@ -468,7 +468,7 @@ public final class DownloadHistory {
   public static final int MAX_REASON_LABEL_CHARS = 40;
 
   /**
-   * v0.1.43 (PadGuard v0.3.16 패리티 — [기록 요약] 줄 나눔 최적화): the compact download counts line
+   * v1.0.0 (PadGuard v0.3.16 패리티 — [기록 요약] 줄 나눔 최적화): the compact download counts line
    * for the [기록 요약] dialog — {@code 성공 1 · 취소 1 · 실패 8} without the per-reason breakdown.
    * The failure-class line right under it already names every class, so repeating long reason
    * labels (checksum file damaged · 65-char hash …) only pushed the ten-record summary to 26
@@ -982,7 +982,7 @@ public final class DownloadHistory {
   public static String normalizeFilter(String filter) {
     if (filter == null) return FILTER_ALL;
     String v = filter.trim();
-    // v0.1.43 audit (PadCTS v1.3.26 · PadFont v1.3.21 parity): reject an over-long value before
+    // v1.0.0 audit (PadCTS v1.3.26 · PadFont v1.3.21 parity): reject an over-long value before
     // comparing it against the filter keys instead of scanning a huge trimmed string on every render.
     if (v.isEmpty() || v.length() > MAX_FILTER_CHARS) return FILTER_ALL;
     if (FILTER_SUCCESS.equals(v)) return FILTER_OK;
@@ -1045,7 +1045,7 @@ public final class DownloadHistory {
    */
   public static boolean canUndo(String stashRaw, int count, String storedRaw) {
     if (stashRaw == null || stashRaw.isEmpty() || count <= 0) return false;
-    // v0.1.43 audit (PadGuard v0.3.16 · SmoothOS v0.6.4 parity): a stored value that parses to
+    // v1.0.0 audit (PadGuard v0.3.16 · SmoothOS v0.6.4 parity): a stored value that parses to
     // no valid record ("[]", "[{}]" or damaged JSON) does not block the undo — only a real new
     // record does.
     return parse(storedRaw).isEmpty();

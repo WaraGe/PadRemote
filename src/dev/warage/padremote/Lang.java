@@ -1252,7 +1252,7 @@ public final class Lang {
     row("update_install_blocked_btn", "설치할 수 없어요", "Can't install", "无法安装", "インストールできません", "Установить нельзя", "ติดตั้งไม่ได้");
     row("update_pending_delete_hint", "[파일 지우기]로 지우고 공식 릴리스를 다시 확인해 주세요.", "Delete it with [Delete file] and check the official release again.", "请用 [删除文件] 删除后重新确认官方发布。", "[ファイルを削除] で削除し、公式リリースをもう一度確認してください。", "Удалите его через [Удалить файл] и ещё раз проверьте официальный релиз.", "ลบด้วย [ลบไฟล์] แล้วตรวจสอบรีลีสทางการอีกครั้ง");
     row("update_summary_shortcut_a11y", "필터 적용: {1}", "Apply filter: {1}", "应用筛选：{1}", "フィルターを適用: {1}", "Применить фильтр: {1}", "ใช้ตัวกรอง: {1}");
-    // ---- v0.1.43: 저장 공간 정리 안내(UpdateStorage) · 요약 건수 줄 최적화(summaryCountsLine) ----
+    // ---- v1.0.0: 저장 공간 정리 안내(UpdateStorage) · 요약 건수 줄 최적화(summaryCountsLine) ----
     row("update_storage_title", "저장 공간 정리", "Storage cleanup", "存储空间清理", "ストレージ整理", "Очистка хранилища", "จัดการพื้นที่จัดเก็บ");
     row("update_storage_pending", "받아 둔 업데이트 파일 {1}", "Downloaded update file {1}", "已下载的更新文件 {1}", "ダウンロード済みのアップデートファイル {1}", "Загруженный файл обновления {1}", "ไฟล์อัปเดตที่โหลดไว้ {1}");
     row("update_storage_leftovers", "오래된 .idsig/.part {1}건 {2}", "old .idsig/.part: {1} file(s), {2}", "旧的 .idsig/.part {1} 个，共 {2}", "古い .idsig/.part {1} 件 {2}", "старые .idsig/.part: {1} шт., {2}", ".idsig/.part เก่า {1} ไฟล์ {2}");
