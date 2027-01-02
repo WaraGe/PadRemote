@@ -21,6 +21,21 @@ import urllib.parse
 import ctypes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+# Docs tidy: the root README.md (Korean) links translations in docs/README.<lang>.md, and every
+# translation links back to ../README.md plus its sibling docs. Check the 6-language switch line.
+README_SWITCH_KO = ("한국어 | [English](docs/README.en.md) | [简体中文](docs/README.zh-CN.md) | "
+                    "[繁體中文](docs/README.zh-TW.md) | [日本語](docs/README.ja.md) | [ไทย](docs/README.th.md)")
+
+
+def readme_switch_ok(text):
+    if README_SWITCH_KO in text:
+        return True
+    if "[한국어](../README.md)" not in text:
+        return False
+    linked = sum(1 for x in ("en", "zh-CN", "zh-TW", "ja", "th") if ("](README.%s.md)" % x) in text)
+    return linked == 4
+
 SERVER_DIR = os.path.abspath(os.path.join(HERE, "..", "..", "pc-server"))
 if SERVER_DIR not in sys.path:
     sys.path.insert(0, SERVER_DIR)
@@ -4454,19 +4469,19 @@ class V010ContrastAndDocsTests(unittest.TestCase):
         root = os.path.abspath(os.path.join(SERVER_DIR, ".."))
         switch = ("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | "
                   "[繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)")
-        names = ["README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"]
+        names = ["README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"]
         h2_counts = []
         for name in names:
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
-            self.assertIn(switch, text, name)
+            self.assertTrue(readme_switch_ok(text), name)
             self.assertIn("v1.0.0", text, name)
             self.assertIn("PadRemote-1.0.0.apk", text, name)
             self.assertIn("versionCode 54", text, name)
             h2_counts.append(len([l for l in text.split("\n") if l.startswith("## ")]))
-        # The Korean README keeps the "주요 기능" and "테스트 범위" sections; the streamlined
-        # translations have the 6 shared sections. Each language still needs the core sections.
-        self.assertTrue(all(c >= 6 for c in h2_counts), h2_counts)
+        # Docs tidy: every README (root Korean + docs translations) keeps the same 5 visible H2
+        # sections (features / requirements / use / changelog / license); detail lives in <details>.
+        self.assertTrue(all(c == 5 for c in h2_counts), h2_counts)
         self.assertGreaterEqual(h2_counts[0], max(h2_counts[1:]), h2_counts)
         with open(os.path.join(root, "CHANGELOG.md"), "r", encoding="utf-8") as f:
             self.assertIn("v0.1.1", f.read())
@@ -6757,8 +6772,8 @@ class V015DocsTests(unittest.TestCase):
         self.assertIn("visibilitychange", setup)
         self.assertIn("pagehide", setup)
         root = os.path.abspath(os.path.join(SERVER_DIR, ".."))
-        for name in ("CHANGELOG.md", "README.md", "README.en.md", "README.zh-CN.md",
-                     "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for name in ("CHANGELOG.md", "README.md", "docs/README.en.md", "docs/README.zh-CN.md",
+                     "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
             self.assertIn("1.0.0", text, name)
@@ -7245,8 +7260,8 @@ class V017DocsTests(unittest.TestCase):
     def test_release_metadata(self):
         self.assertEqual(core.VERSION, "1.0.0")
         root = os.path.abspath(os.path.join(SERVER_DIR, ".."))
-        for name in ("CHANGELOG.md", "README.md", "README.en.md", "README.zh-CN.md",
-                     "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for name in ("CHANGELOG.md", "README.md", "docs/README.en.md", "docs/README.zh-CN.md",
+                     "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
             self.assertIn("1.0.0", text, name)
@@ -7810,8 +7825,8 @@ class V0110PwaAndDocsTests(unittest.TestCase):
         sw = server_static("sw.js")
         self.assertIn('const CACHE = "padremote-v1.0.0";', sw)
         self.assertIn('var APP_VERSION = "1.0.0";', server_static("app.js"))
-        for name in ("CHANGELOG.md", "README.md", "README.en.md", "README.zh-CN.md",
-                     "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for name in ("CHANGELOG.md", "README.md", "docs/README.en.md", "docs/README.zh-CN.md",
+                     "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
             self.assertIn("1.0.0", text, name)
@@ -7831,8 +7846,8 @@ class V0110PwaAndDocsTests(unittest.TestCase):
         self.assertIn('android:versionCode="54"', manifest)
         self.assertIn('android:versionName="1.0.0"', manifest)
         # 6-language READMEs carry the version, APK name and versionCode 54.
-        for name in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-                     "README.ja.md", "README.th.md"):
+        for name in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md",
+                     "docs/README.ja.md", "docs/README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
             self.assertIn("PadRemote-1.0.0.apk", text, name)
@@ -8039,8 +8054,8 @@ class V0112AuditTests(unittest.TestCase):
         self.assertIn('const CACHE = "padremote-v1.0.0";', sw)
         self.assertNotIn('const CACHE = "padremote-v0.1.11";', sw)
         self.assertIn('var APP_VERSION = "1.0.0";', server_static("app.js"))
-        for name in ("CHANGELOG.md", "README.md", "README.en.md", "README.zh-CN.md",
-                     "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for name in ("CHANGELOG.md", "README.md", "docs/README.en.md", "docs/README.zh-CN.md",
+                     "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
             self.assertIn("v1.0.0", text, name)
@@ -8061,8 +8076,8 @@ class V0112AuditTests(unittest.TestCase):
         self.assertIn('android:versionCode="54"', manifest)
         self.assertIn('android:versionName="1.0.0"', manifest)
         self.assertEqual(manifest.count("<uses-permission "), 4)
-        for name in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-                     "README.ja.md", "README.th.md"):
+        for name in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md",
+                     "docs/README.ja.md", "docs/README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
             self.assertIn("PadRemote-1.0.0.apk", text, name)
@@ -8271,8 +8286,8 @@ class V0113AuditTests(unittest.TestCase):
         self.assertNotIn('const CACHE = "padremote-v0.1.12";', sw)
         js = server_static("app.js")
         self.assertIn('var APP_VERSION = "1.0.0";', js)
-        for name in ("CHANGELOG.md", "README.md", "README.en.md", "README.zh-CN.md",
-                     "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for name in ("CHANGELOG.md", "README.md", "docs/README.en.md", "docs/README.zh-CN.md",
+                     "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
             self.assertIn("v1.0.0", text, name)
@@ -8583,8 +8598,8 @@ class V0114AuditTests(unittest.TestCase):
         self.assertIn("ConnectionQuality", notes)
         self.assertIn("12ms", notes)
         self.assertNotIn("__APK_SHA__", notes)
-        for name in ("CHANGELOG.md", "README.md", "README.en.md", "README.zh-CN.md",
-                     "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for name in ("CHANGELOG.md", "README.md", "docs/README.en.md", "docs/README.zh-CN.md",
+                     "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
             self.assertIn("v1.0.0", text, name)
@@ -8878,8 +8893,8 @@ class V0115AuditTests(unittest.TestCase):
         self.assertIn("CAMEL_SECRET_PAIR", notes)
         self.assertIn("isVersionToken", notes)
         self.assertNotIn("__APK_SHA__", notes)
-        for name in ("CHANGELOG.md", "README.md", "README.en.md", "README.zh-CN.md",
-                     "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for name in ("CHANGELOG.md", "README.md", "docs/README.en.md", "docs/README.zh-CN.md",
+                     "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             with open(os.path.join(root, name), "r", encoding="utf-8") as f:
                 text = f.read()
             self.assertIn("v1.0.0", text, name)
@@ -9680,15 +9695,15 @@ class V0117AccessAuditTests(unittest.TestCase):
         # READMEs: switch links + current version, no stale v0.1.16 text, and no keepAwake/token terms leak
         switch = ("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | "
                   "[繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)")
-        for name in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-                     "README.ja.md", "README.th.md"):
+        for name in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md",
+                     "docs/README.ja.md", "docs/README.th.md"):
             text = read(name)
-            self.assertIn(switch, text, name)
+            self.assertTrue(readme_switch_ok(text), name)
             self.assertIn("v1.0.0", text, name)
             self.assertIn("PadRemote-1.0.0.apk", text, name)
             self.assertIn("versionCode 54", text, name)
             self.assertNotIn("0.1.16", text, name)
-            self.assertIn("AccessPlan", text, name)
+            self.assertIn("https://github.com/WaraGe/PadRemote/releases", text, name)
         notes = read("docs/releases/v1.0.0.md")
         for needle in ("PadRemote-1.0.0.apk", "versionCode 54", "AccessPlan", "이 PC에서만 접속 가능",
                        "loopback only", "WARNING: no LAN (Wi-Fi/Ethernet) address was found",
@@ -11004,7 +11019,7 @@ class V0123PwaPairingContractsTests(unittest.TestCase):
         pc_readme = read(os.path.join("pc-server", "README.md"))
         self.assertIn("## v1.0.0 additions", pc_readme)
         self.assertIn("pairCodeInput", pc_readme)
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             text = read(doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("PadRemote-1.0.0.apk", text, doc)
@@ -11410,7 +11425,7 @@ class V0125PwaHttpLanGuideTests(unittest.TestCase):
         pc_readme = read(os.path.join("pc-server", "README.md"))
         self.assertIn("## v1.0.0 additions", pc_readme)
         self.assertIn("PadRemote-1.0.0.apk", pc_readme)
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             text = read(doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("PadRemote-1.0.0.apk", text, doc)
@@ -11445,11 +11460,10 @@ class V0126ReleaseDocsTests(unittest.TestCase):
         pc_readme = self._read(os.path.join("pc-server", "README.md"))
         self.assertIn("## v1.0.0 additions", pc_readme)
         self.assertIn("strictSha256Digest", pc_readme)
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-                    "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md",
+                    "docs/README.ja.md", "docs/README.th.md"):
             text = self._read(doc)
-            self.assertIn("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | "
-                          "[繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)", text, doc)
+            self.assertTrue(readme_switch_ok(text), doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("versionCode 54", text, doc)
         for src in ("AppUpdater.java", "UpdateHistory.java", "UpdateCenter.java",
@@ -11577,7 +11591,7 @@ class V0131ReleaseDocsTests(unittest.TestCase):
         pc_readme = self._read(os.path.join("pc-server", "README.md"))
         self.assertIn("## v1.0.0 additions", pc_readme)
         self.assertIn("PadRemote-1.0.0.apk", pc_readme)
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             text = self._read(doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("PadRemote-1.0.0.apk", text, doc)
@@ -11669,13 +11683,12 @@ class V0132ReleaseDocsTests(unittest.TestCase):
         self.assertIn("## v1.0.0 additions", pc_readme)
         self.assertIn("PadRemote-1.0.0.apk", pc_readme)
         self.assertIn("DOWNLOAD_HISTORY_LOCK", pc_readme)
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             text = self._read(doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("PadRemote-1.0.0.apk", text, doc)
             self.assertIn("versionCode 54", text, doc)
-            self.assertIn("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | "
-                          "[繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)", text, doc)
+            self.assertTrue(readme_switch_ok(text), doc)
 
     def test_v0132_android_sources_and_lang(self):
         root = os.path.join(os.path.dirname(SERVER_DIR), "src", "dev", "warage", "padremote")
@@ -11804,13 +11817,12 @@ class V0133ReleaseDocsTests(unittest.TestCase):
         self.assertIn("## v1.0.0 additions", pc_readme)
         self.assertIn("PadRemote-1.0.0.apk", pc_readme)
         self.assertIn("DOWNLOAD_HISTORY_LOCK", pc_readme)
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             text = self._read(doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("PadRemote-1.0.0.apk", text, doc)
             self.assertIn("versionCode 54", text, doc)
-            self.assertIn("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | "
-                          "[繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)", text, doc)
+            self.assertTrue(readme_switch_ok(text), doc)
 
     def test_v0133_android_sources_and_lang(self):
         root = os.path.join(os.path.dirname(SERVER_DIR), "src", "dev", "warage", "padremote")
@@ -11927,13 +11939,12 @@ class V0134ReleaseDocsTests(unittest.TestCase):
         self.assertIn("## v1.0.0 additions", pc_readme)
         self.assertIn("PadRemote-1.0.0.apk", pc_readme)
         self.assertIn("DownloadHistory.statsLine", pc_readme)
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             text = self._read(doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("PadRemote-1.0.0.apk", text, doc)
             self.assertIn("versionCode 54", text, doc)
-            self.assertIn("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | "
-                          "[繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)", text, doc)
+            self.assertTrue(readme_switch_ok(text), doc)
 
     def test_v0134_android_sources_and_lang(self):
         root = os.path.join(os.path.dirname(SERVER_DIR), "src", "dev", "warage", "padremote")
@@ -12083,13 +12094,12 @@ class V0135ReleaseDocsTests(unittest.TestCase):
         self.assertIn("## v1.0.0 additions", pc_readme)
         self.assertIn("PadRemote-1.0.0.apk", pc_readme)
         self.assertIn("parseSha256Asset", pc_readme)
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             text = self._read(doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("PadRemote-1.0.0.apk", text, doc)
             self.assertIn("versionCode 54", text, doc)
-            self.assertIn("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | "
-                          "[繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)", text, doc)
+            self.assertTrue(readme_switch_ok(text), doc)
 
     def test_v0135_android_sources_and_lang(self):
         root = os.path.join(os.path.dirname(SERVER_DIR), "src", "dev", "warage", "padremote")
@@ -12272,15 +12282,13 @@ class V0136ReleaseDocsTests(unittest.TestCase):
         self.assertIn("## v1.0.0 additions", pc_readme)
         self.assertIn("PadRemote-1.0.0.apk", pc_readme)
         self.assertIn("isUsablePairToken", pc_readme)
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-                    "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md",
+                    "docs/README.ja.md", "docs/README.th.md"):
             text = self._read(doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("PadRemote-1.0.0.apk", text, doc)
             self.assertIn("versionCode 54", text, doc)
-            self.assertIn("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | "
-                          "[繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)",
-                          text, doc)
+            self.assertTrue(readme_switch_ok(text), doc)
 
     def test_v0136_android_sources_and_lang(self):
         progress = self._android_src("UpdateProgress.java")
@@ -12514,12 +12522,12 @@ class V0137ReleaseDocsTests(unittest.TestCase):
         self.assertIn("SignerCache", pc_readme)
         switch = ("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | "
                   "[繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)")
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             text = self._read(doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("PadRemote-1.0.0.apk", text, doc)
             self.assertIn("versionCode 54", text, doc)
-            self.assertIn(switch, text, doc)
+            self.assertTrue(readme_switch_ok(text), doc)
 
     def test_v0137_lang_rows_have_six_languages(self):
         lang = self._read(os.path.join("src", "dev", "warage", "padremote", "Lang.java"))
@@ -12653,12 +12661,12 @@ class V0138ReleaseDocsTests(unittest.TestCase):
         self.assertIn("PendingMetaCache", pc_readme)
         switch = ("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | "
                   "[繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)")
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             text = self._read(doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("PadRemote-1.0.0.apk", text, doc)
             self.assertIn("versionCode 54", text, doc)
-            self.assertIn(switch, text, doc)
+            self.assertTrue(readme_switch_ok(text), doc)
 
     def test_v0138_lang_rows_have_six_languages(self):
         lang = self._read(os.path.join("src", "dev", "warage", "padremote", "Lang.java"))
@@ -12768,12 +12776,12 @@ class V0139ReleaseDocsTests(unittest.TestCase):
         self.assertIn("dialogBoxCapPx", pc_readme)
         switch = ("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | "
                   "[繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)")
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             text = self._read(doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("PadRemote-1.0.0.apk", text, doc)
             self.assertIn("versionCode 54", text, doc)
-            self.assertIn(switch, text, doc)
+            self.assertTrue(readme_switch_ok(text), doc)
 
     def test_v0139_lang_rows_have_six_languages(self):
         lang = self._read(os.path.join("src", "dev", "warage", "padremote", "Lang.java"))
@@ -12890,12 +12898,12 @@ class V0140ReleaseDocsTests(unittest.TestCase):
         self.assertIn("filterShortcutLabel", pc_readme)
         switch = ("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | "
                   "[繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)")
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             text = self._read(doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("PadRemote-1.0.0.apk", text, doc)
             self.assertIn("versionCode 54", text, doc)
-            self.assertIn(switch, text, doc)
+            self.assertTrue(readme_switch_ok(text), doc)
 
     def test_v0140_lang_rows_have_six_languages(self):
         lang = self._read(os.path.join("src", "dev", "warage", "padremote", "Lang.java"))
@@ -13027,12 +13035,12 @@ class V0141ReleaseDocsTests(unittest.TestCase):
         self.assertIn("toggleSelection", pc_readme)
         switch = ("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | "
                   "[繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)")
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             text = self._read(doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("PadRemote-1.0.0.apk", text, doc)
             self.assertIn("versionCode 54", text, doc)
-            self.assertIn(switch, text, doc)
+            self.assertTrue(readme_switch_ok(text), doc)
 
     def test_v0141_lang_rows_have_six_languages(self):
         lang = self._read(os.path.join("src", "dev", "warage", "padremote", "Lang.java"))
@@ -13150,12 +13158,12 @@ class V0142ReleaseDocsTests(unittest.TestCase):
             self.assertIn(needle, pc_readme, needle)
         switch = ("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | "
                   "[繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)")
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             text = self._read(doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("PadRemote-1.0.0.apk", text, doc)
             self.assertIn("versionCode 54", text, doc)
-            self.assertIn(switch, text, doc)
+            self.assertTrue(readme_switch_ok(text), doc)
 
     def test_v0142_lang_rows_have_six_languages(self):
         lang = self._read(os.path.join("src", "dev", "warage", "padremote", "Lang.java"))
@@ -13264,12 +13272,12 @@ class V0143ReleaseDocsTests(unittest.TestCase):
             self.assertIn(needle, pc_readme, needle)
         switch = ("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | "
                   "[繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)")
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             text = self._read(doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("PadRemote-1.0.0.apk", text, doc)
             self.assertIn("versionCode 54", text, doc)
-            self.assertIn(switch, text, doc)
+            self.assertTrue(readme_switch_ok(text), doc)
 
     def test_v0143_lang_rows_have_six_languages(self):
         lang = self._read(os.path.join("src", "dev", "warage", "padremote", "Lang.java"))
@@ -13410,12 +13418,12 @@ class V100ReleaseDocsTests(unittest.TestCase):
             self.assertIn(needle, pc_readme, needle)
         switch = ("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | "
                   "[繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)")
-        for doc in ("README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"):
+        for doc in ("README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md", "docs/README.th.md"):
             text = self._read(doc)
             self.assertIn("v1.0.0", text, doc)
             self.assertIn("PadRemote-1.0.0.apk", text, doc)
             self.assertIn("versionCode 54", text, doc)
-            self.assertIn(switch, text, doc)
+            self.assertTrue(readme_switch_ok(text), doc)
             self.assertNotIn("PadRemote-0.1.43.apk", text, doc)
             self.assertNotIn("versionCode 53", text, doc)
 

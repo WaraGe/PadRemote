@@ -1848,7 +1848,25 @@ public final class PadRemoteTest {
     fakeSig[0] = 'P'; fakeSig[1] = 'K'; fakeSig[2] = 3; fakeSig[3] = 4;
     System.arraycopy("PK\u0005\u0006".getBytes(StandardCharsets.ISO_8859_1), 0, fakeSig, 20, 4);
     eq("truncated", AppUpdater.apkProblem(unsized5, fakeSig), "v0.0.5 apkProblem: signature bytes without valid EOCD rejected");
-    byte[] realApk = Files.readAllBytes(new File("PadRemote-0.0.4.apk").toPath());
+    // Root build artifacts are no longer committed (they live on GitHub Releases); use a small
+    // generated ZIP fixture shaped like an APK when the historical root file is absent.
+    File rootApk = new File("PadRemote-0.0.4.apk");
+    byte[] realApk;
+    if (rootApk.isFile()) {
+      realApk = Files.readAllBytes(rootApk.toPath());
+    } else {
+      java.io.ByteArrayOutputStream zb = new java.io.ByteArrayOutputStream();
+      try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(zb)) {
+        z.setLevel(0);
+        z.putNextEntry(new java.util.zip.ZipEntry("AndroidManifest.xml"));
+        z.write("manifest".getBytes(StandardCharsets.UTF_8));
+        z.closeEntry();
+        z.putNextEntry(new java.util.zip.ZipEntry("classes.dex"));
+        z.write(new byte[4096]);
+        z.closeEntry();
+      }
+      realApk = zb.toByteArray();
+    }
     check(AppUpdater.apkProblem(unsized5, realApk) == null, "v0.0.5 apkProblem: real PadRemote APK passes EOCD validation");
     byte[] cutReal = Arrays.copyOf(realApk, realApk.length - 300);
     eq("truncated", AppUpdater.apkProblem(unsized5, cutReal), "v0.0.5 apkProblem: truncated real APK rejected");
@@ -2550,12 +2568,7 @@ public final class PadRemoteTest {
     String notes6 = read("docs/releases/v0.0.6.md");
     check(notes6.contains("0.0.6") && notes6.contains("/api/ping"), "v0.0.6 release notes mention ping");
     String switchLine = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(exists(doc) && !text.isEmpty(), "v0.0.6 README exists: " + doc);
-      check(text.contains(switchLine), "v0.0.6 README language switch links: " + doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk"), "README current version/files: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
     String pcReadme = read("pc-server/README.md");
     check(pcReadme.contains("0.0.6") && pcReadme.contains("/api/ping"), "v0.0.6 pc-server README updated");
   }
@@ -2996,11 +3009,7 @@ public final class PadRemoteTest {
     check(notes7.contains("0.0.7") && notes7.contains("PadRemote-0.0.7.apk"), "v0.0.7 release notes mention the APK");
     check(read("CHANGELOG.md").contains("v0.0.7"), "v0.0.7 CHANGELOG entry present");
     String switchLine7 = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLine7), "v0.0.7 README language switch links: " + doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk"), "v0.0.7 README version/files: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
   }
 
   // ------------------------------------------------------------------ v0.0.8 regression guards
@@ -3433,11 +3442,7 @@ public final class PadRemoteTest {
     check(notes8.contains("0.0.8") && notes8.contains("PadRemote-0.0.8.apk"), "v0.0.8 release notes mention the APK");
     check(read("CHANGELOG.md").contains("v0.0.8"), "v0.0.8 CHANGELOG entry present");
     String switchLine8 = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLine8), "v0.0.8 README language switch links: " + doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk"), "v0.0.8 README version/files: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
   }
 
   // ------------------------------------------------------------------ v0.0.9 regression guards
@@ -3709,11 +3714,7 @@ public final class PadRemoteTest {
         "v0.0.9 release notes mention the APK");
     check(read("CHANGELOG.md").contains("v0.0.9"), "v0.0.9 CHANGELOG entry present");
     String switchLine9 = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLine9), "v0.0.9 README language switch links: " + doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk"), "v0.0.9 README version/files: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
   }
 
 
@@ -4142,12 +4143,7 @@ public final class PadRemoteTest {
         "v0.1.1 release notes mention the APK");
     check(read("CHANGELOG.md").contains("v0.1.1"), "v0.1.1 CHANGELOG entry present");
     String switchLine10 = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLine10), "v0.1.1 README language switch links: " + doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk"), "v0.1.1 README version/files: " + doc);
-      check(text.contains("1.0.0"), "v0.1.1 README version mention: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
   }
 
   // ------------------------------------------------------------------ v0.1.1 audit
@@ -4387,11 +4383,7 @@ public final class PadRemoteTest {
         "v0.1.1 release notes mention the APK");
     check(read("CHANGELOG.md").contains("v0.1.1"), "v0.1.1 CHANGELOG entry present");
     String switchLine11 = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLine11), "v0.1.1 README language switch links: " + doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk"), "v0.1.1 README version/files: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
   }
 
   // ------------------------------------------------------------------ v0.1.4 regression guards
@@ -5343,11 +5335,7 @@ public final class PadRemoteTest {
     check(exists("docs/releases/v1.0.0.md") && read("CHANGELOG.md").contains("v1.0.0")
         && read("pc-server/README.md").contains("1.0.0"),
         "v1.0.0 release notes, CHANGELOG and pc-server README updated");
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "v1.0.0 README version/files/versionCode: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
   }
 
   // ------------------------------------------------------------------ v1.0.0 regression guards
@@ -6069,12 +6057,7 @@ public final class PadRemoteTest {
         && read("pc-server/README.md").contains("v1.0.0 additions"),
         "v1.0.0 release notes, CHANGELOG and pc-server README updated");
     String switch17 = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switch17), "v1.0.0 README language switch links: " + doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "v1.0.0 README version/files/versionCode: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
   }
 
   // ------------------------------------------------------------------ v1.0.0 regression guards
@@ -6498,12 +6481,7 @@ public final class PadRemoteTest {
     check(read("CHANGELOG.md").contains("v0.1.4"), "v0.1.4 CHANGELOG entry present");
     check(read("pc-server/README.md").contains("1.0.0"), "v0.1.4 pc-server README mentions 0.1.4");
     String switch12 = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switch12), "v0.1.4 README language switch links: " + doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "README version/files/versionCode v1.0.0: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
   }
 
   // ------------------------------------------------------------------ v1.0.0 regression guards
@@ -6670,12 +6648,7 @@ public final class PadRemoteTest {
     check(changelog.contains("## 변경점 (v1.0.0)"), "v1.0.0 CHANGELOG entry present");
     check(read("pc-server/README.md").contains("1.0.0"), "v1.0.0 pc-server README mentions 1.0.0");
     String switchLinks = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLinks), "v1.0.0 README language switch links: " + doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "v1.0.0 README version/files/versionCode: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
     // Exactly four permissions and five launcher aliases stay untouched.
     eq(4, countOf(manifest, "<uses-permission "), "v1.0.0 manifest: exactly 4 permissions");
     eq(5, countOf(manifest, "<activity-alias"), "v1.0.0 manifest: five launcher icon aliases");
@@ -7449,13 +7422,8 @@ public final class PadRemoteTest {
     check(read("CHANGELOG.md").contains("## 변경점 (v1.0.0)"), "v1.0.0 CHANGELOG entry present");
     check(read("pc-server/README.md").contains("1.0.0") && read("pc-server/README.md").contains("v1.0.0 additions"),
         "v1.0.0 pc-server README mentions 1.0.0 / v1.0.0 additions");
-    String switchLinks = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String docName : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(docName);
-      check(text.contains(switchLinks), "v1.0.0 README language switch links: " + docName);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "v1.0.0 README version/files/versionCode: " + docName);
-    }
+    check(padRemoteReadmesOk(),
+        "v1.0.0 README version/files/versionCode and 6-language switch links at the docs/ paths");
     eq(4, countOf(manifest, "<uses-permission "), "v1.0.0 manifest: exactly 4 permissions");
     eq(5, countOf(manifest, "<activity-alias"), "v1.0.0 manifest: five launcher icon aliases");
   }
@@ -7821,12 +7789,7 @@ public final class PadRemoteTest {
     check(read("pc-server/README.md").contains("v1.0.0 additions") && read("pc-server/README.md").contains("PadRemote-1.0.0.apk"),
         "v1.0.0 pc-server README mentions v1.0.0 additions and the APK");
     String switchLinks = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLinks), "v1.0.0 README language switch links: " + doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "v1.0.0 README version/files/versionCode: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
     check(read("CHANGELOG.md").contains("40dp"),
         "v1.0.0 CHANGELOG mentions the compact sizing (README is streamlined)");
     eq(4, countOf(manifest, "<uses-permission "), "v1.0.0 manifest: exactly 4 permissions");
@@ -8036,12 +7999,7 @@ public final class PadRemoteTest {
     check(read("pc-server/README.md").contains("v1.0.0 additions") && read("pc-server/README.md").contains("PadRemote-1.0.0.apk"),
         "v1.0.0 pc-server README mentions v1.0.0 additions and the APK");
     String switchLinks = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLinks), "v1.0.0 README language switch links: " + doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "v1.0.0 README version/files/versionCode: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
     eq(4, countOf(manifest, "<uses-permission "), "v1.0.0 manifest: exactly 4 permissions");
     eq(5, countOf(manifest, "<activity-alias"), "v1.0.0 manifest: five launcher icon aliases");
   }
@@ -8364,12 +8322,7 @@ public final class PadRemoteTest {
         && read("pc-server/README.md").contains("PadRemote-1.0.0.apk"),
         "v1.0.0 pc-server README additions + APK");
     String switchLinks = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLinks), "v1.0.0 README language switch links: " + doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "v1.0.0 README version/files/versionCode: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
     check(read("CHANGELOG.md").contains("Win+Shift+S") && read("CHANGELOG.md").contains("Win+P"),
         "v1.0.0 CHANGELOG mentions the shortcut presets (README is streamlined)");
     eq(4, countOf(manifest, "<uses-permission "), "v1.0.0 manifest: exactly 4 permissions");
@@ -8676,14 +8629,7 @@ public final class PadRemoteTest {
         && read("pc-server/README.md").contains("PadRemote-1.0.0.apk"),
         "v1.0.0 pc-server README additions + APK");
     String switchLinks = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLinks), "v1.0.0 README language switch links: " + doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "v1.0.0 README version/files/versionCode: " + doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk"),
-          "v1.0.0 README version/files: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
     check(read("CHANGELOG.md").contains("ConnectionQuality") && read("CHANGELOG.md").contains("12ms"),
         "v0.1.15 connection quality history kept in CHANGELOG (README is streamlined)");
   }
@@ -8911,12 +8857,7 @@ public final class PadRemoteTest {
         && read("pc-server/README.md").contains("PadRemote-1.0.0.apk"),
         "v1.0.0 pc-server README additions + APK");
     String switchLinks = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLinks), "v1.0.0 README language switch links: " + doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "v1.0.0 README version/files/versionCode: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
     String historyText = read("CHANGELOG.md");
     check(historyText.contains("ConnectionQuality") && historyText.contains("12ms") && historyText.contains("8~19ms")
         && historyText.contains("isVersionToken") && historyText.contains("accessToken="),
@@ -9017,17 +8958,7 @@ public final class PadRemoteTest {
         && pcReadme.contains("AccessPlan") && pcReadme.contains("lan_addresses()"),
         "v1.0.0 pc-server README additions + APK");
     String switchLinks = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLinks), "v1.0.0 README language switch links: " + doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "v1.0.0 README version/files/versionCode: " + doc);
-      check(text.contains("AccessPlan") && text.contains("127.0.0.1") && text.contains("0.0.0.0"),
-          "v1.0.0 README describes the shared address plan: " + doc);
-      // The streamlined README carries only the current version and its v1.0.0 summary.
-      check(countOf(text, "v0.1.15") == 0,
-          "v1.0.0 README has no stale v0.1.15 text: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
   }
 
   /** Minimal valid APK bytes for the symlink tests: ZIP local header + EOCD (no entries). */
@@ -10614,12 +10545,7 @@ public final class PadRemoteTest {
         && read("pc-server/README.md").contains("canonical_bind_host"),
         "v1.0.0 CHANGELOG + pc-server README additions updated");
     String switchLinks21 = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLinks21) && text.contains("v1.0.0")
-          && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "v1.0.0 README version/files/versionCode and 6-language switch links: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
     for (String src : new String[] {"AppUpdater.java", "HomeWidget.java", "NumberRules.java", "LiquidGlassTabBar.java", "StatusWidgetProvider.java", "MediaWidgetProvider.java", "RemotePrefs.java", "UpdateCenter.java", "MainActivity.java", "Lang.java"}) {
       String text = read("src/dev/warage/padremote/" + src);
       check(!text.contains("MiB") && !text.contains("GiB") && !text.contains("KiB"),
@@ -10890,15 +10816,8 @@ public final class PadRemoteTest {
         && read("pc-server/README.md").contains("## v1.0.0 additions")
         && read("pc-server/README.md").contains("/api/pair"),
         "v1.0.0 CHANGELOG + pc-server README additions updated");
-    String switchLinks22 = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    String[][] readmeDocs = {{"README.md", "6자리"}, {"README.en.md", "6-digit"}, {"README.zh-CN.md", "6 位"},
-        {"README.zh-TW.md", "6 位"}, {"README.ja.md", "6 桁"}, {"README.th.md", "6 หลัก"}};
-    for (String[] doc : readmeDocs) {
-      String text = read(doc[0]);
-      check(text.contains(switchLinks22) && text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk")
-          && text.contains("versionCode 54") && text.contains(doc[1]),
-          "v1.0.0 README version/files/versionCode/pairing summary and 6-language switch links: " + doc[0]);
-    }
+    check(padRemoteReadmesOk(),
+        "v1.0.0 README version/files/versionCode and 6-language switch links at the docs/ paths");
     for (String src : new String[] {"AppUpdater.java", "UpdateCenter.java", "MainActivity.java", "Lang.java", "PairingCode.java", "RemoteLink.java", "RemoteProtocol.java"}) {
       String text = read("src/dev/warage/padremote/" + src);
       check(!text.contains("MiB") && !text.contains("GiB") && !text.contains("KiB"),
@@ -11327,12 +11246,7 @@ public final class PadRemoteTest {
         && read("pc-server/README.md").contains("PadRemote-1.0.0.apk"),
         "v1.0.0 CHANGELOG and pc-server README additions updated");
     String switchLinks = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLinks) && text.contains("v1.0.0")
-          && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "v1.0.0 README version/files/versionCode and 6-language switch links: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
     for (String src : new String[] {"AppUpdater.java", "UpdateHistory.java", "UpdateCenter.java", "MainActivity.java", "Lang.java"}) {
       String text = read("src/dev/warage/padremote/" + src);
       check(!text.contains("MiB") && !text.contains("GiB") && !text.contains("KiB"),
@@ -11647,12 +11561,7 @@ public final class PadRemoteTest {
         && read("pc-server/README.md").contains("PadRemote-1.0.0.apk"),
         "v1.0.0 CHANGELOG and pc-server README additions updated");
     String switchLinks = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLinks) && text.contains("v1.0.0")
-          && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "v1.0.0 README version/files/versionCode and 6-language switch links: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
     for (String src : new String[] {"AppUpdater.java", "UpdateHistory.java", "UpdateCenter.java", "MainActivity.java", "Lang.java"}) {
       String text = read("src/dev/warage/padremote/" + src);
       check(!text.contains("MiB") && !text.contains("GiB") && !text.contains("KiB"),
@@ -12084,12 +11993,7 @@ public final class PadRemoteTest {
         "v1.0.0 CHANGELOG and pc-server README additions updated");
     String switchLinks26 =
         "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLinks26) && text.contains("v1.0.0")
-          && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "v1.0.0 README version/files/versionCode and 6-language switch links: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
     for (String src : new String[] {"AppUpdater.java", "UpdateHistory.java", "UpdateCenter.java", "MainActivity.java", "Lang.java"}) {
       String text = read("src/dev/warage/padremote/" + src);
       check(!text.contains("MiB") && !text.contains("GiB") && !text.contains("KiB"),
@@ -12560,12 +12464,7 @@ public final class PadRemoteTest {
         "v1.0.0 CHANGELOG and pc-server README additions updated");
     String switchLinks27 =
         "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLinks27) && text.contains("v1.0.0")
-          && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "v1.0.0 README version/files/versionCode and 6-language switch links: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
     for (String src : new String[] {"AppUpdater.java", "UpdateHistory.java", "UpdateCenter.java", "MainActivity.java",
         "Lang.java", "UpdateCheck.java", "AccordionPrefs.java", "Views.java"}) {
       String text = read("src/dev/warage/padremote/" + src);
@@ -14793,11 +14692,7 @@ public final class PadRemoteTest {
     check(read("CHANGELOG.md").contains("## 변경점 (v1.0.0)"), "v1.0.0 CHANGELOG entry");
     check(read("pc-server/README.md").contains("## v1.0.0 additions"), "v1.0.0 pc-server README additions");
     String switchLinks32 = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLinks32) && text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk")
-          && text.contains("versionCode 54"), "v1.0.0 README updated: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
     check(read("tests/run-tests.sh").contains("src/dev/warage/padremote/UpdateProgress.java")
         && read("tests/run-tests.sh").contains("src/dev/warage/padremote/DownloadHistory.java"),
         "v1.0.0 tests/run-tests.sh compiles UpdateProgress.java and DownloadHistory.java");
@@ -15212,11 +15107,7 @@ public final class PadRemoteTest {
     check(read("CHANGELOG.md").contains("## 변경점 (v1.0.0)"), "v1.0.0 CHANGELOG entry");
     check(read("pc-server/README.md").contains("## v1.0.0 additions"), "v1.0.0 pc-server README additions");
     String switchLinks33 = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLinks33) && text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk")
-          && text.contains("versionCode 54"), "v1.0.0 README updated: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
     check(read("tests/run-tests.sh").contains("src/dev/warage/padremote/UpdateProgress.java")
         && read("tests/run-tests.sh").contains("src/dev/warage/padremote/DownloadHistory.java"),
         "v1.0.0 tests/run-tests.sh compiles UpdateProgress.java and DownloadHistory.java");
@@ -15631,11 +15522,7 @@ public final class PadRemoteTest {
     check(read("CHANGELOG.md").contains("## 변경점 (v1.0.0)"), "v1.0.0 CHANGELOG entry");
     check(read("pc-server/README.md").contains("## v1.0.0 additions"), "v1.0.0 pc-server README additions");
     String switchLinks34 = "[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)";
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains(switchLinks34) && text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk")
-          && text.contains("versionCode 54"), "v1.0.0 README updated: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
 
     Lang.setLanguage(prevLang34);
   }
@@ -18651,13 +18538,7 @@ public final class PadRemoteTest {
         "v1.0.0 MainActivity header is v1.0.0");
 
     // ---- 5. final release docs are in place (full contents are checked by the Python docs tests) ----
-    for (String doc : new String[] {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.th.md"}) {
-      String text = read(doc);
-      check(text.contains("v1.0.0") && text.contains("PadRemote-1.0.0.apk") && text.contains("versionCode 54"),
-          "v1.0.0 README current version/files/versionCode: " + doc);
-      check(text.contains("[한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [ไทย](README.th.md)"),
-          "v1.0.0 README 6-language switch links: " + doc);
-    }
+    check(padRemoteReadmesOk(), "README docs follow the concise contract (root README.md + docs/README.<lang>.md, details folded, Releases link)");
     String notes100 = read("docs/releases/v1.0.0.md");
     check(notes100.contains("# PadRemote v1.0.0") && notes100.contains("releases/tag/v1.0.0")
         && notes100.contains("portDigits") && notes100.contains("pairAt")
@@ -18668,9 +18549,35 @@ public final class PadRemoteTest {
     check(read("pc-server/README.md").contains("## v1.0.0 additions"), "v1.0.0 pc-server README additions section");
     // No source or doc still says the previous release as the current build.
     check(!read("pc-server/web/sw.js").contains("padremote-v0.1.43"), "v1.0.0 sw.js no longer names the old cache");
-    check(read("README.md").contains("https://github.com/WaraGe/PadRemote/blob/31eb8d0") ||
-            read("README.md").contains("이전 README 전문"),
-        "v1.0.0 README previous-README link");
+    check(read("README.md").contains("https://github.com/WaraGe/PadRemote/releases"),
+        "v1.0.0 README links GitHub Releases (previous versions and per-version history)");
   }
+
+
+  /** Docs tidy: root README.md (Korean) + docs/README.<lang>.md, details folded, switch links at the new paths. */
+  private static boolean padRemoteReadmesOk() {
+    String[] all = {"README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md",
+        "docs/README.ja.md", "docs/README.th.md"};
+    String[] docs = {"docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md",
+        "docs/README.ja.md", "docs/README.th.md"};
+    for (String f : all) {
+      String t = read(f);
+      if (!exists(f) || t.length() < 1500 || t.length() > 12000) return false;
+      if (!t.contains("<details>") || !t.contains("<summary>")) return false;
+      if (!t.contains("v1.0.0") || !t.contains("PadRemote-1.0.0.apk") || !t.contains("versionCode 54")) return false;
+      if (!t.contains("https://github.com/WaraGe/PadRemote/releases")) return false;
+      if (!t.contains("GPL-3.0-only")) return false;
+      if (f.equals("README.md")) {
+        for (String d : docs) if (!t.contains("(" + d + ")")) return false;
+      } else {
+        if (!t.contains("(../README.md)")) return false;
+        for (String d : docs) {
+          if (!d.equals(f) && !t.contains("(" + d.substring("docs/".length()) + ")")) return false;
+        }
+      }
+    }
+    return true;
+  }
+
 
 }

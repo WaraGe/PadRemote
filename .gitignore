@@ -16,4 +16,5 @@ __pycache__/
 keystore.properties
 keystore.env
 /PadRemote-pc-server.zip
+/PadRemote-pc-server.zip.sha256
 PadRemote-*.apk.sha256
